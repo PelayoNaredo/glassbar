@@ -906,13 +906,14 @@ impl Settings {
     /// Prueba visual (MACBAR_SETTINGSTEST): `bolsa`, `bolsa_buscar` (escribe «santander» en el buscador),
     /// `bolsa_abajo`, `bolsa_arrastre` (una fila a medio arrastrar),
     /// `noticias`, `noticias_medio` (añade una fuente de ejemplo y una palabra, y escribe otra) o
-    /// `noticias_abajo` (baja hasta el final).
+    /// `noticias_abajo` (baja hasta el final); `escritorio` abre «Escritorio y widgets» (ordenar).
     pub(super) fn feeds_test_hook(&mut self) {
         static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let Ok(v) = std::env::var("MACBAR_SETTINGSTEST") else { return };
         if DONE.swap(true, Ordering::Relaxed) { return; }
         match v.as_str() {
             "bolsa" => self.sec = Sec::Stocks,
+            "escritorio" => self.sec = Sec::Desk,
             "bolsa_abajo" => { self.sec = Sec::Stocks; self.scroll_to = 10_000.0; }
             // Una fila cogida y arrastrada fila y media hacia abajo (sin soltar)
             "bolsa_arrastre" => { self.sec = Sec::Stocks; self.feeds.drag = Some(Drag { from: 0, y0: 0.0, y: STOCK_H * 1.6, live: true }); }

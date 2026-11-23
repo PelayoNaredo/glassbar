@@ -472,7 +472,7 @@ pub fn run_cmd(code: &str) {
         "picker" => crate::pick_color(),
         "note" => crate::notes::toggle(),
         "face" => crate::faces::toggle(),
-        "arrange" => crate::desk::arrange::now(),
+        "arrange" => crate::desk::arrange::now_direct(),
         "taskmgr" => sys::open_args("taskmgr.exe", ""),
         "settings" => crate::settings::open(),
         "restart" => if sys::ask(bar_hwnd(), i18n::t("¿Reiniciar el equipo ahora?")) { sys::restart(); },

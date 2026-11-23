@@ -135,6 +135,8 @@ struct Dw {
     grip: f32,
     /// Arrastre del asa en curso
     resize: Option<Resize>,
+    /// Guía del imán a la rejilla mientras se arrastra (contorno fantasma del sitio donde caerá)
+    guide: Option<HWND>,
 }
 
 /// Arrastre del asa de redimensionar: esquina de la ventana, tamaño al que apunta el imán, ventana
@@ -234,8 +236,11 @@ fn save(enabled: bool) {
         // El tamaño guardado (o el que le toca al venir de v0.5); nunca el forzado por MACBAR_SZ
         out += &format!("tam_{} = {}\n", k.key(), sz_stored(k).key());
     }
+    // La disposición de esta configuración de monitores (para volver a ella al reconectar, ver `arrange`)
+    let screens = if enabled { arrange::screens_entry() } else { None };
+    if let Some((k, v)) = &screens { out += &format!("{k} = {v}\n"); }
     // El resto de claves (texto, fotos_carpeta, relojes, cuenta_atras, nuevos_v3…) se conservan tal cual
-    let ours: Vec<String> = ["activados", "ocultos", "estilo"].iter().map(|s| s.to_string()).chain(ALL.iter().map(|k| pos_key(*k))).chain(ALL.iter().map(|k| format!("tam_{}", k.key()))).collect();
+    let ours: Vec<String> = ["activados", "ocultos", "estilo"].iter().map(|s| s.to_string()).chain(ALL.iter().map(|k| pos_key(*k))).chain(ALL.iter().map(|k| format!("tam_{}", k.key()))).chain(screens.map(|s| s.0)).collect();
     for l in old.lines() {
         let key = l.split('=').next().unwrap_or("").trim();
         if l.trim().is_empty() || (l.contains('=') && ours.iter().any(|o| o == key)) { continue; }
@@ -1015,7 +1020,7 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
             pressed: None, press: HashMap::new(), lift: 0.0, glide: None, slide: None, dying: None,
             layer: None, lcache: RefCell::new(Caches::default()), layer_hits: Vec::new(), mouse: (-1.0, -1.0),
             light: ink_mode() == 1, ink: if ink_mode() == 1 { 1.0 } else { 0.0 }, lum_n: 0,
-            dims, ldims, morph: None, grip_on: false, grip: 0.0, resize: None }));
+            dims, ldims, morph: None, grip_on: false, grip: 0.0, resize: None, guide: None }));
         // En la cara de iconos se crea escondido (aparecerá al volver a la de widgets)
         let show = if faces::AWAY.load(Ordering::Relaxed) { SET_WINDOW_POS_FLAGS(0) } else { SWP_SHOWWINDOW };
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | show);
@@ -1634,6 +1639,38 @@ fn snapped(hwnd: HWND, x: i32, y: i32) -> (i32, i32) {
     (nx, ny)
 }
 
+/// Dónde cae un widget que se suelta con su rectángulo en `r`: en la rejilla de ordenar si el imán lo
+/// alcanza (y está encendido); si no, el imán de siempre (8 DIP y bordes de los demás). Nunca encima de
+/// otro ni fuera del área de trabajo. El `bool` dice si cayó en la rejilla.
+fn drop_spot(hwnd: HWND, r: RECT) -> (i32, i32, bool) {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let g = arrange::grid_spot(r);
+    let (x, y) = g.unwrap_or_else(|| snapped(hwnd, r.left, r.top));
+    let (fx, fy) = free_spot(Some(hwnd), x, y, w, h);
+    (fx, fy, g.is_some() && (fx, fy) == (x, y))
+}
+
+/// Guía del imán mientras se arrastra: contorno fantasma donde caerá si se suelta ahora (solo cuando
+/// cae en la rejilla y no justo donde está).
+fn guide_update(hwnd: HWND) {
+    let r = win_rect(hwnd);
+    let (x, y, on) = drop_spot(hwnd, r);
+    let show = on && ((x - r.left).abs() > 2 || (y - r.top).abs() > 2);
+    let cur = with_dw(hwnd, |w| w.guide).flatten();
+    unsafe {
+        match (show, cur) {
+            (true, Some(g)) => { let _ = SetWindowPos(g, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+            (true, None) => { let g = ghost_new(hwnd, RECT { left: x, top: y, right: x + r.right - r.left, bottom: y + r.bottom - r.top }); with_dw(hwnd, |w| w.guide = Some(g)); }
+            (false, Some(_)) => guide_off(hwnd),
+            (false, None) => {}
+        }
+    }
+}
+
+fn guide_off(hwnd: HWND) {
+    if let Some(g) = with_dw(hwnd, |w| w.guide.take()).flatten() { unsafe { let _ = DestroyWindow(g); } }
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -1751,7 +1788,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         // Empieza a arrastrarse: suelta el botón que hubiera bajo el ratón y se levanta
                         with_dw(hwnd, |w| { if let Some(d) = w.drag.as_mut() { d.2 = true; } w.pressed = None; });
                         let _ = SetWindowPos(hwnd, None, w0.x + dx, w0.y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                        if !moved { let _ = InvalidateRect(Some(hwnd), None, false); }
+                        if !moved { let _ = InvalidateRect(Some(hwnd), None, false); arrange::cancel_preview(); }
+                        // Guía del imán a la rejilla
+                        guide_update(hwnd);
                     }
                     return LRESULT(0);
                 }
@@ -1785,6 +1824,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_CAPTURECHANGED => {
                 // Otra ventana se llevó el ratón a mitad del arrastre del asa: se cancela
                 if HWND(lp.0 as _) != hwnd && with_dw(hwnd, |w| w.resize.is_some_and(|r| !r.fake)).unwrap_or(false) { resize_end(hwnd, false); }
+                // (y la guía del imán, si se quedó a medias)
+                guide_off(hwnd);
                 LRESULT(0)
             }
             WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => { resize_end(hwnd, false); LRESULT(0) }
@@ -1792,13 +1833,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if with_dw(hwnd, |w| w.resize.is_some_and(|r| !r.fake)).unwrap_or(false) { resize_end(hwnd, true); return LRESULT(0); }
                 let _ = ReleaseCapture();
                 let drag = with_dw(hwnd, |w| { w.pressed = None; w.drag.take() }).flatten();
+                guide_off(hwnd);
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 if let Some((_, _, true)) = drag {
                     let mut r = RECT::default();
                     let _ = GetWindowRect(hwnd, &mut r);
-                    let (x, y) = snapped(hwnd, r.left, r.top);
-                    // Nunca encima de otro widget ni fuera del área de trabajo
-                    let (x, y) = free_spot(Some(hwnd), x, y, r.right - r.left, r.bottom - r.top);
+                    // A la rejilla si está cerca (o al imán de siempre); nunca encima de otro widget ni
+                    // fuera del área de trabajo
+                    let (x, y, _) = drop_spot(hwnd, r);
                     // Movido a mano: ya no hay orden que deshacer (y no se reordena hasta el próximo cambio)
                     arrange::forget();
                     let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -1828,8 +1870,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let k = with_dw(hwnd, |w| { w.target = None; w.kind });
                 let s = scale(hwnd);
                 if let Some(k) = k { let (ww, wh) = size(k); let _ = SetWindowPos(hwnd, None, 0, 0, (ww * s) as i32, (wh * s) as i32, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); }
+                // Otra resolución, otro DPI u otros monitores: que nadie se salga ni se pise
+                arrange::screens_changed();
                 LRESULT(0)
             }
+            // La barra de tareas cambió el área de trabajo
+            WM_SETTINGCHANGE if wp.0 == SPI_SETWORKAREA.0 as usize => { arrange::screens_changed(); DefWindowProcW(hwnd, msg, wp, lp) }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
@@ -1851,7 +1897,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             let Some(kind) = with_dw(hwnd, |w| w.kind) else { return };
             let others: Vec<(usize, &str)> = ALL.iter().enumerate().filter(|(_, k)| !shown(**k)).map(|(i, k)| (i, k.label())).collect();
             // Cada entrada con lo que hace: quitar, estilo, diseños de este widget y añadir otros
-            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Nothing }
+            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Nothing }
             let mut items: Vec<(String, Do)> = vec![(i18n::tf("Quitar «{}»", &[&kind.label()]), Do::Remove), (if floating() { i18n::t("Con fondo").into() } else { i18n::t("Sin fondo (flotantes)").into() }, Do::Style)];
             // Submenú «Tamaño» con los tamaños que admite (marcado el actual)
             let szs = all_sizes(kind);
@@ -1861,6 +1907,8 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             // Ordenar todos en la rejilla (y deshacerlo hasta el siguiente cambio a mano)
             items.push((i18n::t("Ordenar widgets").into(), Do::Arrange));
             if arrange::can_undo() { items.push((i18n::t("Deshacer orden").into(), Do::Undo)); }
+            // Fijado: no se mueve al ordenar (los demás se colocan alrededor)
+            items.push((format!("{}{}", if arrange::pinned(kind) { "✓  " } else { "      " }, i18n::t("Fijar en su sitio")), Do::Pin));
             // Solo los diseños que admiten el tamaño actual
             let vs = variants(kind);
             let comp = compatible_variants(kind, cur_sz);
@@ -1879,6 +1927,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 Some((Do::Add(i), _)) => toggle_kind(*i),
                 Some((Do::Arrange, _)) => { arrange::now(); return; }
                 Some((Do::Undo, _)) => { arrange::undo(); return; }
+                Some((Do::Pin, _)) => { arrange::toggle_pin(kind); return; }
                 _ => {}
             }
         }
