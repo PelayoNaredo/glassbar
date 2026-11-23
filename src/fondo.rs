@@ -206,12 +206,29 @@ fn current() -> (Cfg, u64) {
     })
 }
 
+/// ¿La imagen es negra entera? Los fondos animados (Wallpaper Engine y parecidos) dejan a Windows una
+/// imagen negra mientras pintan el suyo, así que el cristal refractaría negro.
+fn is_black(img: &Img) -> bool {
+    let n = (img.px.len() / 4).max(1);
+    let step = (n / 4096).max(1);
+    let (mut sum, mut k) = (0u64, 0u64);
+    for i in (0..n).step_by(step) { let o = i * 4; sum += img.px[o] as u64 + img.px[o + 1] as u64 + img.px[o + 2] as u64; k += 1; }
+    sum / (k.max(1) * 3) < 4
+}
+
+/// El fondo que se ve de verdad. Si el de Windows es negro (fondo animado: Wallpaper Engine y parecidos
+/// pintan el suyo y dejan a Windows una imagen negra), no hay imagen fiable: None, y el cristal refracta
+/// solo el contenido del widget en vez de un fondo inventado.
+fn decode_usable(path: &str) -> Option<Img> {
+    decode(path).filter(|img| !is_black(img))
+}
+
 fn image(path: &str) -> Option<Rc<Img>> {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let st = s.as_mut()?;
         st.used = Instant::now();
-        if st.img.is_none() { st.img = decode(path).map(Rc::new); }
+        if st.img.is_none() { st.img = decode_usable(path).map(Rc::new); }
         st.img.clone()
     })
 }
@@ -245,6 +262,8 @@ pub fn under(ui: &Ui) -> Option<(ID2D1Bitmap, u64)> {
     if let Some(b) = CROPS.with(|c| c.borrow().get(&k).filter(|e| e.0 == key && e.1 == unk).map(|e| e.2.clone())) { return Some((b, key)); }
     let plain = if k == -1 { SHOT_PLAIN.with(|p| p.get()) } else { None };
     let img = if plain.is_some() { None } else { image(&cfg.path) };
+    // Fondo animado o ilegible: nada que refractar (mejor transparente que un recorte negro)
+    if plain.is_none() && img.is_none() { return None; }
     let px = crop(img.as_deref(), cfg.fit, plain.unwrap_or(cfg.bg), area, win);
     let s = ui.s.max(0.5);
     let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0 * s, dpiY: 96.0 * s };
