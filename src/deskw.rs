@@ -711,7 +711,9 @@ impl Widget for CalendarW {
             }
         }
     }
-    fn click(&mut self, id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        if right { return None; }
         match id? {
             1 => { self.go(-1); None }
             2 => { self.go(1); None }
@@ -1124,7 +1126,9 @@ impl Widget for WeatherW {
             _ => {}
         }
     }
-    fn click(&mut self, id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        if right { return None; }
         if id.is_some_and(|i| i == 1 || i >= 100) { WEATHER_NOW.store(true, Ordering::Relaxed); }
         None
     }
@@ -1510,7 +1514,9 @@ impl Widget for MusicW {
             }
         }
     }
-    fn click(&mut self, id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        if right { return None; }
         match id? {
             1 => Some(Box::new(|| media(Cmd::Prev))),
             // Línea de tiempo: salta al punto pulsado (y la barra se mueve ya, sin esperar al reproductor)
@@ -1869,7 +1875,9 @@ impl Widget for SystemW {
         }
         ui.hit(rect(0.0, 0.0, W, H), 1);
     }
-    fn click(&mut self, id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        if right { return None; }
         // Abre el Administrador de tareas
         if id == Some(1) { return Some(Box::new(|| sys::open("taskmgr.exe"))); }
         None
@@ -2241,7 +2249,9 @@ impl Widget for StorageW {
             }
         }
     }
-    fn click(&mut self, id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        if right { return None; }
         match id? {
             10 => Some(Box::new(|| sys::open("shell:RecycleBinFolder"))),
             12 => Some(Box::new(|| sys::open("ms-settings:storagesense"))),
@@ -2939,7 +2949,9 @@ impl Widget for PhoneW {
             Sz::Banda | Sz::Extragrande => {}
         }
     }
-    fn click(&mut self, id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        if right { return None; }
         match id? {
             10 => Some(Box::new(|| sys::open("sms:"))),
             11 => Some(Box::new(|| sys::open("tel:"))),

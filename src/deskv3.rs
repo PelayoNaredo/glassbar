@@ -1499,14 +1499,16 @@ impl Widget for DriveDotsW {
             self.lens.rim(ui, i, 1.0);
         }
     }
-    fn click(&mut self, id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        if right { return None; }
         match id? {
             i @ 40..=49 => {
                 let root = deskdata::STORE.lock().unwrap().as_ref().and_then(|s| s.drives.get((i - 40) as usize).map(|d| d.root.clone()))?;
                 Some(Box::new(move || sys::open(&root)))
             }
             // Papelera y liberar espacio: como en el clásico
-            10..=12 => self.store.click(id, _right, _pt),
+            10..=12 => self.store.click(id, right, _pt),
             _ => None,
         }
     }
