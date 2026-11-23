@@ -103,7 +103,7 @@ impl Mode {
             Mode::Hud(live::Hud::Full) => 28, Mode::Hud(live::Hud::Saver(_)) => 29, Mode::Hud(live::Hud::Wifi) => 30,
             Mode::Hud(live::Hud::Disk(_)) => 31,
             Mode::Hud(live::Hud::Pomo(..)) => 32, Mode::Hud(live::Hud::Caffeine(_)) => 33, Mode::Hud(live::Hud::Color(_)) => 34, Mode::Hud(live::Hud::Cpu(_)) => 35, Mode::Hud(live::Hud::FileOp(..)) => 36, Mode::Hud(live::Hud::Face(_)) => 37, Mode::Hud(live::Hud::DlStart) => 39,
-            Mode::Hud(live::Hud::Bt(..)) => 41,
+            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42,
         }
     }
 }
@@ -162,6 +162,9 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Present(on) => ("\u{E7F4}", if on { i18n::t("Modo presentación: sin avisos").into() } else { i18n::t("Modo presentación desactivado").into() }, false),
         Usb(on) => { let l = live::USB_LETTER.load(Ordering::Relaxed) as char; ("\u{E88E}", if on { i18n::tf("USB conectado · {}:", &[&l]) } else { i18n::t("USB expulsado").into() }, false) }
         Bt(_, t) => (bluetooth::glyph_of(t), bluetooth::NOTE.lock().unwrap().clone(), false),
+        Arrange(0) => ("\u{F0E2}", i18n::t("Widgets ordenados · clic para deshacer").into(), false),
+        Arrange(1) => ("\u{E7BA}", i18n::t("No caben todos los widgets: prueba tamaños más pequeños").into(), false),
+        Arrange(_) => ("\u{E7A7}", i18n::t("Orden deshecho").into(), false),
     }
 }
 
@@ -200,6 +203,9 @@ pub const BAR_SOLID: u32 = 94;
 pub const BAR_NOTE: u32 = 95;
 pub const BAR_FACE: u32 = 96;
 pub const BAR_FACE_DBL: u32 = 97;
+/// Ordenar los widgets en la rejilla y deshacer el último orden
+pub const BAR_ARRANGE: u32 = 98;
+pub const BAR_ARRANGE_UNDO: u32 = 99;
 /// Posición: arriba 86, abajo 87
 pub const BAR_POS_TOP: u32 = 86;
 pub const BAR_POS_BOTTOM: u32 = 87;
@@ -1155,6 +1161,8 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_NOTE => notes::toggle(),
         BAR_FACE => faces::toggle(),
         BAR_FACE_DBL => faces::toggle_dblclick(),
+        BAR_ARRANGE => desk::arrange::now(),
+        BAR_ARRANGE_UNDO => desk::arrange::undo(),
         BAR_POMODORO => if live::POMO.load(Ordering::Relaxed) != 0 { live::timer_stop() } else { live::pomodoro_start() },
         BAR_POS_TOP => set_bar_bottom(false),
         BAR_POS_BOTTOM => set_bar_bottom(true),
@@ -1209,6 +1217,8 @@ fn run(a: Act) {
                 (Some(live::Hud::Volume(..) | live::Hud::Audio), _) if card::click_opens() => { live::dismiss(); card::open_tab(card::Origin::Click, Some(card::Tab::Audio)); return; }
                 (Some(live::Hud::Saver(_)), _) => sys::open("ms-settings:batterysaver"),
                 (Some(live::Hud::Bt(..)), _) => sys::open("ms-settings:bluetooth"),
+                // Recién ordenados: el clic deshace el orden
+                (Some(live::Hud::Arrange(0)), _) => { live::dismiss(); desk::arrange::undo(); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } return; }
                 _ => {}
             }
             live::dismiss();

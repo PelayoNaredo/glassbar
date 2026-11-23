@@ -322,6 +322,9 @@ pub fn bar_menu() -> Menu {
     if crate::desk::enabled() {
         let away = crate::faces::AWAY.load(std::sync::atomic::Ordering::Relaxed);
         m.item(if away { t("Ver los widgets (Win+Alt+W)") } else { t("Ver los iconos del escritorio (Win+Alt+W)") }, A::Bar(crate::BAR_FACE));
+        m.item(t("Ordenar widgets"), A::Bar(crate::BAR_ARRANGE));
+        // Justo después de ordenar (hasta el siguiente cambio a mano)
+        if crate::desk::arrange::can_undo() { m.item(t("Deshacer orden"), A::Bar(crate::BAR_ARRANGE_UNDO)); }
     }
     m.sep()
         .check(t("Modo presentación (sin avisos ni widgets)"), crate::profiles::presenting(), A::Bar(crate::BAR_PRESENT))

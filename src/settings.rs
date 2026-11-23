@@ -79,6 +79,8 @@ enum Row {
     // ---- tamaños de los widgets (PLAN_TAMANOS_WIDGETS, F0)
     /// Tamaño de cada widget (debajo de su interruptor, encima de su diseño)
     Size(usize),
+    // ---- ordenar los widgets: ahora (y deshacer), anclaje y orden automático
+    Arrange, ArrangeAnchor, ArrangeAuto,
 }
 
 /// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
@@ -97,6 +99,7 @@ fn groups(sec: Sec, n_widgets: usize) -> Vec<(Option<&'static str>, Vec<Row>)> {
         ],
         Sec::Desk => vec![
             (None, vec![Widgets]),
+            (Some("Ordenar"), vec![Arrange, ArrangeAnchor, ArrangeAuto]),
             // Cada widget y, debajo, su diseño si tiene más de uno
             (Some("Widgets"), (0..n_widgets).flat_map(|i| {
                 let mut v = vec![Widget(i)];
@@ -166,6 +169,10 @@ struct State {
     designs: Vec<(Vec<&'static str>, usize)>,
     // ---- tamaños de los widgets (F0): rótulos cortos, elegido y su nombre
     sizes: Vec<(Vec<&'static str>, usize, &'static str)>,
+    // ---- ordenar: anclaje (índice de `Anchor::ALL`), «Ordenar solos» y si se puede deshacer
+    arr_anchor: usize,
+    arr_auto: bool,
+    arr_undo: bool,
     floating: bool,
     ink: i8,
     face_dbl: bool,
@@ -195,6 +202,9 @@ fn read() -> State {
         each: desk::menu_items(),
         designs: desk::variant_items(),
         sizes: desk::size_items(),
+        arr_anchor: desk::arrange::Anchor::ALL.iter().position(|a| *a == desk::arrange::anchor()).unwrap_or(0),
+        arr_auto: desk::arrange::auto_on(),
+        arr_undo: desk::arrange::can_undo(),
         floating: desk::floating(),
         ink: desk::ink_mode(),
         face_dbl: caras::on(),
@@ -231,6 +241,9 @@ enum Act {
     Design(usize, usize),
     // ---- tamaños de los widgets (F0): widget y posición del tamaño en su lista
     Size(usize, usize),
+    // ---- ordenar: anclaje elegido y «Ordenar solos»
+    Anchor(usize),
+    ArrangeAuto,
     /// Ir a otra sección.
     Go(Sec),
     Nothing,
@@ -261,6 +274,10 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Design(i) => match (pick(st.designs.get(i).map(|d| d.0.len() as u32).unwrap_or(0)), st.designs.get(i)) { (Some(n), Some(d)) if n as usize != d.1 => Act::Design(i, n as usize), _ => Act::Nothing },
         // (tamaños de los widgets, F0)
         Size(i) => match (pick(st.sizes.get(i).map(|z| z.0.len() as u32).unwrap_or(0)), st.sizes.get(i)) { (Some(n), Some(z)) if n as usize != z.1 => Act::Size(i, n as usize), _ => Act::Nothing },
+        Arrange if sub == 1 && st.widgets => Act::Bar(crate::BAR_ARRANGE),
+        Arrange if sub == 2 && st.widgets && st.arr_undo => Act::Bar(crate::BAR_ARRANGE_UNDO),
+        ArrangeAnchor => match pick(3) { Some(i) if i as usize != st.arr_anchor => Act::Anchor(i as usize), _ => Act::Nothing },
+        ArrangeAuto if sub == 0 => Act::ArrangeAuto,
         Style => match pick(2) { Some(i) if (i == 0) != st.floating => Act::Style, _ => Act::Nothing },
         Ink => match pick(3) { Some(i) if INK_ORDER[i as usize] as i8 != st.ink => Act::Bar(crate::BAR_INK0 + INK_ORDER[i as usize]), _ => Act::Nothing },
         FaceDbl if sub == 0 => Act::FaceDbl,
@@ -342,6 +359,13 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             let on = st.widgets && st.each.get(i).is_some_and(|e| e.1);
             (format!("      {}", t("Tamaño")), t(name).to_string(), seg(names, Some(cur)), on)
         }
+        Arrange => {
+            let mut b = vec![("\u{F0E2}", t("Ordenar ahora"))];
+            if st.arr_undo { b.push(("\u{E7A7}", t("Deshacer"))); }
+            (t("Ordenar widgets"), t("En la rejilla, sin solapes y con su tamaño"), Ctl::Buttons(b), st.widgets)
+        }
+        ArrangeAnchor => (t("Empezar por"), t("Dónde se coloca el bloque al ordenar"), seg(&["Izquierda", "Centrado", "Derecha"], Some(st.arr_anchor)), true),
+        ArrangeAuto => (t("Ordenar solos"), t("Al poner, quitar o cambiar de tamaño un widget"), Ctl::Switch(st.arr_auto), true),
         Style => (t("Estilo"), t("Flotantes sin fondo o tarjetas de cristal"), seg(&["Flotante", "Tarjeta"], Some(!st.floating as usize)), true),
         Ink => {
             let sel = INK_ORDER.iter().position(|m| *m as i8 == st.ink);
@@ -502,6 +526,8 @@ impl Settings {
             Act::Design(i, n) => Re::Run(Box::new(move || desk::set_variant_i(i, n))),
             // (tamaños de los widgets, F0)
             Act::Size(i, n) => Re::Run(Box::new(move || desk::set_size_i(i, n))),
+            Act::Anchor(i) => Re::Run(Box::new(move || desk::arrange::set_anchor(desk::arrange::Anchor::ALL[i.min(2)]))),
+            Act::ArrangeAuto => Re::Run(Box::new(desk::arrange::toggle_auto)),
             Act::FaceDbl => Re::Run(Box::new(caras::toggle)),
             Act::Cpu(i) => Re::Run(Box::new(move || sys::set_config_value("alerta_cpu", &cpu_value(i).to_string()))),
             Act::BtBar(on) => Re::Run(Box::new(move || bluetooth::set_bar_opt(on))),

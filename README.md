@@ -146,6 +146,7 @@ The clipboard history lives only in memory and skips passwords and anything pass
 - **Size**: drag the handle in the bottom-right corner (it snaps to the nearest size), or right-click → *Tamaño*, or choose it in Settings. Sizes: Small, Medium, Strip, Tall, Large, Column, Extra large. The content changes with the size.
 - **Design**: right-click → *Diseño*, or in Settings. Each widget has alternative designs (e.g. Weather *Sky*/*Minimal*, Music *Artwork*/*Vinyl*/*Cassette*, Clocks *Eye*, Storage *Tubes*); each design offers only the sizes where it makes sense.
 - **Style**: floating (no background) or glass card.
+- **Arrange**: *Ordenar widgets* (bar right-click menu, any widget's right-click menu, *Configuración → Escritorio y widgets* or search `arrange`/`ordenar`) packs all widgets on each monitor into a tidy grid, keeping their sizes and never overlapping. Choose where the block starts (left, centre or right), undo it with *Deshacer orden* (or by clicking the island notice) until you move something by hand, and turn on *Ordenar solos* to re-arrange whenever a widget is added, removed or resized.
 
 Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link), Visualizer, Photos, World clocks, To-do, Countdown, **News** and **Stocks**.
 

@@ -8,6 +8,8 @@ use popup::Ui;
 
 /// Render fuera de pantalla de los widgets para comprobarlos (`MACBAR_WIDGETSHOT`).
 pub mod shot;
+/// «Ordenar widgets»: rejilla sin solapes, anclaje, deshacer y orden automático.
+pub mod arrange;
 
 const GAP: f32 = 16.0;
 const SNAP: f32 = 8.0;
@@ -108,6 +110,8 @@ struct Dw {
     lift: f32,
     /// Deslizamiento al soltar hasta su sitio en la rejilla: (desde, hasta, inicio)
     glide: Option<(POINT, POINT, Instant)>,
+    /// Viaje con muelle a su sitio nuevo al ordenar (ver `arrange`): (desde, hasta, inicio en la cascada)
+    slide: Option<(POINT, POINT, Instant)>,
     /// Quitándose: se encoge y se desvanece antes de cerrarse
     dying: Option<Instant>,
     /// Capa fija (lienzo de la ventana con el que se creó, la imagen, si quedó bien) y sus cachés y zonas
@@ -198,7 +202,8 @@ fn ini() -> String { if shot() { return String::new(); } std::fs::read_to_string
 
 /// Escribe widgets.ini (nunca durante el render fuera de pantalla).
 fn ini_write(s: String) {
-    if shot() { return; }
+    // (tampoco en la prueba visual del orden, `MACBAR_ARRANGE`)
+    if shot() || arrange::env_test() { return; }
     let _ = std::fs::create_dir_all(sys::config_dir());
     let _ = std::fs::write(ini_path(), s);
 }
@@ -382,6 +387,8 @@ pub fn toggle_kind(i: usize) {
         ini_write(new + "\n");
         if !any_live() { save(true); start(); } else { place(k, 0); save(true); }
     }
+    // Ya no hay orden que deshacer; con «Ordenar solos», se reordena
+    arrange::after_change();
 }
 
 /// Ventana del escritorio (la que contiene los iconos): los widgets se colocan justo encima.
@@ -484,6 +491,7 @@ pub fn start() {
         if !is_hidden_in(&txt, *k) { place(*k, i); }
     }
     ghost_test();
+    arrange::env_start();
 }
 
 /// Crea un widget en su sitio guardado o, si nunca se movió, en el de por defecto: tres columnas
@@ -838,6 +846,8 @@ pub fn set_sz(k: Kind, s: Sz) {
         with_dw(new, |w| w.morph = Some(Morph { from: [n0[0] - n1[0], n0[1] - n1[1], n0[2], n0[3]], to: [0.0, 0.0, n1[2], n1[3]], at }));
     }
     save(true);
+    // (con «Ordenar solos», cuando ya ha acabado el muelle del cambio de tamaño)
+    arrange::after_change();
 }
 
 /// Para la Configuración: tamaños que admite cada widget (rótulos cortos), el elegido y su nombre.
@@ -1002,7 +1012,7 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
         let born = Instant::now() + Duration::from_millis(90 * order as u64);
         DESKS.with(|ds| ds.borrow_mut().push(Dw { hwnd, kind, target: None, dw, cache: RefCell::new(Caches::default()), f, d, hits: Vec::new(), hover: None,
             glow: HashMap::new(), last_paint: Instant::now(), born, w, drag: None, rdown: false,
-            pressed: None, press: HashMap::new(), lift: 0.0, glide: None, dying: None,
+            pressed: None, press: HashMap::new(), lift: 0.0, glide: None, slide: None, dying: None,
             layer: None, lcache: RefCell::new(Caches::default()), layer_hits: Vec::new(), mouse: (-1.0, -1.0),
             light: ink_mode() == 1, ink: if ink_mode() == 1 { 1.0 } else { 0.0 }, lum_n: 0,
             dims, ldims, morph: None, grip_on: false, grip: 0.0, resize: None }));
@@ -1705,6 +1715,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             None => { let _ = KillTimer(Some(hwnd), TIMER_GLIDE); }
                         }
                     }
+                    // Viaje al ordenar
+                    id if arrange::tick(hwnd, id) => {}
                     _ => {}
                 }
                 LRESULT(0)
@@ -1722,7 +1734,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     return LRESULT(0);
                 }
                 let id = hit_at(hwnd, x, y);
-                with_dw(hwnd, |w| { w.drag = Some((c, POINT { x: r.left, y: r.top }, false)); w.pressed = id; w.glide = None; });
+                with_dw(hwnd, |w| { w.drag = Some((c, POINT { x: r.left, y: r.top }, false)); w.pressed = id; w.glide = None; w.slide = None; });
                 SetCapture(hwnd);
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
@@ -1787,6 +1799,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let (x, y) = snapped(hwnd, r.left, r.top);
                     // Nunca encima de otro widget ni fuera del área de trabajo
                     let (x, y) = free_spot(Some(hwnd), x, y, r.right - r.left, r.bottom - r.top);
+                    // Movido a mano: ya no hay orden que deshacer (y no se reordena hasta el próximo cambio)
+                    arrange::forget();
                     let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     // En vez de saltar al imán, se desliza hasta él (y se guarda al llegar)
                     with_dw(hwnd, |w| w.glide = Some((POINT { x: r.left, y: r.top }, POINT { x, y }, Instant::now())));
@@ -1837,13 +1851,16 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             let Some(kind) = with_dw(hwnd, |w| w.kind) else { return };
             let others: Vec<(usize, &str)> = ALL.iter().enumerate().filter(|(_, k)| !shown(**k)).map(|(i, k)| (i, k.label())).collect();
             // Cada entrada con lo que hace: quitar, estilo, diseños de este widget y añadir otros
-            enum Do { Remove, Style, Size, Design(usize), Add(usize), Nothing }
+            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Nothing }
             let mut items: Vec<(String, Do)> = vec![(i18n::tf("Quitar «{}»", &[&kind.label()]), Do::Remove), (if floating() { i18n::t("Con fondo").into() } else { i18n::t("Sin fondo (flotantes)").into() }, Do::Style)];
             // Submenú «Tamaño» con los tamaños que admite (marcado el actual)
             let szs = all_sizes(kind);
             let cur_sz = sz(kind);
             let sub: Vec<String> = szs.iter().map(|z| format!("{}{}", if *z == cur_sz { "✓  " } else { "      " }, i18n::t(z.name()))).collect();
             if szs.len() > 1 { items.push((String::new(), Do::Nothing)); items.push((i18n::t("Tamaño").into(), Do::Size)); }
+            // Ordenar todos en la rejilla (y deshacerlo hasta el siguiente cambio a mano)
+            items.push((i18n::t("Ordenar widgets").into(), Do::Arrange));
+            if arrange::can_undo() { items.push((i18n::t("Deshacer orden").into(), Do::Undo)); }
             // Solo los diseños que admiten el tamaño actual
             let vs = variants(kind);
             let comp = compatible_variants(kind, cur_sz);
@@ -1860,6 +1877,8 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 Some((Do::Size, Some(j))) => { if let Some(z) = szs.get(j) { set_sz(kind, *z); } return; }
                 Some((Do::Design(n), _)) => { set_variant(kind, *n); return; }
                 Some((Do::Add(i), _)) => toggle_kind(*i),
+                Some((Do::Arrange, _)) => { arrange::now(); return; }
+                Some((Do::Undo, _)) => { arrange::undo(); return; }
                 _ => {}
             }
         }
