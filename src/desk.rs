@@ -272,6 +272,16 @@ pub fn set_ini_value(k: &str, v: &str) {
     ini_write(out.join("\n") + "\n");
 }
 
+/// Cambia (o añade) varias claves de widgets.ini de una vez.
+pub(crate) fn set_ini_values(kv: &[(String, String)]) {
+    let mut out: Vec<String> = ini().lines().filter(|l| { let key = l.split('=').next().unwrap_or("").trim(); !(l.contains('=') && kv.iter().any(|(k, _)| k == key)) }).map(str::to_string).collect();
+    for (k, v) in kv {
+        let v: String = v.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        out.push(format!("{k} = {v}"));
+    }
+    ini_write(out.join("\n") + "\n");
+}
+
 /// Modo presentación: los widgets se esconden (sin quitarlos) y vuelven igual al salir.
 pub fn set_hidden(hide: bool) {
     // En la cara de iconos siguen escondidos
@@ -462,16 +472,23 @@ pub fn covered() -> bool {
     all.iter().all(|h| covered_w(*h))
 }
 
-pub fn start() {
-    if !enabled() || any_live() { return; }
+/// Hilos de datos y clases de ventana de los widgets (una vez; también al aplicar un perfil con los
+/// widgets apagados).
+fn ensure_ready() {
     deskdata::start();
-    let hinst = unsafe { GetModuleHandleW(None).unwrap() };
-    unsafe {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        let hinst = GetModuleHandleW(None).unwrap();
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: w!("MacBarDesk"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap(), ..Default::default() };
         RegisterClassW(&wc);
         let gc = WNDCLASSW { lpfnWndProc: Some(ghost_proc), hInstance: hinst.into(), lpszClassName: w!("MacBarDeskGhost"), hCursor: LoadCursorW(None, IDC_SIZENWSE).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&gc);
-    }
+    });
+}
+
+pub fn start() {
+    if !enabled() || any_live() { return; }
+    ensure_ready();
     // Primera vez con widgets nuevos: se apuntan como quitados (se ponen desde el menú o la configuración)
     if ini_get(&ini(), "nuevos_v4").is_none() {
         let txt = ini();
@@ -855,6 +872,33 @@ pub fn set_sz(k: Kind, s: Sz) {
     arrange::after_change();
 }
 
+/// Cambia la ventana `old` del widget `k` por una nueva con el tamaño y el diseño ya guardados, en `to`
+/// (perfiles de widgets): se transforma con el muelle del cambio de tamaño (directo con «Reducir movimiento»).
+pub(crate) fn morph_to(k: Kind, old: HWND, to: RECT) {
+    let r0 = win_rect(old);
+    let s0 = scale(old);
+    let reduced = crate::card::reduced_motion();
+    if reduced {
+        with_dw(old, |w| w.dying = Some(Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now)));
+        unsafe { SetTimer(Some(old), TIMER_FADE, 15, None); }
+    } else {
+        retire(old);
+    }
+    create(k, to.left, to.top, to.right - to.left, to.bottom - to.top, 0);
+    let Some(new) = DESKS.with(|d| d.borrow().iter().find(|w| w.kind == k && w.dying.is_none()).map(|w| w.hwnd)) else { return };
+    let s1 = scale(new);
+    if reduced {
+        with_dw(new, |w| w.born = Instant::now().checked_sub(Duration::from_secs(3)).unwrap_or_else(Instant::now));
+        return;
+    }
+    let at = Instant::now();
+    let f = |r: RECT, s: f32| [r.left as f32 / s, r.top as f32 / s, (r.right - r.left) as f32 / s, (r.bottom - r.top) as f32 / s];
+    let (o0, o1) = (f(r0, s0), f(to, s0));
+    with_dw(old, |w| w.morph = Some(Morph { from: [0.0, 0.0, o0[2], o0[3]], to: [o1[0] - o0[0], o1[1] - o0[1], o1[2], o1[3]], at }));
+    let (n0, n1) = (f(r0, s1), f(to, s1));
+    with_dw(new, |w| w.morph = Some(Morph { from: [n0[0] - n1[0], n0[1] - n1[1], n0[2], n0[3]], to: [0.0, 0.0, n1[2], n1[3]], at }));
+}
+
 /// Para la Configuración: tamaños que admite cada widget (rótulos cortos), el elegido y su nombre.
 pub fn size_items() -> Vec<(Vec<&'static str>, usize, &'static str)> {
     ALL.iter().map(|k| {
@@ -943,8 +987,12 @@ fn monitor_at(x: i32, y: i32) -> (RECT, f32) {
 }
 
 /// Rectángulos de los widgets puestos (sin los que se están yendo), menos `except`.
+/// (los que viajan, en su destino)
 fn live_rects(except: Option<HWND>) -> Vec<RECT> {
-    DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none() && Some(w.hwnd) != except).map(|w| win_rect(w.hwnd)).collect())
+    DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none() && Some(w.hwnd) != except).map(|w| {
+        let r = win_rect(w.hwnd);
+        match w.slide { Some((_, b, _)) => RECT { left: b.x, top: b.y, right: b.x + r.right - r.left, bottom: b.y + r.bottom - r.top }, None => r }
+    }).collect())
 }
 
 /// Hueco libre más cercano para un widget de `wpx`×`hpx` cuya esquina quiere ir a (x, y).
@@ -1653,18 +1701,78 @@ fn drop_spot(hwnd: HWND, r: RECT) -> (i32, i32, bool) {
 /// Guía del imán mientras se arrastra: contorno fantasma donde caerá si se suelta ahora (solo cuando
 /// cae en la rejilla y no justo donde está).
 fn guide_update(hwnd: HWND) {
+    let (x, y, on) = drop_spot(hwnd, win_rect(hwnd));
+    guide_at(hwnd, on.then_some((x, y)));
+}
+
+/// Contorno fantasma en `spot` (si no es justo donde está el widget) o ninguno.
+fn guide_at(hwnd: HWND, spot: Option<(i32, i32)>) {
     let r = win_rect(hwnd);
-    let (x, y, on) = drop_spot(hwnd, r);
-    let show = on && ((x - r.left).abs() > 2 || (y - r.top).abs() > 2);
+    let spot = spot.filter(|(x, y)| (x - r.left).abs() > 2 || (y - r.top).abs() > 2);
     let cur = with_dw(hwnd, |w| w.guide).flatten();
     unsafe {
-        match (show, cur) {
-            (true, Some(g)) => { let _ = SetWindowPos(g, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
-            (true, None) => { let g = ghost_new(hwnd, RECT { left: x, top: y, right: x + r.right - r.left, bottom: y + r.bottom - r.top }); with_dw(hwnd, |w| w.guide = Some(g)); }
-            (false, Some(_)) => guide_off(hwnd),
-            (false, None) => {}
+        match (spot, cur) {
+            (Some((x, y)), Some(g)) => { let _ = SetWindowPos(g, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+            (Some((x, y)), None) => { let g = ghost_new(hwnd, RECT { left: x, top: y, right: x + r.right - r.left, bottom: y + r.bottom - r.top }); with_dw(hwnd, |w| w.guide = Some(g)); }
+            (None, Some(_)) => guide_off(hwnd),
+            (None, None) => {}
         }
     }
+}
+
+/// Un paso del arrastre (con el ratón o de prueba), con la ventana ya movida: si pisa claramente a otro,
+/// los demás se apartan en vivo y la guía enseña dónde caerá; si no, la guía del imán a la rejilla.
+pub(crate) fn drag_step(hwnd: HWND) {
+    match arrange::drag_move(hwnd) {
+        Some(r) => guide_at(hwnd, Some((r.left, r.top))),
+        None => guide_update(hwnd),
+    }
+}
+
+/// Se suelta un arrastre: encima de otro, el plan (intercambio o reacomodo, que se puede deshacer); si
+/// no, a la rejilla si está cerca (o al imán de siempre), nunca encima de otro ni fuera del área.
+pub(crate) fn drag_release(hwnd: HWND) {
+    with_dw(hwnd, |w| { w.pressed = None; w.drag = None; });
+    guide_off(hwnd);
+    let r = win_rect(hwnd);
+    let (x, y) = match arrange::drag_drop(hwnd) {
+        Some(t) => (t.left, t.top),
+        None => {
+            let (x, y, _) = drop_spot(hwnd, r);
+            // Movido a mano: ya no hay orden que deshacer (y no se reordena hasta el próximo cambio)
+            arrange::forget();
+            (x, y)
+        }
+    };
+    unsafe {
+        let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC);
+        let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // En vez de saltar a su sitio, se desliza hasta él (y se guarda al llegar)
+        with_dw(hwnd, |w| w.glide = Some((POINT { x: r.left, y: r.top }, POINT { x, y }, Instant::now())));
+        SetTimer(Some(hwnd), TIMER_GLIDE, 10, None);
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+}
+
+thread_local! {
+    /// Arrastre cancelado con Esc: el botón aún está pulsado y al soltarlo no es un clic
+    static ESC_UP: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+
+/// Esc a mitad del arrastre: todo vuelve a su sitio.
+fn cancel_drag(hwnd: HWND) {
+    unsafe { let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC); }
+    let Some((_, w0, moved)) = with_dw(hwnd, |w| { w.pressed = None; w.drag.take() }).flatten() else { return };
+    ESC_UP.with(|c| c.set(hwnd.0 as isize));
+    unsafe { if GetCapture() == hwnd { let _ = ReleaseCapture(); } }
+    guide_off(hwnd);
+    arrange::drag_cancel(hwnd);
+    if moved {
+        let r = win_rect(hwnd);
+        with_dw(hwnd, |w| w.glide = Some((POINT { x: r.left, y: r.top }, w0, Instant::now())));
+        unsafe { SetTimer(Some(hwnd), TIMER_GLIDE, 10, None); }
+    }
+    unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
 }
 
 fn guide_off(hwnd: HWND) {
@@ -1705,6 +1813,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     TIMER_FRAME => { let _ = KillTimer(Some(hwnd), TIMER_FRAME); let _ = InvalidateRect(Some(hwnd), None, false); }
                     // Arrastrando el asa: Esc lo cancela (el widget no tiene el foco del teclado)
                     TIMER_RESIZE => { if GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 { resize_end(hwnd, false); } }
+                    // Arrastrando el widget: Esc lo cancela y todo vuelve a su sitio
+                    arrange::TIMER_DRAGESC => { if GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 { cancel_drag(hwnd); } }
                     // Prueba (`MACBAR_SZ_GHOST=…!`): suelta el asa de mentira
                     TIMER_GHOST_DROP => { let _ = KillTimer(Some(hwnd), TIMER_GHOST_DROP); with_dw(hwnd, |w| w.grip_on = false); resize_end(hwnd, true); }
                     TIMER_SEC => {
@@ -1771,6 +1881,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     return LRESULT(0);
                 }
                 let id = hit_at(hwnd, x, y);
+                ESC_UP.with(|c| c.set(0));
                 with_dw(hwnd, |w| { w.drag = Some((c, POINT { x: r.left, y: r.top }, false)); w.pressed = id; w.glide = None; w.slide = None; });
                 SetCapture(hwnd);
                 let _ = InvalidateRect(Some(hwnd), None, false);
@@ -1789,8 +1900,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         with_dw(hwnd, |w| { if let Some(d) = w.drag.as_mut() { d.2 = true; } w.pressed = None; });
                         let _ = SetWindowPos(hwnd, None, w0.x + dx, w0.y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                         if !moved { let _ = InvalidateRect(Some(hwnd), None, false); arrange::cancel_preview(); }
-                        // Guía del imán a la rejilla
-                        guide_update(hwnd);
+                        // Encima de otro: los demás se apartan; si no, la guía del imán a la rejilla
+                        drag_step(hwnd);
                     }
                     return LRESULT(0);
                 }
@@ -1832,22 +1943,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_LBUTTONUP => {
                 if with_dw(hwnd, |w| w.resize.is_some_and(|r| !r.fake)).unwrap_or(false) { resize_end(hwnd, true); return LRESULT(0); }
                 let _ = ReleaseCapture();
+                // (el botón que se suelta tras cancelar un arrastre con Esc no es un clic)
+                if ESC_UP.with(|c| c.replace(0)) == hwnd.0 as isize { return LRESULT(0); }
                 let drag = with_dw(hwnd, |w| { w.pressed = None; w.drag.take() }).flatten();
                 guide_off(hwnd);
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 if let Some((_, _, true)) = drag {
-                    let mut r = RECT::default();
-                    let _ = GetWindowRect(hwnd, &mut r);
-                    // A la rejilla si está cerca (o al imán de siempre); nunca encima de otro widget ni
-                    // fuera del área de trabajo
-                    let (x, y, _) = drop_spot(hwnd, r);
-                    // Movido a mano: ya no hay orden que deshacer (y no se reordena hasta el próximo cambio)
-                    arrange::forget();
-                    let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    // En vez de saltar al imán, se desliza hasta él (y se guarda al llegar)
-                    with_dw(hwnd, |w| w.glide = Some((POINT { x: r.left, y: r.top }, POINT { x, y }, Instant::now())));
-                    SetTimer(Some(hwnd), TIMER_GLIDE, 10, None);
+                    drag_release(hwnd);
                 } else {
+                    let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC);
                     let (x, y) = lp_xy(lp);
                     click(hwnd, x, y, false);
                 }
@@ -1897,7 +2001,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             let Some(kind) = with_dw(hwnd, |w| w.kind) else { return };
             let others: Vec<(usize, &str)> = ALL.iter().enumerate().filter(|(_, k)| !shown(**k)).map(|(i, k)| (i, k.label())).collect();
             // Cada entrada con lo que hace: quitar, estilo, diseños de este widget y añadir otros
-            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Nothing }
+            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Profiles, Nothing }
             let mut items: Vec<(String, Do)> = vec![(i18n::tf("Quitar «{}»", &[&kind.label()]), Do::Remove), (if floating() { i18n::t("Con fondo").into() } else { i18n::t("Sin fondo (flotantes)").into() }, Do::Style)];
             // Submenú «Tamaño» con los tamaños que admite (marcado el actual)
             let szs = all_sizes(kind);
@@ -1909,6 +2013,12 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             if arrange::can_undo() { items.push((i18n::t("Deshacer orden").into(), Do::Undo)); }
             // Fijado: no se mueve al ordenar (los demás se colocan alrededor)
             items.push((format!("{}{}", if arrange::pinned(kind) { "✓  " } else { "      " }, i18n::t("Fijar en su sitio")), Do::Pin));
+            // Perfiles de widgets: cada uno abre su vista previa; al final, guardar lo de ahora
+            let profs: Vec<String> = arrange::perfiles::names().into_iter().map(|p| p.0).collect();
+            let mut psub = profs.clone();
+            psub.push(String::new());
+            psub.push(i18n::t("Guardar disposición actual como perfil…").into());
+            items.push((i18n::t("Perfiles de widgets").into(), Do::Profiles));
             // Solo los diseños que admiten el tamaño actual
             let vs = variants(kind);
             let comp = compatible_variants(kind, cur_sz);
@@ -1918,7 +2028,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 for n in comp { items.push((format!("{}{}", if n == cur { "✓  " } else { "      " }, i18n::tf("Diseño «{}»", &[&i18n::t(vs[n])])), Do::Design(n))); }
             }
             if !others.is_empty() { items.push((String::new(), Do::Nothing)); for (i, l) in &others { items.push((i18n::tf("Añadir «{}»", &[l]), Do::Add(*i))); } }
-            let tree: Vec<(&str, &[String])> = items.iter().map(|s| (s.0.as_str(), if matches!(s.1, Do::Size) { &sub[..] } else { &[][..] })).collect();
+            let tree: Vec<(&str, &[String])> = items.iter().map(|s| (s.0.as_str(), match s.1 { Do::Size => &sub[..], Do::Profiles => &psub[..], _ => &[][..] })).collect();
             match context_menu_tree(&tree, pt).and_then(|(n, j)| items.get(n).map(|x| (&x.1, j))) {
                 Some((Do::Remove, _)) => { if let Some(i) = ALL.iter().position(|k| *k == kind) { toggle_kind(i); } return; }
                 Some((Do::Style, _)) => toggle_style(),
@@ -1928,6 +2038,10 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 Some((Do::Arrange, _)) => { arrange::now(); return; }
                 Some((Do::Undo, _)) => { arrange::undo(); return; }
                 Some((Do::Pin, _)) => { arrange::toggle_pin(kind); return; }
+                Some((Do::Profiles, Some(j))) => {
+                    if j < profs.len() { arrange::perfiles::preview(j); } else if j == profs.len() + 1 { crate::settings::open_wprofile_save(); }
+                    return;
+                }
                 _ => {}
             }
         }
@@ -1946,7 +2060,11 @@ pub fn context_menu_tree(items: &[(&str, &[String])], pt: POINT) -> Option<(usiz
             let label = HSTRING::from(it.replace('&', "&&"));
             if kids.is_empty() { let _ = AppendMenuW(h, MF_STRING, (i + 1) << 8, &label); continue; }
             let Ok(sub) = CreatePopupMenu() else { continue };
-            for (j, k) in kids.iter().enumerate() { let _ = AppendMenuW(sub, MF_STRING, ((i + 1) << 8) | (j + 1), &HSTRING::from(k.replace('&', "&&"))); }
+            for (j, k) in kids.iter().enumerate() {
+                // (vacío = separador)
+                if k.is_empty() { let _ = AppendMenuW(sub, MF_SEPARATOR, 0, None); continue; }
+                let _ = AppendMenuW(sub, MF_STRING, ((i + 1) << 8) | (j + 1), &HSTRING::from(k.replace('&', "&&")));
+            }
             let _ = AppendMenuW(h, MF_POPUP, sub.0 as usize, &label);
         }
         let owner = bar_hwnd();

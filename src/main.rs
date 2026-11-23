@@ -164,6 +164,9 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Bt(_, t) => (bluetooth::glyph_of(t), bluetooth::NOTE.lock().unwrap().clone(), false),
         Arrange(0) => ("\u{F0E2}", i18n::t("Widgets ordenados · clic para deshacer").into(), false),
         Arrange(1) => ("\u{E7BA}", i18n::t("No caben todos los widgets: prueba tamaños más pequeños").into(), false),
+        Arrange(3) => ("\u{F0E2}", i18n::t("Widgets recolocados · clic para deshacer").into(), false),
+        Arrange(4) => ("\u{E74E}", i18n::t("Perfil de widgets guardado").into(), false),
+        Arrange(5) => ("\u{F0E2}", i18n::t("Perfil de widgets aplicado · clic para deshacer").into(), false),
         Arrange(_) => ("\u{E7A7}", i18n::t("Orden deshecho").into(), false),
     }
 }
@@ -206,6 +209,9 @@ pub const BAR_FACE_DBL: u32 = 97;
 /// Ordenar los widgets en la rejilla y deshacer el último orden
 pub const BAR_ARRANGE: u32 = 98;
 pub const BAR_ARRANGE_UNDO: u32 = 99;
+/// Perfiles de widgets: vista previa del perfil i (300 + i) y «Guardar disposición actual como perfil…»
+pub const BAR_WPROFILE0: u32 = 300;
+pub const BAR_WPROFILE_SAVE: u32 = 299;
 /// Posición: arriba 86, abajo 87
 pub const BAR_POS_TOP: u32 = 86;
 pub const BAR_POS_BOTTOM: u32 = 87;
@@ -1163,6 +1169,8 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_FACE_DBL => faces::toggle_dblclick(),
         BAR_ARRANGE => desk::arrange::now(),
         BAR_ARRANGE_UNDO => desk::arrange::undo(),
+        BAR_WPROFILE_SAVE => settings::open_wprofile_save(),
+        i if (BAR_WPROFILE0..BAR_WPROFILE0 + 100).contains(&i) => desk::arrange::perfiles::preview((i - BAR_WPROFILE0) as usize),
         BAR_POMODORO => if live::POMO.load(Ordering::Relaxed) != 0 { live::timer_stop() } else { live::pomodoro_start() },
         BAR_POS_TOP => set_bar_bottom(false),
         BAR_POS_BOTTOM => set_bar_bottom(true),
@@ -1218,7 +1226,7 @@ fn run(a: Act) {
                 (Some(live::Hud::Saver(_)), _) => sys::open("ms-settings:batterysaver"),
                 (Some(live::Hud::Bt(..)), _) => sys::open("ms-settings:bluetooth"),
                 // Recién ordenados: el clic deshace el orden
-                (Some(live::Hud::Arrange(0)), _) => { live::dismiss(); desk::arrange::undo(); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } return; }
+                (Some(live::Hud::Arrange(0 | 3 | 5)), _) => { live::dismiss(); desk::arrange::undo(); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } return; }
                 _ => {}
             }
             live::dismiss();

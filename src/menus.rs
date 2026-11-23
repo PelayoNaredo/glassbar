@@ -35,7 +35,8 @@ pub enum A {
     Bar(u32),
 }
 
-pub enum Entry { Item { label: String, enabled: bool, checked: bool, act: Option<A> }, Sep }
+/// Sub: submenú con sus entradas.
+pub enum Entry { Item { label: String, enabled: bool, checked: bool, act: Option<A> }, Sep, Sub(String, Vec<Entry>) }
 
 #[derive(Default)]
 pub struct Menu { pub items: Vec<Entry> }
@@ -55,6 +56,7 @@ impl Menu {
         self
     }
     pub fn sep(&mut self) -> &mut Self { self.items.push(Entry::Sep); self }
+    pub fn sub(&mut self, label: impl Into<String>, m: Menu) -> &mut Self { self.items.push(Entry::Sub(label.into(), m.items)); self }
 }
 
 // ---------------------------------------------------------------- modo oscuro (uxtheme, sin documentar)
@@ -102,18 +104,7 @@ pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current
     unsafe {
         let h = CreatePopupMenu().unwrap();
         let mut acts: Vec<Option<A>> = Vec::new();
-        for e in menu.items {
-            match e {
-                Entry::Sep => { let _ = AppendMenuW(h, MF_SEPARATOR, 0, None); }
-                Entry::Item { label, enabled, checked, act } => {
-                    acts.push(act);
-                    let mut fl = MF_STRING;
-                    if !enabled { fl |= MF_GRAYED; }
-                    if checked { fl |= MF_CHECKED; }
-                    let _ = AppendMenuW(h, fl, acts.len(), &HSTRING::from(menu_text(&label)));
-                }
-            }
-        }
+        fill(h, menu.items, &mut acts);
         HOOK.with(|s| *s.borrow_mut() = Some(Hook { current, probe, pending: None }));
         let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), None, GetCurrentThreadId()).ok();
         // Necesario para que el menú se cierre al hacer clic fuera
@@ -132,6 +123,29 @@ pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current
         let i = cmd.0 as usize;
         if i == 0 || i > acts.len() { return Outcome::Closed; }
         match acts.swap_remove(i - 1) { Some(a) => Outcome::Picked(a), None => Outcome::Closed }
+    }
+}
+
+/// Mete las entradas en el menú h (los submenús, dentro; cada acción con su número en cts).
+fn fill(h: HMENU, items: Vec<Entry>, acts: &mut Vec<Option<A>>) {
+    unsafe {
+        for e in items {
+            match e {
+                Entry::Sep => { let _ = AppendMenuW(h, MF_SEPARATOR, 0, None); }
+                Entry::Item { label, enabled, checked, act } => {
+                    acts.push(act);
+                    let mut fl = MF_STRING;
+                    if !enabled { fl |= MF_GRAYED; }
+                    if checked { fl |= MF_CHECKED; }
+                    let _ = AppendMenuW(h, fl, acts.len(), &HSTRING::from(menu_text(&label)));
+                }
+                Entry::Sub(label, kids) => {
+                    let Ok(sub) = CreatePopupMenu() else { continue };
+                    fill(sub, kids, acts);
+                    let _ = AppendMenuW(h, MF_POPUP, sub.0 as usize, &HSTRING::from(menu_text(&label)));
+                }
+            }
+        }
     }
 }
 
@@ -325,6 +339,11 @@ pub fn bar_menu() -> Menu {
         m.item(t("Ordenar widgets"), A::Bar(crate::BAR_ARRANGE));
         // Justo después de ordenar (hasta el siguiente cambio a mano)
         if crate::desk::arrange::can_undo() { m.item(t("Deshacer orden"), A::Bar(crate::BAR_ARRANGE_UNDO)); }
+        // Perfiles de widgets: cada uno abre su vista previa
+        let mut p = Menu::default();
+        for (i, (name, _)) in crate::desk::arrange::perfiles::names().into_iter().enumerate().take(100) { p.item(name, A::Bar(crate::BAR_WPROFILE0 + i as u32)); }
+        p.sep().item(t("Guardar disposición actual como perfil…"), A::Bar(crate::BAR_WPROFILE_SAVE));
+        m.sub(t("Perfiles de widgets"), p);
     }
     m.sep()
         .check(t("Modo presentación (sin avisos ni widgets)"), crate::profiles::presenting(), A::Bar(crate::BAR_PRESENT))

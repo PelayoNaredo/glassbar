@@ -914,6 +914,8 @@ impl Settings {
         match v.as_str() {
             "bolsa" => self.sec = Sec::Stocks,
             "escritorio" => self.sec = Sec::Desk,
+            // Perfiles de widgets, con el nombre de uno nuevo a medio escribir
+            "perfiles" => { self.sec = Sec::Desk; self.wp_start(None); }
             "bolsa_abajo" => { self.sec = Sec::Stocks; self.scroll_to = 10_000.0; }
             // Una fila cogida y arrastrada fila y media hacia abajo (sin soltar)
             "bolsa_arrastre" => { self.sec = Sec::Stocks; self.feeds.drag = Some(Drag { from: 0, y0: 0.0, y: STOCK_H * 1.6, live: true }); }

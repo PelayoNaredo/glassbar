@@ -24,6 +24,10 @@ use super::*;
 
 mod pack;
 mod preview;
+/// Soltar un widget encima de otro: intercambio o reacomodo mínimo (puro).
+mod swap;
+/// Perfiles de widgets (disposiciones completas guardadas).
+pub mod perfiles;
 pub use pack::{Anchor, Zone, Opts};
 pub(crate) use pack::{It, Mon};
 
@@ -62,14 +66,20 @@ pub fn pinned(k: Kind) -> bool { ini_value(&format!("fijo_{}", k.key())).is_some
 pub fn toggle_pin(k: Kind) { set_ini_value(&format!("fijo_{}", k.key()), if pinned(k) { "0" } else { "1" }); }
 
 /// Prueba visual (`MACBAR_ARRANGE` o `MACBAR_ARRANGE_PREVIEW`): no se escribe widgets.ini (ver `ini_write`).
-pub(crate) fn env_test() -> bool { std::env::var_os("MACBAR_ARRANGE").is_some() || env_preview() }
+pub(crate) fn env_test() -> bool {
+    std::env::var_os("MACBAR_ARRANGE").is_some() || env_preview() || std::env::var_os("MACBAR_DRAGTEST").is_some() || std::env::var_os("MACBAR_WPROFILE").is_some()
+}
 fn env_preview() -> bool { std::env::var("MACBAR_ARRANGE_PREVIEW").is_ok_and(|v| v.trim() == "1") }
 fn env_alt() -> usize { std::env::var("MACBAR_ARRANGE_ALT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0) }
 
 // ---------------------------------------------------------------- deshacer
+/// Lo que se puede deshacer: el sitio de cada uno antes de un orden o de soltar encima de otro, o la
+/// disposición completa antes de aplicar un perfil.
+pub(crate) enum Undo { Moves(Vec<(Kind, i32, i32)>), Full(Vec<perfiles::Target>) }
+
 thread_local! {
-    /// Disposición de antes del último orden (clase y esquina), hasta el siguiente cambio a mano.
-    static UNDO: RefCell<Option<Vec<(Kind, i32, i32)>>> = const { RefCell::new(None) };
+    /// Lo de antes del último orden, hasta el siguiente cambio a mano.
+    static UNDO: RefCell<Option<Undo>> = const { RefCell::new(None) };
 }
 
 /// ¿Se puede deshacer el último orden?
@@ -78,13 +88,18 @@ pub fn can_undo() -> bool { UNDO.with(|u| u.borrow().is_some()) }
 /// Un cambio a mano (arrastrar, cambiar de tamaño, poner o quitar): ya no hay orden que deshacer.
 pub(crate) fn forget() { UNDO.with(|u| *u.borrow_mut() = None); }
 
-/// Vuelve a la disposición de antes del último orden.
+/// Vuelve a la disposición de antes del último orden (o del último perfil).
 pub fn undo() {
     let Some(prev) = UNDO.with(|u| u.borrow_mut().take()) else { return };
-    let moves: Vec<(HWND, POINT)> = DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none()).filter_map(|w| {
-        prev.iter().find(|p| p.0 == w.kind).map(|p| (w.hwnd, POINT { x: p.1, y: p.2 }))
-    }).collect());
-    move_all(moves);
+    match prev {
+        Undo::Moves(prev) => {
+            let moves: Vec<(HWND, POINT)> = DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none()).filter_map(|w| {
+                prev.iter().find(|p| p.0 == w.kind).map(|p| (w.hwnd, POINT { x: p.1, y: p.2 }))
+            }).collect());
+            move_all(moves);
+        }
+        Undo::Full(t) => perfiles::transition(&t, false),
+    }
     live::show(live::Hud::Arrange(2), 1600);
 }
 
@@ -130,7 +145,7 @@ fn run(user: bool) {
 pub(crate) fn apply(live: &[(HWND, Kind, RECT)], to: &[RECT], ok: bool, user: bool) {
     let moves: Vec<(HWND, POINT)> = live.iter().zip(to).filter(|((_, _, r), t)| r.left != t.left || r.top != t.top).map(|((h, _, _), t)| (*h, POINT { x: t.left, y: t.top })).collect();
     if !moves.is_empty() {
-        UNDO.with(|u| *u.borrow_mut() = Some(live.iter().map(|(_, k, r)| (*k, r.left, r.top)).collect()));
+        UNDO.with(|u| *u.borrow_mut() = Some(Undo::Moves(live.iter().map(|(_, k, r)| (*k, r.left, r.top)).collect())));
         move_all(moves);
     }
     if !ok { live::show(live::Hud::Arrange(1), 4000); }
@@ -210,10 +225,141 @@ pub(crate) fn tick(hwnd: HWND, id: usize) -> bool {
             let _ = KillTimer(Some(hwnd), TIMER_SLIDE);
         }
         with_dw(hwnd, |w| w.slide = None);
-        // El último en llegar guarda las posiciones
-        if !DESKS.with(|d| d.borrow().iter().any(|w| w.slide.is_some())) { save(true); }
+        // El último en llegar guarda las posiciones (a mitad de un arrastre son provisionales: no)
+        if !dragging() && !DESKS.with(|d| d.borrow().iter().any(|w| w.slide.is_some())) { save(true); }
     }
     true
+}
+
+// ---------------------------------------------------------------- soltar encima de otro (en vivo)
+/// Arrastre en curso de un widget: cómo estaban todos al empezar, el plan de ahora y adónde va cada uno.
+struct Live {
+    hwnd: HWND,
+    all: Vec<(HWND, Kind, It)>,
+    drag: usize,
+    plan: Option<swap::DropPlan>,
+    goal: Vec<RECT>,
+}
+
+thread_local! {
+    static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
+}
+
+/// Temporizador del arrastre (Esc cancela: el widget no tiene el foco del teclado).
+pub(crate) const TIMER_DRAGESC: usize = 8;
+
+/// ¿Se está arrastrando un widget? (entonces las posiciones de los demás son provisionales)
+pub(crate) fn dragging() -> bool { LIVE.with(|l| l.borrow().is_some()) }
+
+/// Lleva una ventana a su sitio con el muelle desde donde esté ahora (directo con «Reducir movimiento»).
+fn slide_to(h: HWND, p: POINT) {
+    if crate::card::reduced_motion() {
+        with_dw(h, |w| { w.slide = None; w.glide = None; });
+        unsafe { let _ = SetWindowPos(h, None, p.x, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+        return;
+    }
+    let from = win_rect(h);
+    with_dw(h, |w| { w.glide = None; w.slide = Some((POINT { x: from.left, y: from.top }, p, Instant::now())); });
+    unsafe { let _ = KillTimer(Some(h), TIMER_GLIDE); SetTimer(Some(h), TIMER_SLIDE, 10, None); }
+}
+
+/// El widget `hwnd` se arrastra (su ventana ya está en su sitio nuevo): si pisa claramente a otro, los
+/// demás se apartan en vivo con el muelle; si deja de pisarlo, vuelven. Devuelve dónde caerá si se
+/// suelta ahora (para la guía), si hay plan.
+pub(crate) fn drag_move(hwnd: HWND) -> Option<RECT> {
+    if !LIVE.with(|l| l.borrow().as_ref().is_some_and(|x| x.hwnd == hwnd)) {
+        // Al empezar: cómo están todos (los que viajaban, en su destino) y el sitio de salida del arrastrado
+        let start = with_dw(hwnd, |w| w.drag.map(|d| d.1)).flatten()?;
+        let all: Vec<(HWND, Kind, It)> = DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none()).map(|w| {
+            let mut r = win_rect(w.hwnd);
+            if w.hwnd == hwnd { r = RECT { left: start.x, top: start.y, right: start.x + r.right - r.left, bottom: start.y + r.bottom - r.top }; }
+            else if let Some((_, b, _)) = w.slide { r = RECT { left: b.x, top: b.y, right: b.x + r.right - r.left, bottom: b.y + r.bottom - r.top }; }
+            (w.hwnd, w.kind, It { r, sz: sz(w.kind), pin: pinned(w.kind) })
+        }).collect());
+        let drag = all.iter().position(|a| a.0 == hwnd)?;
+        let goal = all.iter().map(|a| a.2.r).collect();
+        LIVE.with(|l| *l.borrow_mut() = Some(Live { hwnd, all, drag, plan: None, goal }));
+        unsafe { SetTimer(Some(hwnd), TIMER_DRAGESC, 30, None); }
+    }
+    let now = win_rect(hwnd);
+    let (wa, s) = monitor_at((now.left + now.right) / 2, (now.top + now.bottom) / 2);
+    let (moves, at) = LIVE.with(|l| {
+        let mut b = l.borrow_mut();
+        let lv = b.as_mut()?;
+        let items: Vec<It> = lv.all.iter().map(|a| a.2).collect();
+        let plan = swap::plan_drop(wa, s, &items, lv.drag, now);
+        let goals: Vec<RECT> = match &plan { Some(p) => p.to.clone(), None => items.iter().map(|i| i.r).collect() };
+        let moves: Vec<(HWND, POINT)> = goals.iter().enumerate().filter(|(i, g)| *i != lv.drag && **g != lv.goal[*i]).map(|(i, g)| (lv.all[i].0, POINT { x: g.left, y: g.top })).collect();
+        let at = plan.as_ref().map(|p| p.to[lv.drag]);
+        lv.goal = goals;
+        lv.plan = plan;
+        Some((moves, at))
+    })?;
+    for (h, p) in moves { slide_to(h, p); }
+    at
+}
+
+/// Se suelta el arrastre: con plan, los demás acaban en su sitio, se puede deshacer y devuelve el sitio
+/// del arrastrado; sin plan, `None` (se suelta como siempre).
+pub(crate) fn drag_drop(hwnd: HWND) -> Option<RECT> {
+    let lv = LIVE.with(|l| l.borrow_mut().take())?;
+    unsafe { let _ = KillTimer(Some(hwnd), TIMER_DRAGESC); }
+    let plan = lv.plan?;
+    preview::close();
+    UNDO.with(|u| *u.borrow_mut() = Some(Undo::Moves(lv.all.iter().map(|(_, k, it)| (*k, it.r.left, it.r.top)).collect())));
+    for (i, (h, _, _)) in lv.all.iter().enumerate() {
+        if i == lv.drag { continue; }
+        let g = plan.to[i];
+        let r = win_rect(*h);
+        let going = with_dw(*h, |w| w.slide.map(|s| s.1)).flatten();
+        if (r.left, r.top) != (g.left, g.top) && going != Some(POINT { x: g.left, y: g.top }) { slide_to(*h, POINT { x: g.left, y: g.top }); }
+    }
+    live::show(live::Hud::Arrange(if plan.ok { 3 } else { 1 }), if plan.ok { 5000 } else { 4000 });
+    Some(plan.to[lv.drag])
+}
+
+/// Esc a mitad del arrastre: los demás vuelven a su sitio (el arrastrado lo devuelve `desk`).
+pub(crate) fn drag_cancel(hwnd: HWND) {
+    let Some(lv) = LIVE.with(|l| l.borrow_mut().take()) else { return };
+    unsafe { let _ = KillTimer(Some(hwnd), TIMER_DRAGESC); }
+    for (i, (h, _, it)) in lv.all.iter().enumerate() {
+        if i == lv.drag { continue; }
+        let r = win_rect(*h);
+        if (r.left, r.top) != (it.r.left, it.r.top) || with_dw(*h, |w| w.slide.is_some()).unwrap_or(false) { slide_to(*h, POINT { x: it.r.left, y: it.r.top }); }
+    }
+}
+
+/// Prueba visual (`MACBAR_DRAGTEST=tiempo>musica`): arrastra el primero hasta centrarlo sobre el segundo
+/// en 0,8 s (como con el ratón), lo deja ahí 2,4 s y lo suelta. No escribe widgets.ini.
+fn drag_test_start() {
+    let Ok(spec) = std::env::var("MACBAR_DRAGTEST") else { return };
+    let Some((a, b)) = spec.split_once('>') else { return };
+    let find = |k: &str| DESKS.with(|d| d.borrow().iter().find(|w| w.kind.key() == k.trim() && w.dying.is_none()).map(|w| w.hwnd));
+    let (Some(ha), Some(hb)) = (find(a), find(b)) else { return };
+    let (ra, rb) = (win_rect(ha), win_rect(hb));
+    let to = POINT { x: (rb.left + rb.right) / 2 - (ra.right - ra.left) / 2, y: (rb.top + rb.bottom) / 2 - (ra.bottom - ra.top) / 2 };
+    with_dw(ha, |w| w.drag = Some((POINT::default(), POINT { x: ra.left, y: ra.top }, true)));
+    DT.with(|d| *d.borrow_mut() = Some((ha, POINT { x: ra.left, y: ra.top }, to, Instant::now())));
+    unsafe extern "system" fn step(_: HWND, _: u32, id: usize, _: u32) {
+        let Some((h, a, b, t0)) = DT.with(|d| *d.borrow()) else { unsafe { let _ = KillTimer(None, id); } return };
+        let t = t0.elapsed().as_secs_f32();
+        if t >= 0.8 + 2.4 {
+            unsafe { let _ = KillTimer(None, id); }
+            DT.with(|d| *d.borrow_mut() = None);
+            drag_release(h);
+            return;
+        }
+        let k = popup::ease_out((t / 0.8).min(1.0));
+        let (x, y) = (a.x + ((b.x - a.x) as f32 * k).round() as i32, a.y + ((b.y - a.y) as f32 * k).round() as i32);
+        unsafe { let _ = SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+        drag_step(h);
+    }
+    unsafe { SetTimer(None, 0, 15, Some(step)); }
+}
+
+thread_local! {
+    /// Arrastre de prueba: ventana, desde, hasta y cuándo empezó
+    static DT: RefCell<Option<(HWND, POINT, POINT, Instant)>> = const { RefCell::new(None) };
 }
 
 // ---------------------------------------------------------------- imán al mover a mano
@@ -231,9 +377,13 @@ static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 unsafe extern "system" fn auto_fire(_: HWND, _: u32, id: usize, _: u32) {
     unsafe { let _ = KillTimer(None, id); }
     let _ = PENDING.compare_exchange(id, 0, Ordering::Relaxed, Ordering::Relaxed);
-    // Prueba visual: la vista previa (o el orden) a los 2 s de arrancar
+    // (las pruebas visuales esperan a esta marca para contar los tiempos)
+    if env_test() { let _ = std::fs::write(std::env::temp_dir().join("macbar_autofire.txt"), "1"); }
+    // Prueba visual: la vista previa (o el orden) a los 2 s de arrancar; o el arrastre o el perfil
     if env_test() && START_TEST.swap(false, Ordering::Relaxed) {
-        if env_preview() { preview::open(opts(), env_alt()); } else { run(true); }
+        if std::env::var_os("MACBAR_DRAGTEST").is_some() { drag_test_start(); }
+        else if perfiles::env_spec().is_some() { perfiles::env_fire(); }
+        else if env_preview() { preview::open(opts(), env_alt()); } else { run(true); }
         return;
     }
     run(false);
@@ -302,7 +452,8 @@ fn on_screens() {
     preview::close();
     let Some(sc) = scene() else { return };
     let mons: Vec<Mon> = monitors().into_iter().map(|m| m.0).collect();
-    let stored = ini_value(&format!("pantallas_{}", screens_now())).map(|v| pack::layout_from_str(&v)).filter(|v| !v.is_empty());
+    // (en las pruebas visuales widgets.ini no se escribe: lo recordado sería de antes de la prueba)
+    let stored = ini_value(&format!("pantallas_{}", screens_now())).map(|v| pack::layout_from_str(&v)).filter(|v| !v.is_empty() && !env_test());
     if stored.is_none() && auto_on() { run(false); return; }
     let mut target: Vec<RECT> = sc.live.iter().map(|l| l.2).collect();
     if let Some(st) = &stored {

@@ -456,6 +456,8 @@ pub const CMDS: &[(&str, &str, &str, &str, &str)] = &[
 pub fn run_cmd(code: &str) {
     if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { live::timer_start(n); } return; }
     // «cafeína 2 h»: despierto durante ese rato
+    // Perfil de widgets: su vista previa
+    if let Some(s) = code.strip_prefix("wprof:") { if let Ok(i) = s.parse() { crate::desk::arrange::perfiles::preview(i); } return; }
     if let Some(s) = code.strip_prefix("caf:") { if let Ok(n) = s.parse::<u32>() { live::caffeine_set(true, Some(n / 60)); } return; }
     match code {
         "lock" => sys::lock(),

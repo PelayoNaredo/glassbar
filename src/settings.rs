@@ -81,11 +81,14 @@ enum Row {
     Size(usize),
     // ---- ordenar los widgets: ahora (y deshacer), anclaje y orden automático
     Arrange, ArrangeAnchor, ArrangeZone, ArrangeAuto, ArrangeSnap,
+    // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
+    WpSave, WpName, WpItem(usize),
 }
 
 /// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
-/// `n_widgets`: cuántos widgets hay (una fila por cada uno).
-fn groups(sec: Sec, n_widgets: usize) -> Vec<(Option<&'static str>, Vec<Row>)> {
+/// `n_widgets`: cuántos widgets hay (una fila por cada uno); `wp`: cuántos perfiles de widgets hay y si
+/// se está escribiendo el nombre de uno.
+fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static str>, Vec<Row>)> {
     use Row::*;
     match sec {
         Sec::General => vec![
@@ -99,6 +102,7 @@ fn groups(sec: Sec, n_widgets: usize) -> Vec<(Option<&'static str>, Vec<Row>)> {
         ],
         Sec::Desk => vec![
             (None, vec![Widgets]),
+            (Some("Perfiles de widgets"), std::iter::once(WpSave).chain(wp.1.then_some(WpName)).chain((0..wp.0).map(WpItem)).collect()),
             (Some("Ordenar"), vec![Arrange, ArrangeAnchor, ArrangeZone, ArrangeAuto, ArrangeSnap]),
             // Cada widget y, debajo, su diseño si tiene más de uno
             (Some("Widgets"), (0..n_widgets).flat_map(|i| {
@@ -128,14 +132,16 @@ fn groups(sec: Sec, n_widgets: usize) -> Vec<(Option<&'static str>, Vec<Row>)> {
 }
 
 /// Filas de una sección en orden (el índice de cada una va en el id de sus zonas pulsables).
-fn rows_of(sec: Sec, n_widgets: usize) -> Vec<Row> { groups(sec, n_widgets).into_iter().flat_map(|g| g.1).collect() }
+fn rows_of(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<Row> { groups(sec, n_widgets, wp).into_iter().flat_map(|g| g.1).collect() }
 
-/// Id de una zona pulsable: sección, fila y parte (0 = la fila entera, 1.. = cada opción o botón).
-fn id_of(sec: usize, row: usize, sub: u32) -> u32 { ID_ROW0 + sec as u32 * 1000 + row as u32 * 16 + sub }
+/// Id de una zona pulsable: sección, fila y parte (0 = la fila entera, 1.. = cada opción o botón). Hasta
+/// 250 filas por sección (con 14 widgets y los perfiles de widgets, «Escritorio y widgets» pasa de 60).
+fn id_of(sec: usize, row: usize, sub: u32) -> u32 { ID_ROW0 + sec as u32 * ROWS_SPAN + row as u32 * 16 + sub }
 fn decode(id: u32) -> Option<(usize, usize, u32)> {
     let r = id.checked_sub(ID_ROW0)?;
-    Some(((r / 1000) as usize, ((r % 1000) / 16) as usize, (r % 1000) % 16))
+    Some(((r / ROWS_SPAN) as usize, ((r % ROWS_SPAN) / 16) as usize, (r % ROWS_SPAN) % 16))
 }
+const ROWS_SPAN: u32 = 4000;
 
 /// Umbral de `alerta_cpu` → opción del selector. Sin valor (o ilegible) es 90 %, el de `live`.
 fn cpu_index(v: Option<&str>) -> usize {
@@ -175,6 +181,8 @@ struct State {
     arr_snap: bool,
     arr_auto: bool,
     arr_undo: bool,
+    // ---- perfiles de widgets: nombre, si es del usuario, cuántos widgets, miniatura y su proporción
+    wps: Vec<(String, bool, usize, Vec<[f32; 4]>, f32)>,
     floating: bool,
     ink: i8,
     face_dbl: bool,
@@ -209,6 +217,7 @@ fn read() -> State {
         arr_snap: desk::arrange::snap_on(),
         arr_auto: desk::arrange::auto_on(),
         arr_undo: desk::arrange::can_undo(),
+        wps: desk::arrange::perfiles::names().into_iter().zip(desk::arrange::perfiles::thumbs()).map(|((n, u), (c, r, a))| (n, u, c, r, a)).collect(),
         floating: desk::floating(),
         ink: desk::ink_mode(),
         face_dbl: caras::on(),
@@ -250,6 +259,14 @@ enum Act {
     Zone(usize),
     ArrangeAuto,
     ArrangeSnap,
+    // ---- perfiles de widgets: vista previa de uno, empezar a escribir el nombre (nuevo o de uno), borrar,
+    // guardar lo escrito o dejarlo
+    WpApply(usize),
+    WpSaveStart,
+    WpRename(usize),
+    WpDelete(usize),
+    WpCommit,
+    WpCancel,
     /// Ir a otra sección.
     Go(Sec),
     Nothing,
@@ -286,6 +303,15 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         ArrangeZone => match pick(desk::arrange::Zone::ALL.len() as u32) { Some(i) if i as usize != st.arr_zone => Act::Zone(i as usize), _ => Act::Nothing },
         ArrangeAuto if sub == 0 => Act::ArrangeAuto,
         ArrangeSnap if sub == 0 => Act::ArrangeSnap,
+        WpSave if sub == 1 => Act::WpSaveStart,
+        WpName if sub == 2 => Act::WpCommit,
+        WpName if sub == 3 => Act::WpCancel,
+        WpItem(i) if i < st.wps.len() => match sub {
+            1 => Act::WpApply(i),
+            2 if st.wps[i].1 => Act::WpRename(i),
+            3 if st.wps[i].1 => Act::WpDelete(i),
+            _ => Act::Nothing,
+        },
         Style => match pick(2) { Some(i) if (i == 0) != st.floating => Act::Style, _ => Act::Nothing },
         Ink => match pick(3) { Some(i) if INK_ORDER[i as usize] as i8 != st.ink => Act::Bar(crate::BAR_INK0 + INK_ORDER[i as usize]), _ => Act::Nothing },
         FaceDbl if sub == 0 => Act::FaceDbl,
@@ -327,6 +353,11 @@ enum Ctl {
     Buttons(Vec<(&'static str, String)>),
     /// Campo de texto de la ciudad con su botón de guardar.
     Field,
+    /// Perfil de widgets: miniatura (rectángulos en 0..1 y proporción), «Aplicar» y, si es del usuario,
+    /// renombrar y borrar.
+    Thumb(Vec<[f32; 4]>, f32, bool),
+    /// Nombre de un perfil de widgets (campo de texto, «Guardar» y «Cancelar»).
+    Name,
     Value(String),
 }
 
@@ -382,6 +413,13 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         ArrangeAuto => (t("Ordenar solos"), t("Al poner, quitar o cambiar de tamaño un widget, y al cambiar de pantalla"), Ctl::Switch(st.arr_auto), true),
         ArrangeSnap => (t("Ajustar a la rejilla al mover"), t("Al soltar un widget cerca de su sitio en la rejilla"), Ctl::Switch(st.arr_snap), true),
+        WpSave => (t("Guardar disposición actual como perfil…"), t("Qué widgets, su tamaño, diseño y sitio"), Ctl::Buttons(vec![("\u{E74E}", t("Guardar actual…"))]), st.widgets),
+        WpName => (t("Nombre del perfil"), String::new(), Ctl::Name, true),
+        WpItem(i) => {
+            let (name, user, n, rects, asp) = st.wps.get(i).cloned().unwrap_or_default();
+            let desc = if user { i18n::tf("{} widgets · tuyo", &[&n]) } else { i18n::tf("{} widgets", &[&n]) };
+            (name, desc, Ctl::Thumb(rects, asp, user), true)
+        }
         Style => (t("Estilo"), t("Flotantes sin fondo o tarjetas de cristal"), seg(&["Flotante", "Tarjeta"], Some(!st.floating as usize)), true),
         Ink => {
             let sel = INK_ORDER.iter().position(|m| *m as i8 == st.ink);
@@ -438,6 +476,19 @@ pub struct Settings {
     edit: Option<String>,
     /// Secciones de Bolsa y Noticias.
     feeds: feeds::Feeds,
+    /// Nombre de un perfil de widgets mientras se escribe: para guardar lo de ahora (`None`) o para
+    /// renombrar el perfil `Some(i)`.
+    wp_edit: Option<Option<usize>>,
+    wp_field: crate::textfield::TextField,
+}
+
+/// «Guardar disposición actual como perfil…» desde un menú: abre la Configuración con el nombre listo.
+static WP_NAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Abre «Escritorio y widgets» con el campo del nombre de un perfil de widgets nuevo ya enfocado.
+pub fn open_wprofile_save() {
+    WP_NAME.store(true, std::sync::atomic::Ordering::Relaxed);
+    open_at(Sec::Desk);
 }
 
 /// Sección que hay que enseñar al abrir (o, si ya está abierta, en el próximo tic). usize::MAX = ninguna.
@@ -490,13 +541,41 @@ fn btn(ui: &Ui, r: D2D_RECT_F, glyph: &str, label: &str, k: f32) {
 }
 fn btn_w(ui: &Ui, label: &str) -> f32 { ui.p.width(&ui.f.lbl, label) + 20.0 + 26.0 }
 
+/// Alto de la miniatura de un perfil de widgets y su ancho según la proporción del bloque.
+const THUMB_H: f32 = 32.0;
+fn thumb_w(asp: f32) -> f32 { (THUMB_H * asp).clamp(32.0, 66.0) }
+/// Ancho de un botón de solo icono.
+const ICON_BTN: f32 = 30.0;
+
 impl Settings {
     pub fn new() -> Self {
         Settings {
             sec: Sec::General, prev: None, st: State::default(), stale: true, anim: HashMap::new(), moving: false,
             scroll: 0.0, scroll_to: 0.0, max_scroll: 0.0, side_y: -1.0, opened: Instant::now(), last: Instant::now(), edit: None,
             feeds: feeds::Feeds::new(),
+            wp_edit: None, wp_field: crate::textfield::TextField::new("Nombre del perfil", 40),
         }
+    }
+
+    /// Cuántos perfiles de widgets hay y si se escribe el nombre de uno (para las filas).
+    fn wp(&self) -> (usize, bool) { (self.st.wps.len(), self.wp_edit.is_some()) }
+
+    /// Empieza a escribir el nombre de un perfil de widgets (nuevo o el del perfil `i`).
+    fn wp_start(&mut self, of: Option<usize>) {
+        let name = match of {
+            Some(i) => self.st.wps.get(i).map(|w| w.0.clone()).unwrap_or_default(),
+            // Uno nuevo: «Mi disposición», «Mi disposición 2»…
+            None => {
+                let base = i18n::t("Mi disposición");
+                (1..100).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|c| !self.st.wps.iter().any(|w| w.0.eq_ignore_ascii_case(c))).unwrap_or_else(|| base.to_string())
+            }
+        };
+        self.edit = None;
+        self.feeds.blur();
+        self.wp_edit = Some(of);
+        self.wp_field.set_text(&name);
+        self.wp_field.select_all();
+        self.wp_field.focus();
     }
 
     /// Valor animado hacia `target` (la primera vez aparece ya en su sitio).
@@ -523,8 +602,30 @@ impl Settings {
     fn perform(&mut self, a: Act) -> Re {
         let bar = |id: u32| move || crate::bar_action(bar_hwnd(), id);
         if !matches!(a, Act::Nothing | Act::EditCity | Act::Go(_)) { self.stale = true; }
+        // Cualquier otra cosa deja de escribir el nombre del perfil (sin guardar)
+        if !matches!(a, Act::Nothing | Act::WpCommit | Act::WpSaveStart | Act::WpRename(_)) { self.wp_edit = None; self.wp_field.blur(); }
         match a {
             Act::Nothing => Re::Stay,
+            Act::WpApply(i) => Re::CloseRun(Box::new(move || desk::arrange::perfiles::preview(i))),
+            Act::WpSaveStart => { self.wp_start(None); Re::Stay }
+            Act::WpRename(i) => { self.wp_start(Some(i)); Re::Stay }
+            Act::WpCancel => Re::Stay,
+            Act::WpCommit => {
+                let name = self.wp_field.text();
+                let of = self.wp_edit.take().flatten();
+                self.wp_field.blur();
+                if name.trim().is_empty() { return Re::Stay; }
+                Re::Run(Box::new(move || match of {
+                    Some(i) => desk::arrange::perfiles::rename(i, &name),
+                    None => { desk::arrange::perfiles::save_current(&name); }
+                }))
+            }
+            Act::WpDelete(i) => {
+                let name = self.st.wps.get(i).map(|w| w.0.clone()).unwrap_or_default();
+                Re::Run(Box::new(move || {
+                    if sys::ask(bar_hwnd(), &i18n::tf("¿Borrar el perfil de widgets «{}»?", &[&name])) { desk::arrange::perfiles::delete(i); }
+                }))
+            }
             Act::Go(s) => { self.go(s.index()); Re::Stay }
             Act::EditCity => { if self.edit.is_none() { self.edit = Some(self.st.city.clone()); } Re::Stay }
             Act::SaveCity => {
@@ -585,7 +686,7 @@ impl Settings {
         }
         if let Some(page) = feeds::Page::of(sec) { y = self.feeds_page(ui, page, y, live, dt); }
         let mut ri = 0usize;
-        for (cap, list) in groups(sec, self.st.each.len()) {
+        for (cap, list) in groups(sec, self.st.each.len(), self.wp()) {
             if let Some(c) = cap {
                 ui.text(&ui.f.small, i18n::t(c), X0 + 4.0, y, 20.0, &ui.faint);
                 y += 22.0;
@@ -596,7 +697,7 @@ impl Settings {
                 let cw = self.ctl_w(ui, ctl);
                 let avail = X1 - X0 - 2.0 * IN;
                 let lw = ui.p.width(&ui.f.lbl, label);
-                let stacked = matches!(ctl, Ctl::Field) || lw + 16.0 + cw > avail || (!desc.is_empty() && cw + 16.0 + 150.0 > avail);
+                let stacked = matches!(ctl, Ctl::Field | Ctl::Name) || lw + 16.0 + cw > avail || (!desc.is_empty() && cw + 16.0 + 150.0 > avail);
                 let base_h = if desc.is_empty() { 40.0 } else { 52.0 };
                 (if stacked { base_h + 34.0 } else { base_h }, stacked, cw)
             }).collect();
@@ -662,8 +763,9 @@ impl Settings {
             Ctl::Seg(v, _) => v.iter().map(|s| ui.p.width(&ui.f.lbl, s)).fold(0.0f32, f32::max).max(if v.len() > 7 { 18.0 } else { 30.0 }) * v.len() as f32 + if v.len() > 7 { 22.0 } else { 24.0 } * v.len() as f32,
             Ctl::Swatch(_) => profiles::ACCENTS.len() as f32 * 26.0 - 8.0,
             Ctl::Buttons(b) => b.iter().map(|(_, l)| btn_w(ui, l)).sum::<f32>() + 8.0 * (b.len().max(1) - 1) as f32,
-            Ctl::Field => X1 - X0 - 2.0 * IN,
+            Ctl::Field | Ctl::Name => X1 - X0 - 2.0 * IN,
             Ctl::Value(s) => ui.p.width(&ui.f.lbl, s),
+            Ctl::Thumb(_, asp, user) => thumb_w(*asp) + 10.0 + btn_w(ui, i18n::t("Aplicar")) + if *user { 2.0 * (ICON_BTN + 6.0) } else { 0.0 },
         }
     }
 
@@ -770,6 +872,51 @@ impl Settings {
                 if hits { ui.hit(fr, id0 + 1); ui.hit(br, id0 + 2); }
             }
             Ctl::Value(s) => ui.text(&ui.f.lbl, s, x, cy - 10.0, 20.0, &ui.dim),
+            Ctl::Thumb(rs, asp, user) => {
+                // Miniatura: los rectángulos de la disposición, encajados sin deformar
+                let tw = thumb_w(*asp);
+                let b = rect(x, cy - THUMB_H / 2.0, x + tw, cy + THUMB_H / 2.0);
+                unsafe { rt.FillRoundedRectangle(&rrect(b, 5.0), &ui.wa(0.06)); }
+                let (iw, ih) = (tw - 8.0, THUMB_H - 8.0);
+                let bw = iw.min(ih * asp.max(0.1));
+                let bh = bw / asp.max(0.1);
+                let (ox, oy) = (b.left + 4.0 + (iw - bw) / 2.0, b.top + 4.0 + (ih - bh) / 2.0);
+                let fill = ui.wa(0.42);
+                for q in rs {
+                    let r = rect(ox + q[0] * bw, oy + q[1] * bh, ox + q[2] * bw, oy + q[3] * bh);
+                    unsafe { rt.FillRoundedRectangle(&rrect(r, 1.5), &fill); }
+                }
+                let mut bx = x + tw + 10.0;
+                let ap = i18n::t("Aplicar");
+                let w = btn_w(ui, ap);
+                let r = rect(bx, cy - CTL_H / 2.0, bx + w, cy + CTL_H / 2.0);
+                btn(ui, r, "\u{E768}", ap, ui.heat(id0 + 1));
+                if hits { ui.hit(r, id0 + 1); }
+                bx += w + 6.0;
+                if *user {
+                    // Renombrar y borrar: solo el icono
+                    for (k, g) in [(2u32, "\u{E70F}"), (3, "\u{E74D}")] {
+                        let r = rect(bx, cy - CTL_H / 2.0, bx + ICON_BTN, cy + CTL_H / 2.0);
+                        unsafe { rt.FillRoundedRectangle(&rrect(r, 7.0), &ui.wa(0.085 + 0.075 * ui.heat(id0 + k))); }
+                        ui.glyph(&ui.f.icon, g, r.left, r.top, ICON_BTN, CTL_H, &ui.white);
+                        if hits { ui.hit(r, id0 + k); }
+                        bx += ICON_BTN + 6.0;
+                    }
+                }
+            }
+            Ctl::Name => {
+                let (sv, cn) = (i18n::t("Guardar"), i18n::t("Cancelar"));
+                let (w1, w2) = (btn_w(ui, sv), btn_w(ui, cn));
+                let fr = rect(x, cy - 14.0, x + cw - w1 - w2 - 16.0, cy + 14.0);
+                let font = ui.f.lbl.clone();
+                self.wp_field.paint(ui, fr, &font, None, id0 + 1);
+                if !hits { ui.hits.retain(|h| h.1 != id0 + 1); }
+                let r1 = rect(fr.right + 8.0, cy - CTL_H / 2.0, fr.right + 8.0 + w1, cy + CTL_H / 2.0);
+                let r2 = rect(r1.right + 8.0, r1.top, r1.right + 8.0 + w2, r1.bottom);
+                btn(ui, r1, "\u{E74E}", sv, ui.heat(id0 + 2));
+                btn(ui, r2, "\u{E711}", cn, ui.heat(id0 + 3));
+                if hits { ui.hit(r1, id0 + 2); ui.hit(r2, id0 + 3); }
+            }
         }
     }
 }
@@ -789,15 +936,22 @@ impl Content for Settings {
         self.opened = Instant::now();
         self.last = Instant::now();
         self.feeds.reload();
+        self.wp_edit = None;
+        self.wp_field.blur();
         let p = PENDING.swap(usize::MAX, std::sync::atomic::Ordering::Relaxed);
         if p < SECS.len() { self.sec = SECS[p]; }
+        if WP_NAME.swap(false, std::sync::atomic::Ordering::Relaxed) { self.sec = Sec::Desk; self.wp_start(None); }
         self.feeds_test_hook();
     }
 
     /// Cada segundo: si algo cambió por otro camino (menú, atajo, otro panel), se ve aquí al momento.
     fn tick(&mut self) -> bool {
         let p = PENDING.swap(usize::MAX, std::sync::atomic::Ordering::Relaxed);
-        if p < SECS.len() { self.go(p); return true; }
+        if p < SECS.len() {
+            self.go(p);
+            if WP_NAME.swap(false, std::sync::atomic::Ordering::Relaxed) { self.st = read(); self.wp_start(None); }
+            return true;
+        }
         if self.edit.is_some() { return false; }
         let n = read();
         if n != self.st { self.st = n; return true; }
@@ -873,7 +1027,7 @@ impl Content for Settings {
         if (feeds::FID..feeds::END).contains(&id) { return self.feeds_click(id); }
         let Some((si, ri, sub)) = decode(id) else { return Re::Stay };
         if si != self.sec.index() { return Re::Stay; }
-        let Some(row) = rows_of(self.sec, self.st.each.len()).get(ri).copied() else { return Re::Stay };
+        let Some(row) = rows_of(self.sec, self.st.each.len(), self.wp()).get(ri).copied() else { return Re::Stay };
         let a = action(row, sub, &self.st);
         // Un clic fuera del campo deja de editar la ciudad (sin guardar)
         if !matches!(a, Act::EditCity | Act::SaveCity) { self.edit = None; }
@@ -887,6 +1041,15 @@ impl Content for Settings {
     }
 
     fn key(&mut self, vk: u16) -> Option<Re> {
+        // Nombre de un perfil de widgets: Intro guarda, Esc lo deja
+        if self.wp_edit.is_some() {
+            match self.wp_field.key(vk) {
+                Some(crate::textfield::Ev::Submit) => return Some(self.perform(Act::WpCommit)),
+                Some(crate::textfield::Ev::Cancel) => { self.wp_edit = None; self.wp_field.blur(); return Some(Re::Stay); }
+                Some(_) => return Some(Re::Stay),
+                None => {}
+            }
+        }
         if let Some(r) = self.feeds_key(vk) { return Some(r); }
         let i = self.sec.index();
         match vk {
@@ -899,6 +1062,7 @@ impl Content for Settings {
     }
 
     fn chr(&mut self, c: char) -> bool {
+        if self.wp_edit.is_some() { self.wp_field.chr(c); return true; }
         if self.feeds.focused() { return self.feeds_chr(c); }
         let Some(e) = self.edit.as_mut() else { return false };
         match c {
@@ -916,9 +1080,24 @@ impl Content for Settings {
         true
     }
 
-    fn mouse(&mut self, ev: popup::Mouse, x: f32, y: f32) -> bool { self.feeds_mouse(ev, x, y) }
-    fn wake_ms(&self) -> Option<u32> { self.feeds.wake_ms() }
-    fn caret(&self) -> Option<(f32, f32, f32)> { self.feeds.caret() }
+    fn mouse(&mut self, ev: popup::Mouse, x: f32, y: f32) -> bool {
+        if self.wp_edit.is_some() {
+            match ev {
+                popup::Mouse::Down if self.wp_field.contains(x, y) => {
+                    let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) < 0 };
+                    self.wp_field.focus();
+                    self.wp_field.mouse_down(x, y, shift);
+                    return true;
+                }
+                popup::Mouse::Move => { if self.wp_field.mouse_move(x) { return true; } }
+                popup::Mouse::Up => self.wp_field.mouse_up(),
+                _ => {}
+            }
+        }
+        self.feeds_mouse(ev, x, y)
+    }
+    fn wake_ms(&self) -> Option<u32> { if self.wp_edit.is_some() { self.wp_field.wake_ms() } else { self.feeds.wake_ms() } }
+    fn caret(&self) -> Option<(f32, f32, f32)> { if self.wp_edit.is_some() { self.wp_field.caret_point() } else { self.feeds.caret() } }
     fn data(&mut self) { self.feeds_data(); }
 }
 
@@ -930,23 +1109,33 @@ mod tests {
     fn secciones_y_filas() {
         let mut all = Vec::new();
         for s in SECS {
-            let rows = rows_of(s, 7);
+            let rows = rows_of(s, 7, (8, true));
             // Bolsa y Noticias las dibuja `feeds`
             assert_eq!(rows.is_empty(), feeds::Page::of(s).is_some(), "{s:?}");
-            // Cabe en los ids (16 partes por fila, 1000 por sección)
-            assert!(rows.len() * 16 < 1000);
+            // Cabe en los ids (16 partes por fila, `ROWS_SPAN` por sección)
+            assert!(rows.len() * 16 < ROWS_SPAN as usize);
             all.extend(rows);
         }
+        // Con los 14 widgets y 40 perfiles de widgets también cabe; y los ids de la última sección no
+        // llegan a los de Bolsa y Noticias
+        assert!(rows_of(Sec::Desk, 14, (40, true)).len() * 16 < ROWS_SPAN as usize);
+        assert!(id_of(SECS.len() - 1, 249, 15) < feeds::FID);
+        // El nombre del perfil solo sale mientras se escribe, justo debajo de «Guardar…»
+        let d = rows_of(Sec::Desk, 3, (2, true));
+        let at = d.iter().position(|r| *r == Row::WpSave).unwrap();
+        assert_eq!(d[at + 1], Row::WpName);
+        assert_eq!(d[at + 2], Row::WpItem(0));
+        assert!(!rows_of(Sec::Desk, 3, (2, false)).contains(&Row::WpName));
         // Ninguna fila sale dos veces
         for (i, r) in all.iter().enumerate() { assert!(!all[i + 1..].contains(r), "{r:?} repetida"); }
-        assert_eq!(rows_of(Sec::Desk, 7).iter().filter(|r| matches!(r, Row::Widget(_))).count(), 7);
-        assert_eq!(rows_of(Sec::Desk, 0).iter().filter(|r| matches!(r, Row::Widget(_))).count(), 0);
+        assert_eq!(rows_of(Sec::Desk, 7, (0, false)).iter().filter(|r| matches!(r, Row::Widget(_))).count(), 7);
+        assert_eq!(rows_of(Sec::Desk, 0, (0, false)).iter().filter(|r| matches!(r, Row::Widget(_))).count(), 0);
         assert!(SECS.iter().enumerate().all(|(i, s)| s.index() == i));
     }
 
     #[test]
     fn ids() {
-        for (s, r, sub) in [(0, 0, 0), (5, 3, 2), (2, 9, 15), (3, 61, 7)] {
+        for (s, r, sub) in [(0, 0, 0), (5, 3, 2), (2, 9, 15), (3, 61, 7), (2, 120, 3), (8, 249, 15)] {
             assert_eq!(decode(id_of(s, r, sub)), Some((s, r, sub)));
         }
         assert_eq!(decode(ID_SEC0), None);
@@ -1002,6 +1191,16 @@ mod tests {
         assert_eq!(action(Row::Widget(5), 0, &st), Act::Nothing);
         st.widgets = false;
         assert_eq!(action(Row::Widget(1), 0, &st), Act::Nothing);
+        // Perfiles de widgets: los predefinidos solo se aplican; los tuyos además se renombran y se borran
+        st.wps = vec![("Esencial".into(), false, 4, Vec::new(), 1.5), ("Mío".into(), true, 2, Vec::new(), 2.0)];
+        assert_eq!(action(Row::WpItem(0), 1, &st), Act::WpApply(0));
+        assert_eq!(action(Row::WpItem(0), 2, &st), Act::Nothing);
+        assert_eq!(action(Row::WpItem(1), 2, &st), Act::WpRename(1));
+        assert_eq!(action(Row::WpItem(1), 3, &st), Act::WpDelete(1));
+        assert_eq!(action(Row::WpItem(5), 1, &st), Act::Nothing);
+        assert_eq!(action(Row::WpSave, 1, &st), Act::WpSaveStart);
+        assert_eq!(action(Row::WpName, 2, &st), Act::WpCommit);
+        assert_eq!(action(Row::WpName, 3, &st), Act::WpCancel);
         // Acentos: la muestra i es BAR_ACCENT0 + i
         assert_eq!(action(Row::Accent, 2, &st), Act::Bar(crate::BAR_ACCENT0 + 1));
         assert_eq!(action(Row::Accent, profiles::ACCENTS.len() as u32 + 1, &st), Act::Nothing);
