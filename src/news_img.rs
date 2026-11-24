@@ -279,14 +279,14 @@ pub(crate) fn image_type(ct: &str) -> bool {
 
 fn fetch_photo(url: &str) -> Option<Level> {
     if !fetchable(url) { return None; }
-    let (b, ct) = net::fetch_ex(url, MAX_IMG).ok()?;
+    let (b, ct) = net::fetch_public(url, MAX_IMG).ok()?;
     if !image_type(&ct) { return None; }
     decode(&b, false)
 }
 
 fn fetch_page_image(link: &str) -> Option<Level> {
     if !fetchable(link) { return None; }
-    let (b, ct) = net::fetch_ex(link, MAX_HTML).ok()?;
+    let (b, ct) = net::fetch_public(link, MAX_HTML).ok()?;
     if !(ct.is_empty() || ct.contains("html")) { return None; }
     let u = og_image(&news::decode_text(&b), link)?;
     fetch_photo(&u)
@@ -297,13 +297,13 @@ fn fetch_icon(host: &str) -> Option<Level> {
     let base = format!("https://{host}");
     let try_url = |u: &str| -> Option<Level> {
         if !fetchable(u) { return None; }
-        let (b, ct) = net::fetch_ex(u, MAX_ICON).ok()?;
+        let (b, ct) = net::fetch_public(u, MAX_ICON).ok()?;
         // Una página «no encontrada» que contesta 200 no es un icono
         if ct.contains("html") || ct.starts_with("text/") || ct.contains("svg") { return None; }
         decode(&b, true)
     };
     if let Some(l) = try_url(&format!("{base}/apple-touch-icon.png")) { return Some(l); }
-    if let Ok((html, ct)) = net::fetch_ex(&base, MAX_HTML) {
+    if let Ok((html, ct)) = net::fetch_public(&base, MAX_HTML) {
         if ct.is_empty() || ct.contains("html") {
             for u in icon_links(&news::decode_text(&html), &base).into_iter().take(3) {
                 if let Some(l) = try_url(&u) { return Some(l); }

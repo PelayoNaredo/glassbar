@@ -68,13 +68,85 @@ pub(crate) fn public_host(host: &str) -> bool {
         return !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast()
             || o[0] == 0 || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] >= 224);
     }
-    // Solo letras, cifras, «-» y «.»; y no todo cifras (un «2130706433» también es una IP)
+    // Solo letras, cifras, «-» y «.»; y no todo cifras (un «2130706433» también es una IP), ni trozos
+    // en hexadecimal («0x7f.1»), que algunas bibliotecas leen como una IP
     h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') && !h.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && !h.split('.').any(|l| l.starts_with("0x"))
+}
+
+/// ¿Es de internet esta IP? (ni privada, ni de la propia máquina, ni de enlace local, ni multidifusión)
+fn public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v) => public_host(&v.to_string()),
+        IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() { return public_host(&v4.to_string()); }
+            let s = v.segments();
+            !(v.is_loopback() || v.is_unspecified() || v.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xffc0) == 0xfec0)
+        }
+    }
+}
+
+/// ¿Todas las direcciones a las que apunta el nombre son de internet? Un nombre público puede
+/// resolver a una IP de casa («rebinding»); si no resuelve, tampoco vale.
+fn resolves_public(host: &str, port: u16) -> bool {
+    use std::net::ToSocketAddrs;
+    match (host, port).to_socket_addrs() {
+        Ok(it) => { let v: Vec<_> = it.collect(); !v.is_empty() && v.iter().all(|a| public_ip(a.ip())) }
+        Err(_) => false,
+    }
+}
+
+/// Une una dirección de redirección (`Location`) con la URL de la que viene.
+fn join_url(base: &str, loc: &str) -> Option<String> {
+    let loc = loc.trim();
+    if loc.starts_with("https://") || loc.starts_with("http://") { return Some(loc.to_string()); }
+    let (secure, host, port, path) = split_url(base)?;
+    let scheme = if secure { "https" } else { "http" };
+    if let Some(r) = loc.strip_prefix("//") { return Some(format!("{scheme}://{r}")); }
+    let def = if secure { 443 } else { 80 };
+    let origin = if port == def { format!("{scheme}://{host}") } else { format!("{scheme}://{host}:{port}") };
+    if loc.starts_with('/') { return Some(format!("{origin}{loc}")); }
+    let dir = path.split('?').next().unwrap_or("/");
+    let dir = &dir[..dir.rfind('/').map_or(0, |i| i + 1)];
+    Some(format!("{origin}{}{loc}", if dir.is_empty() { "/" } else { dir }))
+}
+
+/// GET a un servidor de internet, para lo que llega de un feed (fotos, iconos, páginas). Cada salto se
+/// comprueba: el nombre tiene que ser público y resolver solo a IP públicas, y las redirecciones no las
+/// sigue WinHTTP por su cuenta, sino esta función, revalidando el destino (como mucho 5).
+pub(crate) fn fetch_public(url: &str, max: usize) -> Result<(Vec<u8>, String), Fail> {
+    let mut u = url.to_string();
+    for _ in 0..6 {
+        let (_, host, port, _) = split_url(&u).ok_or(Fail::Url)?;
+        if !public_host(&host) || !resolves_public(&host, port) { return Err(Fail::Url); }
+        match hop(&u, max, true)? {
+            Hop::Body(b, c) => return Ok((b, c)),
+            Hop::Redirect(loc) => u = join_url(&u, &loc).ok_or(Fail::Url)?,
+        }
+    }
+    Err(Fail::Net)
+}
+
+/// Lo que devuelve una sola petición.
+enum Hop {
+    Body(Vec<u8>, String),
+    /// 3xx con su `Location` (solo cuando las redirecciones no se siguen solas).
+    Redirect(String),
 }
 
 /// GET con tope de tamaño propio: (cuerpo, tipo de contenido en minúsculas, p. ej. «image/jpeg»).
 /// Si el servidor anuncia un tamaño mayor que el tope, ni se descarga.
 pub(crate) fn fetch_ex(url: &str, max: usize) -> Result<(Vec<u8>, String), Fail> {
+    match hop(url, max, false)? {
+        Hop::Body(b, c) => Ok((b, c)),
+        Hop::Redirect(_) => Err(Fail::Net),
+    }
+}
+
+/// Una petición. Con `manual`, las redirecciones no se siguen: se devuelve su destino.
+fn hop(url: &str, max: usize, manual: bool) -> Result<Hop, Fail> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Networking::WinHttp::*;
     let (secure, host, port, path) = split_url(url).ok_or(Fail::Url)?;
@@ -88,7 +160,11 @@ pub(crate) fn fetch_ex(url: &str, max: usize) -> Result<(Vec<u8>, String), Fail>
         let r = if c.is_null() { std::ptr::null_mut() } else {
             WinHttpOpenRequest(c, &HSTRING::from("GET"), &HSTRING::from(path.as_str()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags)
         };
+        if manual && !r.is_null() {
+            let _ = WinHttpSetOption(Some(r as _), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()));
+        }
         let mut out = Vec::new();
+        let mut redirect: Option<String> = None;
         let mut res: Result<(), Fail> = if !r.is_null()
             && WinHttpSendRequest(r, None, None, 0, 0, 0).is_ok()
             && WinHttpReceiveResponse(r, std::ptr::null_mut()).is_ok() { Ok(()) } else { Err(Fail::Net) };
@@ -96,7 +172,16 @@ pub(crate) fn fetch_ex(url: &str, max: usize) -> Result<(Vec<u8>, String), Fail>
             let mut code = 0u32;
             let mut len = 4u32;
             let q = WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut code as *mut u32 as _), &mut len, std::ptr::null_mut());
-            if q.is_err() { res = Err(Fail::Net); } else if !(200..300).contains(&code) { res = Err(Fail::Status(code)); }
+            if q.is_err() { res = Err(Fail::Net); }
+            else if manual && [301, 302, 303, 307, 308].contains(&code) {
+                let mut buf = [0u16; 1024];
+                let mut len = (buf.len() * 2) as u32;
+                res = Err(Fail::Status(code));
+                if WinHttpQueryHeaders(r, WINHTTP_QUERY_LOCATION, PCWSTR::null(), Some(buf.as_mut_ptr() as _), &mut len, std::ptr::null_mut()).is_ok() {
+                    redirect = Some(String::from_utf16_lossy(&buf[..(len as usize / 2).min(buf.len())]));
+                }
+            }
+            else if !(200..300).contains(&code) { res = Err(Fail::Status(code)); }
         }
         let mut ctype = String::new();
         if res.is_ok() {
@@ -124,7 +209,8 @@ pub(crate) fn fetch_ex(url: &str, max: usize) -> Result<(Vec<u8>, String), Fail>
             }
         }
         for h in [r, c, s] { if !h.is_null() { let _ = WinHttpCloseHandle(h); } }
-        res.map(|_| (out, ctype))
+        if let Some(loc) = redirect { return Ok(Hop::Redirect(loc)); }
+        res.map(|_| Hop::Body(out, ctype))
     }
 }
 
@@ -156,9 +242,23 @@ mod tests {
     fn servidores_publicos() {
         for ok in ["www.abc.es", "imagenes.20minutos.es", "i.blogs.es", "8.8.8.8", "ichef.bbci.co.uk"] { assert!(public_host(ok), "{ok}"); }
         for bad in ["localhost", "router.local", "nas.lan", "x.home.arpa", "192.168.1.1", "10.0.0.5", "172.16.3.4", "127.0.0.1",
-            "169.254.1.1", "0.0.0.0", "100.64.0.1", "2130706433", "[::1]", "intranet", "", "a b.com", "239.1.1.1"] {
+            "169.254.1.1", "0.0.0.0", "100.64.0.1", "2130706433", "[::1]", "intranet", "", "a b.com", "239.1.1.1", "0x7f.1", "0x7f000001.com"] {
             assert!(!public_host(bad), "{bad}");
         }
+        for (ip, ok) in [("8.8.8.8", true), ("2606:4700::1111", true), ("::1", false), ("fd00::1", false), ("fe80::1", false),
+            ("::ffff:192.168.1.1", false), ("192.168.1.1", false)] {
+            assert_eq!(public_ip(ip.parse().unwrap()), ok, "{ip}");
+        }
+    }
+
+    #[test]
+    fn unir_redirecciones() {
+        let b = "https://a.com/x/y.html?q=1";
+        assert_eq!(join_url(b, "https://b.org/z").as_deref(), Some("https://b.org/z"));
+        assert_eq!(join_url(b, "//c.net/w").as_deref(), Some("https://c.net/w"));
+        assert_eq!(join_url(b, "/raiz").as_deref(), Some("https://a.com/raiz"));
+        assert_eq!(join_url(b, "otra.html").as_deref(), Some("https://a.com/x/otra.html"));
+        assert_eq!(join_url("http://a.com:8080/p", "/q").as_deref(), Some("http://a.com:8080/q"));
     }
 
     #[test]
