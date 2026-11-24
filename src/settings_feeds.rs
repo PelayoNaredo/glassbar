@@ -26,12 +26,15 @@ const L_REFRESH: u32 = 4;
 const L_TURN: u32 = 10;
 const L_META: u32 = 11;
 const L_PER_PAGE: u32 = 12;
+const L_IMAGES: u32 = 13;
 fn lid(slot: u32) -> u32 { FID + slot * 16 }
 const FIELD0: u32 = FID + 1000;
 const SUGG0: u32 = FID + 1100;
 /// «Añadir tal cual» (sin sugerencia).
 const RAW: u32 = SUGG0 + 99;
 const STOCK0: u32 = FID + 1200;
+/// Avisos de precio (pastillas con ×).
+const ALERT0: u32 = FID + 1300;
 const TOPIC0: u32 = FID + 1500;
 const REGION0: u32 = FID + 1530;
 const SRC0: u32 = FID + 1600;
@@ -55,11 +58,11 @@ impl Page {
 
 /// Campos de texto (índice en `Feeds::fields`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Fid { Search = 0, Src = 1, Mute = 2, Hide = 3 }
-const FIELDS: [Fid; 4] = [Fid::Search, Fid::Src, Fid::Mute, Fid::Hide];
+enum Fid { Search = 0, Src = 1, Mute = 2, Hide = 3, Alert = 4 }
+const FIELDS: [Fid; 5] = [Fid::Search, Fid::Src, Fid::Mute, Fid::Hide, Fid::Alert];
 
 impl Fid {
-    fn page(self) -> Page { if self == Fid::Search { Page::Stocks } else { Page::News } }
+    fn page(self) -> Page { if matches!(self, Fid::Search | Fid::Alert) { Page::Stocks } else { Page::News } }
     fn id(self) -> u32 { FIELD0 + self as u32 * 4 }
 }
 
@@ -152,7 +155,9 @@ fn drag_to(d: &Drag, n: usize) -> usize {
 }
 
 pub(super) struct Feeds {
-    fields: [TextField; 4],
+    fields: [TextField; 5],
+    /// Por qué no se pudo añadir el último aviso de precio
+    alert_err: Option<String>,
     focus: Option<Fid>,
     st: stocks::Cfg,
     nw: news::Cfg,
@@ -179,9 +184,10 @@ impl Feeds {
                 TextField::new("Pega la URL de un RSS o Atom", 300),
                 TextField::new("Palabra o frase", 60),
                 TextField::new("Nombre del medio", 60),
+                TextField::new("Ej.: SAN.MC > 7,20  o  AAPL 250", 40),
             ],
             focus: None, st: stocks::Cfg::default(), nw: news::Cfg::default(), search: Search::Idle, req: 0, due: None, sel: 0,
-            check: Check::Idle, check_gen: 0, drag: None, list_top: None, swallow: false, now_src: Vec::new(),
+            check: Check::Idle, check_gen: 0, drag: None, list_top: None, swallow: false, now_src: Vec::new(), alert_err: None,
         }
     }
     pub(super) fn reload(&mut self) {
@@ -251,6 +257,21 @@ impl Feeds {
         self.st.syms.remove(i);
         self.save_stocks();
     }
+    /// Añade el aviso de precio escrito («SAN.MC > 7,20»); si no se entiende, dice por qué.
+    fn add_alert(&mut self) {
+        let text = self.fields[Fid::Alert as usize].text().trim().to_string();
+        if text.is_empty() { return; }
+        if self.st.alerts.len() >= stocks::MAX_ALERTS { self.alert_err = Some(i18n::tf("Como mucho {} avisos", &[&stocks::MAX_ALERTS])); return; }
+        match stocks::parse_alert(&text, &self.st.syms, stocks::known_price) {
+            Ok(a) => {
+                if !self.st.alerts.contains(&a) { self.st.alerts.push(a); self.save_stocks(); }
+                self.alert_err = None;
+                self.field(Fid::Alert).set_text("");
+            }
+            Err(e) => self.alert_err = Some(i18n::t(e).to_string()),
+        }
+    }
+
     /// Nombre y mercado de un valor de la lista.
     fn stock_info(&self, sym: &str) -> (String, String) {
         let known = self.st.names.iter().find(|n| n.0 == sym);
@@ -400,12 +421,23 @@ impl Settings {
             None => (0..n).map(Some).collect(),
         };
         for (k, i) in order.into_iter().enumerate() { list.push(R::Stock(k, i)); }
+        // Avisos de precio: el campo y los que hay (× para quitarlos)
+        let mut alerts = vec![R::Note(t("Un aviso en la isla cada vez que el precio cruce la cifra"), None, false), R::Field(Fid::Alert, Some(("\u{E710}", t("Añadir"))))];
+        if let Some(e) = &f.alert_err { alerts.push(R::Note(e.clone(), Some("\u{E7BA}"), false)); }
+        if !f.st.alerts.is_empty() {
+            let en = i18n::en();
+            alerts.push(R::Chips(f.st.alerts.iter().enumerate().map(|(i, a)| Chip {
+                label: format!("{} {} {}", stocks::display_symbol(&a.sym), if a.above { "▲" } else { "▼" }, stocks::fmt_num(a.level, if a.level.abs() < 1.0 { 4 } else { 2 }, en)),
+                on: true, id: ALERT0 + i as u32, k: ChipK::Remove,
+            }).collect()));
+        }
         let seg = |v: &[&'static str], sel: usize| Ctl::Seg(v.iter().map(|s| i18n::t(s).to_string()).collect(), Some(sel));
         let pi = stocks::Period::ALL.iter().position(|p| *p == f.st.period).unwrap_or(0);
         let ri = stocks::REFRESH_OPTS.iter().position(|m| *m == f.st.refresh_min).unwrap_or(1);
         vec![
             (Some(t("Añadir un valor")), add),
             (Some(i18n::tf("Tus valores ({})", &[&n])), list),
+            (Some(t("Avisos de precio")), alerts),
             (Some(t("Gráfica")), vec![
                 R::Line(t("Periodo"), t("También el de la variación"), seg(&stocks::Period::ALL.map(|p| p.label()), pi), lid(L_PERIOD)),
                 R::Line(t("Mostrar la gráfica"), String::new(), Ctl::Switch(f.st.chart), lid(L_CHART)),
@@ -462,6 +494,7 @@ impl Settings {
                 R::Line(t("Pasar de página"), String::new(), seg(&["No", "8 s", "11 s", "20 s"], ti), lid(L_TURN)),
                 R::Line(t("Fuente y hora"), t("Encima de cada titular"), Ctl::Switch(f.nw.meta), lid(L_META)),
                 R::Line(t("Titulares por página"), t("Los que caben en el widget, como mucho"), seg(&["2", "3", "Todos"], pp), lid(L_PER_PAGE)),
+                R::Line(t("Mostrar imágenes"), t("Fotos e iconos: cargarlos contacta con los medios"), Ctl::Switch(f.nw.images), lid(L_IMAGES)),
             ]),
         ]
     }
@@ -771,6 +804,7 @@ impl Settings {
             }
             i if i == lid(L_CHART) => { f.st.chart = !f.st.chart; f.save_stocks(); }
             i if i == lid(L_META) => { f.nw.meta = !f.nw.meta; f.save_news(); }
+            i if i == lid(L_IMAGES) => { f.nw.images = !f.nw.images; f.save_news(); }
             i if (TOPIC0..TOPIC0 + news::TOPICS.len() as u32).contains(&i) => {
                 let key = news::TOPICS[(i - TOPIC0) as usize].0;
                 let on = f.nw.topics.iter().any(|k| k == key);
@@ -787,6 +821,8 @@ impl Settings {
             i if i == Fid::Src.id() + 1 => f.start_check(),
             i if i == Fid::Mute.id() + 1 => f.add_word(Fid::Mute),
             i if i == Fid::Hide.id() + 1 => f.add_word(Fid::Hide),
+            i if i == Fid::Alert.id() + 1 => f.add_alert(),
+            i if (ALERT0..ALERT0 + stocks::MAX_ALERTS as u32).contains(&i) => { let n = (i - ALERT0) as usize; if n < f.st.alerts.len() { f.st.alerts.remove(n); f.save_stocks(); } }
             i if (SRC0..SRC0 + 2 * news::MAX_FEEDS as u32).contains(&i) => { if (i - SRC0) % 2 == 1 { f.remove_feed(((i - SRC0) / 2) as usize); } }
             i if (MUTE0..MUTE0 + MAX_WORDS as u32).contains(&i) => { let n = (i - MUTE0) as usize; if n < f.nw.mute.len() { f.nw.mute.remove(n); f.save_news(); } }
             i if (HIDE0..HIDE0 + MAX_WORDS as u32).contains(&i) => { let n = (i - HIDE0) as usize; if n < f.nw.hide.len() { f.nw.hide.remove(n); f.save_news(); } }
@@ -827,12 +863,14 @@ impl Settings {
                 }
                 Fid::Src => f.start_check(),
                 Fid::Mute | Fid::Hide => f.add_word(fid),
+                Fid::Alert => f.add_alert(),
             },
             Some(Ev::Cancel) => {
                 // Esc: lo escrito se descarta y el campo deja de editarse
                 f.field(fid).set_text("");
                 if fid == Fid::Search { f.search = Search::Idle; f.due = None; }
                 if fid == Fid::Src { f.check = Check::Idle; }
+                if fid == Fid::Alert { f.alert_err = None; }
                 f.blur();
             }
             Some(Ev::Changed) => self.feeds_changed(fid),
@@ -856,6 +894,7 @@ impl Settings {
                 else { f.search = Search::Waiting; f.due = Some(Instant::now() + Duration::from_millis(DEBOUNCE_MS)); f.sel = 0; }
             }
             Fid::Src => { if !matches!(f.check, Check::Busy) { f.check = Check::Idle; } }
+            Fid::Alert => f.alert_err = None,
             _ => {}
         }
     }
@@ -1016,9 +1055,9 @@ mod tests {
         assert_eq!(drag_to(&d(0, STOCK_H * 0.6), 4), 1);
         assert_eq!(drag_to(&d(1, STOCK_H * 9.0), 4), 3, "no pasa del último");
         assert_eq!(drag_to(&d(2, -STOCK_H * 9.0), 4), 0, "ni del primero");
-        let ids = [FID, END - 1, lid(L_PER_PAGE) + 3, FIELD0 + 3 * 4 + 1, NOW0 + 9, STOCK0 + 4 * 12];
+        let ids = [FID, END - 1, lid(L_IMAGES) + 3, FIELD0 + 3 * 4 + 1, NOW0 + 9, STOCK0 + 4 * 12];
         assert!(ids.iter().all(|i| (FID..END).contains(i)));
-        assert!(lid(L_PER_PAGE) + 15 < FIELD0, "las filas no pisan los campos");
+        assert!(lid(L_IMAGES) + 15 < FIELD0, "las filas no pisan los campos");
         assert!(SUGG0 + SUGGS as u32 <= RAW && RAW < STOCK0);
     }
 }

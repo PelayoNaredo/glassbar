@@ -31,7 +31,9 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     Bt(bool, u8),
     /// «Ordenar widgets»: 0 = ordenados (un clic lo deshace), 1 = no caben todos, 2 = orden deshecho,
     /// 3 = recolocados al soltar uno encima de otro, 4 = perfil de widgets guardado, 5 = perfil aplicado
-    Arrange(u8) }
+    Arrange(u8),
+    /// Aviso de precio de la bolsa (true = sube de la cifra); el texto está en `stocks::ALERT_NOTE`
+    Stock(bool) }
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));

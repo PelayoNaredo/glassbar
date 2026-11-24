@@ -151,8 +151,8 @@ The clipboard history lives only in memory and skips passwords and anything pass
 
 Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link), Visualizer, Photos, World clocks, To-do, Countdown, **News** and **Stocks**.
 
-- **News**: in *Configuración → Noticias* pick Google News topics, country and language, add your own RSS/Atom feeds (checked when you add them), mute words and hide outlets.
-- **Stocks**: in *Configuración → Bolsa* search a company by name (`santander` → `SAN.MC`), reorder by dragging, and choose the chart period, % or amount and refresh rate. Data from Yahoo Finance.
+- **News**: in *Configuración → Noticias* pick Google News topics, country and language, add your own RSS/Atom feeds (checked when you add them), mute words and hide outlets. Headlines show the outlet's icon and, when the feed carries a photo (most outlet feeds do; Google News doesn't), a thumbnail — with a featured headline over a large photo in the big sizes. The same story from several outlets shows once (`+2`), opened headlines are dimmed. *Mostrar imágenes* turns photos and icons off (loading them contacts the outlets); they are cached in `%APPDATA%\macbar\noticias_img` for a week (40 MB max).
+- **Stocks**: in *Configuración → Bolsa* search a company by name (`santander` → `SAN.MC`), reorder by dragging, and choose the chart period, % or amount and refresh rate. Each symbol has a market-state dot (open, pre-market, after hours, closed; crypto is 24 h with a 24-hour change) and the time of its last price; the big chart marks the day's high and low, shows a crosshair with price and time on hover, and a day-range bar shows where the price sits. *Avisos de precio* (`SAN.MC > 7,20`) show a notice in the island once per crossing. In *Banda*, symbols that don't fit scroll as a ticker (paused on hover and with reduced motion). Data from Yahoo Finance.
 - **To-do / Countdown / Clocks**: edit them directly in the widget.
 
 ### Tools

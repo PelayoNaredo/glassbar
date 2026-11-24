@@ -52,7 +52,29 @@ impl Fail {
 pub(crate) fn get(url: &str) -> Option<Vec<u8>> { fetch(url).ok() }
 
 /// GET con el motivo si falla.
-pub(crate) fn fetch(url: &str) -> Result<Vec<u8>, Fail> {
+pub(crate) fn fetch(url: &str) -> Result<Vec<u8>, Fail> { fetch_ex(url, MAX).map(|g| g.0) }
+
+/// ¿Es un servidor de internet? (no `localhost`, ni una dirección de la red de casa o de la propia
+/// máquina, ni una IP sin más que el programa pueda interpretar a su manera). Lo que llega de un feed
+/// (fotos, iconos) no debe hacer que macbar pida cosas a los aparatos de la red local.
+pub(crate) fn public_host(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    if h.is_empty() || h.starts_with('[') || !h.contains('.') { return false; }
+    for bad in [".localhost", ".local", ".internal", ".lan", ".home", ".home.arpa", ".corp"] {
+        if h.ends_with(bad) { return false; }
+    }
+    if let Ok(ip) = h.parse::<std::net::Ipv4Addr>() {
+        let o = ip.octets();
+        return !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast()
+            || o[0] == 0 || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] >= 224);
+    }
+    // Solo letras, cifras, «-» y «.»; y no todo cifras (un «2130706433» también es una IP)
+    h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') && !h.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+/// GET con tope de tamaño propio: (cuerpo, tipo de contenido en minúsculas, p. ej. «image/jpeg»).
+/// Si el servidor anuncia un tamaño mayor que el tope, ni se descarga.
+pub(crate) fn fetch_ex(url: &str, max: usize) -> Result<(Vec<u8>, String), Fail> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Networking::WinHttp::*;
     let (secure, host, port, path) = split_url(url).ok_or(Fail::Url)?;
@@ -76,6 +98,20 @@ pub(crate) fn fetch(url: &str) -> Result<Vec<u8>, Fail> {
             let q = WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut code as *mut u32 as _), &mut len, std::ptr::null_mut());
             if q.is_err() { res = Err(Fail::Net); } else if !(200..300).contains(&code) { res = Err(Fail::Status(code)); }
         }
+        let mut ctype = String::new();
+        if res.is_ok() {
+            // Tamaño anunciado: si ya pasa del tope, no se baja
+            let mut n = 0u32;
+            let mut len = 4u32;
+            if WinHttpQueryHeaders(r, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut n as *mut u32 as _), &mut len, std::ptr::null_mut()).is_ok() && n as usize > max {
+                res = Err(Fail::TooBig);
+            }
+            let mut buf = [0u16; 128];
+            let mut len = (buf.len() * 2) as u32;
+            if WinHttpQueryHeaders(r, WINHTTP_QUERY_CONTENT_TYPE, PCWSTR::null(), Some(buf.as_mut_ptr() as _), &mut len, std::ptr::null_mut()).is_ok() {
+                ctype = String::from_utf16_lossy(&buf[..(len as usize / 2).min(buf.len())]).trim().to_ascii_lowercase();
+            }
+        }
         if res.is_ok() {
             loop {
                 let mut avail = 0u32;
@@ -84,11 +120,11 @@ pub(crate) fn fetch(url: &str) -> Result<Vec<u8>, Fail> {
                 let mut read = 0u32;
                 if WinHttpReadData(r, buf.as_mut_ptr() as _, avail, &mut read).is_err() { res = Err(Fail::Net); break; }
                 out.extend_from_slice(&buf[..read as usize]);
-                if out.len() > MAX { res = Err(Fail::TooBig); break; }
+                if out.len() > max { res = Err(Fail::TooBig); break; }
             }
         }
         for h in [r, c, s] { if !h.is_null() { let _ = WinHttpCloseHandle(h); } }
-        res.map(|_| out)
+        res.map(|_| (out, ctype))
     }
 }
 
@@ -114,6 +150,15 @@ mod tests {
         assert_eq!(split_url("ftp://ejemplo.org/a"), None);
         assert_eq!(split_url("https:///a"), None);
         assert_eq!(split_url("https://user@host/a"), None);
+    }
+
+    #[test]
+    fn servidores_publicos() {
+        for ok in ["www.abc.es", "imagenes.20minutos.es", "i.blogs.es", "8.8.8.8", "ichef.bbci.co.uk"] { assert!(public_host(ok), "{ok}"); }
+        for bad in ["localhost", "router.local", "nas.lan", "x.home.arpa", "192.168.1.1", "10.0.0.5", "172.16.3.4", "127.0.0.1",
+            "169.254.1.1", "0.0.0.0", "100.64.0.1", "2130706433", "[::1]", "intranet", "", "a b.com", "239.1.1.1"] {
+            assert!(!public_host(bad), "{bad}");
+        }
     }
 
     #[test]

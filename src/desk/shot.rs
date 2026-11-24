@@ -12,6 +12,10 @@
 //! - `MACBAR_WIDGETSHOT_VACIO=1`: estados vacíos (nada sonando, sin fechas, sin proyectos, sin
 //!   previsión, sin red en Bolsa y Noticias).
 //! - `MACBAR_WIDGETSHOT_SOLO=tiempo,musica`: solo esos widgets.
+//! - `MACBAR_WIDGETSHOT_SIN_FOTOS=1`: Noticias sin fotos (solo los iconos de los medios, como con Google
+//!   Noticias); `MACBAR_WIDGETSHOT_CRUZ=0.6`: Bolsa con el ratón sobre la gráfica grande, a ese punto
+//!   del ancho (la cruz con el precio y la hora); `MACBAR_WIDGETSHOT_BOLSA=AAPL`: ese valor en la gráfica
+//!   grande (en la demo, AAPL está en preapertura y BTC-USD es cripto, a 24 h).
 //! - `MACBAR_REDUCED=1`: «Reducir movimiento».
 //!
 //! Nunca escribe widgets.ini (ni lo lee: cada widget sale con lo de por defecto), no crea ventanas y es

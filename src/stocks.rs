@@ -4,10 +4,19 @@
 //! - `bolsa_nombres = SAN.MC~Banco Santander~Madrid|…` (nombre y mercado de cada uno, para la lista)
 //! - `bolsa_periodo = dia|5dias|mes|ano`, `bolsa_variacion = pct|importe`, `bolsa_grafica = 1|0`,
 //!   `bolsa_refresco = 1|5|15` (minutos)
+//! - `bolsa_alertas = SAN.MC>7.2|AAPL<200`: avisos de precio (uno en la isla cada vez que el precio cruza
+//!   la cifra; ver `alert_step`)
 //!
 //! Los datos salen de la API pública de gráficos de Yahoo (sin clave): un hilo los pide mientras el widget
-//! se ve y los guarda en `%APPDATA%\macbar\bolsa_cache.txt`; sin red se enseña lo último guardado con la
-//! marca «Sin conexión». Un clic en una fila abre la página del valor en Yahoo Finance.
+//! se ve (o, si hay avisos, también sin verse, como mucho cada 5 min) y los guarda en
+//! `%APPDATA%\macbar\bolsa_cache.txt`; sin red se enseña lo último guardado con la marca «Sin conexión».
+//! Un clic en una fila abre la página del valor en Yahoo Finance.
+//!
+//! Cada valor lleva un puntito con el estado de su mercado (`market`: abierto, preapertura, fuera de
+//! horario, cerrado o 24 h en las criptomonedas, cuya variación es la de las últimas 24 h). La gráfica
+//! grande marca el máximo y el mínimo y, con el ratón encima, una cruz con el precio y la hora. En Banda,
+//! si no caben todos, los valores pasan en una cinta (parada con el ratón encima y con «Reducir
+//! movimiento», que vuelve a las páginas).
 
 use super::*;
 use desk::{DFonts, Kind};
@@ -22,6 +31,9 @@ const K_PERIOD: &str = "bolsa_periodo";
 const K_VAR: &str = "bolsa_variacion";
 const K_CHART: &str = "bolsa_grafica";
 const K_REFRESH: &str = "bolsa_refresco";
+const K_ALERTS: &str = "bolsa_alertas";
+/// Avisos de precio como mucho.
+pub(crate) const MAX_ALERTS: usize = 20;
 pub(crate) const DEFAULT_SYMBOLS: &str = "^IBEX|SAN.MC|AAPL|BTC-USD";
 const RETRY: i64 = 60;
 pub(crate) const MAX_SYMBOLS: usize = 12;
@@ -56,9 +68,124 @@ pub(crate) struct Cfg {
     pub amount: bool,
     pub chart: bool,
     pub refresh_min: u32,
+    pub alerts: Vec<Alert>,
 }
 
 impl Default for Cfg { fn default() -> Self { cfg_from(|_| None) } }
+
+/// Aviso de precio: cuando `sym` sube de (`above`) o baja de `level`.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct Alert { pub sym: String, pub above: bool, pub level: f64 }
+
+impl Alert {
+    /// Como se guarda: «SAN.MC>7.2».
+    pub fn key(&self) -> String { format!("{}{}{}", self.sym, if self.above { '>' } else { '<' }, self.level) }
+    pub fn from_key(s: &str) -> Option<Alert> {
+        let s = s.trim();
+        let (i, above) = s.char_indices().find_map(|(i, c)| match c { '>' => Some((i, true)), '<' => Some((i, false)), _ => None })?;
+        let sym = s[..i].trim().to_uppercase();
+        let level: f64 = s[i + 1..].trim().parse().ok()?;
+        (valid_symbol(&sym) && level.is_finite() && level > 0.0).then_some(Alert { sym, above, level })
+    }
+}
+
+/// Lo que se escribe en Configuración para un aviso: «SAN.MC > 7,20», «ibex sube 12.000», «AAPL 250».
+/// El valor tiene que estar en la lista (vale también sin «^» ni «=X»). Sin «>» ni «<» (ni «sube» /
+/// «baja»), se deduce del precio de ahora: por encima, «sube de»; por debajo, «baja de». Con un solo
+/// punto («11.900»), se entiende como miles o como decimales según lo que quede más cerca del precio.
+pub(crate) fn parse_alert(text: &str, syms: &[String], price: impl Fn(&str) -> Option<f64>) -> Result<Alert, &'static str> {
+    let t = text.trim().to_lowercase();
+    // Palabras, con «>», «<», «↑» y «↓» aparte aunque vayan pegados («SAN.MC>7»)
+    let mut toks: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for c in t.chars() {
+        if "<>↑↓".contains(c) { if !cur.is_empty() { toks.push(std::mem::take(&mut cur)); } toks.push(c.to_string()); }
+        else if c.is_whitespace() { if !cur.is_empty() { toks.push(std::mem::take(&mut cur)); } }
+        else { cur.push(c); }
+    }
+    if !cur.is_empty() { toks.push(cur); }
+    let Some(first) = toks.first() else { return Err("Escribe el valor y el precio") };
+    let up = first.to_uppercase();
+    let sym = syms.iter().find(|s| **s == up || display_symbol(s) == up).cloned().ok_or("Ese valor no está en tu lista")?;
+    let mut op: Option<bool> = None;
+    for k in &toks[1..] {
+        match k.as_str() { ">" | "↑" | "sube" | "supera" | "above" | "over" => op = Some(true), "<" | "↓" | "baja" | "below" | "under" => op = Some(false), _ => {} }
+    }
+    let raw = toks.iter().skip(1).rev().find(|k| k.chars().any(|c| c.is_ascii_digit())).ok_or("Falta el precio")?;
+    let raw: String = raw.chars().filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
+    let now = price(&sym);
+    let cands: Vec<f64> = match (raw.contains('.'), raw.contains(',')) {
+        (true, true) => vec![raw.replace('.', "").replace(',', ".").parse().map_err(|_| "Falta el precio")?],
+        (false, true) => vec![raw.replace(',', ".").parse().map_err(|_| "Falta el precio")?],
+        (true, false) if raw.matches('.').count() > 1 => vec![raw.replace('.', "").parse().map_err(|_| "Falta el precio")?],
+        (true, false) => {
+            let d: f64 = raw.parse().map_err(|_| "Falta el precio")?;
+            let after = raw.split('.').nth(1).map(str::len).unwrap_or(0);
+            if after == 3 { vec![d, raw.replace('.', "").parse().unwrap_or(d)] } else { vec![d] }
+        }
+        _ => vec![raw.parse().map_err(|_| "Falta el precio")?],
+    };
+    let level = match now {
+        Some(p) if p > 0.0 => cands.iter().copied().min_by(|a, b| (a / p).ln().abs().total_cmp(&(b / p).ln().abs())).unwrap_or(cands[0]),
+        _ => cands[0],
+    };
+    if !(level.is_finite() && level > 0.0) { return Err("Falta el precio"); }
+    let above = match (op, now) { (Some(a), _) => a, (None, Some(p)) => level > p, (None, None) => return Err("Di si sube (>) o baja (<)") };
+    Ok(Alert { sym, above, level })
+}
+
+/// Margen para volver a armar un aviso: el precio tiene que alejarse un 0,25 % de la cifra hacia el otro
+/// lado (si no, un precio que baila justo en la cifra avisaría sin parar).
+const HYST: f64 = 0.0025;
+
+/// Un paso de un aviso con el precio nuevo: (armado, avisar). `armed` = None la primera vez (si ya está
+/// del lado del aviso, no avisa: hay que cruzar). Avisa una vez por cruce y se vuelve a armar cuando el
+/// precio regresa al otro lado (con el margen `HYST`).
+pub(crate) fn alert_step(a: &Alert, armed: Option<bool>, price: f64) -> (bool, bool) {
+    let hit = if a.above { price >= a.level } else { price <= a.level };
+    let back = if a.above { price < a.level * (1.0 - HYST) } else { price > a.level * (1.0 + HYST) };
+    match armed {
+        None => (!hit, false),
+        Some(true) => if hit { (false, true) } else { (true, false) },
+        Some(false) => (back, false),
+    }
+}
+
+/// Texto del último aviso y su valor (para la isla y para abrirlo al pulsar).
+pub(crate) static ALERT_NOTE: Mutex<String> = Mutex::new(String::new());
+pub(crate) static ALERT_SYM: Mutex<String> = Mutex::new(String::new());
+/// Estado de cada aviso (por `Alert::key`).
+static ARMED: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
+
+/// Pasa las cotizaciones nuevas por los avisos y enseña en la isla los que se cruzan.
+fn check_alerts(c: &Cfg, qs: &[Quote]) {
+    let mut g = ARMED.lock().unwrap();
+    let m = g.get_or_insert_with(HashMap::new);
+    m.retain(|k, _| c.alerts.iter().any(|a| a.key() == *k));
+    let mut fired: Option<(Alert, f64, String)> = None;
+    for a in &c.alerts {
+        let Some(q) = qs.iter().find(|q| q.sym == a.sym).filter(|q| q.price > 0.0) else { continue };
+        let (armed, fire) = alert_step(a, m.get(&a.key()).copied(), q.price);
+        m.insert(a.key(), armed);
+        if fire && fired.is_none() { fired = Some((a.clone(), q.price, fmt_price(q, i18n::en()))); }
+    }
+    drop(g);
+    if let Some((a, _, now)) = fired {
+        let en = i18n::en();
+        let q = qs.iter().find(|q| q.sym == a.sym);
+        let level = q.map(|q| fmt_price(&Quote { price: a.level, ..q.clone() }, en)).unwrap_or_else(|| fmt_num(a.level, 2, en));
+        let what = if a.above { i18n::tf("{} sube de {}", &[&display_symbol(&a.sym), &level]) } else { i18n::tf("{} baja de {}", &[&display_symbol(&a.sym), &level]) };
+        *ALERT_NOTE.lock().unwrap() = format!("{what} · {now}");
+        *ALERT_SYM.lock().unwrap() = a.sym.clone();
+        live::show(live::Hud::Stock(a.above), 7000);
+    }
+}
+
+/// Abre la página del valor del último aviso (al pulsar el aviso en la isla).
+pub(crate) fn open_alert() {
+    let s = ALERT_SYM.lock().unwrap().clone();
+    if valid_symbol(&s) { sys::open(&quote_page(&s)); }
+}
 
 /// Configuración a partir de los valores de widgets.ini (`get` = valor de una clave).
 pub(crate) fn cfg_from(get: impl Fn(&str) -> Option<String>) -> Cfg {
@@ -74,6 +201,12 @@ pub(crate) fn cfg_from(get: impl Fn(&str) -> Option<String>) -> Cfg {
         amount: get(K_VAR).is_some_and(|v| v.trim() == "importe"),
         chart: get(K_CHART).is_none_or(|v| v.trim() != "0"),
         refresh_min: get(K_REFRESH).and_then(|v| v.trim().parse().ok()).filter(|m| REFRESH_OPTS.contains(m)).unwrap_or(5),
+        alerts: {
+            let mut v: Vec<Alert> = Vec::new();
+            for a in get(K_ALERTS).unwrap_or_default().split('|').filter_map(Alert::from_key) { if !v.contains(&a) { v.push(a); } }
+            v.truncate(MAX_ALERTS);
+            v
+        },
     }
 }
 
@@ -89,6 +222,8 @@ pub(crate) fn cfg_pairs(c: &Cfg) -> Vec<(&'static str, String)> {
         (K_VAR, if c.amount { "importe" } else { "pct" }.to_string()),
         (K_CHART, if c.chart { "1" } else { "0" }.to_string()),
         (K_REFRESH, c.refresh_min.to_string()),
+        // Solo los avisos de valores que siguen en la lista
+        (K_ALERTS, c.alerts.iter().filter(|a| c.syms.contains(&a.sym)).map(Alert::key).collect::<Vec<_>>().join("|")),
     ]
 }
 
@@ -128,7 +263,7 @@ pub(crate) fn market_of(sym: &str) -> &'static str {
     if s.starts_with('^') { return "Índice"; }
     if s.ends_with("=X") { return "Divisa"; }
     if s.ends_with("=F") { return "Futuro"; }
-    if s.ends_with("-USD") || s.ends_with("-EUR") { return "Cripto"; }
+    if ["-USD", "-EUR", "-GBP", "-USDT", "-BTC", "-ETH", "-JPY"].iter().any(|x| s.ends_with(x)) { return "Cripto"; }
     match s.rsplit_once('.').map(|(_, x)| x) {
         Some("MC") => "Madrid", Some("PA") => "París", Some("DE") | Some("F") => "Fráncfort", Some("L") => "Londres",
         Some("MI") => "Milán", Some("AS") => "Ámsterdam", Some("LS") => "Lisboa", Some("SW") => "Suiza",
@@ -163,10 +298,80 @@ pub(crate) struct Quote {
     /// Para el detalle de Extragrande (0 = Yahoo no lo da): apertura (la del periodo), máximo y mínimo
     /// del día, volumen y máximo y mínimo de 52 semanas
     pub open: f64, pub high: f64, pub low: f64, pub volume: f64, pub wk_high: f64, pub wk_low: f64,
+    /// Hora (UTC) de cada cierre de `closes`
+    pub times: Vec<i64>,
+    /// Sesiones de hoy (inicio y fin, UTC): preapertura, normal y después del cierre (0 si no hay)
+    pub sess: [i64; 6],
+    /// Precio contando la preapertura o el after-hours (`fulldayPrice`; 0 si Yahoo no lo da)
+    pub ext: f64,
+    /// Criptomoneda (cotiza siempre; su variación del día es la de las últimas 24 h)
+    pub crypto: bool,
 }
 
 impl Quote {
     pub fn change_pct(&self) -> f64 { if self.prev > 0.0 { (self.price / self.prev - 1.0) * 100.0 } else { 0.0 } }
+}
+
+/// Estado del mercado de un valor.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Market { Open, Pre, Post, Closed, Always }
+
+impl Market {
+    /// Rótulo (en español; se traduce al pintarlo).
+    pub fn label(self) -> &'static str {
+        match self { Market::Open => "Abierto", Market::Pre => "Preapertura", Market::Post => "Fuera de horario", Market::Closed => "Cerrado", Market::Always => "24 h" }
+    }
+}
+
+/// Estado del mercado de `q` a la hora `now`, por sus sesiones de hoy (las criptomonedas, siempre).
+/// Sin sesiones (cachés de antes), abierto si el último dato es de hace menos de 20 min.
+pub(crate) fn market(q: &Quote, now: i64) -> Market {
+    if q.crypto { return Market::Always; }
+    let [ps, pe, rs, re, os, oe] = q.sess;
+    if rs > 0 && re > rs {
+        if (rs..re).contains(&now) { return Market::Open; }
+        if pe > ps && (ps..pe).contains(&now) { return Market::Pre; }
+        if oe > os && (os..oe).contains(&now) { return Market::Post; }
+        return Market::Closed;
+    }
+    if q.time > 0 && now - q.time < 20 * 60 { Market::Open } else { Market::Closed }
+}
+
+/// Últimas 24 h de una criptomoneda pedida con dos días: el cierre de hace 24 h pasa a ser el «anterior»
+/// (la variación es la de 24 h, no la desde las 00:00 UTC), y el máximo, el mínimo y la apertura salen
+/// de esos puntos. La «sesión» es esa ventana (la gráfica se reparte por la hora).
+pub(crate) fn trim_24h(q: &mut Quote) {
+    if q.times.len() != q.closes.len() || q.times.len() < 2 { return; }
+    let last = *q.times.last().unwrap();
+    let cut = last - 86400;
+    let k = q.times.iter().position(|&t| t > cut).unwrap_or(0);
+    if k > 0 { q.prev = q.closes[k - 1] as f64; }
+    q.times.drain(..k);
+    q.closes.drain(..k);
+    let (lo, hi) = q.closes.iter().fold((f32::MAX, f32::MIN), |(a, b), &c| (a.min(c), b.max(c)));
+    q.low = (lo as f64).min(q.price);
+    q.high = (hi as f64).max(q.price);
+    q.open = q.closes.first().copied().unwrap_or(0.0) as f64;
+    q.sess = [0, 0, cut, last, 0, 0];
+}
+
+/// Posición horizontal (0..1) de cada punto de la gráfica. En el día, por su hora dentro de la sesión
+/// (a media sesión la línea llega hasta donde va el día; si los datos son de la sesión anterior, como
+/// antes de abrir, se toma esa); en lo demás, de punta a punta por orden.
+pub(crate) fn chart_xs(q: &Quote, day: bool) -> Vec<f32> {
+    let n = q.closes.len();
+    let [_, _, rs, re, _, _] = q.sess;
+    if day && n > 0 && q.times.len() == n && re > rs {
+        let len = re - rs;
+        let t0 = q.times[0];
+        let mut s = rs;
+        // La sesión de los datos: la de hoy movida días enteros hasta la del primer punto
+        for _ in 0..14 { if s > t0 + 120 { s -= 86400; } else { break; } }
+        for _ in 0..14 { if s + len < t0 { s += 86400; } else { break; } }
+        return q.times.iter().map(|&t| ((t - s) as f32 / len as f32).clamp(0.0, 1.0)).collect();
+    }
+    let full = if day { n.max(78) } else { n } as f32 - 1.0;
+    (0..n).map(|i| i as f32 / full.max(1.0)).collect()
 }
 
 // ================================================================ JSON mínimo (lo justo para el gráfico de Yahoo)
@@ -203,11 +408,12 @@ pub(crate) fn str_after(s: &str, key: &str) -> Option<String> {
     None
 }
 
-/// Lista de números tras la clave (`[1.5,null,2]`; los `null` se saltan).
-fn nums_after(s: &str, key: &str) -> Option<Vec<f32>> {
+/// Lista de números tras la clave (`[1.5,null,2]`; los `null` quedan como None, en su sitio).
+fn opt_nums_after(s: &str, key: &str) -> Option<Vec<Option<f64>>> {
     let r = after(s, key)?.strip_prefix('[')?;
     let body = &r[..r.find(']')?];
-    Some(body.split(',').filter_map(|p| p.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).map(|v| v as f32).collect())
+    if body.trim().is_empty() { return Some(Vec::new()); }
+    Some(body.split(',').map(|p| p.trim().parse::<f64>().ok().filter(|v| v.is_finite())).collect())
 }
 
 /// Respuesta de `v8/finance/chart` → cotización (None si Yahoo no conoce el símbolo).
@@ -218,28 +424,55 @@ pub(crate) fn parse_chart(json: &str, sym: &str) -> Option<Quote> {
     let price = num_after(meta, "regularMarketPrice")?;
     let prev = num_after(meta, "chartPreviousClose").or_else(|| num_after(meta, "previousClose")).unwrap_or(0.0);
     let name = str_after(meta, "shortName").or_else(|| str_after(meta, "longName")).unwrap_or_else(|| sym.to_string());
-    let closes = after(res, "indicators").and_then(|i| nums_after(i, "close")).unwrap_or_default();
-    let open = after(res, "indicators").and_then(|i| nums_after(i, "open")).and_then(|o| o.first().copied()).unwrap_or(0.0) as f64;
+    // Cierres con su hora (los null se saltan con su hora: así no se descuadran)
+    let raw = after(res, "indicators").and_then(|i| opt_nums_after(i, "close")).unwrap_or_default();
+    let ts = opt_nums_after(res, "timestamp").unwrap_or_default();
+    let (mut closes, mut times) = (Vec::new(), Vec::new());
+    for (i, c) in raw.iter().enumerate() {
+        if let Some(c) = c { closes.push(*c as f32); if let Some(Some(t)) = ts.get(i) { times.push(*t as i64); } }
+    }
+    if times.len() != closes.len() { times.clear(); }
+    let open = after(res, "indicators").and_then(|i| opt_nums_after(i, "open")).and_then(|o| o.into_iter().flatten().next()).unwrap_or(0.0);
     let pos = |k: &str| num_after(meta, k).filter(|v| *v > 0.0).unwrap_or(0.0);
+    // Sesiones de hoy (`currentTradingPeriod`: pre, regular y post, cada una con su inicio y fin)
+    let mut sess = [0i64; 6];
+    if let Some(tp) = after(meta, "currentTradingPeriod") {
+        for (j, k) in ["pre", "regular", "post"].iter().enumerate() {
+            if let Some(o) = after(tp, k) {
+                let o = &o[..o.find('}').unwrap_or(o.len())];
+                if let (Some(s), Some(e)) = (num_after(o, "start"), num_after(o, "end")) { sess[2 * j] = s as i64; sess[2 * j + 1] = e as i64; }
+            }
+        }
+    }
+    let kind = str_after(meta, "instrumentType").unwrap_or_default();
     Some(Quote {
         sym: sym.to_string(),
         name: pretty_name(&name),
         currency: str_after(meta, "currency").unwrap_or_default(),
-        index: str_after(meta, "instrumentType").is_some_and(|t| t == "INDEX"),
+        index: kind == "INDEX",
         price,
         prev,
         time: num_after(meta, "regularMarketTime").unwrap_or(0.0) as i64,
         closes,
         open, high: pos("regularMarketDayHigh"), low: pos("regularMarketDayLow"), volume: pos("regularMarketVolume"),
         wk_high: pos("fiftyTwoWeekHigh"), wk_low: pos("fiftyTwoWeekLow"),
+        times, sess, ext: pos("fulldayPrice"), crypto: kind == "CRYPTOCURRENCY",
     })
 }
 
 #[cfg(test)]
 pub(crate) fn chart_url(sym: &str) -> String { chart_url_for(sym, Period::Day) }
 pub(crate) fn chart_url_for(sym: &str, p: Period) -> String {
-    let (r, i) = p.range_interval();
+    // Criptomonedas en el día: dos días cada 15 min, para sacar las últimas 24 h (`trim_24h`)
+    let (r, i) = if p == Period::Day && market_of(sym) == "Cripto" { ("2d", "15m") } else { p.range_interval() };
     format!("https://query1.finance.yahoo.com/v8/finance/chart/{}?range={r}&interval={i}", net::encode(sym))
+}
+
+/// Pide una cotización y la deja lista (las criptomonedas del día, a 24 h).
+fn fetch_quote(sym: &str, p: Period) -> Option<Quote> {
+    let mut q = net::get(&chart_url_for(sym, p)).and_then(|b| parse_chart(&String::from_utf8_lossy(&b), sym))?;
+    if p == Period::Day && (q.crypto || market_of(sym) == "Cripto") { q.crypto = true; trim_24h(&mut q); }
+    Some(q)
 }
 fn quote_page(sym: &str) -> String { format!("https://finance.yahoo.com/quote/{}", net::encode(sym)) }
 
@@ -280,21 +513,36 @@ pub(crate) fn fmt_num(v: f64, dec: usize, en: bool) -> String {
     o
 }
 
-fn cur_symbol(c: &str) -> &'static str {
-    match c { "EUR" => "€", "USD" => "$", "GBP" => "£", "JPY" | "CNY" => "¥", "CHF" => "CHF", _ => "" }
+/// Símbolo de cada moneda (las que no están, con su código: «1.234,50 PLN»). `GBp` son peniques (Londres).
+pub(crate) fn cur_symbol(c: &str) -> &str {
+    match c {
+        "EUR" => "€", "USD" => "$", "GBP" => "£", "GBp" | "GBX" => "p", "JPY" => "¥", "CNY" => "CN¥", "CHF" => "CHF", "INR" => "₹", "KRW" => "₩",
+        "BRL" => "R$", "MXN" => "MX$", "CAD" => "CA$", "AUD" => "A$", "HKD" => "HK$", "SEK" | "NOK" | "DKK" => "kr", "" => "",
+        c if c.len() == 3 && c.chars().all(|x| x.is_ascii_uppercase()) => c,
+        _ => "",
+    }
 }
 
-/// Precio con su moneda: «6,92 €» / «$228.41» (los índices, sin moneda).
+/// Decimales de un importe: sin céntimos en las monedas que no los usan (yenes, wones), cuatro por
+/// debajo de 1 y dos en lo demás.
+fn decimals(v: f64, cur: &str) -> usize {
+    if matches!(cur, "JPY" | "KRW") && v.abs() >= 100.0 { 0 } else if v.abs() < 1.0 { 4 } else { 2 }
+}
+
+/// Precio con su moneda: «6,92 €» / «$228.41», «312,5 p» (peniques), «1.234 ¥» (los índices, sin
+/// moneda: son puntos).
 pub(crate) fn fmt_price(q: &Quote, en: bool) -> String {
-    let dec = if q.price.abs() < 1.0 { 4 } else { 2 };
-    let n = fmt_num(q.price, dec, en);
+    let n = fmt_num(q.price, decimals(q.price, &q.currency), en);
     let c = if q.index { "" } else { cur_symbol(&q.currency) };
     match (c, en) {
         ("", _) => n,
-        ("$" | "£" | "€" | "¥", true) => format!("{c}{n}"),
+        ("$" | "£" | "€" | "¥" | "₹" | "₩" | "R$" | "MX$" | "CA$" | "A$" | "HK$" | "CN¥", true) => format!("{c}{n}"),
         _ => format!("{n} {c}"),
     }
 }
+
+/// Cifra compacta para rótulos pequeños (los extremos de la barra del rango): sin decimales desde 1.000.
+pub(crate) fn fmt_short(v: f64, en: bool) -> String { fmt_num(v, if v.abs() >= 1000.0 { 0 } else if v.abs() < 1.0 { 4 } else { 2 }, en) }
 
 /// Variación: «+0,84 %» / «−1,12 %» (en inglés, «+0.84%»).
 pub(crate) fn fmt_pct(p: f64, en: bool) -> String {
@@ -303,18 +551,33 @@ pub(crate) fn fmt_pct(p: f64, en: bool) -> String {
     if en { format!("{sign}{n}%") } else { format!("{sign}{n} %") }
 }
 
-/// Variación en importe: «+0,98 €» / «−1.12 $» (los índices, en puntos y sin moneda).
+/// Variación en importe: «+0,98 €» / «−1.12 $» (los índices, en puntos: «+97,70 pts»).
 pub(crate) fn fmt_change(q: &Quote, en: bool) -> String {
     let d = q.price - q.prev;
-    let dec = if q.price.abs() < 1.0 { 4 } else { 2 };
-    let n = fmt_num(d.abs(), dec, en);
+    let n = fmt_num(d.abs(), decimals(q.price, &q.currency), en);
     let sign = if n.chars().all(|c| !c.is_ascii_digit() || c == '0') { "" } else if d < 0.0 { "\u{2212}" } else { "+" };
-    let c = if q.index { "" } else { cur_symbol(&q.currency) };
+    if q.index { return format!("{sign}{n} {}", i18n::t("pts")); }
+    let c = cur_symbol(&q.currency);
     match (c, en) {
         ("", _) => format!("{sign}{n}"),
-        ("$" | "£" | "€" | "¥", true) => format!("{sign}{c}{n}"),
+        ("$" | "£" | "€" | "¥" | "₹" | "₩" | "R$" | "MX$" | "CA$" | "A$" | "HK$" | "CN¥", true) => format!("{sign}{c}{n}"),
         _ => format!("{sign}{n} {c}"),
     }
+}
+
+/// Hora de un dato en hora local: «17:35» si es de hoy; si no, con el día («Vie 17:35» en la última
+/// semana, «12 nov 17:35» antes).
+pub(crate) fn fmt_clock(ts: i64, now: i64, off: i64) -> String {
+    let (lt, ln) = (ts + off, now + off);
+    let hm = format!("{:02}:{:02}", lt.rem_euclid(86400) / 3600, lt.rem_euclid(3600) / 60);
+    let (d, dn) = (lt.div_euclid(86400), ln.div_euclid(86400));
+    if d == dn { return hm; }
+    if dn - d < 7 && dn > d {
+        // 1-1-1970 fue jueves (4)
+        return format!("{} {hm}", i18n::weekday_short(((d + 4).rem_euclid(7)) as usize));
+    }
+    let (_, m, dm) = deskw3::civil_from_days(d);
+    format!("{} {hm}", i18n::day_month_short(dm, m as usize - 1))
 }
 
 /// ¿Vale como símbolo de Yahoo? (letras, cifras y `^.-=_`, hasta 20).
@@ -345,9 +608,13 @@ fn cache_path() -> String { sys::config_dir() + "\\bolsa_cache.txt" }
 /// cachés de antes no traen periodo, que era el día, ni el detalle.)
 pub(crate) fn cache_to_text(fetched: i64, period: Period, qs: &[Quote]) -> String {
     let mut s = format!("v1\t{fetched}\t{}\n", period.key());
+    let list = |v: &[i64]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
     for q in qs {
         let cl: Vec<String> = q.closes.iter().map(|c| c.to_string()).collect();
-        s += &format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", q.sym, q.name.replace(['\t', '\n', '\r'], " "), q.currency, q.index as u8, q.price, q.prev, q.time, cl.join(","), q.open, q.high, q.low, q.volume, q.wk_high, q.wk_low);
+        // (desde la cinta y el estado del mercado, cuatro campos más: horas, sesiones, precio con la
+        // preapertura y si es cripto)
+        s += &format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", q.sym, q.name.replace(['\t', '\n', '\r'], " "), q.currency, q.index as u8, q.price, q.prev, q.time, cl.join(","),
+            q.open, q.high, q.low, q.volume, q.wk_high, q.wk_low, list(&q.times), list(&q.sess), q.ext, q.crypto as u8);
     }
     s
 }
@@ -360,13 +627,20 @@ pub(crate) fn cache_from_text(s: &str) -> Option<(i64, Period, Vec<Quote>)> {
     let period = Period::from_key(h.next().unwrap_or(""));
     let qs = lines.filter_map(|l| {
         let p: Vec<&str> = l.split('\t').collect();
-        if p.len() != 8 && p.len() != 14 { return None; }
+        if p.len() != 8 && p.len() != 14 && p.len() != 18 { return None; }
         let x = |i: usize| p.get(i).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let ints = |i: usize| -> Vec<i64> { p.get(i).map(|v| v.split(',').filter_map(|c| c.parse().ok()).collect()).unwrap_or_default() };
+        let closes: Vec<f32> = p[7].split(',').filter_map(|c| c.parse().ok()).collect();
+        let times = ints(14);
+        let sess = ints(15);
         Some(Quote {
             sym: p[0].into(), name: p[1].into(), currency: p[2].into(), index: p[3] == "1",
             price: p[4].parse().ok()?, prev: p[5].parse().ok()?, time: p[6].parse().unwrap_or(0),
-            closes: p[7].split(',').filter_map(|c| c.parse().ok()).collect(),
+            times: if times.len() == closes.len() { times } else { Vec::new() },
+            closes,
             open: x(8), high: x(9), low: x(10), volume: x(11), wk_high: x(12), wk_low: x(13),
+            sess: if sess.len() == 6 { [sess[0], sess[1], sess[2], sess[3], sess[4], sess[5]] } else { [0; 6] },
+            ext: x(16), crypto: p.get(17).is_some_and(|v| *v == "1"),
         })
     }).collect();
     Some((fetched, period, qs))
@@ -384,31 +658,54 @@ pub(crate) fn known_name(sym: &str) -> Option<String> {
     SHARED.lock().unwrap().quotes.iter().find(|q| q.sym == sym).map(|q| q.name.clone()).filter(|n| !n.is_empty())
 }
 
-/// Un valor de muestra (precios de ejemplo y un día inventado, sin red).
-fn demo_quote(sym: &str, name: &str, cur: &str, index: bool, prev: f64, price: f64, seed: f32, now: i64) -> Quote {
+/// Cómo está el mercado de un valor de muestra.
+#[derive(Clone, Copy, PartialEq)]
+enum Demo { Open, Pre, Closed, Crypto }
+
+/// Precio de ahora de un valor, si ya se tiene (para entender los avisos sin «>» ni «<»).
+pub(crate) fn known_price(sym: &str) -> Option<f64> {
+    SHARED.lock().unwrap().quotes.iter().find(|q| q.sym == sym).map(|q| q.price).filter(|p| *p > 0.0)
+}
+
+/// Un valor de muestra (precios de ejemplo y un día inventado, sin red). Abierto: a media sesión (la
+/// línea llega hasta donde va el día); en preapertura o cerrado, la sesión anterior entera; cripto, las
+/// últimas 24 h.
+fn demo_quote(sym: &str, name: &str, cur: &str, index: bool, prev: f64, price: f64, seed: f32, now: i64, st: Demo) -> Quote {
     // El volumen, inventado (los índices no lo traen)
     let volume = if index { 0.0 } else { (seed as f64 * 7.3e6 + 2.1e7) * if price > 10_000.0 { 1000.0 } else { 1.0 } };
-    let n = 78;
-    let closes = (0..n).map(|i| {
+    let (n, step) = match st { Demo::Open => (62, 300), Demo::Crypto => (96, 900), _ => (78, 300) };
+    let closes: Vec<f32> = (0..n).map(|i| {
         let x = i as f32 / (n - 1) as f32;
         let trend = prev as f32 + (price - prev) as f32 * x;
         let amp = (price - prev).abs().max(prev * 0.004) as f32;
         let wob = (x * 9.0 + seed).sin() * 0.45 + (x * 23.0 + seed * 2.0).sin() * 0.25 + (x * 51.0 + seed * 3.0).sin() * 0.12;
         if i == n - 1 { price as f32 } else { trend + wob * amp * (0.3 + 0.7 * (x * 3.1).sin().abs()) }
     }).collect();
-    let closes: Vec<f32> = closes;
     let (lo, hi) = closes.iter().fold((f32::MAX, f32::MIN), |(a, b), &c| (a.min(c), b.max(c)));
-    Quote { sym: sym.into(), name: name.into(), currency: cur.into(), index, price, prev, time: now - 120, open: closes[0] as f64, high: hi as f64, low: lo as f64, volume,
-        wk_high: hi as f64 * 1.21, wk_low: lo as f64 * 0.78, closes }
+    let len = 78 * 300;
+    // Sesiones de hoy y hora del primer punto
+    let (sess, t0) = match st {
+        Demo::Open => { let rs = now - (n as i64 - 1) * step - 60; ([rs, rs, rs, rs + len + 3600, rs + len + 3600, rs + len + 3600], rs) }
+        Demo::Pre => { let rs = now + 90 * 60; ([now - 3600, rs, rs, rs + len, rs + len, rs + len + 4 * 3600], rs - 86400) }
+        Demo::Closed => { let rs = now - 3 * 3600 - len; ([rs, rs, rs, rs + len, rs + len, rs + len], rs) }
+        Demo::Crypto => ([0, 0, now - 86400, now, 0, 0], now - (n as i64 - 1) * step),
+    };
+    let times: Vec<i64> = (0..n as i64).map(|i| t0 + i * step).collect();
+    let time = *times.last().unwrap();
+    Quote { sym: sym.into(), name: name.into(), currency: cur.into(), index, price, prev, time, open: closes[0] as f64, high: hi as f64, low: lo as f64, volume,
+        wk_high: hi as f64 * 1.21, wk_low: lo as f64 * 0.78, closes, times, sess,
+        ext: if st == Demo::Pre { price * 1.0061 } else { 0.0 }, crypto: st == Demo::Crypto }
 }
 
 /// Valores de muestra para el modo demo.
 fn demo_quotes(now: i64) -> Vec<Quote> {
     vec![
-        demo_quote("^IBEX", "IBEX 35", "EUR", true, 11744.6, 11842.3, 0.7, now),
-        demo_quote("SAN.MC", "Banco Santander", "EUR", false, 6.998, 6.920, 2.1, now),
-        demo_quote("AAPL", "Apple", "USD", false, 227.23, 228.41, 4.0, now),
-        demo_quote("BTC-USD", "Bitcoin USD", "USD", false, 59820.0, 61204.5, 5.3, now),
+        demo_quote("^IBEX", "IBEX 35", "EUR", true, 11744.6, 11842.3, 0.7, now, Demo::Open),
+        demo_quote("SAN.MC", "Banco Santander", "EUR", false, 6.998, 6.920, 2.1, now, Demo::Open),
+        demo_quote("AAPL", "Apple", "USD", false, 227.23, 228.41, 4.0, now, Demo::Pre),
+        demo_quote("BTC-USD", "Bitcoin USD", "USD", false, 59820.0, 61204.5, 5.3, now, Demo::Crypto),
+        demo_quote("MSFT", "Microsoft", "USD", false, 418.9, 415.2, 6.2, now, Demo::Closed),
+        demo_quote("EURUSD=X", "EUR/USD", "USD", false, 1.0832, 1.0857, 3.3, now, Demo::Open),
     ]
 }
 
@@ -416,12 +713,15 @@ fn demo_quotes(now: i64) -> Vec<Quote> {
 fn demo_fill() {
     let base = demo_quotes(now());
     let c = cfg();
-    let qs = c.syms.iter().map(|s| base.iter().find(|q| &q.sym == s).cloned().unwrap_or_else(|| {
+    // En el render de los widgets, dos valores más (se ven las páginas y la cinta de Banda)
+    let mut syms = c.syms.clone();
+    if desk::shot() && syms == symbols_from(None) { syms.extend(["MSFT".to_string(), "EURUSD=X".to_string()]); }
+    let qs = syms.iter().map(|s| base.iter().find(|q| &q.sym == s).cloned().unwrap_or_else(|| {
         let h = s.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
         let prev = 20.0 + (h % 400) as f64;
         let price = prev * (1.0 + ((h / 400) % 61) as f64 / 1000.0 - 0.03);
         let name = c.names.iter().find(|n| &n.0 == s).map(|n| n.1.clone()).unwrap_or_else(|| s.clone());
-        demo_quote(s, &name, "EUR", s.starts_with('^'), prev, price, (h % 97) as f32 / 10.0, now())
+        demo_quote(s, &name, "EUR", s.starts_with('^'), prev, price, (h % 97) as f32 / 10.0, now(), Demo::Open)
     })).collect();
     let mut sh = SHARED.lock().unwrap();
     sh.quotes = qs;
@@ -461,14 +761,16 @@ fn ensure_started() {
                 let force = FORCE.swap(false, Ordering::Relaxed);
                 let alive = t - SEEN.load(Ordering::Relaxed) < 90 && deskdata::VISIBLE.load(Ordering::Relaxed);
                 let offline = SHARED.lock().unwrap().offline;
-                let wait = if offline { RETRY } else { c.refresh_min as i64 * 60 };
-                if alive && (force || key != last_key || t - last_try >= wait) {
+                // Con avisos de precio, también sin verse el widget (como mucho cada 5 min)
+                let alerting = !c.alerts.is_empty();
+                let wait = if offline { RETRY } else if alive { c.refresh_min as i64 * 60 } else { c.refresh_min.max(5) as i64 * 60 };
+                if (alive || alerting) && (force || key != last_key || t - last_try >= wait) {
                     last_try = t;
                     // Con otro periodo, lo guardado no vale (su gráfica es de otro tramo)
                     let old = if key.1 == last_key.1 { SHARED.lock().unwrap().quotes.clone() } else { Vec::new() };
                     let mut got = 0;
                     let qs: Vec<Quote> = c.syms.iter().filter_map(|s| {
-                        let fresh = net::get(&chart_url_for(s, c.period)).and_then(|b| parse_chart(&String::from_utf8_lossy(&b), s));
+                        let fresh = fetch_quote(s, c.period);
                         if fresh.is_some() { got += 1; }
                         // Si este falla, se queda el último que hubo
                         fresh.or_else(|| old.iter().find(|q| &q.sym == s).cloned())
@@ -485,6 +787,10 @@ fn ensure_started() {
                         sh.offline = false;
                         let _ = std::fs::create_dir_all(sys::config_dir());
                         let _ = std::fs::write(cache_path(), cache_to_text(t, c.period, &sh.quotes));
+                        let qs = sh.quotes.clone();
+                        drop(sh);
+                        check_alerts(&c, &qs);
+                        sh = SHARED.lock().unwrap();
                     }
                     sh.ver += 1;
                 }
@@ -495,21 +801,28 @@ fn ensure_started() {
 }
 
 // ================================================================ dibujo
-/// Minigráfica del día, en la tinta del widget (blanca o casi negra): línea, degradado suave debajo,
-/// línea de puntos en el cierre anterior y punto final.
-/// `k` (0..1) la descubre de izquierda a derecha.
-fn sparkline(ui: &Ui, q: &Quote, x0: f32, y0: f32, w: f32, h: f32, k: f32, day: bool) {
+/// Puntos de la gráfica de `q` en el rectángulo (x0, y0, w, h), y su escala (mínimo y máximo, con el
+/// cierre anterior dentro para que su línea se vea).
+fn chart_pts(q: &Quote, x0: f32, y0: f32, w: f32, h: f32, day: bool) -> (Vec<(f32, f32)>, f32, f32) {
     let v = &q.closes;
-    if v.len() < 2 || k <= 0.01 { return; }
-    let up = q.price >= q.prev;
     let prev = q.prev as f32;
     let (mut lo, mut hi) = v.iter().fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
     if prev > 0.0 { lo = lo.min(prev); hi = hi.max(prev); }
     if hi - lo < hi.abs() * 1e-5 { hi += 1.0; lo -= 1.0; }
-    // La jornada entera ocupa el ancho (a media sesión, la línea llega hasta donde va el día); los
-    // demás periodos, de punta a punta
-    let full = if day { v.len().max(78) } else { v.len() } as f32 - 1.0;
-    let pts: Vec<(f32, f32)> = v.iter().enumerate().map(|(i, &c)| (x0 + w * i as f32 / full, y0 + h - (c - lo) / (hi - lo) * h)).collect();
+    let pts = v.iter().zip(chart_xs(q, day)).map(|(&c, x)| (x0 + w * x, y0 + h - (c - lo) / (hi - lo) * h)).collect();
+    (pts, lo, hi)
+}
+
+/// Minigráfica, en la tinta del widget (blanca o casi negra): línea, degradado suave debajo, línea de
+/// puntos en el cierre anterior y punto final. `k` (0..1) la descubre de izquierda a derecha. `big`
+/// (la gráfica grande): el máximo y el mínimo, con un puntito y (en los periodos largos) su cifra en gris;
+/// en el día, la cifra ya está en la barra del rango del día y aquí sobraría.
+fn sparkline(ui: &Ui, q: &Quote, x0: f32, y0: f32, w: f32, h: f32, k: f32, day: bool, big: bool) {
+    let v = &q.closes;
+    if v.len() < 2 || k <= 0.01 { return; }
+    let up = q.price >= q.prev;
+    let prev = q.prev as f32;
+    let (pts, lo, hi) = chart_pts(q, x0, y0, w, h, day);
     unsafe {
         let Ok(f) = ui.rt.GetFactory() else { return };
         ui.rt.PushAxisAlignedClip(&rect(x0 - 4.0, y0 - 4.0, x0 + (w + 8.0) * k, y0 + h + 4.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -542,7 +855,92 @@ fn sparkline(ui: &Ui, q: &Quote, x0: f32, y0: f32, w: f32, h: f32, k: f32, day: 
         let (lx, ly) = pts[pts.len() - 1];
         ui.rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: lx, Y: ly }, radiusX: 2.2, radiusY: 2.2 }, &ui.white);
         ui.rt.PopAxisAlignedClip();
+        // Máximo y mínimo (cuando ya se ve entera)
+        if big && h >= 44.0 && k > 0.98 {
+            let en = i18n::en();
+            let imax = (0..v.len()).max_by(|&a, &b| v[a].total_cmp(&v[b])).unwrap_or(0);
+            let imin = (0..v.len()).min_by(|&a, &b| v[a].total_cmp(&v[b])).unwrap_or(0);
+            let mut placed: Vec<D2D_RECT_F> = Vec::new();
+            for (i, below) in [(imax, false), (imin, true)] {
+                if v[imax] - v[imin] < v[imax].abs() * 1e-4 { break; }
+                let (px, py) = pts[i];
+                let s = fmt_short(v[i] as f64, en);
+                let tw = ui.p.width(&ui.f.small, &s);
+                // Al lado del punto (hacia dentro de la gráfica), un poco por encima del máximo y por debajo del mínimo
+                let tx = if px > x0 + w / 2.0 { px - 7.0 - tw } else { px + 7.0 };
+                let ty = if below { (py - 1.0).min(y0 + h - 8.0) } else { (py - 13.0).max(y0 - 3.0) };
+                let r = rect(tx - 2.0, ty, tx + tw + 2.0, ty + 14.0);
+                if placed.iter().any(|p| !(r.right < p.left || p.right < r.left || r.bottom < p.top || p.bottom < r.top)) { continue; }
+                placed.push(r);
+                // Un aro fino (sobre la línea, un punto lleno no se vería)
+                ui.rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: px, Y: py }, radiusX: 3.2, radiusY: 3.2 }, &ui.wa(0.7), 1.2, None);
+                if !day || q.low <= 0.0 || q.high <= q.low { ui.text(&ui.f.small, &s, tx, ty, 14.0, &ui.faint); }
+            }
+        }
     }
+}
+
+/// Puntito del estado del mercado: lleno en el acento si está abierto (o es cripto, siempre), un aro si
+/// está en preapertura o fuera de horario, gris si está cerrado.
+fn state_dot(ui: &Ui, m: Market, cx: f32, cy: f32) {
+    let e = D2D1_ELLIPSE { point: Vector2 { X: cx, Y: cy }, radiusX: 2.5, radiusY: 2.5 };
+    unsafe {
+        match m {
+            Market::Open | Market::Always => ui.rt.FillEllipse(&e, &ui.brush(profiles::accent(1.0))),
+            Market::Pre | Market::Post => ui.rt.DrawEllipse(&D2D1_ELLIPSE { radiusX: 2.2, radiusY: 2.2, ..e }, &ui.wa(0.7), 1.2, None),
+            Market::Closed => ui.rt.FillEllipse(&D2D1_ELLIPSE { radiusX: 2.2, radiusY: 2.2, ..e }, &ui.wa(0.3)),
+        }
+    }
+}
+
+/// Barra del rango del día: la raya del mínimo al máximo con un punto donde está ahora el precio (y, con
+/// `labels`, las dos cifras a los lados). false si no hay rango o no cabe.
+fn range_bar(ui: &Ui, q: &Quote, x0: f32, x1: f32, cy: f32, labels: bool) -> bool {
+    if !(q.low > 0.0 && q.high > q.low) { return false; }
+    let en = i18n::en();
+    let (lt, ht) = (fmt_short(q.low, en), fmt_short(q.high, en));
+    let (bx0, bx1) = if labels { (x0 + ui.p.width(&ui.f.small, &lt) + 8.0, x1 - ui.p.width(&ui.f.small, &ht) - 8.0) } else { (x0, x1) };
+    if bx1 - bx0 < 28.0 { return false; }
+    if labels {
+        ui.text(&ui.f.small, &lt, x0, cy - 7.0, 14.0, &ui.dim);
+        ui.text_r(&ui.f.small, &ht, x1, cy - 7.0, 14.0, &ui.dim);
+    }
+    let f = ((q.price - q.low) / (q.high - q.low)).clamp(0.0, 1.0) as f32;
+    let px = bx0 + f * (bx1 - bx0);
+    unsafe {
+        ui.rt.FillRoundedRectangle(&rrect(rect(bx0, cy - 1.5, bx1, cy + 1.5), 1.5), &ui.wa(0.16));
+        ui.rt.FillRoundedRectangle(&rrect(rect(bx0, cy - 1.5, px.max(bx0 + 3.0), cy + 1.5), 1.5), &ui.wa(0.34));
+        ui.rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: px, Y: cy }, radiusX: 3.6, radiusY: 3.6 }, &ui.white);
+    }
+    true
+}
+
+/// Capa que apaga los bordes izquierdo y derecho (`soft` DIP), para la cinta de Banda.
+fn push_hfade(rt: &ID2D1RenderTarget, x0: f32, x1: f32, soft: f32) {
+    use std::mem::ManuallyDrop;
+    let f = (soft / (x1 - x0).max(1.0)).clamp(0.0, 0.5);
+    let brush: Option<ID2D1Brush> = unsafe {
+        let stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: rgba(1.0, 1.0, 1.0, 0.0) },
+            D2D1_GRADIENT_STOP { position: f, color: rgba(1.0, 1.0, 1.0, 1.0) },
+            D2D1_GRADIENT_STOP { position: 1.0 - f, color: rgba(1.0, 1.0, 1.0, 1.0) },
+            D2D1_GRADIENT_STOP { position: 1.0, color: rgba(1.0, 1.0, 1.0, 0.0) },
+        ];
+        rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok().and_then(|col| {
+            rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: x0, Y: 0.0 }, endPoint: Vector2 { X: x1, Y: 0.0 } }, None, &col).ok()
+        }).and_then(|b| windows::core::Interface::cast(&b).ok())
+    };
+    let Some(brush) = brush else { return popup::push_alpha(rt, 1.0) };
+    let mut lp = D2D1_LAYER_PARAMETERS {
+        contentBounds: rect(-1e6, -1e6, 1e6, 1e6),
+        geometricMask: ManuallyDrop::new(None),
+        maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+        maskTransform: popup::IDENTITY,
+        opacity: 1.0,
+        opacityBrush: ManuallyDrop::new(Some(brush)),
+        layerOptions: D2D1_LAYER_OPTIONS_NONE,
+    };
+    unsafe { rt.PushLayer(&lp, None); ManuallyDrop::drop(&mut lp.opacityBrush); }
 }
 
 // ================================================================ widget
@@ -577,6 +975,9 @@ pub(crate) fn fmt_volume(v: f64, en: bool) -> String {
     format!("{}{u}", fmt_num(n, dec, en))
 }
 
+/// Velocidad de la cinta de Banda (DIP por segundo).
+const TAPE_SPEED: f32 = 18.0;
+
 pub struct StocksW {
     ver: u64, quotes: Vec<Quote>, fetched: i64, offline: bool,
     page: usize, prev: Option<(usize, Instant)>, turned: Instant,
@@ -584,13 +985,22 @@ pub struct StocksW {
     cfg: Cfg, cfg_ver: u64,
     /// Valor de la gráfica grande (Grande y Extragrande) y cuándo se eligió (la gráfica se redibuja)
     sel: usize, sel_at: Option<Instant>,
+    /// El ratón está sobre la gráfica grande (la cruz lo sigue)
+    chart_hover: std::cell::Cell<bool>,
+    /// Cuánto ha corrido la cinta de Banda (DIP)
+    tape: f32,
+    /// Desfase de la hora local (para la hora de los datos)
+    off: i64,
 }
 
 impl Default for StocksW {
     fn default() -> Self {
         ensure_started();
         SEEN.store(now(), Ordering::Relaxed);
-        StocksW { ver: u64::MAX, quotes: Vec::new(), fetched: 0, offline: false, page: 0, prev: None, turned: Instant::now(), dot: 0.0, hovering: false, moving: false, minute: 0, cfg: cfg(), cfg_ver: cfg_ver(), sel: 0, sel_at: None }
+        StocksW {
+            ver: u64::MAX, quotes: Vec::new(), fetched: 0, offline: false, page: 0, prev: None, turned: Instant::now(), dot: 0.0, hovering: false, moving: false, minute: 0,
+            cfg: cfg(), cfg_ver: cfg_ver(), sel: 0, sel_at: None, chart_hover: std::cell::Cell::new(false), tape: 0.0, off: news::local_offset(),
+        }
     }
 }
 
@@ -605,12 +1015,19 @@ impl StocksW {
         self.quotes = sh.quotes.clone();
         self.fetched = sh.fetched;
         self.offline = sh.offline;
+        drop(sh);
         if self.page >= self.pages() { self.page = 0; self.prev = None; }
         if self.sel >= self.quotes.len() { self.sel = self.page * self.per(); }
+        // (render de los widgets: MACBAR_WIDGETSHOT_BOLSA=AAPL pone ese valor en la gráfica grande)
+        if desk::shot() {
+            if let Some(i) = std::env::var("MACBAR_WIDGETSHOT_BOLSA").ok().and_then(|s| self.quotes.iter().position(|q| q.sym == s)) { self.sel = i; }
+        }
         true
     }
     fn per(&self) -> usize { stocks_grid(desk::sz(Kind::Stocks)).0 }
-    fn pages(&self) -> usize { self.quotes.len().div_ceil(self.per()).max(1) }
+    /// ¿Va en cinta? (Banda con más valores de los que caben, salvo con «Reducir movimiento»)
+    fn tape_on(&self) -> bool { desk::sz(Kind::Stocks) == desk::Sz::Banda && self.quotes.len() > self.per() && !card::reduced_motion() }
+    fn pages(&self) -> usize { if self.tape_on() { 1 } else { self.quotes.len().div_ceil(self.per()).max(1) } }
     fn turn(&mut self, to: usize) {
         let to = to % self.pages();
         if to == self.page { return; }
@@ -633,6 +1050,14 @@ impl StocksW {
         let px = right - ui.p.width(&ui.f.sub, &pct) - 5.0;
         ui.text_r(&ui.f.small, if up { "▲" } else { "▼" }, px, y, bh, &ui.wa(if up { 0.7 } else { 0.45 }));
     }
+    /// Símbolo (recortado a `maxw`) con el puntito del estado de su mercado detrás.
+    fn symbol(&self, ui: &Ui, q: &Quote, x: f32, y: f32, bh: f32, maxw: f32) -> f32 {
+        let s = fit(ui, &ui.f.name, &display_symbol(&q.sym), maxw - 10.0);
+        ui.text(&ui.f.name, &s, x, y, bh, &ui.white);
+        let sw = ui.p.width(&ui.f.name, &s);
+        state_dot(ui, market(q, now()), x + sw + 6.5, y + bh / 2.0 + 0.5);
+        sw + 12.0
+    }
 
     /// Una fila: símbolo y nombre, minigráfica, precio y variación (▲▼ y el signo, en gris).
     fn row(&self, ui: &mut Ui, i: usize, x0: f32, x1: f32, y: f32, a: f32, spark: f32, live: bool) {
@@ -650,9 +1075,9 @@ impl StocksW {
         let price = fmt_price(q, en);
         let spark_x = x0 + SPARK_X - PAD;
         let name_w = if self.cfg.chart { SPARK_X - PAD - 12.0 } else { x1 - x0 - ui.p.width(&ui.f.name, &price) - 16.0 };
-        ui.text(&ui.f.name, &fit(ui, &ui.f.name, &display_symbol(&q.sym), name_w), x0, y + 3.0, 20.0, &ui.white);
+        self.symbol(ui, q, x0, y + 3.0, 20.0, name_w);
         ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &q.name, name_w), x0, y + 24.0, 18.0, &ui.dim);
-        if self.cfg.chart { sparkline(ui, q, spark_x, y + 6.0, SPARK_W.min(x1 - spark_x - 112.0), 32.0, spark, self.cfg.period == Period::Day); }
+        if self.cfg.chart { sparkline(ui, q, spark_x, y + 6.0, SPARK_W.min(x1 - spark_x - 112.0), 32.0, spark, self.cfg.period == Period::Day, false); }
         ui.text_r(&ui.f.name, &price, x1, y + 3.0, 20.0, &ui.white);
         self.change_r(ui, q, x1, y + 24.0, 18.0);
         unsafe { ui.rt.PopLayer(); }
@@ -668,7 +1093,7 @@ impl StocksW {
         let en = i18n::en();
         popup::push_alpha(ui.rt, a);
         let pw = ui.p.width(&ui.f.sub, &self.change(q, en)) + 18.0;
-        ui.text(&ui.f.name, &fit(ui, &ui.f.name, &display_symbol(&q.sym), r.right - r.left - pw), r.left, r.top, 20.0, &ui.white);
+        self.symbol(ui, q, r.left, r.top, 20.0, r.right - r.left - pw);
         self.change_r(ui, q, r.right, r.top + 1.0, 20.0);
         let mut y = r.top + 22.0;
         let with_name = r.bottom - r.top >= 112.0 || !self.cfg.chart;
@@ -677,7 +1102,7 @@ impl StocksW {
         let pf = if ui.p.width(&d.big, &price) <= r.right - r.left { &d.big } else { &ui.f.val };
         ui.text(pf, &price, r.left, y, 30.0, &ui.white);
         y += 34.0;
-        if self.cfg.chart && r.bottom - y >= 18.0 { sparkline(ui, q, r.left, y, r.right - r.left, r.bottom - y, spark, self.cfg.period == Period::Day); }
+        if self.cfg.chart && r.bottom - y >= 18.0 { sparkline(ui, q, r.left, y, r.right - r.left, r.bottom - y, spark, self.cfg.period == Period::Day, false); }
         unsafe { ui.rt.PopLayer(); }
     }
 
@@ -692,10 +1117,10 @@ impl StocksW {
         popup::push_alpha(ui.rt, a);
         let price = fmt_price(q, en);
         let pw = ui.p.width(&ui.f.name, &price) + 8.0;
-        ui.text(&ui.f.name, &fit(ui, &ui.f.name, &display_symbol(&q.sym), x1 - x0 - pw), x0, y + 3.0, 20.0, &ui.white);
+        self.symbol(ui, q, x0, y + 3.0, 20.0, x1 - x0 - pw);
         ui.text_r(&ui.f.name, &price, x1, y + 3.0, 20.0, &ui.white);
         let cw = ui.p.width(&ui.f.sub, &self.change(q, en)) + 22.0;
-        if self.cfg.chart { sparkline(ui, q, x0, y + 28.0, (x1 - x0 - cw).min(70.0), 14.0, spark, self.cfg.period == Period::Day); }
+        if self.cfg.chart { sparkline(ui, q, x0, y + 28.0, (x1 - x0 - cw).min(70.0), 14.0, spark, self.cfg.period == Period::Day, false); }
         else { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &q.name, x1 - x0 - cw), x0, y + 24.0, 18.0, &ui.dim); }
         self.change_r(ui, q, x1, y + 24.0, 18.0);
         unsafe { ui.rt.PopLayer(); }
@@ -715,57 +1140,132 @@ impl StocksW {
         popup::push_alpha(ui.rt, a);
         let my = y + (sh - 2.0) / 2.0 - 10.0;
         let cx = x1 - 66.0;
-        ui.text(&ui.f.name, &fit(ui, &ui.f.name, &display_symbol(&q.sym), 78.0), x0, my, 20.0, &ui.white);
-        if self.cfg.chart { sparkline(ui, q, x0 + 86.0, my + 3.0, (cx - 96.0 - (x0 + 86.0)).max(20.0) - 18.0, 14.0, spark, self.cfg.period == Period::Day); }
+        self.symbol(ui, q, x0, my, 20.0, 84.0);
+        if self.cfg.chart { sparkline(ui, q, x0 + 86.0, my + 3.0, (cx - 96.0 - (x0 + 86.0)).max(20.0) - 18.0, 14.0, spark, self.cfg.period == Period::Day, false); }
         ui.text_r(&ui.f.name, &fmt_price(q, en), cx - 8.0, my, 20.0, &ui.white);
         self.change_r(ui, q, x1, my + 1.0, 20.0);
         unsafe { ui.rt.PopLayer(); }
     }
 
-    /// Valor elegido en grande: símbolo y nombre, precio, variación y gráfica de `ch` de alto. Con
-    /// `detail`, debajo, apertura, máximo y mínimo, cierre anterior y volumen (si Yahoo los da).
+    /// Estado del mercado en una línea: «● Abierto · 17:35» (sin hora en preapertura y fuera de horario:
+    /// ahí va el precio de ese rato debajo, ver `ext_line`). Alineado a la derecha en `x1`.
+    fn status_r(&self, ui: &Ui, q: &Quote, x1: f32, y: f32) -> f32 {
+        let m = market(q, now());
+        let label = i18n::t(m.label());
+        let s = match m { Market::Pre | Market::Post => label.to_string(), _ if q.time > 0 => format!("{label} · {}", fmt_clock(q.time, now(), self.off)), _ => label.to_string() };
+        let tw = ui.p.width(&ui.f.sub, &s);
+        ui.text_r(&ui.f.sub, &s, x1, y, 16.0, &ui.dim);
+        state_dot(ui, m, x1 - tw - 8.0, y + 8.5);
+        tw + 14.0
+    }
+    /// Precio de la preapertura o del after-hours y su variación, si Yahoo lo da y es otro.
+    fn ext_line(&self, q: &Quote) -> Option<String> {
+        let m = market(q, now());
+        if !matches!(m, Market::Pre | Market::Post) || q.ext <= 0.0 || (q.ext / q.price - 1.0).abs() < 1e-5 { return None; }
+        let en = i18n::en();
+        Some(format!("{} {}", fmt_price(&Quote { price: q.ext, ..q.clone() }, en), fmt_pct((q.ext / q.price - 1.0) * 100.0, en)))
+    }
+
+    /// Cruz sobre la gráfica grande: sigue al ratón con el precio y la hora del punto más cercano.
+    fn crosshair(&self, ui: &mut Ui, q: &Quote, x0: f32, y0: f32, w: f32, h: f32) {
+        let id = 300;
+        ui.hit(rect(x0, y0 - 6.0, x0 + w, y0 + h + 6.0), id);
+        let (mut hk, (mut mx, _)) = (ui.heat(id), desk::mouse_at());
+        // (render de los widgets: el ratón «puesto» en un punto de la gráfica)
+        if desk::shot() {
+            if let Some(f) = std::env::var("MACBAR_WIDGETSHOT_CRUZ").ok().and_then(|v| v.parse::<f32>().ok()) { hk = 1.0; mx = x0 + w * f.clamp(0.0, 1.0); }
+        }
+        self.chart_hover.set(hk > 0.01);
+        if hk <= 0.01 || mx < x0 - 2.0 || mx > x0 + w + 2.0 || q.closes.len() < 2 { return; }
+        let day = self.cfg.period == Period::Day;
+        let (pts, _, _) = chart_pts(q, x0, y0, w, h, day);
+        let Some(j) = (0..pts.len()).min_by(|&a, &b| (pts[a].0 - mx).abs().total_cmp(&(pts[b].0 - mx).abs())) else { return };
+        let (px, py) = pts[j];
+        let en = i18n::en();
+        let mut label = fmt_price(&Quote { price: q.closes[j] as f64, ..q.clone() }, en);
+        if let Some(&t) = q.times.get(j) {
+            let when = match self.cfg.period {
+                // (en 5 días, siempre con el día de la semana)
+                Period::Day | Period::Week => fmt_clock(t, if day { now() } else { t + 86400 }, self.off),
+                _ => { let (_, m, dm) = deskw3::civil_from_days((t + self.off).div_euclid(86400)); i18n::day_month_short(dm, m as usize - 1) }
+            };
+            label = format!("{label} · {when}");
+        }
+        popup::push_alpha(ui.rt, hk);
+        unsafe {
+            ui.rt.FillRectangle(&rect(px - 0.5, y0 - 2.0, px + 0.5, y0 + h + 2.0), &ui.wa(0.45));
+            ui.rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: px, Y: py }, radiusX: 3.4, radiusY: 3.4 }, &ui.white);
+        }
+        // La etiqueta, arriba o abajo de la gráfica (en el lado contrario al punto) y sin salirse
+        let lw = ui.p.width(&ui.f.small, &label) + 16.0;
+        let bx = (px - lw / 2.0).clamp(x0, x0 + w - lw);
+        let by = if py < y0 + h / 2.0 { y0 + h - 20.0 } else { y0 };
+        unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(bx, by, bx + lw, by + 20.0), 10.0), &ui.chip()); }
+        ui.text_c(&ui.f.small, &label, bx + lw / 2.0, by + 2.0, 16.0, &ui.white);
+        unsafe { ui.rt.PopLayer(); }
+    }
+
+    /// Valor elegido en grande: símbolo y nombre, precio, estado del mercado (y el rango del día), variación y
+    /// gráfica de `ch` de alto. Con `detail`, debajo, apertura, rango del día, cierre anterior y volumen
+    /// (si Yahoo los da).
     fn feature(&self, ui: &mut Ui, d: &DFonts, x0: f32, x1: f32, y: f32, ch: f32, k: f32, detail: bool) -> f32 {
         let Some(q) = self.quotes.get(self.sel).or_else(|| self.quotes.first()) else { return y };
+        let q = q.clone();
         let i = self.quotes.iter().position(|x| x.sym == q.sym).unwrap_or(0);
         let en = i18n::en();
         let id = 100 + i as u32;
         let hot = ui.heat(id);
-        let pw = ui.p.width(&ui.f.sub, &self.change(q, en)) + 18.0;
+        let pw = ui.p.width(&ui.f.sub, &self.change(&q, en)) + 18.0;
+        let sx = x0 + self.symbol(ui, &q, x0, y, 20.0, 140.0);
         let sym = display_symbol(&q.sym);
-        ui.text(&ui.f.name, &sym, x0, y, 20.0, &ui.white);
-        let sx = x0 + ui.p.width(&ui.f.name, &sym) + 8.0;
         if q.name != sym { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &q.name, x1 - sx - pw), sx, y + 1.0, 20.0, &ui.dim); }
-        self.change_r(ui, q, x1, y + 1.0, 20.0);
-        let price = fmt_price(q, en);
+        self.change_r(ui, &q, x1, y + 1.0, 20.0);
+        let price = fmt_price(&q, en);
         let pf = if detail { &d.huge } else { &d.big };
         ui.text(pf, &price, x0, y + 24.0, if detail { 44.0 } else { 30.0 }, &ui.white);
+        // A la derecha del precio: el estado del mercado y, debajo, el precio fuera de horario o el rango del día
+        let rx0 = x0 + ui.p.width(pf, &price) + 22.0;
+        if x1 - rx0 >= 96.0 {
+            let ty = y + if detail { 26.0 } else { 22.0 };
+            self.status_r(ui, &q, x1, ty);
+            if let Some(e) = self.ext_line(&q) {
+                ui.text_r(&ui.f.sub, &fit(ui, &ui.f.sub, &e, x1 - rx0), x1, ty + 17.0, 16.0, &ui.white);
+            } else if !detail {
+                range_bar(ui, &q, rx0.max(x1 - 170.0), x1, ty + 24.0, x1 - rx0 >= 150.0);
+            }
+        }
         let y0 = y;
         let mut y = y + if detail { 74.0 } else { 58.0 };
         if self.cfg.chart || detail {
-            sparkline(ui, q, x0, y, x1 - x0, ch, k, self.cfg.period == Period::Day);
+            sparkline(ui, &q, x0, y, x1 - x0, ch, k, self.cfg.period == Period::Day, true);
+            // Un clic en el valor grande abre su página (la gráfica, con su cruz, va encima)
+            ui.hit(rect(x0 - 10.0, y0 - 6.0, x1 + 10.0, y + ch + 6.0), id);
+            if hot > 0.01 { ui.card_k(rect(x0 - 10.0, y0 - 6.0, x1 + 10.0, y - 6.0), hot * 0.6); }
+            if k > 0.98 { self.crosshair(ui, &q, x0, y, x1 - x0, ch); }
             y += ch + 12.0;
+        } else {
+            ui.hit(rect(x0 - 10.0, y0 - 6.0, x1 + 10.0, y - 6.0), id);
+            if hot > 0.01 { ui.card_k(rect(x0 - 10.0, y0 - 6.0, x1 + 10.0, y - 6.0), hot * 0.6); }
         }
-        // Un clic en el valor grande abre su página
-        ui.hit(rect(x0 - 10.0, y0 - 6.0, x1 + 10.0, y - 6.0), id);
-        if hot > 0.01 { ui.card_k(rect(x0 - 10.0, y0 - 6.0, x1 + 10.0, y - 6.0), hot * 0.6); }
         if detail {
-            // Dos columnas de datos (rótulo en gris y valor): lo que no da Yahoo no sale
-            let num = |v: f64| if v > 0.0 { Some(fmt_num(v, if v.abs() < 1.0 { 4 } else { 2 }, en)) } else { None };
-            let open_lbl = if self.cfg.period == Period::Day { i18n::t("Apertura") } else { i18n::t("Inicio del periodo") };
-            let hl = match (num(q.high), num(q.low)) { (Some(h), Some(l)) => Some(format!("{h} / {l}")), _ => None };
+            // Dos columnas de datos (rótulo en gris y valor): lo que no da Yahoo no sale; el rango del día, en barra
+            let num = |v: f64| if v > 0.0 { Some(fmt_num(v, decimals(v, &q.currency), en)) } else { None };
+            let open_lbl = if self.cfg.period == Period::Day { if q.crypto { i18n::t("Hace 24 h") } else { i18n::t("Apertura") } } else { i18n::t("Inicio del periodo") };
             let wk = match (num(q.wk_high), num(q.wk_low)) { (Some(h), Some(l)) => Some(format!("{h} / {l}")), _ => None };
-            let cells: Vec<(&str, String)> = [
-                (open_lbl, num(q.open)),
-                (i18n::t("Máx. / mín. del día"), hl),
-                (i18n::t("Cierre anterior"), num(q.prev)),
-                (i18n::t("Volumen"), (q.volume > 0.0).then(|| fmt_volume(q.volume, en))),
-                (i18n::t("52 semanas"), wk),
-            ].into_iter().filter_map(|(l, v)| v.map(|v| (l, v))).take(4).collect();
+            let range = (q.low > 0.0 && q.high > q.low).then(String::new);
+            let cells: Vec<(&str, String, bool)> = [
+                (open_lbl, num(if q.crypto { q.prev } else { q.open }), false),
+                (i18n::t("Rango del día"), range, true),
+                (i18n::t("Cierre anterior"), if q.crypto { None } else { num(q.prev) }, false),
+                (i18n::t("Volumen"), (q.volume > 0.0).then(|| fmt_volume(q.volume, en)), false),
+                (i18n::t("52 semanas"), wk, false),
+            ].into_iter().filter_map(|(l, v, bar)| v.map(|v| (l, v, bar))).take(4).collect();
             let cw = (x1 - x0 - 20.0) / 2.0;
-            for (j, (lbl, val)) in cells.iter().enumerate() {
+            for (j, (lbl, val, bar)) in cells.iter().enumerate() {
                 let (cx, cy) = (x0 + (j % 2) as f32 * (cw + 20.0), y + (j / 2) as f32 * 40.0);
                 ui.text(&ui.f.small, &fit(ui, &ui.f.small, lbl, cw), cx, cy, 15.0, &ui.dim);
-                ui.text(&ui.f.name, &fit(ui, &ui.f.name, val, cw), cx, cy + 16.0, 20.0, &ui.white);
+                if *bar { range_bar(ui, &q, cx, cx + cw, cy + 26.0, true); }
+                else { ui.text(&ui.f.name, &fit(ui, &ui.f.name, val, cw), cx, cy + 16.0, 20.0, &ui.white); }
             }
             y += cells.len().div_ceil(2) as f32 * 40.0;
         }
@@ -780,6 +1280,7 @@ impl Widget for StocksW {
         SEEN.store(now(), Ordering::Relaxed);
         self.sync();
         self.hovering = ui.hover.is_some_and(|id| id >= 100);
+        self.chart_hover.set(false);
         let status = match (self.offline, self.fetched > 0) {
             (true, true) => format!("{} · {}", i18n::t("Sin conexión"), fmt_ago(now() - self.fetched)),
             (true, false) => i18n::t("Sin conexión").to_string(),
@@ -809,6 +1310,7 @@ impl Widget for StocksW {
         let mut moving = false;
         let (per, look) = stocks_grid(l.sz);
         let pages = self.pages();
+        let tape = self.tape_on();
         let dots_h = if pages > 1 { 22.0 } else { 6.0 };
         // Zona de la lista (y, en Grande y Extragrande, la gráfica grande del valor elegido)
         let sel_k = self.sel_at.map(|a| popup::ease_out((a.elapsed().as_secs_f32() / 0.7).min(1.0))).unwrap_or_else(|| ez(t, 0.3, 0.9));
@@ -834,6 +1336,27 @@ impl Widget for StocksW {
         let tile_gap = 2.0 * PAD;
         let slot_h = match look { Look::Tile => lbottom - ltop - 8.0, Look::Row => ROW, Look::Narrow | Look::Mini => (lbottom - ltop) / per.min(n).max(1) as f32 };
         let tile_w = (lx1 - lx0 - tile_gap * (per - 1) as f32) / per as f32;
+        if tape {
+            // Banda con más valores de los que caben: la cinta, que corre sola (parada con el ratón encima)
+            if !self.hovering { self.tape += dt * TAPE_SPEED; }
+            let stride = tile_w + tile_gap;
+            let total = n as f32 * stride;
+            let off = self.tape.rem_euclid(total);
+            unsafe { ui.rt.PushAxisAlignedClip(&rect(lx0 - 12.0, ltop - 8.0, lx1 + 12.0, lbottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
+            push_hfade(ui.rt, lx0 - 12.0, lx1 + 12.0, 34.0);
+            for i in 0..n {
+                let mut x = lx0 + i as f32 * stride - off;
+                if x < lx0 - stride { x += total; }
+                if x > lx1 + 12.0 { continue; }
+                let k = ez(t, 0.08 + 0.07 * (i.min(per)) as f32, 0.5);
+                let spark = ez(t, 0.25 + 0.08 * (i.min(per)) as f32, 0.9);
+                let live = k > 0.5 && x + tile_w > lx0 && x < lx1;
+                self.tile(ui, d, i, rect(x, ltop + 16.0 * (1.0 - k), x + tile_w, ltop + 16.0 * (1.0 - k) + slot_h), k, spark, live);
+            }
+            unsafe { ui.rt.PopLayer(); ui.rt.PopAxisAlignedClip(); }
+            self.moving = true;
+            return;
+        }
         let place = |s: usize| -> (f32, f32) {
             match look { Look::Tile => (lx0 + s as f32 * (tile_w + tile_gap), ltop), Look::Narrow => (lx0, ltop + s as f32 * slot_h + ((slot_h - 50.0) / 2.0).max(0.0)), _ => (lx0, ltop + s as f32 * slot_h) }
         };
@@ -885,6 +1408,11 @@ impl Widget for StocksW {
         let id = id?;
         if right { return (id == 1).then(|| Box::new(edit_symbols) as Box<dyn FnOnce()>); }
         match id {
+            // La gráfica grande: abre la página del valor que enseña
+            300 => {
+                let url = quote_page(&self.quotes.get(self.sel).or_else(|| self.quotes.first())?.sym);
+                return Some(Box::new(move || sys::open(&url)));
+            }
             // Filas de Grande: pasan ese valor a la gráfica grande
             i if i >= 200 => {
                 let s = (i - 200) as usize;
@@ -907,6 +1435,14 @@ impl Widget for StocksW {
         None
     }
     fn wheel(&mut self, d: i32) -> bool {
+        // En la cinta, la rueda la adelanta o la atrasa un valor
+        if self.tape_on() {
+            let l = desk::lay(Kind::Stocks);
+            let per = self.per() as f32;
+            let stride = (l.w - 2.0 * PAD - 2.0 * PAD * (per - 1.0)) / per + 2.0 * PAD;
+            self.tape += if d > 0 { -stride } else { stride };
+            return true;
+        }
         let n = self.pages();
         if n < 2 { return false; }
         self.turn(if d > 0 { self.page + n - 1 } else { self.page + 1 });
@@ -918,12 +1454,13 @@ impl Widget for StocksW {
         if self.hovering { self.turned = Instant::now(); }
         if self.pages() > 1 && self.turned.elapsed().as_secs_f32() >= TURN_S { self.turn(self.page + 1); r = true; }
         let m = now() / 60;
-        if m != self.minute { self.minute = m; r = true; }
+        if m != self.minute { self.minute = m; self.off = news::local_offset(); r = true; }
         r
     }
-    fn animating(&self, t: f32) -> bool { t < 1.5 || self.moving }
-    fn smooth(&self) -> bool { self.moving }
-    fn frame_ms(&self) -> u32 { 16 }
+    fn animating(&self, t: f32) -> bool { t < 1.5 || self.moving || self.tape_on() }
+    fn smooth(&self) -> bool { self.moving && !self.tape_on() }
+    fn follows_mouse(&self) -> bool { self.chart_hover.get() }
+    fn frame_ms(&self) -> u32 { if self.tape_on() { 33 } else { 16 } }
 }
 
 #[cfg(test)]
@@ -976,7 +1513,7 @@ mod tests {
         assert_eq!(fmt_price(&q(228.41, "USD", false), true), "$228.41");
         assert_eq!(fmt_price(&q(228.41, "USD", false), false), "228,41 $");
         assert_eq!(fmt_price(&q(18873.1, "EUR", true), false), "18.873,10");
-        assert_eq!(fmt_price(&q(0.5, "XYZ", false), true), "0.5000");
+        assert_eq!(fmt_price(&q(0.5, "XYZ", false), true), "0.5000 XYZ", "una moneda sin símbolo conocido, con su código");
     }
 
     #[test]
@@ -1018,10 +1555,12 @@ mod tests {
             syms: vec!["SAN.MC".into(), "AAPL".into()],
             names: vec![("SAN.MC".into(), "Banco | Santander".into(), "Madrid~CATS".into()), ("MSFT".into(), "Microsoft".into(), "NASDAQ".into())],
             period: Period::Year, amount: true, chart: false, refresh_min: 15,
+            alerts: vec![Alert { sym: "SAN.MC".into(), above: true, level: 7.25 }, Alert { sym: "MSFT".into(), above: false, level: 300.0 }],
         };
         let back = cfg_from(ini(cfg_pairs(&c2)));
         assert_eq!(back.syms, c2.syms);
         assert_eq!((back.period, back.amount, back.chart, back.refresh_min), (Period::Year, true, false, 15));
+        assert_eq!(back.alerts, vec![Alert { sym: "SAN.MC".into(), above: true, level: 7.25 }], "el aviso de un valor quitado no se guarda");
         // Los separadores no rompen el guardado y los nombres de valores quitados no se guardan
         assert_eq!(back.names, vec![("SAN.MC".to_string(), "Banco   Santander".to_string(), "Madrid CATS".to_string())]);
         // Valores raros: lo de por defecto
@@ -1058,8 +1597,119 @@ mod tests {
         let q = |p: f64, prev: f64, cur: &str, index: bool| Quote { sym: "X".into(), currency: cur.into(), index, price: p, prev, ..Default::default() };
         assert_eq!(fmt_change(&q(6.92, 6.998, "EUR", false), false), "\u{2212}0,08 €");
         assert_eq!(fmt_change(&q(228.41, 227.23, "USD", false), true), "+$1.18");
-        assert_eq!(fmt_change(&q(11842.3, 11744.6, "EUR", true), false), "+97,70");
+        assert_eq!(fmt_change(&q(11842.3, 11744.6, "EUR", true), false), "+97,70 pts", "los índices, en puntos");
         assert_eq!(fmt_change(&q(5.0, 5.0, "EUR", false), false), "0,00 €");
+    }
+
+    #[test]
+    fn monedas_y_horas() {
+        let q = |p: f64, cur: &str| Quote { sym: "X".into(), currency: cur.into(), price: p, prev: p, ..Default::default() };
+        assert_eq!(fmt_price(&q(312.5, "GBp"), false), "312,50 p", "Londres cotiza en peniques");
+        assert_eq!(fmt_price(&q(38250.0, "JPY"), false), "38.250 ¥", "yenes sin céntimos");
+        assert_eq!(fmt_price(&q(38250.0, "JPY"), true), "¥38,250");
+        assert_eq!(fmt_price(&q(1234.5, "PLN"), false), "1234,50 PLN", "sin símbolo conocido, el código");
+        assert_eq!(fmt_price(&q(56.2, "BRL"), true), "R$56.20");
+        assert_eq!(fmt_price(&q(10.0, "x$"), false), "10,00", "un código raro no se enseña");
+        assert_eq!(fmt_short(11874.6, false), "11.875");
+        assert_eq!(fmt_short(6.92, false), "6,92");
+        // Hora del último dato en hora local (UTC+1): hoy, en la última semana y antes
+        let off = 3600;
+        let now = news_unix(2026, 11, 24, 15, 0); // martes
+        assert_eq!(fmt_clock(news_unix(2026, 11, 24, 16, 35) - 3600, now, off), "16:35");
+        if !i18n::en() {
+            assert_eq!(fmt_clock(news_unix(2026, 11, 20, 21, 0), now, off), "Vie 22:00");
+            assert_eq!(fmt_clock(news_unix(2026, 11, 12, 9, 5), now, off), "12 nov 10:05");
+        }
+    }
+
+    fn news_unix(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 { deskw3::days_from_civil(y, mo, d) * 86400 + (h * 3600 + mi * 60) as i64 }
+
+    #[test]
+    fn estado_del_mercado() {
+        // AAPL a las 9:00 de Nueva York: preapertura; con sus sesiones de hoy
+        let j = r#"{"chart":{"result":[{"meta":{"currency":"USD","instrumentType":"EQUITY","regularMarketTime":1795467601,"regularMarketPrice":349.08,"fulldayPrice":351.19,"chartPreviousClose":342.56,"currentTradingPeriod":{"pre":{"timezone":"EST","end":1795530600,"start":1795510800,"gmtoffset":-18000},"regular":{"timezone":"EST","end":1795554000,"start":1795530600,"gmtoffset":-18000},"post":{"timezone":"EST","end":1795568400,"start":1795554000,"gmtoffset":-18000}}},"timestamp":[1795444200,1795444500,1795444800],"indicators":{"quote":[{"close":[350.42,null,350.67]}]}}]}}"#;
+        let q = parse_chart(j, "AAPL").unwrap();
+        assert_eq!(q.sess, [1795510800, 1795530600, 1795530600, 1795554000, 1795554000, 1795568400]);
+        assert_eq!(q.times, vec![1795444200, 1795444800], "cada cierre con su hora; el null fuera con la suya");
+        assert_eq!(q.ext, 351.19);
+        assert_eq!(market(&q, 1795520000), Market::Pre);
+        assert_eq!(market(&q, 1795540000), Market::Open);
+        assert_eq!(market(&q, 1795560000), Market::Post);
+        assert_eq!(market(&q, 1795570000), Market::Closed);
+        assert_eq!(market(&q, 1795500000), Market::Closed);
+        // Madrid: sin preapertura (inicio = fin)
+        let mut m = q.clone();
+        m.sess = [100, 100, 100, 200, 200, 200];
+        assert_eq!((market(&m, 99), market(&m, 150), market(&m, 200)), (Market::Closed, Market::Open, Market::Closed));
+        // Cripto: siempre; sin sesiones (caché de antes): por lo reciente del dato
+        assert_eq!(market(&Quote { crypto: true, ..Default::default() }, 5), Market::Always);
+        assert_eq!(market(&Quote { time: 1000, ..Default::default() }, 1000 + 600), Market::Open);
+        assert_eq!(market(&Quote { time: 1000, ..Default::default() }, 1000 + 3600), Market::Closed);
+        // La gráfica de antes de abrir: la sesión anterior, de punta a punta (la de hoy movida un día)
+        let xs = chart_xs(&q, true);
+        assert!(xs[0] < 0.01 && (xs[1] - 600.0 / 23400.0).abs() < 1e-3, "{xs:?}");
+        // A media sesión, la línea llega hasta donde va el día
+        let mut h = q.clone();
+        h.sess = [0, 0, 1795444200, 1795444200 + 23400, 0, 0];
+        h.times = vec![1795444200, 1795444200 + 11700];
+        assert_eq!(chart_xs(&h, true), vec![0.0, 0.5]);
+        // Sin horas: por orden (el día ocupa 78 huecos)
+        assert_eq!(chart_xs(&Quote { closes: vec![1.0, 2.0, 3.0], ..Default::default() }, false), vec![0.0, 0.5, 1.0]);
+        assert!((chart_xs(&Quote { closes: vec![1.0, 2.0], ..Default::default() }, true)[1] - 1.0 / 77.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn cripto_a_24_horas() {
+        let t0 = 1_795_392_000;
+        let mut q = Quote { crypto: true, price: 64.0, prev: 50.0, closes: (0..140).map(|i| 50.0 + i as f32 * 0.1).collect(), times: (0..140).map(|i| t0 + i * 900).collect(), ..Default::default() };
+        trim_24h(&mut q);
+        let last = t0 + 139 * 900;
+        assert_eq!(q.times.len(), 96, "24 h de 15 en 15 min");
+        assert!(q.times[0] > last - 86400);
+        assert!((q.prev - (50.0 + 43.0 * 0.1)).abs() < 1e-4, "el anterior es el de hace 24 h: {}", q.prev);
+        assert_eq!(q.sess, [0, 0, last - 86400, last, 0, 0]);
+        assert!((q.high - 64.0).abs() < 1e-4 && (q.low - (50.0 + 44.0 * 0.1)).abs() < 1e-4, "{} {}", q.high, q.low);
+        assert_eq!(chart_url_for("BTC-USD", Period::Day), "https://query1.finance.yahoo.com/v8/finance/chart/BTC-USD?range=2d&interval=15m");
+        assert_eq!(chart_url_for("BTC-USD", Period::Month), "https://query1.finance.yahoo.com/v8/finance/chart/BTC-USD?range=1mo&interval=1d");
+        assert_eq!(market_of("ETH-EUR"), "Cripto");
+    }
+
+    #[test]
+    fn avisos_de_precio() {
+        let syms: Vec<String> = ["^IBEX", "SAN.MC", "AAPL", "EURUSD=X"].iter().map(|s| s.to_string()).collect();
+        let price = |s: &str| match s { "^IBEX" => Some(11842.3), "SAN.MC" => Some(6.92), "AAPL" => Some(228.41), _ => None };
+        let a = |t: &str| parse_alert(t, &syms, price);
+        assert_eq!(a("SAN.MC > 7,20"), Ok(Alert { sym: "SAN.MC".into(), above: true, level: 7.2 }));
+        assert_eq!(a("san.mc<6.5"), Ok(Alert { sym: "SAN.MC".into(), above: false, level: 6.5 }), "pegado y en minúsculas");
+        assert_eq!(a("ibex sube 12.000"), Ok(Alert { sym: "^IBEX".into(), above: true, level: 12000.0 }), "«12.000» cerca de 11.842: miles");
+        assert_eq!(a("SAN.MC 7.250"), Ok(Alert { sym: "SAN.MC".into(), above: true, level: 7.25 }), "«7.250» cerca de 6,92: decimales; por encima: sube");
+        assert_eq!(a("AAPL 200"), Ok(Alert { sym: "AAPL".into(), above: false, level: 200.0 }), "por debajo del precio: baja");
+        assert_eq!(a("IBEX ↓ 11.500,5"), Ok(Alert { sym: "^IBEX".into(), above: false, level: 11500.5 }));
+        assert_eq!(a("EURUSD 1,1"), Err("Di si sube (>) o baja (<)"), "sin precio conocido hay que decirlo");
+        assert_eq!(a("EURUSD > 1,1"), Ok(Alert { sym: "EURUSD=X".into(), above: true, level: 1.1 }));
+        assert_eq!(a("MSFT > 400"), Err("Ese valor no está en tu lista"));
+        assert_eq!(a("SAN.MC >"), Err("Falta el precio"));
+        assert_eq!(a("   "), Err("Escribe el valor y el precio"));
+        // Ida y vuelta por widgets.ini
+        for al in [Alert { sym: "SAN.MC".into(), above: true, level: 7.2 }, Alert { sym: "^IBEX".into(), above: false, level: 11500.5 }] {
+            assert_eq!(Alert::from_key(&al.key()), Some(al));
+        }
+        for bad in ["SAN.MC", "SAN.MC>x", "$$>1", "A>-3", "A>NaN"] { assert_eq!(Alert::from_key(bad), None, "{bad}"); }
+    }
+
+    #[test]
+    fn un_aviso_por_cruce() {
+        let al = Alert { sym: "X".into(), above: true, level: 7.2 };
+        let run = |a: &Alert, prices: &[f64]| -> Vec<bool> {
+            let mut armed = None;
+            prices.iter().map(|&p| { let (s, f) = alert_step(a, armed, p); armed = Some(s); f }).collect()
+        };
+        // Cruza, se queda arriba, baila justo en la cifra (sin volver a avisar), baja de verdad y vuelve a cruzar
+        assert_eq!(run(&al, &[6.9, 7.1, 7.25, 7.3, 7.19, 7.21, 7.1, 7.22]), [false, false, true, false, false, false, false, true]);
+        // Si al crearlo ya está del lado del aviso, no avisa hasta que vuelva a cruzar
+        assert_eq!(run(&al, &[7.5, 7.6, 7.0, 7.3]), [false, false, false, true]);
+        let down = Alert { sym: "X".into(), above: false, level: 100.0 };
+        assert_eq!(run(&down, &[105.0, 100.0, 99.0, 100.2, 101.0, 99.5]), [false, true, false, false, false, true]);
     }
 
     #[test]
