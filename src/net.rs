@@ -81,9 +81,14 @@ fn public_ip(ip: std::net::IpAddr) -> bool {
         IpAddr::V4(v) => public_host(&v.to_string()),
         IpAddr::V6(v) => {
             if let Some(v4) = v.to_ipv4_mapped() { return public_host(&v4.to_string()); }
+            // Solo unidifusión global (2000::/3), sin los rangos que llevan una IPv4 dentro o no son de
+            // nadie: 6to4 (2002::/16) se juzga por su IPv4; Teredo (2001::/32) y documentación (2001:db8::/32) no
             let s = v.segments();
-            !(v.is_loopback() || v.is_unspecified() || v.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xffc0) == 0xfec0)
+            if (s[0] & 0xe000) != 0x2000 { return false; }
+            if s[0] == 0x2002 {
+                return public_host(&std::net::Ipv4Addr::new((s[1] >> 8) as u8, s[1] as u8, (s[2] >> 8) as u8, s[2] as u8).to_string());
+            }
+            !(s[0] == 0x2001 && (s[1] == 0 || s[1] == 0x0db8))
         }
     }
 }
@@ -129,6 +134,29 @@ pub(crate) fn fetch_public(url: &str, max: usize) -> Result<(Vec<u8>, String), F
     Err(Fail::Net)
 }
 
+/// ¿Es de internet la IP a la que está conectada la petición? (`WINHTTP_CONNECTION_INFO`: tamaño y
+/// dos `SOCKADDR_STORAGE` de 128 bytes alineados a 8; se lee el remoto a mano para no depender de WinSock).
+/// Si no se puede saber, no vale.
+fn connected_public(r: *mut core::ffi::c_void) -> bool {
+    use windows::Win32::Networking::WinHttp::{WinHttpQueryOption, WINHTTP_OPTION_CONNECTION_INFO};
+    #[repr(C)]
+    struct Info { cb: u32, local: [u64; 16], remote: [u64; 16] }
+    let mut info = Info { cb: std::mem::size_of::<Info>() as u32, local: [0; 16], remote: [0; 16] };
+    let mut len = info.cb;
+    if unsafe { WinHttpQueryOption(r, WINHTTP_OPTION_CONNECTION_INFO, Some(&mut info as *mut Info as _), &mut len) }.is_err() { return false; }
+    let b: Vec<u8> = info.remote.iter().flat_map(|w| w.to_ne_bytes()).collect();
+    sockaddr_ip(&b).is_some_and(public_ip)
+}
+
+/// La IP de un `SOCKADDR_STORAGE` en bytes (familia 2 = IPv4, 23 = IPv6).
+fn sockaddr_ip(b: &[u8]) -> Option<std::net::IpAddr> {
+    match u16::from_ne_bytes([*b.first()?, *b.get(1)?]) {
+        2 => Some(std::net::Ipv4Addr::new(b[4], b[5], b[6], b[7]).into()),
+        23 => { let a: [u8; 16] = b.get(8..24)?.try_into().ok()?; Some(std::net::Ipv6Addr::from(a).into()) }
+        _ => None,
+    }
+}
+
 /// Lo que devuelve una sola petición.
 enum Hop {
     Body(Vec<u8>, String),
@@ -160,14 +188,20 @@ fn hop(url: &str, max: usize, manual: bool) -> Result<Hop, Fail> {
         let r = if c.is_null() { std::ptr::null_mut() } else {
             WinHttpOpenRequest(c, &HSTRING::from("GET"), &HSTRING::from(path.as_str()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags)
         };
-        if manual && !r.is_null() {
-            let _ = WinHttpSetOption(Some(r as _), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()));
+        // Sin poder apagar las redirecciones automáticas no se pide nada: se saltarían la revalidación
+        if manual && !r.is_null()
+            && WinHttpSetOption(Some(r as _), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes())).is_err() {
+            for h in [r, c, s] { if !h.is_null() { let _ = WinHttpCloseHandle(h); } }
+            return Err(Fail::Net);
         }
         let mut out = Vec::new();
         let mut redirect: Option<String> = None;
         let mut res: Result<(), Fail> = if !r.is_null()
             && WinHttpSendRequest(r, None, None, 0, 0, 0).is_ok()
             && WinHttpReceiveResponse(r, std::ptr::null_mut()).is_ok() { Ok(()) } else { Err(Fail::Net) };
+        // El nombre se comprobó antes de pedir, pero WinHTTP lo vuelve a resolver: entre medias podría
+        // apuntar a otra IP («DNS rebinding»). Se mira a qué IP se conectó de verdad antes de leer nada.
+        if manual && res.is_ok() && !connected_public(r) { res = Err(Fail::Url); }
         if res.is_ok() {
             let mut code = 0u32;
             let mut len = 4u32;
@@ -246,9 +280,22 @@ mod tests {
             assert!(!public_host(bad), "{bad}");
         }
         for (ip, ok) in [("8.8.8.8", true), ("2606:4700::1111", true), ("::1", false), ("fd00::1", false), ("fe80::1", false),
-            ("::ffff:192.168.1.1", false), ("192.168.1.1", false)] {
+            ("::ffff:192.168.1.1", false), ("192.168.1.1", false), ("64:ff9b::c0a8:101", false), ("::c0a8:101", false),
+            ("2002:c0a8:101::1", false), ("2002:808:808::1", true), ("2001::1", false), ("2001:db8::1", false), ("100::1", false),
+            ("2a00:1450:4003::200e", true)] {
             assert_eq!(public_ip(ip.parse().unwrap()), ok, "{ip}");
         }
+    }
+
+    #[test]
+    fn ip_de_sockaddr() {
+        let mut v4 = [0u8; 128];
+        v4[..2].copy_from_slice(&2u16.to_ne_bytes()); v4[4..8].copy_from_slice(&[192, 168, 1, 9]);
+        assert_eq!(sockaddr_ip(&v4), Some("192.168.1.9".parse().unwrap()));
+        let mut v6 = [0u8; 128];
+        v6[..2].copy_from_slice(&23u16.to_ne_bytes()); v6[8..24].copy_from_slice(&"2606:4700::1111".parse::<std::net::Ipv6Addr>().unwrap().octets());
+        assert_eq!(sockaddr_ip(&v6), Some("2606:4700::1111".parse().unwrap()));
+        assert_eq!(sockaddr_ip(&[0u8; 128]), None);
     }
 
     #[test]
