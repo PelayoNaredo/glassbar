@@ -148,6 +148,25 @@ fn connected_public(r: *mut core::ffi::c_void) -> bool {
     sockaddr_ip(&b).is_some_and(public_ip)
 }
 
+/// Callback de WinHTTP al quedar conectado por TCP (aún sin TLS ni petición). `ctx` apunta al
+/// `AtomicBool` de `hop`, que vive mientras dura `WinHttpSendRequest`. Si la IP no es de internet, marca
+/// y cierra la petición: `WinHttpSendRequest` falla y no se envía nada.
+unsafe extern "system" fn on_connect(h: *mut core::ffi::c_void, ctx: usize, status: u32, info: *mut core::ffi::c_void, len: u32) {
+    use windows::Win32::Networking::WinHttp::*;
+    if status != WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER || ctx == 0 || info.is_null() { return; }
+    // `info` es la IP del servidor en texto (UTF-16). Aquí aún no hay CONNECTION_INFO que consultar.
+    // len viene en caracteres (con el nulo final), no en bytes
+    let n = (len as usize).min(64);
+    let w = unsafe { std::slice::from_raw_parts(info as *const u16, n) };
+    let txt = String::from_utf16_lossy(&w[..w.iter().position(|&c| c == 0).unwrap_or(n)]);
+    let ip = txt.trim().trim_start_matches('[').split(['%', ']']).next().unwrap_or("").parse::<std::net::IpAddr>();
+    if !ip.is_ok_and(public_ip) {
+        let flag = unsafe { &*(ctx as *const std::sync::atomic::AtomicBool) };
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = unsafe { WinHttpCloseHandle(h) };
+    }
+}
+
 /// La IP de un `SOCKADDR_STORAGE` en bytes (familia 2 = IPv4, 23 = IPv6).
 fn sockaddr_ip(b: &[u8]) -> Option<std::net::IpAddr> {
     match u16::from_ne_bytes([*b.first()?, *b.get(1)?]) {
@@ -185,9 +204,18 @@ fn hop(url: &str, max: usize, manual: bool) -> Result<Hop, Fail> {
         let _ = WinHttpSetTimeouts(s, 5000, 6000, 6000, 10000);
         let c = WinHttpConnect(s, &HSTRING::from(host.as_str()), port, 0);
         let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-        let r = if c.is_null() { std::ptr::null_mut() } else {
+        let mut r = if c.is_null() { std::ptr::null_mut() } else {
             WinHttpOpenRequest(c, &HSTRING::from("GET"), &HSTRING::from(path.as_str()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags)
         };
+        // El nombre se comprobó antes de pedir, pero WinHTTP lo vuelve a resolver: entre medias podría
+        // apuntar a otra IP («DNS rebinding»). Nada más abrir la conexión TCP, antes del TLS y de mandar un
+        // solo byte de la petición, se mira a qué IP se conectó y, si no es de internet, se corta ahí.
+        let blocked = std::sync::atomic::AtomicBool::new(false);
+        if manual && !r.is_null()
+            && WinHttpSetStatusCallback(r, Some(on_connect), WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER, 0).map(|f| f as usize) == Some(usize::MAX) {
+            for h in [r, c, s] { if !h.is_null() { let _ = WinHttpCloseHandle(h); } }
+            return Err(Fail::Net);
+        }
         // Sin poder apagar las redirecciones automáticas no se pide nada: se saltarían la revalidación
         if manual && !r.is_null()
             && WinHttpSetOption(Some(r as _), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes())).is_err() {
@@ -197,10 +225,14 @@ fn hop(url: &str, max: usize, manual: bool) -> Result<Hop, Fail> {
         let mut out = Vec::new();
         let mut redirect: Option<String> = None;
         let mut res: Result<(), Fail> = if !r.is_null()
-            && WinHttpSendRequest(r, None, None, 0, 0, 0).is_ok()
+            && WinHttpSendRequest(r, None, None, 0, 0, &blocked as *const _ as usize).is_ok()
             && WinHttpReceiveResponse(r, std::ptr::null_mut()).is_ok() { Ok(()) } else { Err(Fail::Net) };
-        // El nombre se comprobó antes de pedir, pero WinHTTP lo vuelve a resolver: entre medias podría
-        // apuntar a otra IP («DNS rebinding»). Se mira a qué IP se conectó de verdad antes de leer nada.
+        if blocked.load(std::sync::atomic::Ordering::SeqCst) {
+            // El callback ya cerró la petición
+            r = std::ptr::null_mut();
+            res = Err(Fail::Url);
+        }
+        // Segunda comprobación (por si la conexión se reutilizó sin pasar por el callback)
         if manual && res.is_ok() && !connected_public(r) { res = Err(Fail::Url); }
         if res.is_ok() {
             let mut code = 0u32;
@@ -285,6 +317,23 @@ mod tests {
             ("2a00:1450:4003::200e", true)] {
             assert_eq!(public_ip(ip.parse().unwrap()), ok, "{ip}");
         }
+    }
+
+    /// Si la conexión acaba en una IP de casa, se corta antes de mandar la petición: el servidor no recibe
+    /// ni un byte (aquí se salta la comprobación previa del nombre llamando a `hop` directamente)
+    #[test]
+    fn corta_antes_de_enviar_a_ip_local() {
+        use std::io::Read;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let srv = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            s.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+            let mut b = [0u8; 64];
+            s.read(&mut b).unwrap_or(0)
+        });
+        assert!(matches!(hop(&format!("http://127.0.0.1:{port}/x"), 1024, true), Err(Fail::Url)));
+        assert_eq!(srv.join().unwrap(), 0, "le llegaron bytes de la petición");
     }
 
     #[test]
