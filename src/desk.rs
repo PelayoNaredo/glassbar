@@ -1165,7 +1165,7 @@ fn shared() -> Option<()> {
         let d3d = d3d?;
         let dxgi: IDXGIDevice = d3d.cast().ok()?;
         let factory: IDXGIFactory2 = dxgi.GetAdapter().ok()?.GetParent().ok()?;
-        let f1 = D2D1CreateFactory::<ID2D1Factory1>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+        let f1 = popup::factory1()?;
         let d2d = f1.CreateDevice(&dxgi).ok()?;
         let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi).ok()?;
         SHARED.with(|s| *s.borrow_mut() = Some(Shared { d3d, factory, d2d, dcomp }));

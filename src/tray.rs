@@ -384,7 +384,7 @@ fn paint(hwnd: HWND) {
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
             if t.target.is_none() {
-                let Ok(fac) = D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) else { return };
+                let Some(fac) = popup::factory() else { return };
                 let props = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, ..Default::default() };
                 let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd, pixelSize: D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
                 t.target = fac.CreateHwndRenderTarget(&props, &hp).ok();

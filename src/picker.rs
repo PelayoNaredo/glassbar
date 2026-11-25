@@ -254,7 +254,7 @@ struct Picker {
 impl Picker {
     fn new() -> Option<Picker> {
         unsafe {
-            let fac = D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+            let fac = crate::popup::factory()?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
             let family = pick_family(&dw);
             // Coordenadas físicas en este hilo, pase lo que pase con el resto del proceso

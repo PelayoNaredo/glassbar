@@ -769,7 +769,7 @@ pub fn start() {
     unsafe {
         // El destino OLE vive en este hilo (ya inicializado por la barra; repetirlo no hace daño)
         let _ = OleInitialize(None);
-        let Ok(fac) = D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) else { return };
+        let Some(fac) = crate::popup::factory() else { return };
         let Ok(dw) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else { return };
         let Ok(hm) = GetModuleHandleW(None) else { return };
         let hinst: HINSTANCE = hm.into();

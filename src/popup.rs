@@ -116,7 +116,7 @@ pub fn make_target(hwnd: HWND) -> Option<ID2D1HwndRenderTarget> {
         let s = scale_of(hwnd);
         let mut rc = RECT::default();
         let _ = GetClientRect(hwnd, &mut rc);
-        let fac = D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+        let fac = factory()?;
         let props = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, ..Default::default() };
         let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd, pixelSize: D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
         let t = fac.CreateHwndRenderTarget(&props, &hp).ok()?;
@@ -124,6 +124,30 @@ pub fn make_target(hwnd: HWND) -> Option<ID2D1HwndRenderTarget> {
         t.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         Some(t)
     }
+}
+
+thread_local! {
+    /// La fábrica de Direct2D de todo el programa (una por hilo, como pide el modo de un solo hilo).
+    /// Cada fábrica crea por dentro su propio dispositivo de GPU para sus lienzos: con una por ventana
+    /// (barra, isla, bandeja, centro de control, cada panel…) había ~8 dispositivos vivos y, en la AMD
+    /// integrada, cada uno cuesta ~15 hilos del controlador, ~20 MB y ~540 handles. Todos los lienzos
+    /// de una misma fábrica comparten el suyo.
+    static FACTORY: std::cell::RefCell<Option<ID2D1Factory1>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Fábrica de Direct2D compartida (la crea la primera vez).
+pub fn factory1() -> Option<ID2D1Factory1> {
+    FACTORY.with(|f| {
+        let mut f = f.borrow_mut();
+        if f.is_none() { *f = unsafe { D2D1CreateFactory::<ID2D1Factory1>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok() }; }
+        f.clone()
+    })
+}
+
+/// La misma fábrica compartida, con la interfaz de siempre.
+pub fn factory() -> Option<ID2D1Factory> {
+    use windows::core::Interface;
+    factory1()?.cast().ok()
 }
 
 // ---------------------------------------------------------------- animación de entrada

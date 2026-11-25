@@ -3302,8 +3302,10 @@ fn main() {
     if let Ok(q) = std::env::var("MACBAR_SEARCHTEST") { search::selftest(&q); return; }
     if std::env::var("MACBAR_PHONETEST").is_ok() { phone::selftest(); return; }
     unsafe {
-        // Una sola instancia
-        let mut _mutex = CreateMutexW(None, true, w!("macbar-single-instance"));
+        // Una sola instancia (MACBAR_INSTANCIA=nombre: otra aparte, para medir una copia en un escritorio
+        // de Win32 propio sin chocar con la que está abierta)
+        let mutex_name = HSTRING::from(match std::env::var("MACBAR_INSTANCIA") { Ok(s) if !s.is_empty() => format!("macbar-single-instance-{s}"), _ => "macbar-single-instance".into() });
+        let mut _mutex = CreateMutexW(None, true, &mutex_name);
         if GetLastError() == ERROR_ALREADY_EXISTS {
             // Relanzada tras un fallo: la instancia que cae aún está cerrándose; se espera a que suelte el sitio
             if !std::env::args().any(|a| a == "--tras-fallo" || a == "--reinicio") { return; }
@@ -3311,7 +3313,7 @@ fn main() {
             for _ in 0..40 {
                 std::thread::sleep(Duration::from_millis(250));
                 if let Ok(h) = _mutex.as_ref() { let _ = CloseHandle(*h); }
-                _mutex = CreateMutexW(None, true, w!("macbar-single-instance"));
+                _mutex = CreateMutexW(None, true, &mutex_name);
                 if GetLastError() != ERROR_ALREADY_EXISTS { ok = true; break; }
             }
             if !ok { return; }
@@ -3351,7 +3353,7 @@ fn main() {
         let no_border: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &no_border as *const _ as _, 4);
 
-        let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).unwrap();
+        let factory: ID2D1Factory = popup::factory().unwrap();
         let round_cap = factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() }, None).ok();
         let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
         let f = Fonts {
