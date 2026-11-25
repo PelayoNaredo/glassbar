@@ -3,7 +3,6 @@
 //! un icono que se arrastra, el orden de las ancladas de la barra de tareas de Windows y los avisos de
 //! cada app. Todo con pruebas.
 
-use std::f32::consts::PI;
 
 // ---------------------------------------------------------------- qué se ancla
 /// Lo que abre un icono anclado: un archivo (acceso directo `.lnk` o `.exe`) o una app por su
@@ -187,11 +186,15 @@ pub(crate) struct Metrics {
 }
 
 impl Metrics {
+    /// Medidas del Dock de macOS 26 (Tahoe) para un lado de icono: con 48 (el de serie de macOS) salen
+    /// iconos a 6 de distancia, 9 de margen arriba y abajo (Tahoe lo subió un poco respecto a Sonoma) y
+    /// lo mismo a los lados contando medio hueco, una placa de 66 de alto y esquinas concéntricas con
+    /// las del icono (radio del icono, el 22,5 % de su lado, más el margen: 20), la regla de Liquid Glass.
     pub fn of(icon: f32) -> Self {
-        let gap = (icon * 0.15).round();
-        let pad_y = (icon * 0.21).round();
+        let gap = (icon * 0.125).round();
+        let pad_y = (icon * 0.19).round();
         let h = icon + 2.0 * pad_y;
-        Metrics { icon, gap, pad: (icon * 0.19).round(), pad_y, sep: gap * 2.0 + 1.0, h, radius: (h * 0.3).round() }
+        Metrics { icon, gap, pad: (pad_y - gap / 2.0).max(2.0), pad_y, sep: gap * 2.0 + 1.0, h, radius: (icon * 0.225 + pad_y).round() }
     }
 }
 
@@ -213,8 +216,89 @@ pub(crate) fn rest(slots: &[Slot], m: &Metrics) -> (Vec<(f32, f32)>, f32) {
     (out, x)
 }
 
-/// Campana de la ampliación: 1 en el ratón y 0 a `reach` o más.
-fn bell(d: f32) -> f32 { if d >= 1.0 { 0.0 } else { (1.0 + (d * PI).cos()) / 2.0 } }
+/// Campana de la ampliación: 1 en el ratón y 0 a `reach` o más. Es una caída gaussiana, `exp(-k·d²)`, como
+/// las reproducciones del Dock de macOS, con `k` = 4 para que el icono de al lado crezca algo más de la mitad
+/// que el de debajo (el de dos más allá, apenas), reescalada para que llegue a 0 justo en `reach`
+/// (sin escalón en el borde) y con la pendiente nula en el centro: el icono de debajo y sus vecinos
+/// crecen a la vez, con hombros anchos, en vez de un pico.
+pub(crate) fn bell(d: f32) -> f32 {
+    const K: f32 = 4.0;
+    if d >= 1.0 { return 0.0; }
+    let floor = (-K).exp();
+    (((-K * d * d).exp() - floor) / (1.0 - floor)).max(0.0)
+}
+
+// ---------------------------------------------------------------- animación (la del Dock de macOS)
+/// Muelle amortiguado (posición y velocidad), con los parámetros de los muelles de Apple: `response`,
+/// el periodo en segundos con el que oscilaría sin rozamiento, y `damping`, la fracción de
+/// amortiguación (1 = crítico, sin rebote; por debajo, se pasa un poco y vuelve).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Spring { pub x: f32, pub v: f32 }
+
+impl Spring {
+    pub fn at(x: f32) -> Self { Spring { x, v: 0.0 } }
+    /// Avanza `dt` segundos hacia `target`. false cuando ya está quieto en él (y entonces lo deja justo).
+    pub fn step(&mut self, target: f32, dt: f32, response: f32, damping: f32) -> bool {
+        if dt <= 0.0 { return self.x != target || self.v != 0.0; }
+        let w = std::f32::consts::TAU / response.max(0.01);
+        let (k, c) = (w * w, 2.0 * damping * w);
+        // Pasos de 4 ms como mucho: estable aunque un fotograma llegue tarde
+        let n = (dt / 0.004).ceil().clamp(1.0, 64.0) as usize;
+        let h = dt / n as f32;
+        for _ in 0..n {
+            let a = k * (target - self.x) - c * self.v;
+            self.v += a * h;
+            self.x += self.v * h;
+        }
+        if (target - self.x).abs() < 0.002 && self.v.abs() < 0.02 { self.x = target; self.v = 0.0; return false; }
+        true
+    }
+}
+
+/// Saltos de un icono: al abrir una app (bajos y seguidos, mientras arranca) o cuando pide atención
+/// (más altos: «salta aún más alto hasta que se le hace clic»). Tiempos en segundos de un reloj propio.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Hops { pub attention: bool, pub t0: f32, pub until: f32 }
+
+/// Abrir una app: medio icono de alto (la medida con la que se reproduce el Dock de macOS) y un salto
+/// cada 0,62 s, hasta que sale su ventana o como mucho 10 s.
+pub(crate) const LAUNCH_HOP: (f32, f32) = (0.62, 0.5);
+const LAUNCH_MAX: f32 = 10.0;
+/// Pedir atención: más alto (el icono entero) y algo más lento; como mucho 10 saltos (~8 s): macOS
+/// salta hasta que se le hace caso, pero aquí la barra de Windows ya deja la app marcada y animar sin fin
+/// gastaría CPU.
+pub(crate) const ATTENTION_HOP: (f32, f32) = (0.78, 1.0);
+const ATTENTION_MAX: u32 = 10;
+
+impl Hops {
+    pub fn launch(now: f32) -> Self { Hops { attention: false, t0: now, until: now + (LAUNCH_MAX / LAUNCH_HOP.0).ceil() * LAUNCH_HOP.0 } }
+    pub fn attention(now: f32) -> Self { Hops { attention: true, t0: now, until: now + ATTENTION_MAX as f32 * ATTENTION_HOP.0 } }
+    fn shape(&self) -> (f32, f32) { if self.attention { ATTENTION_HOP } else { LAUNCH_HOP } }
+    /// Ya no hace falta saltar (salió la ventana, se le hizo caso): acaba el salto que lleva, sin cortarlo
+    /// en el aire.
+    pub fn land(&mut self, now: f32) {
+        let p = self.shape().0;
+        let end = self.t0 + ((now - self.t0).max(0.0) / p).ceil() * p;
+        self.until = self.until.min(end.max(self.t0));
+    }
+    /// Altura del salto (en lados de icono) en `now`, o None si ya acabó. Cada salto es una parábola: sube
+    /// frenando y cae acelerando, como con gravedad, y toca el suelo un instante entre uno y otro.
+    pub fn height(&self, now: f32) -> Option<f32> {
+        if now >= self.until { return None; }
+        let (p, hgt) = self.shape();
+        let f = ((now - self.t0).max(0.0) / p).fract();
+        Some(4.0 * f * (1.0 - f) * hgt)
+    }
+}
+
+/// Curva de entrada y salida del Dock al ocultarse solo: lenta al arrancar y al llegar (ease-in-out
+/// cúbica, como el deslizamiento del Dock de macOS).
+pub(crate) fn ease_in_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
+}
+/// Lo que tarda en entrar o salir (s).
+pub(crate) const SLIDE_TIME: f32 = 0.42;
 
 /// Ampliación: cada icono crece según lo cerca que tenga el ratón (`amount` = cuánto más grande en el
 /// centro, 0.5 = un 50 %; `reach` = hasta dónde llega, en DIP) y los vecinos se apartan. El punto bajo
@@ -488,5 +572,94 @@ mod tests {
         assert_eq!(badge(&Ident::default(), &notes), 0);
         assert_eq!(badge_text(7), "7");
         assert_eq!(badge_text(140), "99+");
+    }
+
+    #[test]
+    fn medidas_de_tahoe() {
+        let m = Metrics::of(48.0);
+        assert_eq!((m.gap, m.pad_y, m.h, m.radius), (6.0, 9.0, 66.0, 20.0));
+        // A los lados, el mismo margen que arriba y abajo (contando medio hueco del primer icono)
+        assert!((m.pad + m.gap / 2.0 - m.pad_y).abs() < 1e-4);
+        // Esquinas concéntricas: radio de la placa = radio del icono + margen
+        assert!((m.radius - (48.0 * 0.225 + m.pad_y)).abs() < 0.5);
+    }
+
+    #[test]
+    fn curva_de_ampliacion() {
+        assert!((bell(0.0) - 1.0).abs() < 1e-6);
+        assert_eq!(bell(1.0), 0.0);
+        assert_eq!(bell(3.0), 0.0);
+        // Bajando sin saltos y simétrica alrededor del ratón
+        let mut prev = 1.0;
+        for i in 1..=100 {
+            let v = bell(i as f32 / 100.0);
+            assert!(v <= prev + 1e-6 && v >= 0.0);
+            assert!(prev - v < 0.05, "salto en {i}");
+            prev = v;
+        }
+        // Hombros: en el centro casi plano, a mitad de alcance todavía algo de crecimiento
+        assert!(bell(0.05) > 0.97);
+        assert!(bell(0.5) > 0.25 && bell(0.5) < 0.45);
+    }
+
+    #[test]
+    fn muelles() {
+        // Crítico: llega sin pasarse y se queda quieto
+        let mut s = Spring::at(0.0);
+        let mut over = 0.0f32;
+        let mut t = 0.0;
+        while s.step(1.0, 1.0 / 60.0, 0.3, 1.0) { over = over.max(s.x); t += 1.0 / 60.0; assert!(t < 3.0); }
+        assert_eq!(s.x, 1.0);
+        assert!(over <= 1.0 + 1e-3);
+        assert!(!s.step(1.0, 1.0 / 60.0, 0.3, 1.0));
+        // Algo por debajo del crítico: se pasa un poco (rebote suave) y acaba en su sitio
+        let mut s = Spring::at(0.0);
+        let mut peak = 0.0f32;
+        for _ in 0..240 { s.step(1.0, 1.0 / 60.0, 0.3, 0.75); peak = peak.max(s.x); }
+        assert!(peak > 1.005 && peak < 1.1, "pico {peak}");
+        assert!((s.x - 1.0).abs() < 0.003);
+        // Un fotograma que llega tarde no lo desboca
+        let mut s = Spring::at(0.0);
+        s.step(1.0, 0.5, 0.2, 0.9);
+        assert!(s.x.is_finite() && s.x < 1.2);
+    }
+
+    #[test]
+    fn rebotes() {
+        let h = Hops::launch(10.0);
+        let (p, hgt) = LAUNCH_HOP;
+        // En el suelo al empezar y entre salto y salto; en lo alto a mitad de cada uno
+        assert!(h.height(10.0).unwrap() < 1e-4);
+        assert!((h.height(10.0 + p / 2.0).unwrap() - hgt).abs() < 1e-4);
+        assert!(h.height(10.0 + p * 2.0 + 0.001).unwrap() < 0.01);
+        // Sube frenando: el primer cuarto sube más que el segundo
+        let (a, b) = (h.height(10.0 + p / 4.0).unwrap(), h.height(10.0 + p / 2.0).unwrap());
+        assert!(a > b - a);
+        // Como mucho 10 s
+        assert!(h.height(10.0 + 10.6).is_none());
+        // Sale la ventana a mitad de un salto: lo termina y para
+        let mut h2 = Hops::launch(0.0);
+        h2.land(p * 1.3);
+        assert!(h2.height(p * 1.9).is_some());
+        assert!(h2.height(p * 2.0 + 0.01).is_none());
+        // Atención: más alta que al abrir y con tope de saltos
+        let at = Hops::attention(0.0);
+        assert!(at.height(ATTENTION_HOP.0 / 2.0).unwrap() > hgt);
+        assert!(at.height(ATTENTION_HOP.0 * 10.0 + 0.01).is_none());
+        // Aterrizar al principio no deja saltos
+        let mut h3 = Hops::attention(5.0);
+        h3.land(5.0);
+        assert!(h3.height(5.0).is_none());
+    }
+
+    #[test]
+    fn deslizamiento() {
+        assert_eq!(ease_in_out(0.0), 0.0);
+        assert_eq!(ease_in_out(1.0), 1.0);
+        assert!((ease_in_out(0.5) - 0.5).abs() < 1e-6);
+        // Lenta al principio y al final
+        assert!(ease_in_out(0.1) < 0.01 && ease_in_out(0.9) > 0.99);
+        let mut prev = 0.0;
+        for i in 1..=50 { let v = ease_in_out(i as f32 / 50.0); assert!(v >= prev); prev = v; }
     }
 }
