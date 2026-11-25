@@ -45,11 +45,11 @@ const WM_DOCK_BADGES: u32 = WM_USER + 61;
 
 /// Separación con el borde de la pantalla (DIP): el Dock flota un poco, como el de macOS.
 const MARGIN: f32 = 6.0;
-/// Cuánto más grande se hace el icono bajo el ratón con la ampliación (+75 %: de 48 a 84, dentro del
-/// margen del deslizador de macOS, de 16 a 128 pt).
-pub(super) const MAG: f32 = 0.75;
+/// Cuánto más grande se hace el icono bajo el ratón con la ampliación (+40 %: de 48 a 67). El +75 %
+/// anterior se veía exagerado; esto queda cerca del deslizador de macOS en un tercio.
+pub(super) const MAG: f32 = 0.40;
 /// Hasta dónde llega la ampliación, en iconos (a cada lado).
-const REACH: f32 = 3.0;
+const REACH: f32 = 2.5;
 /// Muelles (periodo en s, fracción de amortiguación): la ampliación entra y sale con un rebote apenas
 /// visible; los iconos que llegan o se van y el hueco del arrastre, sin pasarse.
 const MAG_SPRING: (f32, f32) = (0.30, 0.82);
@@ -1286,7 +1286,7 @@ mod tests {
         let mx = placed[1].left + placed[1].width / 2.0;
         let (s3, p3, _) = place(&cells, &m, 500.0, 200.0, 0.0, Some(mx), MAG);
         assert!(s3.right - s3.left > slab.right - slab.left);
-        assert!(p3[1].scale > 1.5 && p3[2].scale == 1.0);
+        assert!(p3[1].scale > 1.0 + MAG * 0.9 && p3[2].scale == 1.0);
         assert!(((mx - p3[1].left) / p3[1].width - 0.5).abs() < 1e-3);
     }
 }
