@@ -236,7 +236,10 @@ fn image(path: &str) -> Option<Rc<Img>> {
 /// Trozo de fondo de pantalla bajo el widget que se está pintando, como imagen de Direct2D del mismo
 /// tamaño que la ventana (en DIP: todo el widget), y su huella (cambia si cambia el recorte). None si
 /// no se está pintando un widget.
-pub fn under(ui: &Ui) -> Option<(ID2D1Bitmap, u64)> {
+pub fn under(ui: &Ui) -> Option<(ID2D1Bitmap, u64)> { under_rt(ui.rt, ui.s, desk::current_hwnd()) }
+
+/// Lo mismo para cualquier ventana (el Dock): trozo de fondo bajo `hwnd` en el lienzo `rt` de escala `s`.
+pub(crate) fn under_rt(rt: &ID2D1RenderTarget, s: f32, hwnd: Option<HWND>) -> Option<(ID2D1Bitmap, u64)> {
     use windows::core::Interface;
     let (cfg, stamp) = current();
     let span = || unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
@@ -244,7 +247,7 @@ pub fn under(ui: &Ui) -> Option<(ID2D1Bitmap, u64)> {
         // Render fuera de pantalla: una ventana imaginaria en ese sitio del monitor
         (win, if cfg.fit == Fit::Span { span() } else { mon }, -1)
     } else {
-        let hwnd = desk::current_hwnd()?;
+        let hwnd = hwnd?;
         let mut wr = RECT::default();
         unsafe { GetWindowRect(hwnd, &mut wr).ok()?; }
         let win: R = (wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top);
@@ -258,16 +261,16 @@ pub fn under(ui: &Ui) -> Option<(ID2D1Bitmap, u64)> {
     };
     if win.2 <= 0 || win.3 <= 0 { return None; }
     let key = hash(&[stamp ^ SHOT_PLAIN.with(|p| p.get()).map(|c| 1 + c[0] as u64).unwrap_or(0), win.0 as u64, win.1 as u64, win.2 as u64, win.3 as u64, area.0 as u64, area.1 as u64, area.2 as u64, area.3 as u64]);
-    let unk = ui.rt.cast::<windows::core::IUnknown>().ok()?;
+    let unk = rt.cast::<windows::core::IUnknown>().ok()?;
     if let Some(b) = CROPS.with(|c| c.borrow().get(&k).filter(|e| e.0 == key && e.1 == unk).map(|e| e.2.clone())) { return Some((b, key)); }
     let plain = if k == -1 { SHOT_PLAIN.with(|p| p.get()) } else { None };
     let img = if plain.is_some() { None } else { image(&cfg.path) };
     // Fondo animado o ilegible: nada que refractar (mejor transparente que un recorte negro)
     if plain.is_none() && img.is_none() { return None; }
     let px = crop(img.as_deref(), cfg.fit, plain.unwrap_or(cfg.bg), area, win);
-    let s = ui.s.max(0.5);
+    let s = s.max(0.5);
     let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0 * s, dpiY: 96.0 * s };
-    let bmp = unsafe { ui.rt.CreateBitmap(D2D_SIZE_U { width: win.2 as u32, height: win.3 as u32 }, Some(px.as_ptr() as _), win.2 as u32 * 4, &bp).ok()? };
+    let bmp = unsafe { rt.CreateBitmap(D2D_SIZE_U { width: win.2 as u32, height: win.3 as u32 }, Some(px.as_ptr() as _), win.2 as u32 * 4, &bp).ok()? };
     CROPS.with(|c| {
         let mut c = c.borrow_mut();
         if c.len() > 32 { c.clear(); }

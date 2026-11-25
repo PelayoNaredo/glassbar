@@ -1175,9 +1175,13 @@ fn shared() -> Option<()> {
 
 /// Lienzo de un widget en la GPU: una cadena de imágenes que Windows compone directamente sobre el
 /// escritorio (sin copiar nada por la CPU, como hacen sus propias animaciones).
-struct Gpu { dc: ID2D1DeviceContext, swap: IDXGISwapChain1, _target: IDCompositionTarget, _visual: IDCompositionVisual }
+pub(crate) struct Gpu { pub(crate) dc: ID2D1DeviceContext, pub(crate) swap: IDXGISwapChain1, _target: IDCompositionTarget, _visual: IDCompositionVisual }
 
-fn make_target(hwnd: HWND) -> Option<Gpu> {
+fn make_target(hwnd: HWND) -> Option<Gpu> { make_target_s(hwnd, scale(hwnd)) }
+
+/// Lienzo por GPU para otra ventana del mismo hilo (el Dock), con los dispositivos de los widgets y la
+/// escala `sc` que se le diga.
+pub(crate) fn make_target_s(hwnd: HWND, sc: f32) -> Option<Gpu> {
     shared()?;
     SHARED.with(|s| {
         let s = s.borrow();
@@ -1193,7 +1197,6 @@ fn make_target(hwnd: HWND) -> Option<Gpu> {
             };
             let swap = sh.factory.CreateSwapChainForComposition(&sh.d3d, &desc, None).ok()?;
             let dc = sh.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE).ok()?;
-            let sc = scale(hwnd);
             let surf: IDXGISurface = swap.GetBuffer(0).ok()?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },

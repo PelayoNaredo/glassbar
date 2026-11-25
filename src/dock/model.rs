@@ -1,0 +1,492 @@
+//! Lógica pura del Dock, sin Windows: qué hay anclado y cómo se guarda (dock.ini), qué ventanas son de
+//! qué app, qué hace un clic, cómo se colocan los iconos (con la ampliación al pasar el ratón), dónde cae
+//! un icono que se arrastra, el orden de las ancladas de la barra de tareas de Windows y los avisos de
+//! cada app. Todo con pruebas.
+
+use std::f32::consts::PI;
+
+// ---------------------------------------------------------------- qué se ancla
+/// Lo que abre un icono anclado: un archivo (acceso directo `.lnk` o `.exe`) o una app por su
+/// identificador de modelo de usuario (AUMID: apps de la Store y de escritorio registradas en Inicio).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Target { Path(String), App(String) }
+
+impl Target {
+    /// Clave estable (para el orden, las cachés y para no anclar dos veces lo mismo).
+    pub fn key(&self) -> String {
+        match self { Target::Path(p) => format!("p:{}", norm(p)), Target::App(a) => format!("a:{}", norm(a)) }
+    }
+    /// Cómo se guarda en dock.ini.
+    pub fn to_ini(&self) -> String {
+        match self { Target::Path(p) => format!("ruta|{p}"), Target::App(a) => format!("app|{a}") }
+    }
+    pub fn from_ini(s: &str) -> Option<Self> {
+        let (k, v) = s.split_once('|')?;
+        let v = v.trim();
+        if v.is_empty() || v.contains('\n') { return None; }
+        match k.trim() { "ruta" => Some(Target::Path(v.to_string())), "app" => Some(Target::App(v.to_string())), _ => None }
+    }
+    /// Nombre con el que lo encuentra el shell (para su icono, su nombre y abrirlo).
+    pub fn parsing(&self) -> String {
+        match self { Target::Path(p) => p.clone(), Target::App(a) => format!("shell:AppsFolder\\{a}") }
+    }
+}
+
+/// Minúsculas, sin espacios a los lados y con barras de Windows: así se comparan rutas e identificadores.
+pub(crate) fn norm(s: &str) -> String { s.trim().to_lowercase().replace('/', "\\") }
+
+// ---------------------------------------------------------------- opciones (dock.ini)
+/// Lados del icono (DIP) de cada tamaño: pequeño, mediano y grande.
+pub(crate) const SIZES: [f32; 3] = [40.0, 48.0, 58.0];
+const SIZE_KEYS: [&str; 3] = ["pequeno", "mediano", "grande"];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Opts {
+    /// El Dock entero (apagado de serie: no cambia el escritorio de nadie al actualizar)
+    pub on: bool,
+    /// Ocultar la barra de tareas de Windows mientras el Dock está encendido (apagado de serie)
+    pub hide_taskbar: bool,
+    /// Ampliación al pasar el ratón (nunca con «Reducir movimiento»)
+    pub magnify: bool,
+    /// Ocultación automática: solo sale al llevar el ratón al borde de abajo
+    pub autohide: bool,
+    /// Tamaño del icono (índice de `SIZES`)
+    pub size: u8,
+    /// Apps abiertas que no están ancladas (tras un separador)
+    pub running: bool,
+    /// Papelera al final
+    pub trash: bool,
+}
+
+impl Default for Opts {
+    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true } }
+}
+
+impl Opts {
+    pub fn icon(&self) -> f32 { SIZES[(self.size as usize).min(SIZES.len() - 1)] }
+}
+
+fn yes(v: &str) -> Option<bool> {
+    match v.trim().to_lowercase().as_str() { "1" | "si" | "sí" | "true" | "on" => Some(true), "0" | "no" | "false" | "off" => Some(false), _ => None }
+}
+
+/// Lee dock.ini: opciones y anclas. Las anclas son None si nunca se guardaron (entonces se toman las de
+/// la barra de tareas de Windows); una lista vacía guardada se respeta (el usuario lo desancló todo).
+pub(crate) fn parse(txt: &str) -> (Opts, Option<Vec<Target>>) {
+    let mut o = Opts::default();
+    let mut pins = Vec::new();
+    let mut saved = false;
+    for l in txt.lines() {
+        let l = l.trim();
+        if l.is_empty() || l.starts_with(';') || l.starts_with('#') { continue; }
+        let Some((k, v)) = l.split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        match k {
+            "activado" => if let Some(b) = yes(v) { o.on = b },
+            "ocultar_barra_windows" => if let Some(b) = yes(v) { o.hide_taskbar = b },
+            "ampliacion" => if let Some(b) = yes(v) { o.magnify = b },
+            "ocultar_solo" => if let Some(b) = yes(v) { o.autohide = b },
+            "abiertas" => if let Some(b) = yes(v) { o.running = b },
+            "papelera" => if let Some(b) = yes(v) { o.trash = b },
+            "tamano" => if let Some(i) = SIZE_KEYS.iter().position(|s| *s == v.to_lowercase()) { o.size = i as u8 },
+            "anclas" => saved = yes(v).unwrap_or(false) || saved,
+            "anclada" => if let Some(t) = Target::from_ini(v) {
+                if !pins.iter().any(|p: &Target| p.key() == t.key()) { pins.push(t); }
+            },
+            _ => {}
+        }
+    }
+    (o, (saved || !pins.is_empty()).then_some(pins))
+}
+
+/// Escribe dock.ini (las anclas solo si ya se decidieron).
+pub(crate) fn write(o: &Opts, pins: Option<&[Target]>) -> String {
+    let b = |v: bool| if v { "1" } else { "0" };
+    let mut s = String::from("; Dock de macbar (se cambia desde Configuración > Dock)\n");
+    s += &format!("activado = {}\nocultar_barra_windows = {}\nampliacion = {}\nocultar_solo = {}\n", b(o.on), b(o.hide_taskbar), b(o.magnify), b(o.autohide));
+    s += &format!("tamano = {}\nabiertas = {}\npapelera = {}\n", SIZE_KEYS[(o.size as usize).min(2)], b(o.running), b(o.trash));
+    if let Some(p) = pins {
+        s += "anclas = 1\n";
+        for t in p { s += &format!("anclada = {}\n", t.to_ini()); }
+    }
+    s
+}
+
+// ---------------------------------------------------------------- ventanas ↔ apps
+/// Cómo se reconoce una app: su ejecutable y/o su AUMID (ya normalizados).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Ident { pub exe: Option<String>, pub aumid: Option<String> }
+
+/// Una ventana de app (de las que salen en Alt+Tab), en orden Z (la de más arriba primero).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Win { pub hwnd: isize, pub exe: String, pub aumid: Option<String>, pub title: String, pub min: bool }
+
+fn file_of(p: &str) -> &str { p.rsplit('\\').next().unwrap_or(p) }
+
+/// ¿Es esta ventana de esa app? Como la barra de tareas: si las dos dicen su AUMID, manda el AUMID; si
+/// no, la ruta del ejecutable (y, sin AUMID por ningún lado, el nombre del ejecutable, para accesos
+/// directos que apuntan a otra copia del mismo programa).
+pub(crate) fn matches(a: &Ident, w: &Win) -> bool {
+    if let (Some(x), Some(y)) = (&a.aumid, &w.aumid) { return x == y; }
+    let Some(exe) = &a.exe else { return false };
+    if exe.is_empty() || w.exe.is_empty() { return false; }
+    if *exe == w.exe { return true; }
+    a.aumid.is_none() && w.aumid.is_none() && file_of(exe) == file_of(&w.exe)
+}
+
+/// Grupo de una ventana que no es de ninguna app anclada (y su clave, la misma que tendría anclada).
+pub(crate) fn group_key(w: &Win) -> String {
+    match &w.aumid { Some(a) => format!("a:{a}"), None => format!("p:{}", w.exe) }
+}
+
+/// Reparte las ventanas: las de cada app anclada (en orden Z) y el resto agrupadas por app, en el orden
+/// de `seen` (claves ya vistas antes, para que no bailen) y después las nuevas.
+pub(crate) fn assign(pins: &[Ident], wins: &[Win], seen: &[String]) -> (Vec<Vec<usize>>, Vec<(String, Vec<usize>)>) {
+    let mut mine = vec![Vec::new(); pins.len()];
+    let mut others: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, w) in wins.iter().enumerate() {
+        if let Some(p) = pins.iter().position(|a| matches(a, w)) { mine[p].push(i); continue; }
+        let k = group_key(w);
+        match others.iter_mut().find(|g| g.0 == k) { Some(g) => g.1.push(i), None => others.push((k, vec![i])) }
+    }
+    others.sort_by_key(|g| seen.iter().position(|s| *s == g.0).unwrap_or(usize::MAX));
+    (mine, others)
+}
+
+/// Lo que hace un clic en un icono.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Click { Launch, Activate(isize), Minimize(isize) }
+
+/// Ventanas de la app (hwnd, minimizada) en orden Z y la ventana activa. Sin ventanas: abrirla. Con una:
+/// al frente, o minimizarla si ya lo está. Con varias: si una ya está al frente, la siguiente (la de más
+/// abajo en el orden Z, así un clic tras otro las recorre todas); si no, la más reciente.
+pub(crate) fn click(wins: &[(isize, bool)], fg: isize) -> Click {
+    let Some(&(top, _)) = wins.first() else { return Click::Launch };
+    let front = wins.iter().any(|(h, m)| *h == fg && !*m);
+    if wins.len() == 1 { return if front { Click::Minimize(top) } else { Click::Activate(top) }; }
+    if front { return Click::Activate(wins[wins.len() - 1].0); }
+    Click::Activate(wins.iter().find(|(_, m)| !*m).map(|w| w.0).unwrap_or(top))
+}
+
+// ---------------------------------------------------------------- colocación
+/// Medidas del Dock para un lado de icono (DIP).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Metrics {
+    pub icon: f32,
+    /// Hueco entre iconos
+    pub gap: f32,
+    /// Margen de dentro, a los lados
+    pub pad: f32,
+    /// Margen de dentro, arriba y abajo
+    pub pad_y: f32,
+    /// Ancho de un separador (con sus huecos)
+    pub sep: f32,
+    /// Alto de la placa de cristal y radio de sus esquinas
+    pub h: f32,
+    pub radius: f32,
+}
+
+impl Metrics {
+    pub fn of(icon: f32) -> Self {
+        let gap = (icon * 0.15).round();
+        let pad_y = (icon * 0.21).round();
+        let h = icon + 2.0 * pad_y;
+        Metrics { icon, gap, pad: (icon * 0.19).round(), pad_y, sep: gap * 2.0 + 1.0, h, radius: (h * 0.3).round() }
+    }
+}
+
+/// Una casilla de la fila: icono o separador, con lo que ha aparecido (0..1; al entrar crece, al salir
+/// se encoge).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Slot { Icon(f32), Sep(f32) }
+
+/// Casillas en reposo: (izquierda, ancho), empezando en 0, y el ancho total. Cada icono ocupa su lado y
+/// un hueco (medio a cada lado); cada separador, su ancho.
+pub(crate) fn rest(slots: &[Slot], m: &Metrics) -> (Vec<(f32, f32)>, f32) {
+    let mut x = 0.0;
+    let mut out = Vec::with_capacity(slots.len());
+    for s in slots {
+        let w = match *s { Slot::Icon(a) => (m.icon + m.gap) * a.clamp(0.0, 1.0), Slot::Sep(a) => m.sep * a.clamp(0.0, 1.0) };
+        out.push((x, w));
+        x += w;
+    }
+    (out, x)
+}
+
+/// Campana de la ampliación: 1 en el ratón y 0 a `reach` o más.
+fn bell(d: f32) -> f32 { if d >= 1.0 { 0.0 } else { (1.0 + (d * PI).cos()) / 2.0 } }
+
+/// Ampliación: cada icono crece según lo cerca que tenga el ratón (`amount` = cuánto más grande en el
+/// centro, 0.5 = un 50 %; `reach` = hasta dónde llega, en DIP) y los vecinos se apartan. El punto bajo
+/// el ratón no se mueve: lo que crece a su izquierda empuja a la izquierda y lo de la derecha, a la
+/// derecha. Devuelve (izquierda, ancho, escala) de cada casilla.
+pub(crate) fn magnify(rest: &[(f32, f32)], icons: &[bool], mx: Option<f32>, amount: f32, reach: f32) -> Vec<(f32, f32, f32)> {
+    let Some(mx) = mx.filter(|_| amount > 0.0005 && reach > 1.0) else { return rest.iter().map(|&(l, w)| (l, w, 1.0)).collect() };
+    let k: Vec<f32> = rest.iter().zip(icons).map(|(&(l, w), &ic)| if ic && w > 0.0 { 1.0 + amount * bell(((l + w / 2.0) - mx).abs() / reach) } else { 1.0 }).collect();
+    // Lo que crece antes del ratón (y la parte de la casilla que lo tiene que queda a su izquierda)
+    let mut grow_left = 0.0;
+    for (i, &(l, w)) in rest.iter().enumerate() {
+        let g = w * (k[i] - 1.0);
+        if l + w <= mx { grow_left += g; } else if l < mx && w > 0.0 { grow_left += g * ((mx - l) / w); }
+    }
+    let mut x = rest.first().map(|r| r.0).unwrap_or(0.0) - grow_left;
+    rest.iter().zip(&k).map(|(&(_, w), &kk)| { let o = (x, w * kk, kk); x += w * kk; o }).collect()
+}
+
+/// Dónde cae un icono que se arrastra: cuántos centros (de los demás, en orden) quedan a la izquierda.
+pub(crate) fn drop_index(centers: &[f32], x: f32) -> usize { centers.iter().filter(|c| **c < x).count() }
+
+/// Mueve el elemento `from` para que quede en `to` (contando sin él).
+pub(crate) fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
+    if from >= v.len() { return; }
+    let it = v.remove(from);
+    let to = to.min(v.len());
+    v.insert(to, it);
+}
+
+// ---------------------------------------------------------------- ancladas de la barra de tareas
+/// Posición del texto `s` (UTF-16LE, sin distinguir mayúsculas en ASCII) dentro de `blob`.
+pub(crate) fn utf16_find(blob: &[u8], s: &str) -> Option<usize> {
+    let pat: Vec<u16> = s.encode_utf16().map(|c| if c < 128 { (c as u8).to_ascii_lowercase() as u16 } else { c }).collect();
+    if pat.is_empty() || blob.len() < pat.len() * 2 { return None; }
+    let at = |i: usize| { let c = u16::from_le_bytes([blob[i], blob[i + 1]]); if c < 128 { (c as u8).to_ascii_lowercase() as u16 } else { c } };
+    // Los textos del registro van alineados a 2 bytes, pero por si acaso se mira cada byte
+    (0..=blob.len() - pat.len() * 2).find(|&i| pat.iter().enumerate().all(|(j, c)| at(i + j * 2) == *c))
+}
+
+/// Orden de las ancladas según el registro de la barra de tareas (`Taskband\Favorites`, donde salen en su
+/// orden): índices de `names` (nombres de los .lnk) por su posición; los que no aparecen, al final.
+pub(crate) fn order_by_blob(blob: &[u8], names: &[String]) -> Vec<usize> {
+    let mut v: Vec<(usize, usize)> = names.iter().enumerate().map(|(i, n)| (utf16_find(blob, n).unwrap_or(usize::MAX), i)).collect();
+    v.sort();
+    v.into_iter().map(|(_, i)| i).collect()
+}
+
+/// ¿Parece un AUMID de app empaquetada? «Nombre_editor13!App» (la familia del paquete lleva un guion
+/// bajo y 13 letras o cifras del editor).
+pub(crate) fn is_package_aumid(s: &str) -> bool {
+    let Some((fam, app)) = s.split_once('!') else { return false };
+    let ok = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_';
+    let Some((name, publisher)) = fam.rsplit_once('_') else { return false };
+    !name.is_empty() && !app.is_empty() && publisher.len() == 13 && publisher.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name.chars().all(ok) && app.chars().all(ok)
+}
+
+/// Apps empaquetadas ancladas que aparecen en el registro de la barra (posición y AUMID), en su orden.
+pub(crate) fn blob_aumids(blob: &[u8]) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut i = 0;
+    while i + 1 < blob.len() {
+        // Tramos de texto ASCII en UTF-16LE
+        let start = i;
+        let mut s = String::new();
+        while i + 1 < blob.len() && blob[i + 1] == 0 && (0x21..0x7F).contains(&blob[i]) { s.push(blob[i] as char); i += 2; }
+        if s.len() >= 8 && is_package_aumid(&s) && !out.iter().any(|o| o.1.eq_ignore_ascii_case(&s)) { out.push((start, s)); }
+        if i == start { i += 1; }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- avisos
+/// Avisos pendientes de una app en el centro de notificaciones: los que llevan su AUMID o, para apps de
+/// escritorio sin AUMID propio, el de su ejecutable (Windows les pone la ruta del .exe, a veces con la
+/// carpeta conocida delante como «{GUID}\carpeta\app.exe»).
+pub(crate) fn badge(a: &Ident, notes: &[(String, u32)]) -> u32 {
+    notes.iter().filter(|(n, _)| {
+        let n = norm(n);
+        if a.aumid.as_deref() == Some(n.as_str()) { return true; }
+        let tail = if n.starts_with('{') { n.split_once("}\\").map(|x| x.1.to_string()) } else { None };
+        a.exe.as_deref().is_some_and(|e| !e.is_empty() && (n == e || tail.as_deref().is_some_and(|t| t.ends_with(".exe") && e.ends_with(&format!("\\{t}")))))
+    }).map(|(_, c)| *c).sum()
+}
+
+/// Texto del aviso: hasta 99 y luego «99+».
+pub(crate) fn badge_text(n: u32) -> String { if n > 99 { "99+".into() } else { n.to_string() } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(h: isize, exe: &str, aumid: Option<&str>) -> Win { Win { hwnd: h, exe: norm(exe), aumid: aumid.map(norm), title: String::new(), min: false } }
+
+    #[test]
+    fn ini_ida_y_vuelta() {
+        // Sin archivo: todo apagado y las anclas por decidir
+        let (o, p) = parse("");
+        assert_eq!(o, Opts::default());
+        assert!(!o.on && !o.hide_taskbar);
+        assert!(p.is_none());
+        let pins = vec![Target::Path("C:\\Windows\\explorer.exe".into()), Target::App("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into())];
+        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false };
+        let txt = write(&o2, Some(&pins));
+        let (o3, p3) = parse(&txt);
+        assert_eq!(o3, o2);
+        assert_eq!(p3.as_deref(), Some(&pins[..]));
+        // Lo desancló todo: se respeta la lista vacía
+        let (_, p4) = parse(&write(&o2, Some(&[])));
+        assert_eq!(p4, Some(vec![]));
+        // Basura, comentarios, repetidas y valores raros
+        let (o5, p5) = parse("; hola\nactivado = sí\ntamano = enorme\nanclada = ruta|C:\\a.exe\nanclada = RUTA|x\nanclada = ruta|c:/A.EXE\nanclada = app|\nbasura\n");
+        assert!(o5.on);
+        assert_eq!(o5.size, 1);
+        assert_eq!(p5, Some(vec![Target::Path("C:\\a.exe".into())]));
+    }
+
+    #[test]
+    fn claves_y_destinos() {
+        let t = Target::App("Microsoft.WindowsStore_8wekyb3d8bbwe!App".into());
+        assert_eq!(t.parsing(), "shell:AppsFolder\\Microsoft.WindowsStore_8wekyb3d8bbwe!App");
+        assert_eq!(Target::from_ini(&t.to_ini()), Some(t.clone()));
+        assert_eq!(Target::Path("C:/X/Y.exe".into()).key(), "p:c:\\x\\y.exe");
+        // La clave de un grupo de ventanas es la misma que tendría anclado
+        assert_eq!(group_key(&w(1, "C:\\X\\Y.exe", None)), Target::Path("c:\\x\\y.exe".into()).key());
+        assert_eq!(group_key(&w(1, "", Some("Foo.Bar"))), Target::App("foo.bar".into()).key());
+    }
+
+    #[test]
+    fn ventanas_de_cada_app() {
+        let edge = Ident { exe: Some(norm("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe")), aumid: Some(norm("MSEdge")) };
+        let explorer = Ident { exe: Some(norm("C:\\Windows\\explorer.exe")), aumid: None };
+        let term = Ident { exe: None, aumid: Some(norm("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App")) };
+        let wins = vec![
+            w(1, "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", Some("MSEdge")),
+            // Una app web de Edge: mismo .exe, otro AUMID → otra app
+            w(2, "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", Some("MSEdge._crx_abc")),
+            w(3, "C:\\Windows\\explorer.exe", None),
+            w(4, "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.2_x64__8wekyb3d8bbwe\\WindowsTerminal.exe", Some("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App")),
+            w(5, "D:\\Juegos\\juego.exe", None),
+            w(6, "C:\\Windows\\explorer.exe", None),
+            w(7, "D:\\Juegos\\juego.exe", None),
+        ];
+        assert!(matches(&edge, &wins[0]) && !matches(&edge, &wins[1]));
+        assert!(matches(&term, &wins[3]) && !matches(&term, &wins[0]));
+        // Mismo programa en otra carpeta (sin AUMID por ningún lado): cuenta
+        let copia = Ident { exe: Some(norm("C:\\Otra\\juego.exe")), aumid: None };
+        assert!(matches(&copia, &wins[4]));
+        let (mine, others) = assign(&[edge, explorer, term], &wins, &[]);
+        assert_eq!(mine, vec![vec![0], vec![2, 5], vec![3]]);
+        assert_eq!(others.iter().map(|g| g.1.clone()).collect::<Vec<_>>(), vec![vec![1], vec![4, 6]]);
+        // Los grupos ya vistos mantienen su sitio
+        let seen = vec![group_key(&wins[4]), group_key(&wins[1])];
+        let (_, others) = assign(&[], &wins[4..], &seen);
+        assert_eq!(others[0].0, group_key(&wins[4]));
+    }
+
+    #[test]
+    fn que_hace_un_clic() {
+        assert_eq!(click(&[], 9), Click::Launch);
+        // Una ventana: al frente; si ya lo está, se minimiza; minimizada, vuelve
+        assert_eq!(click(&[(1, false)], 9), Click::Activate(1));
+        assert_eq!(click(&[(1, false)], 1), Click::Minimize(1));
+        assert_eq!(click(&[(1, true)], 1), Click::Activate(1));
+        // Varias: se van alternando (la de más abajo pasa al frente)
+        assert_eq!(click(&[(1, false), (2, false), (3, false)], 1), Click::Activate(3));
+        assert_eq!(click(&[(3, false), (1, false), (2, false)], 3), Click::Activate(2));
+        // Varias sin ninguna al frente: la más reciente que no esté minimizada
+        assert_eq!(click(&[(1, true), (2, false)], 9), Click::Activate(2));
+        assert_eq!(click(&[(1, true), (2, true)], 9), Click::Activate(1));
+    }
+
+    #[test]
+    fn colocacion_en_reposo() {
+        let m = Metrics::of(48.0);
+        assert!(m.h > m.icon && m.radius > 8.0 && m.gap > 0.0);
+        let slots = [Slot::Icon(1.0), Slot::Icon(1.0), Slot::Sep(1.0), Slot::Icon(0.5)];
+        let (r, total) = rest(&slots, &m);
+        assert_eq!(r[0], (0.0, m.icon + m.gap));
+        assert_eq!(r[2].1, m.sep);
+        assert!((r[3].1 - (m.icon + m.gap) * 0.5).abs() < 1e-4);
+        assert!((total - (2.0 * (m.icon + m.gap) + m.sep + (m.icon + m.gap) * 0.5)).abs() < 1e-3);
+        // Sin ratón la ampliación no cambia nada
+        let icons = [true, true, false, true];
+        let same = magnify(&r, &icons, None, 0.6, 150.0);
+        assert!(same.iter().zip(&r).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && a.2 == 1.0));
+    }
+
+    #[test]
+    fn ampliacion() {
+        let m = Metrics::of(48.0);
+        let slots = vec![Slot::Icon(1.0); 7];
+        let icons = vec![true; 7];
+        let (r, _) = rest(&slots, &m);
+        // Ratón en el centro del cuarto icono
+        let mx = r[3].0 + r[3].1 / 2.0;
+        let g = magnify(&r, &icons, Some(mx), 0.6, 140.0);
+        // El de debajo es el mayor (+60 %) y los vecinos, simétricos y cada vez más pequeños
+        assert!((g[3].2 - 1.6).abs() < 1e-4);
+        assert!((g[2].2 - g[4].2).abs() < 1e-4 && g[2].2 < g[3].2 && g[1].2 < g[2].2);
+        assert!(g[0].2 >= 1.0);
+        // Sin solapes, contiguos, y el punto bajo el ratón no se mueve
+        for i in 1..g.len() { assert!((g[i].0 - (g[i - 1].0 + g[i - 1].1)).abs() < 1e-3); }
+        assert!(((mx - g[3].0) / g[3].1 - 0.5).abs() < 1e-4);
+        // Con el ratón descentrado dentro de un icono, la fracción también se mantiene
+        let mx2 = r[1].0 + r[1].1 * 0.2;
+        let g2 = magnify(&r, &icons, Some(mx2), 0.5, 140.0);
+        assert!(((mx2 - g2[1].0) / g2[1].1 - 0.2).abs() < 1e-4);
+        // Ratón fuera de la fila (a la izquierda): crece todo hacia la derecha
+        let g3 = magnify(&r, &icons, Some(-500.0), 0.5, 140.0);
+        assert_eq!(g3[0].0, 0.0);
+        // Los separadores no crecen
+        let (rs, _) = rest(&[Slot::Icon(1.0), Slot::Sep(1.0), Slot::Icon(1.0)], &m);
+        let gs = magnify(&rs, &[true, false, true], Some(rs[1].0 + 1.0), 0.6, 140.0);
+        assert_eq!(gs[1].2, 1.0);
+        assert!((gs[1].1 - m.sep).abs() < 1e-4);
+    }
+
+    #[test]
+    fn arrastrar_para_ordenar() {
+        let c = [10.0, 30.0, 50.0];
+        assert_eq!(drop_index(&c, 0.0), 0);
+        assert_eq!(drop_index(&c, 31.0), 2);
+        assert_eq!(drop_index(&c, 99.0), 3);
+        let mut v = vec!['a', 'b', 'c', 'd'];
+        move_item(&mut v, 0, 2);
+        assert_eq!(v, vec!['b', 'c', 'a', 'd']);
+        move_item(&mut v, 3, 0);
+        assert_eq!(v, vec!['d', 'b', 'c', 'a']);
+        move_item(&mut v, 1, 99);
+        assert_eq!(v, vec!['d', 'c', 'a', 'b']);
+        move_item(&mut v, 9, 0);
+        assert_eq!(v, vec!['d', 'c', 'a', 'b']);
+    }
+
+    fn blob_of(parts: &[&str]) -> Vec<u8> {
+        let mut b = vec![0u8, 1, 2, 3];
+        for p in parts { b.extend([7u8, 0, 0x14, 0x1F]); b.extend(p.encode_utf16().flat_map(|c| c.to_le_bytes())); b.extend([0, 0]); }
+        b
+    }
+
+    #[test]
+    fn orden_de_la_barra_de_tareas() {
+        let blob = blob_of(&["Microsoft Edge.lnk", "Microsoft.WindowsStore_8wekyb3d8bbwe!App", "File Explorer.lnk"]);
+        assert_eq!(utf16_find(&blob, "microsoft edge.LNK"), Some(8));
+        let names = vec!["File Explorer.lnk".to_string(), "Zzz.lnk".to_string(), "Microsoft Edge.lnk".to_string()];
+        assert_eq!(order_by_blob(&blob, &names), vec![2, 0, 1]);
+        let a = blob_aumids(&blob);
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].1, "Microsoft.WindowsStore_8wekyb3d8bbwe!App");
+        assert!(a[0].0 > utf16_find(&blob, "Microsoft Edge.lnk").unwrap());
+        assert!(is_package_aumid("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"));
+        assert!(!is_package_aumid("MSEdge"));
+        assert!(!is_package_aumid("Foo_bar!App"));
+        assert!(!is_package_aumid("C:\\x_8wekyb3d8bbwe!App"));
+        assert!(blob_aumids(&[]).is_empty());
+    }
+
+    #[test]
+    fn avisos_de_cada_app() {
+        let notes = vec![("MSEdge".to_string(), 2), ("Microsoft.WindowsStore_8wekyb3d8bbwe!App".to_string(), 3), ("{6D809377-6AF0-444B-8957-A3773F02200E}\\Telegram Desktop\\Telegram.exe".to_string(), 4)];
+        let edge = Ident { exe: Some(norm("C:\\Edge\\msedge.exe")), aumid: Some(norm("MSEdge")) };
+        assert_eq!(badge(&edge, &notes), 2);
+        let store = Ident { exe: None, aumid: Some(norm("Microsoft.WindowsStore_8wekyb3d8bbwe!App")) };
+        assert_eq!(badge(&store, &notes), 3);
+        // Apps de escritorio sin AUMID propio: Windows pone su ruta (con la carpeta conocida delante)
+        let tg = Ident { exe: Some(norm("C:\\Program Files\\Telegram Desktop\\Telegram.exe")), aumid: None };
+        assert_eq!(badge(&tg, &notes), 4);
+        let otra = Ident { exe: Some(norm("C:\\otra\\telegram2.exe")), aumid: None };
+        assert_eq!(badge(&otra, &notes), 0);
+        assert_eq!(badge(&Ident::default(), &notes), 0);
+        assert_eq!(badge_text(7), "7");
+        assert_eq!(badge_text(140), "99+");
+    }
+}

@@ -63,7 +63,7 @@ fn round_stroke(rt: &ID2D1RenderTarget) -> Option<ID2D1StrokeStyle> {
 
 /// ¿Windows tiene las animaciones desactivadas? (Accesibilidad > Efectos visuales; MACBAR_REDUCED=1 lo simula).
 /// Con movimiento reducido lo que gira se queda quieto y la vida avanza despacio.
-fn reduced() -> bool {
+pub(crate) fn reduced() -> bool {
     let now = deskw2::ui_time();
     let (at, v) = REDUCED.with(|c| c.get());
     if now - at < 5.0 { return v; }
@@ -257,11 +257,11 @@ enum Shape { Circle(f32, f32, f32), RRect(f32, f32, f32, f32, f32) }
 /// Pieza de cristal: su forma, el ancho del bisel (la franja del canto que dobla; dentro es plana) y
 /// la fuerza de la lente.
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Piece { shape: Shape, bevel: f32, k: f32 }
+pub(crate) struct Piece { shape: Shape, bevel: f32, k: f32 }
 
 impl Piece {
     fn disc(cx: f32, cy: f32, r: f32, bevel: f32, k: f32) -> Self { Piece { shape: Shape::Circle(cx, cy, r), bevel: bevel.max(0.5), k } }
-    fn slab(x0: f32, y0: f32, x1: f32, y1: f32, rad: f32, bevel: f32, k: f32) -> Self {
+    pub(crate) fn slab(x0: f32, y0: f32, x1: f32, y1: f32, rad: f32, bevel: f32, k: f32) -> Self {
         let rad = rad.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
         Piece { shape: Shape::RRect(x0, y0, x1, y1, rad), bevel: bevel.max(0.5), k }
     }
@@ -290,7 +290,7 @@ impl Piece {
         }
     }
     /// Desplazamiento (DIP) con el que se mira lo de detrás desde (x, y); None fuera del cristal.
-    fn disp(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+    pub(crate) fn disp(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         let (d, nx, ny) = self.sdf(x, y);
         if d > 0.0 { return None; }
         let m = 1.0 - (-d / self.bevel).min(1.0);
@@ -302,7 +302,7 @@ impl Piece {
         match self.shape { Shape::Circle(cx, cy, r) => (cx - r, cy - r, cx + r, cy + r), Shape::RRect(x0, y0, x1, y1, _) => (x0, y0, x1, y1) }
     }
     /// Lo más que se desplaza la mirada en esta pieza.
-    fn max_disp(&self) -> f32 { -bend(1.0) * self.bevel * self.k }
+    pub(crate) fn max_disp(&self) -> f32 { -bend(1.0) * self.bevel * self.k }
     fn geometry(&self, fac: &ID2D1Factory) -> Option<ID2D1Geometry> {
         unsafe {
             Some(match self.shape {
@@ -318,7 +318,7 @@ impl Piece {
 fn bend(m: f32) -> f32 { -(0.2 * m + 1.05 * m * m * m) }
 
 /// Color del mapa para un desplazamiento `d` (DIP) con `span` (px) de recorrido total y `s` px por DIP.
-fn map_byte(d: f32, s: f32, span: f32) -> u8 { ((0.5 + d * s / span).clamp(0.0, 1.0) * 255.0).round() as u8 }
+pub(crate) fn map_byte(d: f32, s: f32, span: f32) -> u8 { ((0.5 + d * s / span).clamp(0.0, 1.0) * 255.0).round() as u8 }
 
 /// Color de un pincel sólido (para rehacer los de la interfaz en otro lienzo).
 fn col_of(b: &ID2D1Brush) -> D2D1_COLOR_F {

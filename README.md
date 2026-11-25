@@ -155,6 +155,19 @@ Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link)
 - **Stocks**: in *Configuración → Bolsa* search a company by name (`santander` → `SAN.MC`), reorder by dragging, and choose the chart period, % or amount and refresh rate. Each symbol has a market-state dot (open, pre-market, after hours, closed; crypto is 24 h with a 24-hour change) and the time of its last price; the big chart marks the day's high and low, shows a crosshair with price and time on hover, and a day-range bar shows where the price sits. *Avisos de precio* (`SAN.MC > 7,20`) show a notice in the island once per crossing. In *Banda*, symbols that don't fit scroll as a ticker (paused on hover and with reduced motion). Data from Yahoo Finance.
 - **To-do / Countdown / Clocks**: edit them directly in the widget.
 
+### Dock
+
+An optional macOS-style Dock at the bottom of the primary monitor, **off by default** (turn it on in *Configuración → Dock*). It sits on real glass that bends your actual wallpaper at its edge (with an animated wallpaper the glass is simply clear; with a window behind it, it turns solid instead of faking the wallpaper).
+
+- **What's in it**: your pinned apps (the first time, the ones pinned to the Windows taskbar; if they can't be read, File Explorer, your default browser, Terminal and Settings), then open apps that aren't pinned after a thin divider, and the Recycle Bin at the end. Real app icons, a small dot under open apps (the active app's dot uses your accent colour) and pending notifications from the notification centre as a small neutral count (only if macbar already has notification access, which the Phone widget asks for).
+- **Click**: opens the app; if it's open, brings it to the front; if it's already in front, minimizes it. With several windows, each click switches to the next one. **Middle-click**: new window. **Right-click**: its windows (pick one), *Abrir nueva ventana*, *Anclar al Dock* / *Desanclar del Dock*, *Cerrar*; on an empty spot, magnification, auto-hide and *Ajustes del Dock…*.
+- **Drag** pinned icons to reorder them.
+- **Hover**: the app name, and magnification if it's on (never with Windows animation effects off).
+- **Options** (*Configuración → Dock*): icon size, magnification, auto-hide (shows when the pointer touches the bottom edge), open apps on/off, Recycle Bin on/off, and **Ocultar la barra de tareas de Windows** (off by default). When the Dock doesn't auto-hide it reserves its space like the taskbar, so maximized windows stop above it.
+- **Hiding the Windows taskbar** is always reversible: macbar sets the taskbar to auto-hide and hides it on every monitor, after writing down how it was in `%APPDATA%\macbar\barra_windows_oculta.ini`. It's put back when you turn the option or the Dock off, quit macbar, sign out or shut down, or if macbar crashes; if macbar was killed, it's fixed the next time it starts.
+
+Pinned apps and options live in `%APPDATA%\macbar\dock.ini`.
+
 ### Tools
 
 | Tool | How |

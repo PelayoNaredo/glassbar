@@ -44,6 +44,7 @@ mod card;
 mod ccenter;
 mod desk;
 mod deskdata;
+mod dock;
 mod deskw;
 mod deskw2;
 mod deskw3;
@@ -2777,6 +2778,7 @@ fn keep_visible() {
     if FULLSCREEN.load(Ordering::Relaxed) { return; }
     // "Mostrar escritorio" también esconde los widgets: vuelven a su sitio sobre el fondo
     desk::restack();
+    dock::keep_visible();
     let bar = bar_hwnd();
     unsafe {
         let vis = IsWindowVisible(bar).as_bool();
@@ -2821,6 +2823,7 @@ unsafe extern "system" fn win_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id
         unsafe { SetTimer(Some(bar_hwnd()), TIMER_KEEP, 120, None); }
     }
     refresh_foreground();
+    if event == EVENT_SYSTEM_FOREGROUND { dock::poke(); }
     unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
 }
 
@@ -3120,6 +3123,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_DESTROY => {
                 if bar_bottom() { windows_taskbar(true); }
+                dock::stop();
                 let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..Default::default() };
                 appbar(ABM_REMOVE, &mut abd);
                 PostQuitMessage(0);
@@ -3265,6 +3269,8 @@ fn main() {
     // Render fuera de pantalla de cada widget × diseño × tamaño a PNG (sin ventanas; ver desk/shot.rs).
     // Antes del aviso de fallos (no relanza nada) y del candado de instancia única: corre aparte del macbar que esté abierto
     if let Ok(dir) = std::env::var("MACBAR_WIDGETSHOT") { std::process::exit(desk::shot::run(&dir)); }
+    // Lo mismo para el Dock (ver dock/shot.rs)
+    if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
     // Diagnóstico de solo lectura del Bluetooth: qué radio y qué dispositivos ve Windows (no cambia nada)
     if let Ok(path) = std::env::var("MACBAR_BTLIST") { std::process::exit(bluetooth::dump(&path)); }
     // Si algo falla (panic), queda escrito dónde, antes de que el proceso se cierre
@@ -3277,6 +3283,8 @@ fn main() {
         let _ = std::fs::create_dir_all(sys::config_dir());
         // Si cae con la barra abajo, la de Windows no puede quedarse escondida
         if bar_bottom() { windows_taskbar(true); }
+        // Ni si el Dock la había ocultado
+        dock::on_crash();
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(sys::config_dir() + "\\crash.log") { let _ = f.write_all(line.as_bytes()); }
         // Y se vuelve a abrir sola (salvo que ya haya fallado 3 veces en el último minuto: así no entra en bucle)
@@ -3413,6 +3421,8 @@ fn main() {
         tray::prewarm();
         // Widgets del escritorio (si están activados)
         desk::start();
+        // Dock (si está encendido; antes arregla la barra de Windows si un cierre anterior la dejó oculta)
+        dock::start();
         bar_ink_thread();
         hang_watch();
         search_extra::clip_start();

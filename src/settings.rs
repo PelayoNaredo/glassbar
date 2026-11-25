@@ -46,20 +46,20 @@ mod caras {
 
 // ---------------------------------------------------------------- secciones y filas
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Sec { General, Island, Desk, News, Stocks, Tools, Profiles, Weather, About }
-const SECS: [Sec; 9] = [Sec::General, Sec::Island, Sec::Desk, Sec::News, Sec::Stocks, Sec::Tools, Sec::Profiles, Sec::Weather, Sec::About];
+enum Sec { General, Island, Desk, Dock, News, Stocks, Tools, Profiles, Weather, About }
+const SECS: [Sec; 10] = [Sec::General, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Profiles, Sec::Weather, Sec::About];
 
 impl Sec {
     fn label(self) -> &'static str {
         i18n::t(match self {
-            Sec::General => "General", Sec::Island => "Isla y tarjeta", Sec::Desk => "Escritorio y widgets", Sec::Tools => "Herramientas",
+            Sec::General => "General", Sec::Island => "Isla y tarjeta", Sec::Desk => "Escritorio y widgets", Sec::Dock => "Dock", Sec::Tools => "Herramientas",
             Sec::News => "Noticias", Sec::Stocks => "Bolsa",
             Sec::Profiles => "Perfiles y temas", Sec::Weather => "Tiempo", Sec::About => "Acerca de",
         })
     }
     fn glyph(self) -> &'static str {
         match self {
-            Sec::General => "\u{E713}", Sec::Island => "\u{E8BD}", Sec::Desk => "\u{E8A9}", Sec::Tools => "\u{E90F}",
+            Sec::General => "\u{E713}", Sec::Island => "\u{E8BD}", Sec::Desk => "\u{E8A9}", Sec::Dock => "\u{E90E}", Sec::Tools => "\u{E90F}",
             Sec::News => "\u{E900}", Sec::Stocks => "\u{E9D2}",
             Sec::Profiles => "\u{E771}", Sec::Weather => "\u{E706}", Sec::About => "\u{E946}",
         }
@@ -83,6 +83,8 @@ enum Row {
     Arrange, ArrangeAnchor, ArrangeZone, ArrangeAuto, ArrangeSnap,
     // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
     WpSave, WpName, WpItem(usize),
+    // ---- Dock
+    DockOn, DockTaskbar, DockMagnify, DockAuto, DockSize, DockRunning, DockTrash,
 }
 
 /// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
@@ -115,6 +117,12 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (Some("Noticias y bolsa"), vec![NewsSrc, StockSyms]),
             (Some("Aspecto"), vec![Style, Ink]),
             (Some("Doble escritorio"), vec![Face, FaceDbl]),
+        ],
+        Sec::Dock => vec![
+            (None, vec![DockOn]),
+            (Some("Barra de tareas de Windows"), vec![DockTaskbar]),
+            (Some("Aspecto"), vec![DockSize, DockMagnify, DockAuto]),
+            (Some("Contenido"), vec![DockRunning, DockTrash]),
         ],
         Sec::Tools => vec![
             (None, vec![Caffeine, Pomodoro]),
@@ -194,6 +202,8 @@ struct State {
     caffeine: bool,
     pomo: bool,
     note: bool,
+    /// Opciones del Dock
+    dock: crate::dock::model::Opts,
 }
 
 fn read() -> State {
@@ -229,6 +239,7 @@ fn read() -> State {
         caffeine: crate::live::caffeine_on(),
         pomo: crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0,
         note: crate::notes::is_open(),
+        dock: crate::dock::opts(),
     }
 }
 
@@ -267,6 +278,8 @@ enum Act {
     WpDelete(usize),
     WpCommit,
     WpCancel,
+    /// Opción del Dock.
+    Dock(crate::dock::Set),
     /// Ir a otra sección.
     Go(Sec),
     Nothing,
@@ -338,6 +351,13 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Picker if sub == 1 => Act::BarClose(crate::BAR_PICKER),
         Note if sub == 0 => Act::BarClose(crate::BAR_NOTE),
         Quit if sub == 1 => Act::BarClose(crate::BAR_QUIT),
+        DockOn if sub == 0 => Act::Dock(crate::dock::Set::On(!st.dock.on)),
+        DockTaskbar if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Taskbar(!st.dock.hide_taskbar)),
+        DockMagnify if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Magnify(!st.dock.magnify)),
+        DockAuto if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Auto(!st.dock.autohide)),
+        DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
+        DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
+        DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
         _ => Act::Nothing,
     }
 }
@@ -452,6 +472,13 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Note => (t("Nota rápida"), t("No sale en capturas ni al compartir pantalla"), Ctl::Switch(st.note), true),
         Quit => (t("Salir de macbar"), t("Cierra la barra, la isla y los widgets"), Ctl::Buttons(vec![("\u{E7E8}", t("Salir"))]), true),
         Folder => (t("Carpeta de configuración"), "%APPDATA%\\macbar".to_string(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir")), ("\u{E70F}", t("Editar config.ini"))]), true),
+        DockOn => (t("Dock"), t("Apps ancladas y ventanas abiertas abajo, como en macOS"), Ctl::Switch(st.dock.on), true),
+        DockTaskbar => (t("Ocultar la barra de tareas de Windows"), t("Vuelve sola al salir de macbar o al apagar esta opción"), Ctl::Switch(st.dock.hide_taskbar && st.dock.on), st.dock.on),
+        DockSize => (t("Tamaño de los iconos"), String::new(), seg(&["Pequeño", "Mediano", "Grande"], Some(st.dock.size as usize)), st.dock.on),
+        DockMagnify => (t("Ampliación al pasar el ratón"), t("Nunca con «Reducir movimiento» de Windows"), Ctl::Switch(st.dock.magnify && st.dock.on), st.dock.on),
+        DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón al borde de abajo"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
+        DockRunning => (t("Mostrar las apps abiertas"), t("Las que no están ancladas, tras un separador"), Ctl::Switch(st.dock.running && st.dock.on), st.dock.on),
+        DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
     }
 }
 
@@ -498,6 +525,8 @@ static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 pub fn open_at_news() { open_at(Sec::News); }
 /// Abre la Configuración en la sección de la bolsa (clic derecho en el widget).
 pub fn open_at_stocks() { open_at(Sec::Stocks); }
+/// Abre la Configuración en la sección del Dock (clic derecho en el Dock).
+pub fn open_at_dock() { open_at(Sec::Dock); }
 fn open_at(s: Sec) {
     PENDING.store(s.index(), std::sync::atomic::Ordering::Relaxed);
     open();
@@ -655,6 +684,7 @@ impl Settings {
             Act::Url => Re::CloseRun(Box::new(|| sys::open(REPO))),
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),
             Act::EditConfig => Re::CloseRun(Box::new(sys::edit_config)),
+            Act::Dock(v) => Re::Run(Box::new(move || crate::dock::set(v))),
         }
     }
 
@@ -1173,6 +1203,15 @@ mod tests {
         assert_eq!(action(Row::Cpu, 4, &st), Act::Cpu(3));
         assert_eq!(action(Row::Cpu, 5, &st), Act::Nothing);
         assert_eq!(action(Row::Autostart, 0, &st), Act::Autostart(true));
+        // Dock: apagado, solo responde su interruptor; encendido, cada opción cambia a lo contrario
+        assert_eq!(action(Row::DockOn, 0, &st), Act::Dock(crate::dock::Set::On(true)));
+        assert_eq!(action(Row::DockTaskbar, 0, &st), Act::Nothing);
+        st.dock.on = true;
+        assert_eq!(action(Row::DockTaskbar, 0, &st), Act::Dock(crate::dock::Set::Taskbar(true)));
+        assert_eq!(action(Row::DockMagnify, 0, &st), Act::Dock(crate::dock::Set::Magnify(false)));
+        assert_eq!(action(Row::DockSize, 2, &st), Act::Nothing);
+        assert_eq!(action(Row::DockSize, 3, &st), Act::Dock(crate::dock::Set::Size(2)));
+        st.dock.on = false;
         // Bluetooth: cada interruptor cambia a lo contrario de lo que hay
         assert_eq!(action(Row::BtBar, 0, &st), Act::BtBar(true));
         st.bt_hud = true;

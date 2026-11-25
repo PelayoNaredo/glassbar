@@ -134,7 +134,7 @@ fn seed() {
 
 /// Direct3D (por hardware o, si no hay, WARP por CPU) y un contexto de Direct2D sobre él: el mismo
 /// camino que en pantalla, así funcionan los efectos de los cristales (DisplacementMap).
-fn device() -> Option<(ID2D1DeviceContext, ID2D1Device)> {
+pub(crate) fn device() -> Option<(ID2D1DeviceContext, ID2D1Device)> {
     unsafe {
         let mut d3d: Option<ID3D11Device> = None;
         let mut ok = D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None).is_ok();
@@ -150,7 +150,7 @@ fn device() -> Option<(ID2D1DeviceContext, ID2D1Device)> {
 }
 
 /// Monitor principal (píxeles): ahí «está» el widget, arriba a la derecha como los de por defecto.
-fn primary_monitor() -> fondo::R {
+pub(crate) fn primary_monitor() -> fondo::R {
     unsafe {
         let hm = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -160,7 +160,7 @@ fn primary_monitor() -> fondo::R {
     }
 }
 
-fn bitmap(dc: &ID2D1DeviceContext, w: u32, h: u32, dpi: f32, opts: D2D1_BITMAP_OPTIONS) -> Option<ID2D1Bitmap1> {
+pub(crate) fn bitmap(dc: &ID2D1DeviceContext, w: u32, h: u32, dpi: f32, opts: D2D1_BITMAP_OPTIONS) -> Option<ID2D1Bitmap1> {
     let props = D2D1_BITMAP_PROPERTIES1 {
         pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
         dpiX: dpi, dpiY: dpi, bitmapOptions: opts, colorContext: std::mem::ManuallyDrop::new(None),
@@ -169,7 +169,7 @@ fn bitmap(dc: &ID2D1DeviceContext, w: u32, h: u32, dpi: f32, opts: D2D1_BITMAP_O
 }
 
 /// Píxeles del lienzo (copiados a una imagen legible por la CPU).
-fn read_back(dc: &ID2D1DeviceContext, src: &ID2D1Bitmap1, w: u32, h: u32) -> Option<Vec<u8>> {
+pub(crate) fn read_back(dc: &ID2D1DeviceContext, src: &ID2D1Bitmap1, w: u32, h: u32) -> Option<Vec<u8>> {
     unsafe {
         let cpu = bitmap(dc, w, h, 96.0, D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)?;
         cpu.CopyFromBitmap(None, src, None).ok()?;
@@ -255,7 +255,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
 }
 
 /// Guarda BGRA opaco como PNG.
-fn save_png(path: &str, w: u32, h: u32, px: &[u8]) -> Option<()> {
+pub(crate) fn save_png(path: &str, w: u32, h: u32, px: &[u8]) -> Option<()> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let stream = wic.CreateStream().ok()?;
