@@ -14,7 +14,7 @@ const WM_CC_STATE: u32 = WM_USER + 20;
 const TIMER_STATS: usize = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Hit { User, Settings, Wifi, Bt, Dark, Mute, Bright, Vol, App(u8), Stats, Proc(u8), Lock, Sleep, Restart, Shutdown }
+enum Hit { User, Settings, Wifi, Bt, Dark, Mute, Bright, AutoBright, Vol, App(u8), Stats, Proc(u8), Lock, Sleep, Restart, Shutdown }
 
 /// Estado que lee el hilo de trabajo (radios y brillo tardan; no pueden bloquear la interfaz).
 #[derive(Clone, Default)]
@@ -31,6 +31,8 @@ struct Cc {
     cache: RefCell<Caches>,
     f_name: IDWriteTextFormat, f_sub: IDWriteTextFormat, f_lbl: IDWriteTextFormat, f_val: IDWriteTextFormat,
     f_icon: IDWriteTextFormat, f_icon_l: IDWriteTextFormat,
+    /// La «A» del brillo automático
+    f_auto: IDWriteTextFormat,
     hits: Vec<(D2D_RECT_F, Hit)>,
     hover: Option<Hit>,
     drag: Option<Hit>,
@@ -142,10 +144,10 @@ pub(crate) fn disk_used() -> f32 {
 }
 
 // ---------------------------------------------------------------- hilo de trabajo: radios, Wi-Fi y brillo (WMI)
-struct Wmi { svc: IWbemServices }
+pub(crate) struct Wmi { svc: IWbemServices }
 
 impl Wmi {
-    fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         unsafe {
             let loc: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER).ok()?;
             let svc = loc.ConnectServer(&BSTR::from("ROOT\\WMI"), &BSTR::new(), &BSTR::new(), &BSTR::new(), 0, &BSTR::new(), None).ok()?;
@@ -164,7 +166,7 @@ impl Wmi {
             objs[0].take()
         }
     }
-    fn brightness(&self) -> Option<f32> {
+    pub(crate) fn brightness(&self) -> Option<f32> {
         use windows::Win32::System::Variant::{VariantClear, VariantToInt32, VARIANT};
         unsafe {
             let o = self.first("SELECT CurrentBrightness FROM WmiMonitorBrightness")?;
@@ -175,7 +177,7 @@ impl Wmi {
             Some(r? as f32 / 100.0)
         }
     }
-    fn set_brightness(&self, x: f32) -> Option<()> {
+    pub(crate) fn set_brightness(&self, x: f32) -> Option<()> {
         use windows::Win32::System::Variant::*;
         unsafe {
             let o = self.first("SELECT * FROM WmiMonitorBrightnessMethods")?;
@@ -285,6 +287,13 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
 
 static CC_HWND: AtomicIsize = AtomicIsize::new(0);
 fn job(j: Job) { if let Some(tx) = JOBS.get() { let _ = tx.send(j); } }
+
+/// El brillo automático ha dado un paso: el deslizador lo sigue si el panel está abierto.
+pub(crate) fn brillo_cambiado(v: f32) {
+    SYS.lock().unwrap().bright = Some(v);
+    let h = CC_HWND.load(Ordering::Relaxed);
+    if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_CC_STATE, WPARAM(0), LPARAM(0)); } }
+}
 
 // ---------------------------------------------------------------- mezclador por app
 /// Una app que suena: todas sus sesiones de audio (Chrome abre varias) y su volumen.
@@ -496,6 +505,7 @@ fn create() {
             f_val: mk(FONT, 15.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),
             f_icon: mk(ICONS, 14.0, DWRITE_FONT_WEIGHT_NORMAL),
             f_icon_l: mk(ICONS, 16.0, DWRITE_FONT_WEIGHT_NORMAL),
+            f_auto: mk(FONT, 10.0, DWRITE_FONT_WEIGHT_BOLD),
             dw, cache: RefCell::new(Caches::default()),
             hits: Vec::new(), hover: None, drag: None,
             avatar_px: None, avatar: None, title: String::new(), subtitle: String::new(),
@@ -761,14 +771,32 @@ fn paint(hwnd: HWND) {
                 hits.push((rect(tl - 6.0, *y + 20.0, tr + 6.0, *y + SLIDER_H), hit));
                 *y += SLIDER_H + GAP;
             };
+            let mut auto_hit = None;
             if let Some(b) = c.bright_drag.or(st.bright) {
                 let bs = enter(0.22);
+                let y0 = y;
                 slider(&mut y, "\u{E706}", i18n::t("Brillo"), b, Hit::Bright, &mut anim, &mut moving);
+                // «A» de brillo automático (como en Android), arriba a la derecha de la tarjeta
+                let auto = crate::brillo::activo();
+                let ka = ease_to(&mut anim, "aAuto", if auto { 1.0 } else { 0.0 }, 0.09, dt, &mut moving);
+                let hk = glow(&mut anim, Hit::AutoBright, &mut moving);
+                let (aw, ah) = (24.0, 15.0);
+                let ar = rect(w - PAD - 10.0 - aw, y0 + 5.5, w - PAD - 10.0, y0 + 5.5 + ah);
+                let ac = crate::profiles::accent(1.0);
+                let mixc = |a: f32, b: f32| a + (b - a) * ka;
+                let c0 = 1.0 - 0.93 * ink;
+                rt.FillRoundedRectangle(&rrect(ar, ah / 2.0), &p.brush(rgba(mixc(c0, ac.r), mixc(c0, ac.g), mixc(c0, ac.b), mixc(0.10 + 0.06 * hk, 1.0))));
+                let ab = if auto { p.brush(rgba(1.0, 1.0, 1.0, 0.98)) } else { dim.clone() };
+                let tw = p.width(&c.f_auto, "A");
+                text_in(&c.f_auto, "A", ar.left + (aw - tw) / 2.0, ar.top, ah, &ab);
+                auto_hit = Some(rect(ar.left - 4.0, ar.top - 3.0, ar.right + 4.0, ar.bottom + 2.0));
                 popup::rise_end(&rt, bs);
             }
             let bs = enter(0.26);
             slider(&mut y, if c.mute || c.vol == 0.0 { "\u{E74F}" } else { "\u{E995}" }, i18n::t("Volumen"), if c.mute { 0.0 } else { c.vol }, Hit::Vol, &mut anim, &mut moving);
             popup::rise_end(&rt, bs);
+            // Delante de la pista del brillo: la «A» se solapa un poco con su zona de arrastre
+            if let Some(r) = auto_hit { hits.insert(0, (r, Hit::AutoBright)); }
             // Mezclador: una pista fina por cada app que suena
             if !c.apps.is_empty() {
                 let bm = enter(0.29);
@@ -906,6 +934,7 @@ fn click(hit: Hit) {
         Hit::Restart => { hide(); if sys::ask(bar_hwnd(), i18n::t("¿Reiniciar el equipo ahora?")) { sys::restart(); } }
         Hit::Shutdown => { hide(); if sys::ask(bar_hwnd(), i18n::t("¿Apagar el equipo ahora?")) { sys::shutdown(); } }
         Hit::Bright | Hit::Vol | Hit::App(_) => {}
+        Hit::AutoBright => crate::brillo::alternar(),
         Hit::Stats => {
             let hwnd = CC.with(|c| c.borrow_mut().as_mut().map(|c| { c.procs_open = !c.procs_open; if c.procs_open { c.procs.sample(); } c.hwnd }));
             // Recalcula el alto (y la ventana) como cuando aparece el brillo

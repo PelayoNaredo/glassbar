@@ -400,7 +400,14 @@ fn brightness_thread() {
             use windows::Win32::System::Variant::{VariantClear, VariantToInt32, VARIANT};
             let mut v = VARIANT::default();
             if o.Get(w!("Brightness"), 0, &mut v, None, None).is_ok() {
-                if let Ok(b) = VariantToInt32(&v) { show(Hud::Bright(b as f32 / 100.0), 1600); }
+                // Los pasos del brillo automático no son un ajuste del usuario: ni isla ni aprendizaje
+                if let Ok(b) = VariantToInt32(&v) {
+                    if !crate::brillo::es_propio() {
+                        let b = b as f32 / 100.0;
+                        show(Hud::Bright(b), 1600);
+                        crate::brillo::aviso_externo(b);
+                    }
+                }
             }
             let _ = VariantClear(&mut v);
         }

@@ -70,6 +70,8 @@ impl Sec {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
     Autostart, Lang, Position, Solid, BtBar, Accent, Present,
+    /// Brillo automático según el sol y su «Restablecer aprendizaje»
+    AutoBright, AutoBrightReset,
     CardClick, CardHover, CardGlance, Cpu, BtHud,
     Widgets, Widget(usize), Design(usize), Style, Ink, FaceDbl, NewsSrc, StockSyms,
     Profile, ProfileSave, ProfileDir, Theme,
@@ -97,6 +99,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![Autostart, Lang]),
             (Some("Barra de menús"), vec![Position, Solid, BtBar]),
             (Some("Aspecto"), vec![Accent, Present]),
+            (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
         ],
         Sec::Island => vec![
             (Some("Tarjeta de la isla"), vec![CardClick, CardHover, CardGlance]),
@@ -177,6 +180,9 @@ struct State {
     /// Bluetooth: icono en la barra y avisos en la isla
     bt_bar: bool,
     bt_hud: bool,
+    /// Brillo automático encendido, y si la pantalla deja cambiar el brillo
+    auto_bright: bool,
+    bright_ok: bool,
     widgets: bool,
     each: Vec<(&'static str, bool)>,
     /// Diseños que admiten el tamaño actual de cada widget y la posición del elegido
@@ -218,6 +224,8 @@ fn read() -> State {
         cpu: cpu_index(sys::config_value("alerta_cpu").as_deref()),
         bt_bar: bluetooth::bar_opt(),
         bt_hud: bluetooth::hud_opt(),
+        auto_bright: crate::brillo::activo(),
+        bright_ok: crate::brillo::compatible(),
         widgets: desk::enabled(),
         each: desk::menu_items(),
         designs: desk::variant_items(),
@@ -256,6 +264,8 @@ enum Act {
     Cpu(usize),
     BtBar(bool),
     BtHud(bool),
+    AutoBright(bool),
+    AutoBrightReset,
     SaveProfile,
     Url,
     Folder,
@@ -299,6 +309,9 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Solid if sub == 0 => Act::Bar(crate::BAR_SOLID),
         BtBar if sub == 0 => Act::BtBar(!st.bt_bar),
         BtHud if sub == 0 => Act::BtHud(!st.bt_hud),
+        // Sin brillo por software (monitor de sobremesa) no se puede encender
+        AutoBright if sub == 0 && (st.bright_ok || st.auto_bright) => Act::AutoBright(!st.auto_bright),
+        AutoBrightReset if sub == 1 && st.bright_ok => Act::AutoBrightReset,
         Accent => match pick(profiles::ACCENTS.len() as u32) { Some(i) if st.accent != Some(i as usize) => Act::Bar(crate::BAR_ACCENT0 + i), _ => Act::Nothing },
         Present if sub == 0 => Act::Bar(crate::BAR_PRESENT),
         CardClick if sub == 0 => Act::Bar(crate::BAR_CARD_CLICK),
@@ -397,6 +410,11 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         BtBar => (t("Mostrar Bluetooth en la barra"), t("A la derecha del Wi-Fi, con su panel de dispositivos"), Ctl::Switch(st.bt_bar), true),
         BtHud => (t("Avisos de Bluetooth"), t("Al conectar o desconectar un dispositivo emparejado"), Ctl::Switch(st.bt_hud), true),
+        AutoBright => {
+            let desc = if st.bright_ok { t("Sigue al sol y aprende de tus ajustes, como en Android") } else { t("Esta pantalla no deja cambiar el brillo desde Windows") };
+            (t("Brillo automático"), desc, Ctl::Switch(st.auto_bright && st.bright_ok), st.bright_ok)
+        }
+        AutoBrightReset => (t("Restablecer aprendizaje"), t("Olvida los ajustes a mano y vuelve a la curva del sol"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bright_ok),
         Present => (t("Modo presentación"), t("Sin avisos en la isla ni widgets"), Ctl::Switch(st.present), true),
         CardClick => (t("Abrir con un clic en la isla"), t("Si no, el clic pausa o reanuda la música"), Ctl::Switch(st.card[0]), true),
         CardHover => (t("Abrir al dejar el ratón encima"), t("La tarjeta sale sola tras un momento"), Ctl::Switch(st.card[1]), true),
@@ -680,6 +698,8 @@ impl Settings {
             Act::Cpu(i) => Re::Run(Box::new(move || sys::set_config_value("alerta_cpu", &cpu_value(i).to_string()))),
             Act::BtBar(on) => Re::Run(Box::new(move || bluetooth::set_bar_opt(on))),
             Act::BtHud(on) => Re::Run(Box::new(move || bluetooth::set_hud_opt(on))),
+            Act::AutoBright(on) => Re::Run(Box::new(move || crate::brillo::set_activo(on))),
+            Act::AutoBrightReset => Re::Run(Box::new(crate::brillo::restablecer)),
             Act::SaveProfile => Re::Run(Box::new(profiles::save_active)),
             Act::Url => Re::CloseRun(Box::new(|| sys::open(REPO))),
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),
@@ -1171,6 +1191,23 @@ mod tests {
         assert_eq!(decode(ID_SEC0), None);
         // Los de las secciones no se confunden con los de las filas
         assert!(id_of(0, 0, 0) > ID_SEC0 + SECS.len() as u32);
+    }
+
+    #[test]
+    fn brillo_automatico() {
+        let mut st = State { bright_ok: true, ..State::default() };
+        assert_eq!(action(Row::AutoBright, 0, &st), Act::AutoBright(true));
+        assert_eq!(action(Row::AutoBrightReset, 1, &st), Act::AutoBrightReset);
+        assert_eq!(action(Row::AutoBrightReset, 0, &st), Act::Nothing);
+        st.auto_bright = true;
+        assert_eq!(action(Row::AutoBright, 0, &st), Act::AutoBright(false));
+        // Pantalla sin brillo por software: ni se enciende ni se restablece (apagarlo sí se deja)
+        st.bright_ok = false;
+        assert_eq!(action(Row::AutoBright, 0, &st), Act::AutoBright(false));
+        st.auto_bright = false;
+        assert_eq!(action(Row::AutoBright, 0, &st), Act::Nothing);
+        assert_eq!(action(Row::AutoBrightReset, 1, &st), Act::Nothing);
+        assert!(rows_of(Sec::General, 0, (8, true)).contains(&Row::AutoBright));
     }
 
     #[test]

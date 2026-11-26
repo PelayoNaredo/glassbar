@@ -39,6 +39,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 mod basket;
 mod bluetooth;
+mod brillo;
 mod calendar;
 mod card;
 mod ccenter;
@@ -1065,6 +1066,8 @@ fn json_num(s: &str, key: &str) -> Option<f64> {
 }
 
 fn fetch_weather(lat: f64, lon: f64) -> Option<Weather> {
+    // El brillo automático sigue al sol de esta misma ubicación
+    brillo::ubicacion(lat, lon);
     // Coordenadas redondeadas a ~1 km: suficiente para el tiempo y más privado
     let body = http_get(format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&forecast_days=6&timezone=auto"))?;
     // Previsión para el panel del tiempo (si falla, el dato actual sigue valiendo)
@@ -2911,7 +2914,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_FACETEST => {
-                match wp.0 { 7 => settings::open(), 20 => click(hwnd, Act::Bluetooth), 23 => click(hwnd, Act::Wifi), 21 | 22 => bluetooth::test_hud(wp.0 == 21), w => faces::set(w == 1) }
+                match wp.0 { 7 => settings::open(), 20 => click(hwnd, Act::Bluetooth), 23 => click(hwnd, Act::Wifi), 24 => click(hwnd, Act::Logo), 21 | 22 => bluetooth::test_hud(wp.0 == 21), w => faces::set(w == 1) }
                 LRESULT(0)
             }
             faces::WM_FACE => { if wp.0 == 2 { faces::on_dblclick(lp); } else { faces::on_face_msg(wp); } LRESULT(0) }
@@ -3415,6 +3418,8 @@ fn main() {
         // Iconos de bandeja reales, avisos de la isla y estado de la red
         trayhost::start();
         live::start();
+        // Brillo automático según el sol (duerme si está apagado)
+        brillo::start();
         // Radio y dispositivos Bluetooth (icono de la barra, su panel y avisos al conectar)
         bluetooth::start();
         // Paneles creados de antemano (ocultos): se abren sin esperar
@@ -3446,6 +3451,10 @@ fn main() {
         if let Ok(v) = std::env::var("MACBAR_BTTEST") {
             let w = match v.as_str() { "aviso_on" => 21usize, "aviso_off" => 22, "wifi" => 23, _ => 20 };
             std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(3000)); unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_FACETEST, WPARAM(w), LPARAM(0)); } });
+        }
+        // Prueba visual del centro de control sin ratón (MACBAR_CCTEST=1): se abre a los 3 s
+        if std::env::var_os("MACBAR_CCTEST").is_some() {
+            std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(3000)); unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_FACETEST, WPARAM(24), LPARAM(0)); } });
         }
         if std::env::var_os("MACBAR_BASKETTEST").is_some() {
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(2500)); basket::test_show(1100, 500); });

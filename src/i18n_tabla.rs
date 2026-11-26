@@ -835,4 +835,11 @@ pub static EN: &[(&str, &str)] = &[
     ("Ajustes del Dock…", "Dock settings…"),
     ("Bloc de notas", "Notepad"),
     ("Fotos", "Photos"),
+    // ---- brillo.rs: brillo automático según el sol («Pantalla» ya está arriba)
+    ("Brillo automático", "Auto-brightness"),
+    ("Sigue al sol y aprende de tus ajustes, como en Android", "Follows the sun and learns from your changes, like Android"),
+    ("Esta pantalla no deja cambiar el brillo desde Windows", "This display doesn't allow changing brightness from Windows"),
+    ("Restablecer aprendizaje", "Reset learning"),
+    ("Olvida los ajustes a mano y vuelve a la curva del sol", "Forgets your manual changes and goes back to the sun curve"),
+    ("Restablecer", "Reset"),
 ];
