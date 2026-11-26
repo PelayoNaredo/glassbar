@@ -490,14 +490,23 @@ fn hide() {
 }
 
 fn create() {
-    unsafe {
-        // Vidrio con desenfoque y esquinas redondeadas de Windows 11 (ver popup.rs)
-        let hwnd = popup::create_window(w!("MacBarControlCenter"), w!("Centro de control"), Some(wndproc));
-        CC_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+    // Vidrio con desenfoque y esquinas redondeadas de Windows 11 (ver popup.rs)
+    let hwnd = popup::create_window(w!("MacBarControlCenter"), w!("Centro de control"), Some(wndproc));
+    CC_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+    let cc = new_cc(hwnd);
+    CC.with(|c| *c.borrow_mut() = Some(cc));
+    // El canal existe ANTES de lanzar el hilo: así el primer trabajo nunca se pierde
+    let (tx, rx) = cc_channel::<Job>();
+    let _ = JOBS.set(tx);
+    std::thread::spawn(move || worker(rx));
+}
 
+/// Estado del panel (sin datos del sistema todavía) para la ventana `hwnd`.
+fn new_cc(hwnd: HWND) -> Cc {
+    unsafe {
         let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
         let mk = |fam, size, wt| make_format(&dw, fam, size, wt);
-        let cc = Cc {
+        Cc {
             hwnd, target: None,
             f_name: mk(FONT, 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),
             f_sub: mk(FONT, 11.5, DWRITE_FONT_WEIGHT_NORMAL),
@@ -511,12 +520,7 @@ fn create() {
             avatar_px: None, avatar: None, title: String::new(), subtitle: String::new(),
             vol: 0.0, mute: false, dark: true, cpu: 0.0, ram: 0.0, disk: 0.0, cpu_prev: None, bright_drag: None,
             height: 400.0, hidden_at: None, anim: HashMap::new(), last_paint: Instant::now(), opened: Instant::now(), apps: Vec::new(), procs_open: false, procs: ProcSampler::default(),
-        };
-        CC.with(|c| *c.borrow_mut() = Some(cc));
-        // El canal existe ANTES de lanzar el hilo: así el primer trabajo nunca se pierde
-        let (tx, rx) = cc_channel::<Job>();
-        let _ = JOBS.set(tx);
-        std::thread::spawn(move || worker(rx));
+        }
     }
 }
 
@@ -614,6 +618,19 @@ fn paint(hwnd: HWND) {
                     c.avatar = rt.CreateBitmap(D2D_SIZE_U { width: ART_PX, height: ART_PX }, Some(px.as_ptr() as _), ART_PX * 4, &bp).ok();
                 }
             }
+            rt.BeginDraw();
+            let moving = draw(c, &rt, hwnd, s);
+            if moving { SetTimer(Some(hwnd), TIMER_ANIM_CC, 15, None); }
+            if rt.EndDraw(None, None).is_err() { c.target = None; c.avatar = None; }
+        });
+        let _ = EndPaint(hwnd, &ps);
+    }
+}
+
+/// Pinta el centro de control en `rt` (BeginDraw y EndDraw los pone quien llama). true = sigue
+/// animándose (pide otro fotograma).
+fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
+    unsafe {
             let st = SYS.lock().unwrap().clone();
             // Tinta según el tema de Windows: texto oscuro sobre vidrio claro en modo claro
             let ink = popup::panel_ink();
@@ -636,14 +653,13 @@ fn paint(hwnd: HWND) {
             let mut moving = false;
             let mut anim = std::mem::take(&mut c.anim);
             // Brillo de "ratón encima" de cada zona, con fundido (rápido al entrar, más lento al salir)
-            let mut glow = |anim: &mut HashMap<String, f32>, h: Hit, moving: &mut bool| -> f32 {
+            let glow = |anim: &mut HashMap<String, f32>, h: Hit, moving: &mut bool| -> f32 {
                 let t = if c.hover == Some(h) { 1.0 } else { 0.0 };
                 let key = format!("h{h:?}");
                 let cur = anim.get(&key).copied().unwrap_or(0.0);
                 ease_to(anim, &key, t, if t > cur { 0.05 } else { 0.14 }, dt, moving)
             };
 
-            rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             // Tinte oscuro encima del acrílico (el desenfoque lo pone Windows)
             let tint = p.brush(popup::tint());
@@ -883,13 +899,33 @@ fn paint(hwnd: HWND) {
 
             c.hits = hits;
             c.anim = anim;
-            if moving { SetTimer(Some(hwnd), TIMER_ANIM_CC, 15, None); }
             rt.PopLayer();
             rt.SetTransform(&popup::IDENTITY);
-            if rt.EndDraw(None, None).is_err() { c.target = None; c.avatar = None; }
-        });
-        let _ = EndPaint(hwnd, &ps);
+            moving
     }
+}
+
+/// Render fuera de pantalla (`panelshot`): deja preparado un centro de control sin ventana, ya abierto y
+/// quieto, con valores de demostración. Devuelve su tamaño (DIP).
+pub(crate) fn shot_prepare() -> (f32, f32) {
+    let en = i18n::en();
+    *SYS.lock().unwrap() = SysState { wifi: Some(true), ssid: if en { "Home".into() } else { "Casa".into() }, bt: Some(true), bright: Some(0.72) };
+    let mut cc = new_cc(HWND::default());
+    cc.title = sys::display_name();
+    let dv = read_reg_sz(windows::Win32::System::Registry::HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "DisplayVersion").unwrap_or_default();
+    cc.subtitle = format!("Desktop · Windows 11 {dv}").trim().to_string();
+    cc.vol = 0.46; cc.mute = false; cc.dark = !popup::light_theme();
+    cc.cpu = 8.0; cc.ram = 41.0; cc.disk = 63.0;
+    cc.height = layout_height(true);
+    cc.opened = Instant::now() - Duration::from_secs(5);
+    let size = (W_DIP, cc.height);
+    CC.with(|c| *c.borrow_mut() = Some(cc));
+    size
+}
+
+/// Pinta el centro de control preparado por `shot_prepare` (el desenfoque de detrás lo pone quien llama).
+pub(crate) fn shot_draw(rt: &ID2D1RenderTarget, s: f32) {
+    CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { draw(c, rt, HWND::default(), s); });
 }
 
 // ---------------------------------------------------------------- interacción

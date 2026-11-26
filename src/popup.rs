@@ -80,9 +80,14 @@ pub fn create_window(class: PCWSTR, title: PCWSTR, proc: WNDPROC) -> HWND {
 /// Tinte que cada panel pinta encima del vidrio (suave: el desenfoque ya oscurece).
 pub const TINT: D2D1_COLOR_F = D2D1_COLOR_F { r: 0.16, g: 0.17, b: 0.19, a: 0.22 };
 
+/// Tema forzado del render fuera de pantalla (`panelshot`): -1 = el de Windows, 0 = oscuro, 1 = claro.
+static SHOT_LIGHT: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+pub(crate) fn set_shot_light(v: Option<bool>) { SHOT_LIGHT.store(v.map(|b| b as i8).unwrap_or(-1), Ordering::Relaxed); }
+
 /// ¿Windows está en modo claro (apps)? Los paneles lo siguen: vidrio claro y texto oscuro.
 pub fn light_theme() -> bool {
     use windows::Win32::System::Registry::*;
+    match SHOT_LIGHT.load(Ordering::Relaxed) { 0 => return false, 1 => return true, _ => {} }
     unsafe {
         let mut v = 0u32; let mut sz = 4u32;
         let _ = RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut sz));
@@ -492,8 +497,44 @@ fn ensure(k: Kind) {
     if PANELS.with(|p| p.borrow().iter().any(|w| w.kind == k)) { return; }
     let hwnd = create_window(w!("MacBarPanel"), w!("macbar"), Some(wndproc));
     let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap() };
-    let mk = |fam, size, wt| make_format(&dw, fam, size, wt);
-    let f = Fonts {
+    let f = panel_fonts(&dw);
+    HWNDS.lock().unwrap().push((k, hwnd.0 as isize));
+    let pw = Pw { hwnd, kind: k, target: None, dw, cache: RefCell::new(Caches::default()), f, hits: Vec::new(), hover: None,
+        content: Some(new_content(k)), anchor_right: 0, size: (300.0, 300.0), hidden_at: None, return_to: HWND::default(), glow: HashMap::new(), last_paint: Instant::now() };
+    PANELS.with(|p| p.borrow_mut().push(pw));
+}
+
+/// Contenido nuevo de un panel, sin ventana (para el render fuera de pantalla).
+pub(crate) fn shot_content(k: Kind) -> Box<dyn Content> { new_content(k) }
+
+/// Pinta un panel entero (velo, borde de luz y contenido) en `rt` como lo haría su ventana, ya abierto y
+/// sin ratón encima: el render fuera de pantalla (`panelshot`).
+pub(crate) fn shot_paint(rt: &ID2D1RenderTarget, dw: &IDWriteFactory, cache: &RefCell<Caches>, f: &Fonts, c: &mut dyn Content, s: f32) {
+    let (pw, ph) = c.size();
+    let p = Painter { rt, dw, cache, h: 100.0, s };
+    let ink = panel_ink();
+    let mut ui = Ui {
+        glow: HashMap::new(),
+        white: p.brush(ink_color(ink, 0.95)), dim: p.brush(ink_color(ink, 0.55)), faint: p.brush(ink_color(ink, 0.30)),
+        card: p.brush(ink_color(ink, 0.075)), card_edge: p.brush(ink_color(ink, 0.09)),
+        off: p.brush(ink_color(ink, 0.13)), on: p.brush(crate::profiles::accent(1.0)),
+        hov: p.brush(ink_color(ink, 0.07)), track: p.brush(ink_color(ink, 0.14)), ink,
+        p, rt, f, w: pw, s, hover: None, hits: Vec::new(), shadow: None,
+    };
+    unsafe {
+        let tint = ui.brush(tint());
+        rt.FillRectangle(&rect(0.0, 0.0, pw, ph), &tint);
+        glass_edge(rt, pw, ph, s);
+        push_alpha(rt, 1.0);
+        c.paint(&mut ui);
+        rt.PopLayer();
+    }
+}
+
+/// Tipos de letra de los paneles.
+pub(crate) fn panel_fonts(dw: &IDWriteFactory) -> Fonts {
+    let mk = |fam, size, wt| make_format(dw, fam, size, wt);
+    Fonts {
         big: mk(FONT, 30.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),
         name: mk(FONT, 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),
         lbl: mk(FONT, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD),
@@ -504,11 +545,7 @@ fn ensure(k: Kind) {
         icon_l: mk(ICONS, 16.0, DWRITE_FONT_WEIGHT_NORMAL),
         icon_xl: mk(ICONS, 30.0, DWRITE_FONT_WEIGHT_NORMAL),
         q: mk(FONT, 19.0, DWRITE_FONT_WEIGHT_NORMAL),
-    };
-    HWNDS.lock().unwrap().push((k, hwnd.0 as isize));
-    let pw = Pw { hwnd, kind: k, target: None, dw, cache: RefCell::new(Caches::default()), f, hits: Vec::new(), hover: None,
-        content: Some(new_content(k)), anchor_right: 0, size: (300.0, 300.0), hidden_at: None, return_to: HWND::default(), glow: HashMap::new(), last_paint: Instant::now() };
-    PANELS.with(|p| p.borrow_mut().push(pw));
+    }
 }
 
 fn with_pw<R>(hwnd: HWND, f: impl FnOnce(&mut Pw) -> R) -> Option<R> {

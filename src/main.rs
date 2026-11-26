@@ -68,6 +68,7 @@ mod news_img;
 mod notes;
 mod phone;
 mod picker;
+mod panelshot;
 mod popup;
 mod search;
 mod search_extra;
@@ -3274,6 +3275,8 @@ fn main() {
     if let Ok(dir) = std::env::var("MACBAR_WIDGETSHOT") { std::process::exit(desk::shot::run(&dir)); }
     // Lo mismo para el Dock (ver dock/shot.rs)
     if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
+    // Y para los paneles de la barra y el centro de control (ver panelshot.rs)
+    if let Ok(dir) = std::env::var("MACBAR_PANELSHOT") { std::process::exit(panelshot::run(&dir)); }
     // Diagnóstico de solo lectura del Bluetooth: qué radio y qué dispositivos ve Windows (no cambia nada)
     if let Ok(path) = std::env::var("MACBAR_BTLIST") { std::process::exit(bluetooth::dump(&path)); }
     // Si algo falla (panic), queda escrito dónde, antes de que el proceso se cierre
