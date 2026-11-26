@@ -1,0 +1,203 @@
+/*
+ * macbar app tokens: the measurements, colours and curves of the real app, used by every demo.
+ *
+ * Source of truth: the Rust code in /src. Each value names the constant (or the drawing call) it comes
+ * from, so a change in the app can be carried over here. 1 CSS px = 1 DIP: the app draws in
+ * device-independent pixels, and the reference captures are at 150 % (1 DIP = 1.5 device px), so the
+ * side-by-side comparisons render the web at deviceScaleFactor 1.5 too.
+ *
+ * Colours written as rgba(r, g, b, a) come from Direct2D colours in 0..1 (×255, rounded). The panels'
+ * "ink" is popup::ink_color(): white with alpha `a` on dark glass; on light glass the colour is
+ * 1 − 0.93 = 0.07 (rgb 18) and the alpha is a^0.62, which is why the light values below are not the
+ * same numbers.
+ */
+:root {
+  /* ---------- Type (main.rs: FONT = "Segoe UI Variable Display", ICONS = "Segoe Fluent Icons") ---------- */
+  --app-font: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Inter Variable', 'Inter', 'Inter Fallback', system-ui, sans-serif;
+  /* Fluent glyphs are 1 DIP strokes: the web uses its own SVG icons drawn at the same weight */
+  --app-icon-stroke: 1.5;
+
+  /* ---------- Menu bar (main.rs) ---------- */
+  --mb-h: 40px;                       /* BAR_H */
+  --mb-pill-h: 30px;                  /* PILL_H: the island and the hit areas */
+  --mb-sub-h: 24px;                   /* sub-pills: py + 3 .. pb − 3 (the weather chip) */
+  --mb-left: 14px;                    /* x of the Windows logo slot (logo drawn at x + 6) */
+  --mb-logo-sq: 6.3px;                /* logo squares (sq), gap 1.4 (gap), radius 0.8 */
+  --mb-logo-gap: 1.4px;
+  --mb-app-gap: 26px;                 /* logo → app name (x += logo_w + 26) */
+  --mb-right: 11px;                   /* rx = w − 11 */
+  --mb-icon: 16px;                    /* ICON_PX */
+  --mb-slot: 34px;                    /* status icons: 34 DIP slots */
+  --mb-fs-app: 13.5px;  --mb-fw-app: 700;    /* f.app  (13.5, BOLD) */
+  --mb-fs-bold: 12.5px; --mb-fw-bold: 600;   /* f.bold (12.5, SEMI_BOLD): date, temperature */
+  --mb-fs-mid: 12.5px;  --mb-fw-mid: 500;    /* f.mid  (12.5, MEDIUM): user name */
+  --mb-fs-title: 12px;  --mb-fw-title: 600;  /* f.title (12, SEMI_BOLD): song title, timer */
+  --mb-fs-small: 11.5px;                      /* f.small (11.5, NORMAL): artist */
+  --mb-ink: rgba(255, 255, 255, 0.96);       /* bar_white = ink(0.96) */
+  --mb-ink-soft: rgba(255, 255, 255, 0.86);  /* bar_soft */
+  --mb-ink-dim: rgba(255, 255, 255, 0.52);   /* bar_dim */
+  --mb-ink-off: rgba(255, 255, 255, 0.45);   /* off_b: inactive status icons */
+  --mb-shadow: rgba(0, 0, 0, 0.26);          /* bar_shadow (1 DIP below the text) */
+  --mb-hover: rgba(255, 255, 255, 0.13);     /* hover_b = ink(0.13) */
+  --mb-solid: rgba(19, 19, 22, 0.94);        /* solid bar over a maximised window: (0.075, 0.075, 0.085, 0.94) */
+  --mb-solid-line: rgba(255, 255, 255, 0.07);
+  --mb-chip-top: rgba(255, 255, 255, 0.09);  /* sub_fill: ink(0.09) → ink(0.045) */
+  --mb-chip-bottom: rgba(255, 255, 255, 0.045);
+  --mb-chip-edge-top: rgba(255, 255, 255, 0.16); /* sub_edge: ink(0.16) → ink(0.05) */
+  --mb-chip-edge-bottom: rgba(255, 255, 255, 0.05);
+  --mb-avatar: 22px;                          /* avatar circle (r 11), ring ink(0.22) */
+  --mb-avatar-a: rgb(250, 140, 77);           /* no photo: (0.98, 0.55, 0.30) → (0.62, 0.30, 0.86) */
+  --mb-avatar-b: rgb(158, 77, 219);
+  --mb-clock-gap: 26px;                       /* clock ← 26 → user */
+  --mb-ink-fade: 0.18s;                       /* ink change: tau 0.18 s */
+
+  /* ---------- Dynamic Island (main.rs, ISLA CENTRAL) ---------- */
+  --isl-h: 30px;                     /* PILL_H, radius = h / 2 */
+  --isl-bg: #000;                    /* black pill */
+  --isl-edge-top: rgba(255, 255, 255, 0.14);  /* isl_edge: 0.14 → 0.03 */
+  --isl-edge-bottom: rgba(255, 255, 255, 0.03);
+  --isl-music-w: 73px;               /* media_compact = 4 + 22 + 12 + 22 + 13 */
+  --isl-art: 22px;                   /* round cover (22 DIP) at x + 4 */
+  --isl-eq-bar: 3px;                 /* draw_eq: 5 bars 3 wide, every 4.8, 3 + v·13 tall */
+  --isl-eq-pitch: 4.8px;
+  --isl-eq-max: 16px;
+  --isl-timer: rgb(255, 158, 56);    /* orange (1.0, 0.62, 0.22); ring 7.5 r, 2.2 stroke, track 25 % */
+  --isl-green: rgb(77, 217, 115);    /* (0.30, 0.85, 0.45) */
+  --isl-red: rgb(255, 92, 84);       /* (1.0, 0.36, 0.33) */
+  --isl-hud-w: 250px;                /* HUD_W */
+  /* width spring k = 380, damping 2·√k·0.68 (ζ = 0.68), sampled to linear() */
+  --isl-spring: linear(0, 0.082 5%, 0.262 10%, 0.469 15%, 0.660 20%, 0.814 25%, 0.926 30%, 0.997 35%, 1.036 40%, 1.052 45%, 1.053 50%, 1.046 55%, 1.035 60%, 1.024 65%, 1.014 70%, 1.007 75%, 1.002 80%, 0.999 85%, 0.998 90%, 0.997 95%, 1);
+  --isl-spring-t: 0.46s;
+
+  /* ---------- Island card (card.rs) ---------- */
+  --card-w: 380px;                   /* CARD_W */
+  --card-h: 168px;                   /* CARD_H (music); timer 340 × 150, glance 360 × 150 */
+  --card-r: 24px;                    /* RADIUS */
+  --card-pad: 16px;                  /* M / the 16 DIP insets */
+  --card-art: 76px;                  /* asz 76, radius 14 */
+  --card-art-r: 14px;
+  --card-fs-title: 15px;             /* f.title (15, SEMI_BOLD), 20 DIP lines */
+  --card-fs-sub: 12.5px;             /* f.sub (12.5, NORMAL), alpha 0.56 */
+  --card-fs-small: 11px;             /* f.small (11, SEMI_BOLD): times, alpha 0.55 */
+  --card-fs-big: 20px;               /* f.big (20, SEMI_BOLD) */
+  --card-fs-clock: 36px;             /* f.clock (36, SEMI_BOLD) */
+  --card-track: rgba(255, 255, 255, 0.18);  /* progress track; fill 0.9; 4 DIP (bh 2) */
+  --card-fill: rgba(255, 255, 255, 0.9);
+  --card-shadow: 0 5px 2.2px rgba(0, 0, 0, 0.055), 0 5px 6.6px rgba(0, 0, 0, 0.055), 0 5px 11px rgba(0, 0, 0, 0.055), 0 5px 15.4px rgba(0, 0, 0, 0.055); /* 7 rings 2.2 DIP apart, +5 down */
+
+  /* ---------- Panels: Control Center, Wi-Fi, weather, calendar, search (popup.rs, ccenter.rs) ---------- */
+  --panel-r: 8px;                    /* Windows 11 rounded popups (DWMWCP_ROUND) and glass_edge radius 8 */
+  --panel-blur: 16px;                /* BLURBEHIND, measured on the captures */
+  --panel-veil: rgba(40, 40, 40, 0.063);     /* set_glass colour 0x10282828 (AABBGGRR) */
+  --panel-tint: rgba(41, 43, 48, 0.22);      /* TINT (0.16, 0.17, 0.19, 0.22) */
+  --panel-sheen: rgba(255, 255, 255, 0.07);  /* glass_edge: white 0.07 → 0 over 45 % */
+  --panel-edge-top: rgba(255, 255, 255, 0.30);   /* glass_edge: 1 px, 0.30 → 0.08 */
+  --panel-edge-bottom: rgba(255, 255, 255, 0.08);
+  --panel-ink: rgba(255, 255, 255, 0.95);        /* white */
+  --panel-ink-dim: rgba(255, 255, 255, 0.55);    /* dim */
+  --panel-ink-faint: rgba(255, 255, 255, 0.30);  /* faint */
+  --panel-sep: rgba(255, 255, 255, 0.09);        /* card_edge: separators */
+  --panel-off: rgba(255, 255, 255, 0.13);        /* off: idle toggle circles */
+  --panel-track: rgba(255, 255, 255, 0.14);      /* track */
+  --panel-btn: rgba(255, 255, 255, 0.075);       /* card / buttons */
+  --panel-hover: rgba(255, 255, 255, 0.07);      /* hov */
+  --panel-on: #3b82f5;                           /* accent (profiles.rs, blue) = (0.23, 0.51, 0.96) */
+  --panel-shadow: 0 3px 8px rgba(0, 0, 0, 0.28), 0 6px 22px rgba(0, 0, 0, 0.22);
+  --panel-fs-name: 14px;             /* f.name / f_name (14, SEMI_BOLD) */
+  --panel-fs-lbl: 12.5px;            /* f.lbl / f_lbl (12.5, SEMI_BOLD) */
+  --panel-fs-sub: 11.5px;            /* f.sub / f_sub (11.5, NORMAL) */
+  --panel-fs-small: 11px;            /* f.small (11, SEMI_BOLD) */
+  --panel-fs-val: 15px;              /* f.val / f_val (15, SEMI_BOLD) */
+  --panel-fs-big: 30px;              /* f.big (30, SEMI_BOLD) */
+  --panel-fs-q: 19px;                /* f.q (19, NORMAL): the search field */
+  --panel-icon: 14px;                /* f.icon (14) */
+  --panel-icon-l: 16px;              /* f.icon_l (16) */
+  --panel-reveal: 0.32s;             /* REVEAL_MS; content cascade 0.32 s per block */
+  /* Control Center (ccenter.rs) */
+  --cc-w: 320px;                     /* W_DIP */
+  --cc-pad: 14px;                    /* PAD */
+  --cc-header: 44px;                 /* HEADER_H, avatar 36 */
+  --cc-tile: 54px;                   /* CARD_H, circle r 15 at x + 10 */
+  --cc-slider: 52px;                 /* SLIDER_H, track 8 (r 4), knob r 7 */
+  --cc-stats: 56px;                  /* STATS_H */
+  --cc-power: 44px;                  /* POWER_H, circles r 19 */
+  --cc-gap: 8px;                     /* GAP */
+  /* Search (search.rs) */
+  --sp-w: 600px;                     /* W */
+  --sp-pad: 12px;                    /* PAD */
+  --sp-input: 50px;                  /* INPUT_H */
+  --sp-hdr: 24px;                    /* HDR */
+  --sp-row: 38px;                    /* ROW */
+  --sp-best: 58px;                   /* BEST */
+
+  /* ---------- Dock (dock/model.rs Metrics::of(48), dock/paint.rs) ---------- */
+  --dk-icon: 48px;                   /* SIZES[1] (40 / 48 / 58) */
+  --dk-gap: 6px;                     /* round(icon · 0.125) */
+  --dk-pad-y: 9px;                   /* round(icon · 0.19) */
+  --dk-pad: 6px;                     /* pad_y − gap / 2 */
+  --dk-h: 66px;                      /* icon + 2 · pad_y */
+  --dk-r: 20px;                      /* round(icon · 0.225 + pad_y) */
+  --dk-sep: 13px;                    /* gap · 2 + 1 */
+  --dk-margin: 6px;                  /* MARGIN to the screen edge */
+  --dk-veil: rgba(20, 20, 23, 0.30);           /* veil dark (0.08, 0.08, 0.09, 0.30) */
+  --dk-light-top: rgba(255, 255, 255, 0.05);   /* inner light, 0 at 60 % */
+  --dk-edge-top: rgba(255, 255, 255, 0.42);    /* specular rim: 0.42 → 0.12 (35 %) → 0.06 */
+  --dk-edge-mid: rgba(255, 255, 255, 0.12);
+  --dk-edge-bottom: rgba(255, 255, 255, 0.06);
+  --dk-dot: rgba(255, 255, 255, 0.62);         /* running dot: r 2, ink 0.62 */
+  --dk-sep-c: rgba(255, 255, 255, 0.26);       /* separators: ink 0.26 */
+  --dk-tip-bg: rgba(36, 36, 38, 0.86);         /* tooltip (0.14, 0.14, 0.15, 0.86), h 26, pad 13 */
+  --dk-tip-edge: rgba(255, 255, 255, 0.16);
+  --dk-tip-fs: 13px;                           /* tip (13, MEDIUM) */
+  --dk-badge: rgb(255, 69, 58);                /* (1.0, 0.271, 0.227); light (1.0, 0.231, 0.188) */
+  --dk-mag: 0.4;                               /* MAG */
+  --dk-reach: 2.5;                             /* REACH (icons) */
+  /* magnification spring: response 0.30 s, damping 0.82 */
+  --dk-spring: linear(0, 0.058 5%, 0.188 10%, 0.343 15%, 0.495 20%, 0.630 25%, 0.742 30%, 0.829 35%, 0.894 40%, 0.940 45%, 0.971 50%, 0.991 55%, 1.002 60%, 1.008 65%, 1.011 70%, 1.011 75%, 1.010 80%, 1.008 85%, 1.007 90%, 1.005 95%, 1);
+  --dk-spring-t: 0.36s;
+
+  /* ---------- Desktop widgets (desk.rs, desk/grid.rs) ---------- */
+  --wd-zoom: 0.86;                   /* ZOOM: every widget is laid out and then drawn at 86 % */
+  --wd-cell: 146.2px;                /* CELL 170 × ZOOM */
+  --wd-gap: 17.2px;                  /* CELL_GAP 20 × ZOOM */
+  --wd-margin: 28px;                 /* grid MARGIN */
+  --wd-r: 16px;                      /* draw_card radius 16, 1 px border ink(0.10) */
+  --wd-fill: rgba(26, 28, 31, 0.58); /* draw_card dark tint (0.10, 0.11, 0.12, 0.58) */
+  --wd-edge: rgba(255, 255, 255, 0.10);
+  --wd-pad: 17.2px;                  /* 20 DIP of layout inset × ZOOM */
+  --wd-fs-huge: 34.4px;              /* DFonts.huge 40 × ZOOM */
+  --wd-fs-big: 20.6px;               /* DFonts.big 24 × ZOOM */
+  --wd-fs-title: 14.2px;             /* DFonts.title 16.5 × ZOOM */
+  --wd-fs-name: 12px;                /* Fonts.name 14 × ZOOM */
+  --wd-fs-lbl: 10.75px;              /* Fonts.lbl 12.5 × ZOOM */
+  --wd-fs-sub: 9.9px;                /* Fonts.sub 11.5 × ZOOM */
+  --wd-fs-val: 12.9px;               /* Fonts.val 15 × ZOOM */
+  --wd-fs-bigval: 25.8px;            /* Fonts.big 30 × ZOOM */
+  --wd-red: rgb(255, 92, 84);
+}
+
+/* Light glass (Windows in light mode): popup::tint(), set_glass 0x30F4F4F4, ink_color(1, a). */
+:root[data-theme='light'] {
+  --panel-veil: rgba(244, 244, 244, 0.188);
+  --panel-tint: rgba(247, 247, 250, 0.62);       /* (0.97, 0.97, 0.98, 0.62) */
+  --panel-ink: rgba(18, 18, 18, 0.968);          /* 0.95^0.62 */
+  --panel-ink-dim: rgba(18, 18, 18, 0.69);       /* 0.55^0.62 */
+  --panel-ink-faint: rgba(18, 18, 18, 0.474);
+  --panel-sep: rgba(18, 18, 18, 0.225);
+  --panel-off: rgba(18, 18, 18, 0.282);
+  --panel-track: rgba(18, 18, 18, 0.296);
+  --panel-btn: rgba(18, 18, 18, 0.2);
+  --panel-hover: rgba(18, 18, 18, 0.192);
+  --dk-veil: rgba(255, 255, 255, 0.40);          /* veil light (1, 1, 1, 0.40) */
+  --dk-light-top: rgba(255, 255, 255, 0.16);
+  --dk-edge-top: rgba(255, 255, 255, 0.95);      /* 0.95 → 0.55 (40 %) → 0.40 */
+  --dk-edge-mid: rgba(255, 255, 255, 0.55);
+  --dk-edge-bottom: rgba(255, 255, 255, 0.40);
+  --dk-dot: rgba(18, 18, 18, 0.74);
+  --dk-sep-c: rgba(18, 18, 18, 0.43);
+  --dk-tip-bg: rgba(247, 247, 250, 0.90);
+  --dk-tip-edge: rgba(0, 0, 0, 0.08);
+  --dk-badge: rgb(255, 59, 48);
+  --wd-fill: rgba(245, 245, 247, 0.62);          /* draw_card light (0.96, 0.96, 0.97, 0.62) */
+  --wd-edge: rgba(18, 18, 18, 0.24);
+}

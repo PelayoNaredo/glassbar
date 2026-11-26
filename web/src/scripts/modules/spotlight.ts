@@ -154,10 +154,13 @@ export default function init(root: HTMLElement) {
     sel = 0;
     let html = '';
     let group = '';
+    // Like search.rs: the best match goes first, big (58 DIP), under its own "Top hit" header
+    if (q.trim() && items.length) items[0] = { ...items[0], group: data.t.groups.top };
     items.forEach((it, n) => {
       if (it.group !== group) { group = it.group; html += `<li class="spot-group" role="presentation">${esc(group)}</li>`; }
-      html += `<li class="spot-item" role="option" id="${uid}-o${n}" data-n="${n}" aria-selected="${n === sel}" style="--i:${n}">
-        <span class="spot-ico">${data.icons[it.icon] ?? data.icons.sparkles}</span>
+      const best = n === 0 && !!q.trim();
+      html += `<li class="spot-item${best ? ' is-big' : ''}" role="option" id="${uid}-o${n}" data-n="${n}" aria-selected="${n === sel}" style="--i:${n}">
+        <span class="spot-ico${it.icon === 'calculator' ? ' is-calc' : ''}">${data.icons[it.icon] ?? data.icons.sparkles}</span>
         <span class="spot-text"><span class="spot-title${it.big ? ' big' : ''}">${esc(it.title)}</span>${it.sub ? `<span class="spot-sub">${esc(it.sub)}</span>` : ''}</span></li>`;
     });
     if (q.trim() && !items.length) html = `<li class="spot-empty" role="presentation">${esc(fill(data.t.empty, { q }))}</li>`;

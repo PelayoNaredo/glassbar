@@ -22,6 +22,10 @@ function render() {
     seek?.style.setProperty('--p', `${(pos / DURATION) * 100}%`);
     const cur = el.querySelector('[data-cur]');
     if (cur) cur.textContent = fmtTime(pos);
+    const left = el.querySelector('[data-left]');
+    if (left) left.textContent = '-' + fmtTime(DURATION - pos);
+    const ico = el.querySelector('.isl-ctl-play');
+    if (ico) ico.toggleAttribute('data-paused', !playing);
     const toggle = el.querySelector<HTMLElement>('[data-act="toggle"]');
     toggle?.setAttribute('aria-label', playing ? toggle.dataset.pause! : toggle.dataset.play!);
     if (timerLeft > 0) {
@@ -58,8 +62,19 @@ function hud(kind: string, level: number) {
   hudTimer = window.setTimeout(() => setState(baseState()), 1500);
 }
 
+/** Width of the pill on hover, like media_full: 36 + title + 8 + artist + 12 + 3 × 26 + 4 (main.rs). */
+function openWidth(el: HTMLElement) {
+  const b = el.querySelector<HTMLElement>('.isl-wide b');
+  const sm = el.querySelector<HTMLElement>('.isl-wide small');
+  if (!b || !sm) return;
+  const w = 36 + b.scrollWidth + 8 + sm.scrollWidth + 12 + 78 + 4;
+  el.style.setProperty('--isl-open-w', `${Math.min(w, 440)}px`);
+}
+
 export default function init(el: HTMLElement) {
   islands.add(el);
+  openWidth(el);
+  document.fonts?.ready.then(() => openWidth(el));
   const compact = el.querySelector<HTMLButtonElement>('.isl-compact')!;
   const card = el.querySelector<HTMLElement>('.isl-card')!;
   const live = el.querySelector<HTMLElement>('[data-live]')!;

@@ -13,16 +13,19 @@ shots:
   - file: macbar-menu-bar-windows-11.png
     alt: macbar menu bar across the top of Windows 11 with app menus, the Dynamic Island, search, Wi‑Fi, weather and clock
     caption: The bar on a 4K display.
-  - file: macbar-control-center.png
-    alt: macbar Control Center with Wi‑Fi, Bluetooth, dark mode, brightness, volume, CPU and RAM
-    caption: Control Center.
+  - file: macbar-control-center-dark.png
+    alt: macbar Control Center in dark mode with Wi‑Fi, Bluetooth, dark mode and mute toggles, brightness and volume sliders, CPU, RAM and disk
+    caption: Control Center (dark).
+  - file: macbar-control-center-light.png
+    alt: macbar Control Center on light glass, which it uses when Windows is in light mode
+    caption: Control Center (light).
   - file: macbar-wifi-panel.png
     alt: macbar Wi‑Fi panel listing nearby networks with signal strength and one-click connect
     caption: Wi‑Fi panel.
-  - file: macbar-weather-panel.png
+  - file: macbar-weather-panel-en.png
     alt: macbar weather panel with current conditions, hourly forecast and six-day forecast from Open-Meteo
     caption: Weather panel.
-  - file: macbar-calendar-timer.png
+  - file: macbar-calendar-panel-en.png
     alt: macbar clock panel with a month calendar and quick timer buttons
     caption: Calendar and quick timer.
   - file: macbar-search.png

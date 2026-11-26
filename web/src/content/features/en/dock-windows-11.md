@@ -10,6 +10,15 @@ lead: Pinned and open apps at the bottom of the screen, in glass that bends the 
 demo: dock
 demoCaption: Move the pointer along the Dock, click an icon, try auto-hide.
 shots:
+  - file: macbar-dock-dark.png
+    alt: macbar Dock on Windows 11, a Liquid Glass slab with File Explorer, Terminal, Microsoft Store with a badge, Notepad, Calculator, Settings, Paint, Photos and the Recycle Bin
+    caption: The Dock at rest.
+  - file: macbar-dock-magnified.png
+    alt: macbar Dock magnifying the icon under the pointer and showing its name in a capsule
+    caption: Magnification and the app name.
+  - file: macbar-dock-light.png
+    alt: macbar Dock with light glass for Windows light mode
+    caption: Light glass.
   - file: macbar-desktop-widgets.png
     alt: Windows 11 desktop with the macbar menu bar at the top and desktop widgets for system, music, phone, calendar, projects, weather and storage
     caption: The bar and widgets the Dock sits under.

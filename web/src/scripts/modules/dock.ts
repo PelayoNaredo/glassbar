@@ -1,9 +1,12 @@
 /**
- * Dock demo: Gaussian magnification around the pointer (+40 %, reach 2.5 icons, like the app),
+ * Dock demo: the app's magnification (dock/model.rs: +40 %, a Gaussian bell exp(-4d²) rescaled to reach 0
+ * at 2.5 icons, MAG and REACH in dock/mod.rs),
  * bounce on click, running dot and an optional pretend window inside the same [data-dock-scope].
  */
 const GROW = 0.4;
 const REACH = 2.5;
+/** model::bell(): 1 under the pointer, 0 at the reach, flat shoulders. */
+const bell = (d: number) => { const K = 4, floor = Math.exp(-K); return d >= 1 ? 0 : Math.max(0, (Math.exp(-K * d * d) - floor) / (1 - floor)); };
 
 export default function init(dock: HTMLElement) {
   const items = [...dock.querySelectorAll<HTMLElement>('.dock-item')];
@@ -17,15 +20,13 @@ export default function init(dock: HTMLElement) {
   const measure = () => {
     items.forEach((i) => i.style.setProperty('--s', '1'));
     centers = items.map((i) => { const r = i.getBoundingClientRect(); return r.left + r.width / 2; });
-    base = items[0]?.getBoundingClientRect().width || 46;
+    base = items[0]?.querySelector('.dock-icon')?.getBoundingClientRect().width || 48;
   };
   const apply = () => {
     raf = 0;
-    const sigma = (base * REACH) / 2.2;
     items.forEach((it, n) => {
       if (it.offsetParent === null) return;
-      const d = lastX - centers[n];
-      const s = Math.abs(d) > base * (REACH + 0.5) ? 1 : 1 + GROW * Math.exp(-(d * d) / (2 * sigma * sigma));
+      const s = 1 + GROW * bell(Math.abs(lastX - centers[n]) / (base * REACH));
       it.style.setProperty('--s', s.toFixed(3));
     });
   };

@@ -59,6 +59,12 @@ web/
       robots.txt.ts, llms.txt.ts, manifest.webmanifest.ts, 404.astro
 ```
 
+### Demos that match the app
+
+Every demo takes its sizes, colours, fonts and curves from **`src/styles/app-tokens.css`**, where each value names the Rust constant or drawing call it comes from (bar, island, card, panels, Control Center, search, Dock, widgets). 1 CSS px = 1 DIP of the app. When the app changes, update the token there.
+
+The reference images come from the app's offscreen renders, run with `MACBAR_DEMO=1` (demo data) and a temporary `APPDATA`: `MACBAR_PANELSHOT=<dir>` (panels and Control Center, dark and light; `MACBAR_PANELSHOT_IDIOMA=en`), `MACBAR_DOCKSHOT=<dir>` and `MACBAR_WIDGETSHOT=<dir>`. The English ones used on the feature pages live in `src/assets/shots/`.
+
 Screenshots are read straight from the repository's `/docs` folder (`src/lib/shots.ts`), so the app's README and the site share the same files. `astro:assets` turns them into AVIF/WebP at several widths.
 
 ### Interactive demos without a framework

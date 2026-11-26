@@ -4,63 +4,64 @@ import { useT, type Locale } from '../../i18n';
 interface Props { lang: Locale }
 const { lang } = Astro.props;
 const t = useT(lang);
+const tiles = [
+  { id: 'wifi', icon: 'wifi', label: t.cc.wifi, on: t.cc.wifiOn, checked: true },
+  { id: 'bt', icon: 'bluetooth', label: t.cc.bluetooth, on: t.cc.on, checked: true },
+  { id: 'dark', icon: 'sun-moon', label: t.cc.dark, on: t.cc.on, checked: true },
+  { id: 'mute', icon: 'volume-2', label: t.cc.mute, on: t.cc.on, checked: false },
+] as const;
+const power = [['lock', 'lock'], ['sleep', 'moon'], ['restart', 'rotate-cw'], ['shutdown', 'power']] as const;
 ---
 <div class="ccwrap" data-island="cc">
-  <div class="cc glass" role="group" aria-label={t.cc.eyebrow}>
-    <div class="cc-net cc-tile">
-      <div class="cc-row">
-        <button type="button" class="cc-circle" role="switch" aria-checked="true" data-cc="wifi" aria-label={t.cc.wifi}><Icon name="wifi" size={17} stroke={2} /></button>
-        <span class="cc-txt"><b>{t.cc.wifi}</b><small data-on={t.cc.wifiOn} data-off={t.cc.off}>{t.cc.wifiOn}</small></span>
-      </div>
-      <div class="cc-row">
-        <button type="button" class="cc-circle" role="switch" aria-checked="true" data-cc="bt" aria-label={t.cc.bluetooth}><Icon name="bluetooth" size={17} stroke={2} /></button>
-        <span class="cc-txt"><b>{t.cc.bluetooth}</b><small data-on={t.cc.btOn} data-off={t.cc.off}>{t.cc.btOn}</small></span>
-      </div>
+  <!-- The Control Center as ccenter.rs draws it: 320 DIP wide, 14 of padding, rows of 44 / 54 / 52 / 56 / 44 -->
+  <div class="cc" role="group" aria-label={t.cc.eyebrow}>
+    <div class="cc-head">
+      <span class="cc-avatar" aria-hidden="true"></span>
+      <span class="cc-who"><b>{t.cc.user}</b><small>{t.cc.device}</small></span>
+      <span class="cc-gear" role="img" aria-label={t.cc.settings}><Icon name="settings" size={17} stroke={1.4} /></span>
     </div>
-    <button type="button" class="cc-tile cc-small" role="switch" aria-checked="true" data-cc="dark">
-      <span class="cc-circle" aria-hidden="true"><Icon name="moon" size={16} stroke={2} /></span><b>{t.cc.dark}</b>
-    </button>
-    <button type="button" class="cc-tile cc-small" role="switch" aria-checked="false" data-cc="caffeine">
-      <span class="cc-circle" aria-hidden="true"><Icon name="coffee" size={16} stroke={2} /></span><b>{t.cc.caffeine}</b>
-    </button>
-
-    <div class="cc-tile cc-wide">
+    <div class="cc-tiles">
+      {tiles.map((x) => (
+        <button type="button" class="cc-tile" role="switch" aria-checked={String(x.checked)} data-cc={x.id}>
+          <span class="cc-circle" aria-hidden="true">
+            {x.id === 'dark'
+              ? <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="4.6" /><path d="M12 7.4a4.6 4.6 0 0 0 0 9.2z" fill="currentColor" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" /></svg>
+              : <Icon name={x.icon} size={15} stroke={1.5} />}
+            {x.id === 'mute' && <Icon name="volume-x" size={15} stroke={1.5} class="cc-alt" />}
+          </span>
+          <span class="cc-txt"><b>{x.label}</b><small data-on={x.on} data-off={t.cc.off}>{x.checked ? x.on : t.cc.off}</small></span>
+        </button>
+      ))}
+    </div>
+    <div class="cc-slider">
       <label class="cc-label" for="cc-bright">{t.cc.brightness}</label>
-      <div class="cc-slider-row">
-        <div class="cc-slider">
-          <Icon name="sun-medium" size={15} class="cc-sl-ico" />
-          <input id="cc-bright" class="slider" type="range" min="10" max="100" value="100" data-cc="brightness" />
-        </div>
-        <button type="button" class="cc-auto" aria-pressed="false" data-cc="auto" aria-label={t.cc.auto}>A</button>
-      </div>
+      <button type="button" class="cc-auto" aria-pressed="false" data-cc="auto" aria-label={t.cc.auto}>A</button>
+      <Icon name="sun" size={15} stroke={1.4} class="cc-sl-ico" />
+      <input id="cc-bright" class="cc-range" type="range" min="10" max="100" value="72" data-cc="brightness" />
     </div>
-    <div class="cc-tile cc-wide">
+    <div class="cc-slider">
       <label class="cc-label" for="cc-vol">{t.cc.volume}</label>
-      <div class="cc-slider">
-        <Icon name="volume-2" size={15} class="cc-sl-ico" />
-        <input id="cc-vol" class="slider" type="range" min="0" max="100" value="60" data-cc="volume" />
-      </div>
+      <Icon name="volume-2" size={15} stroke={1.4} class="cc-sl-ico" />
+      <input id="cc-vol" class="cc-range" type="range" min="0" max="100" value="46" data-cc="volume" />
     </div>
-    <div class="cc-tile cc-meter">
-      <span class="cc-meter-top"><Icon name="cpu" size={14} />{t.cc.cpu}</span>
-      <span class="mono cc-num" data-meter="cpu">2%</span>
-      <span class="cc-bar"><i data-bar="cpu" style="--v:.02"></i></span>
+    <div class="cc-stats">
+      <span><b data-meter="cpu">8%</b><small>{t.cc.cpu}</small></span>
+      <span><b data-meter="ram">41%</b><small>{t.cc.ram}</small></span>
+      <span><b>63%</b><small>{t.cc.disk}</small></span>
     </div>
-    <div class="cc-tile cc-meter">
-      <span class="cc-meter-top"><Icon name="memory-stick" size={14} />{t.cc.ram}</span>
-      <span class="mono cc-num" data-meter="ram">41%</span>
-      <span class="cc-bar"><i data-bar="ram" style="--v:.41"></i></span>
+    <div class="cc-power" aria-hidden="true">
+      {power.map(([k, ico]) => <span title={t.cc.power[k]}><Icon name={ico} size={16} stroke={1.4} /></span>)}
     </div>
   </div>
 
-  <div class="sun card" data-sun aria-live="polite">
+  <div class="sun" data-sun aria-live="polite">
     <div class="sun-head">
       <span class="sun-badge">A</span>
       <div>
         <p class="sun-title">{t.cc.sunTitle}</p>
         <p class="sun-state" data-on={t.cc.autoOn} data-off={t.cc.off}>{t.cc.off}</p>
       </div>
-      <span class="mono sun-clock" data-sun-clock>12:00</span>
+      <span class="sun-clock" data-sun-clock>12:00</span>
     </div>
     <svg class="sun-chart" viewBox="0 0 320 150" role="img" aria-label={t.cc.sunBody}>
       <defs>
@@ -76,58 +77,103 @@ const t = useT(lang);
       <path data-learned class="sun-learned" d="" />
       <circle data-dot r="6" class="sun-dot" cx="160" cy="40" />
     </svg>
-    <div class="sun-axis mono"><span>{t.cc.sunrise}</span><span>{t.cc.noon}</span><span>{t.cc.sunset}</span></div>
+    <div class="sun-axis"><span>{t.cc.sunrise}</span><span>{t.cc.noon}</span><span>{t.cc.sunset}</span></div>
     <p class="sun-body">{t.cc.sunBody}</p>
     <p class="sun-learn"><Icon name="sparkles" size={14} />{t.cc.sunLearned}</p>
   </div>
 </div>
 
 <style>
-  .ccwrap { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 420px); gap: 28px; justify-content: center; align-items: start; }
-  .cc { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; border-radius: 30px; --glass-bg: var(--glass-bg-strong); }
-  .cc-tile { border-radius: 20px; background: color-mix(in oklab, var(--fg) 7%, transparent); padding: 12px; text-align: left; color: var(--fg); }
-  .cc-net { grid-row: span 2; display: grid; gap: 14px; align-content: center; }
-  .cc-row { display: flex; align-items: center; gap: 10px; }
-  .cc-circle {
-    display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; flex: none;
-    background: color-mix(in oklab, var(--fg) 14%, transparent); color: var(--fg); transition: background-color 0.25s, color 0.25s, transform 0.35s var(--ease-spring);
+  .ccwrap { display: grid; grid-template-columns: var(--cc-w) minmax(0, 400px); gap: 32px; justify-content: center; align-items: start; font-family: var(--app-font); }
+  /* Panel glass: blurred backdrop + Windows veil + TINT, 1 px edge (0.30 → 0.08), sheen 0.07 → 0 over 45 % */
+  .cc, .sun {
+    position: relative; border-radius: var(--panel-r); color: var(--panel-ink);
+    background: linear-gradient(var(--panel-sheen), transparent 45%), linear-gradient(var(--panel-tint), var(--panel-tint)), var(--panel-veil);
+    -webkit-backdrop-filter: blur(var(--panel-blur)); backdrop-filter: blur(var(--panel-blur));
+    box-shadow: var(--panel-shadow);
   }
-  .cc-circle[aria-checked='true'], [aria-checked='true'] > .cc-circle { background: var(--accent-fill); color: var(--accent-ink); }
-  .cc-circle:active, .cc-small:active .cc-circle { transform: scale(0.9); }
-  .cc-txt b, .cc-small b { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.2; }
-  .cc-txt small { font-size: 12px; color: var(--fg-muted); }
-  .cc-small { display: flex; align-items: center; gap: 10px; min-height: 64px; }
-  .cc-wide { grid-column: span 2; }
-  .cc-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-  .cc-slider-row { display: flex; gap: 10px; align-items: center; }
-  .cc-slider { position: relative; flex: 1; }
-  .cc-slider :global(.cc-sl-ico) { position: absolute; left: 8px; top: 50%; translate: 0 -50%; color: #111; pointer-events: none; z-index: 1; mix-blend-mode: normal; }
-  :global([data-theme='light']) .cc-slider :global(.slider) { --fg: #1a1a20; }
-  :global([data-theme='light']) .cc-slider :global(.cc-sl-ico) { color: #fff; }
-  .cc-auto { width: 36px; height: 36px; border-radius: 50%; font-weight: 700; font-size: 14px; background: color-mix(in oklab, var(--fg) 14%, transparent); transition: background-color 0.25s, color 0.25s; }
-  .cc-auto[aria-pressed='true'] { background: var(--accent-fill); color: var(--accent-ink); }
-  .cc-meter { display: grid; gap: 6px; }
-  .cc-meter-top { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted); font-weight: 550; }
-  .cc-num { font-size: 22px; font-weight: 600; }
-  .cc-bar { height: 5px; border-radius: 3px; background: color-mix(in oklab, var(--fg) 12%, transparent); overflow: hidden; }
-  .cc-bar i { display: block; height: 100%; width: calc(var(--v) * 100%); background: var(--fg); border-radius: inherit; transition: width 0.8s var(--ease-out); }
+  .cc::after, .sun::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+    background: linear-gradient(var(--panel-edge-top), var(--panel-edge-bottom));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  }
+  .cc { width: var(--cc-w); max-width: 100%; padding: var(--cc-pad); }
+  /* Separators: 1 px, ink 0.09, from PAD + 4 to w − PAD − 4, 6 DIP above each block */
+  .cc > * + * { position: relative; margin-top: 12px; }
+  .cc > * + *::before { content: ''; position: absolute; left: 4px; right: 4px; top: -6px; height: 1px; background: var(--panel-sep); }
+  .cc-slider + .cc-slider::before { display: none; }
+  .cc-slider + .cc-slider { margin-top: var(--cc-gap); }
 
-  .sun { padding: 22px; transition: opacity 0.4s, transform 0.6s var(--ease-spring); }
+  .cc-head { height: var(--cc-header); display: flex; align-items: center; gap: 10px; }
+  .cc-avatar { width: 36px; height: 36px; border-radius: 50%; flex: none; background: var(--panel-off); }
+  .cc-who { flex: 1; min-width: 0; display: grid; }
+  .cc-who b { font-size: var(--panel-fs-name); font-weight: 600; line-height: 20px; }
+  .cc-who small { font-size: var(--panel-fs-sub); color: var(--panel-ink-dim); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cc-gear { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; }
+
+  .cc-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--cc-gap); }
+  .cc-tile { display: flex; align-items: center; gap: 9px; height: var(--cc-tile); padding: 0 6px 0 10px; border-radius: 10px; text-align: left; color: var(--panel-ink); transition: background-color 0.14s; }
+  .cc-tile:hover { background: var(--panel-hover); }
+  .cc-circle {
+    position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; flex: none;
+    background: var(--panel-off); color: var(--panel-ink); transition: background-color 0.27s, color 0.27s;
+  }
+  /* On: the accent circle, white glyph, and a small pop (1 + 0.12·sin(πk)) */
+  .cc-tile[aria-checked='true'] .cc-circle { background: var(--panel-on); color: #fff; animation: cc-pop 0.36s var(--ease-out); }
+  @keyframes cc-pop { 50% { transform: scale(1.12); } }
+  .cc-circle :global(.cc-alt) { display: none; }
+  .cc-tile[data-cc='mute'][aria-checked='true'] .cc-circle :global(svg:first-child) { display: none; }
+  .cc-tile[data-cc='mute'][aria-checked='true'] .cc-circle :global(.cc-alt) { display: block; }
+  .cc-txt { display: grid; min-width: 0; }
+  .cc-txt b { font-size: var(--panel-fs-lbl); font-weight: 600; line-height: 18px; }
+  .cc-txt small { font-size: var(--panel-fs-sub); color: var(--panel-ink-dim); line-height: 17px; }
+
+  /* Sliders: label at PAD + 12, icon at PAD + 8, 8 DIP track from x 36 to w − 14, knob r 7 (r 9.5 while dragging) */
+  .cc-slider { position: relative; height: var(--cc-slider); }
+  .cc-label { position: absolute; left: 12px; top: 7px; font-size: var(--panel-fs-sub); color: var(--panel-ink-dim); line-height: 16px; }
+  .cc-slider :global(.cc-sl-ico) { position: absolute; left: 11px; top: 27px; color: var(--panel-ink); pointer-events: none; }
+  .cc-range {
+    position: absolute; left: 36px; right: 14px; top: 27px; height: 14px; margin: 0; -webkit-appearance: none; appearance: none; background: none; cursor: pointer;
+    --fill: linear-gradient(to right, var(--panel-ink) 0 var(--p, 50%), var(--panel-track) var(--p, 50%) 100%);
+  }
+  .cc-range::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--fill); }
+  .cc-range::-moz-range-track { height: 8px; border-radius: 4px; background: var(--fill); }
+  .cc-range::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -3px; border-radius: 50%; background: var(--panel-ink); border: 0; transition: transform 0.2s var(--ease-out); }
+  .cc-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--panel-ink); border: 0; transition: transform 0.2s var(--ease-out); }
+  .cc-range:hover::-webkit-slider-thumb { transform: scale(1.18); }
+  .cc-range:active::-webkit-slider-thumb { transform: scale(1.36); }
+  .cc-range:hover::-moz-range-thumb { transform: scale(1.18); }
+  /* «A» of automatic brightness: 24 × 15 pill, 10 DIP bold, at the top right of the slider */
+  .cc-auto {
+    position: absolute; right: 10px; top: 5.5px; width: 24px; height: 15px; border-radius: 7.5px; font-size: 10px; font-weight: 700; line-height: 15px;
+    background: color-mix(in srgb, var(--panel-ink) 10%, transparent); color: var(--panel-ink-dim); transition: background-color 0.27s, color 0.27s;
+  }
+  .cc-auto:hover { background: color-mix(in srgb, var(--panel-ink) 16%, transparent); }
+  .cc-auto[aria-pressed='true'] { background: var(--panel-on); color: #fff; }
+
+  .cc-stats { height: var(--cc-stats); display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+  .cc-stats span { display: grid; align-content: start; padding-top: 8px; }
+  .cc-stats b { font-size: var(--panel-fs-val); font-weight: 600; line-height: 22px; font-variant-numeric: tabular-nums; }
+  .cc-stats small { margin-top: 1px; font-size: var(--panel-fs-sub); color: var(--panel-ink-dim); line-height: 16px; }
+  .cc-power { height: var(--cc-power); display: grid; grid-template-columns: repeat(4, 1fr); place-items: center; }
+  .cc-power span { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--panel-btn); }
+
+  .sun { padding: 22px; }
   .sun-chart { transition: opacity 0.4s; }
   .ccwrap:not(.is-auto) .sun-chart { opacity: 0.6; }
   .sun-head { display: flex; align-items: center; gap: 12px; }
-  .sun-badge { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); font-weight: 700; }
-  .sun-title { font-weight: 600; letter-spacing: -0.01em; }
-  .sun-state { font-size: 13px; color: var(--fg-muted); }
-  .sun-clock { margin-left: auto; font-size: 20px; font-weight: 600; }
+  .sun-badge { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--panel-on); color: #fff; font-weight: 700; font-size: 12.5px; }
+  .sun-title { font-weight: 600; font-size: var(--panel-fs-name); }
+  .sun-state { font-size: var(--panel-fs-sub); color: var(--panel-ink-dim); }
+  .sun-clock { margin-left: auto; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .sun-chart { width: 100%; height: auto; margin-top: 14px; overflow: visible; }
-  .sun-horizon { stroke: var(--line-strong); stroke-dasharray: 3 4; }
-  .sun-elev { fill: none; stroke: var(--fg-subtle); stroke-width: 1.5; stroke-dasharray: 2 4; }
+  .sun-horizon { stroke: var(--panel-sep); stroke-dasharray: 3 4; }
+  .sun-elev { fill: none; stroke: var(--panel-ink-faint); stroke-width: 1.5; stroke-dasharray: 2 4; }
   .sun-bright { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
-  .sun-learned { fill: none; stroke: var(--fg); stroke-width: 1.2; opacity: 0.45; stroke-dasharray: 4 4; }
-  .sun-dot { fill: #ffcc4d; stroke: var(--bg); stroke-width: 3; filter: drop-shadow(0 0 8px #ffcc4d); }
-  .sun-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-subtle); margin-top: 4px; padding: 0 12%; }
-  .sun-body { margin-top: 14px; font-size: 14px; color: var(--fg-muted); }
-  .sun-learn { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--accent-text); font-weight: 550; }
-  @media (max-width: 820px) { .ccwrap { grid-template-columns: minmax(0, 380px); } }
+  .sun-learned { fill: none; stroke: var(--panel-ink); stroke-width: 1.2; opacity: 0.45; stroke-dasharray: 4 4; }
+  .sun-dot { fill: #ffcc4d; stroke: rgba(0, 0, 0, 0.5); stroke-width: 3; filter: drop-shadow(0 0 8px #ffcc4d); }
+  .sun-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--panel-ink-dim); margin-top: 4px; padding: 0 12%; }
+  .sun-body { margin-top: 14px; font-size: 13.5px; color: var(--panel-ink-dim); line-height: 1.55; }
+  .sun-learn { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12.5px; color: var(--accent-text); font-weight: 600; }
+  @media (max-width: 820px) { .ccwrap { grid-template-columns: minmax(0, var(--cc-w)); } }
 </style>

@@ -4,31 +4,36 @@ import { useT, type Locale } from '../../i18n';
 interface Props { lang: Locale; size?: 'md' | 'lg'; id: string }
 const { lang, size = 'md', id } = Astro.props;
 const t = useT(lang);
+// Own app tiles (the real Dock shows the installed apps' icons; the site draws its own)
 const apps = [
-  { key: 'files', icon: 'folder', bg: 'linear-gradient(160deg,#5fb2ff,#1d6fe0)', running: true },
+  { key: 'files', icon: 'folder', bg: 'linear-gradient(160deg,#ffd45c,#f2a91c)', fg: '#7a4b00', running: true },
   { key: 'browser', icon: 'globe', bg: 'linear-gradient(160deg,#4ade80,#0e9f6e)', running: true },
-  { key: 'mail', icon: 'mail', bg: 'linear-gradient(160deg,#60a5fa,#2563eb)' },
-  { key: 'music', icon: 'music', bg: 'linear-gradient(160deg,#fb7185,#e11d48)', running: true },
-  { key: 'calendar', icon: 'calendar', bg: 'linear-gradient(160deg,#ffffff,#e5e7eb)', fg: '#ef4444' },
+  { key: 'terminal', icon: 'terminal', bg: 'linear-gradient(160deg,#4b4b52,#1c1c20)', running: true },
+  { key: 'mail', icon: 'mail', bg: 'linear-gradient(160deg,#60a5fa,#2563eb)', badge: 3 },
   { key: 'notes', icon: 'notebook-pen', bg: 'linear-gradient(160deg,#fde68a,#f59e0b)', fg: '#3f2d00' },
-  { key: 'photos', icon: 'image', bg: 'conic-gradient(from 45deg,#f97316,#eab308,#22c55e,#3b82f6,#a855f7,#ec4899,#f97316)' },
-  { key: 'terminal', icon: 'terminal', bg: 'linear-gradient(160deg,#3f3f46,#18181b)' },
+  { key: 'calendar', icon: 'calendar', bg: 'linear-gradient(160deg,#ffffff,#e5e7eb)', fg: '#ef4444' },
   { key: 'settings', icon: 'settings', bg: 'linear-gradient(160deg,#a1a1aa,#52525b)' },
+  { sep: true },
+  { key: 'music', icon: 'music', bg: 'linear-gradient(160deg,#fb7185,#e11d48)', running: true },
+  { key: 'photos', icon: 'image', bg: 'linear-gradient(160deg,#5cc8ff,#2563eb)', running: true },
 ] as const;
 ---
+<!-- The Dock as dock/paint.rs draws it at 48 DIP icons: a 66 DIP Liquid Glass slab with radius 20, 6 DIP
+     between icons, 13 DIP separators, a grey 4 DIP dot under open apps and the name in a capsule -->
 <div class:list={['dock', `dock--${size}`]} data-island="dock" id={id} role="toolbar" aria-label={t.dockApps.label}>
   <div class="dock-plate">
-    {apps.map((a) => (
-      <button type="button" class="dock-item" data-app={a.key} data-running={'running' in a ? 'true' : undefined} aria-label={t.dockApps[a.key]}>
+    {apps.map((a) => 'sep' in a ? <span class="dock-sep" aria-hidden="true"></span> : (
+      <button type="button" class="dock-item" data-app={a.key} data-running={'running' in a ? 'true' : undefined} aria-label={'badge' in a ? `${t.dockApps[a.key]} (${a.badge})` : t.dockApps[a.key]}>
         <span class="dock-tip" aria-hidden="true">{t.dockApps[a.key]}</span>
-        <span class="dock-icon" style={`--bg:${a.bg};--fg:${'fg' in a ? a.fg : '#fff'}`}><Icon name={a.icon} size={size === 'lg' ? 28 : 22} stroke={1.8} /></span>
+        <span class="dock-icon" style={`--bg:${a.bg};--fg:${'fg' in a ? a.fg : '#fff'}`}><Icon name={a.icon} size={24} stroke={1.8} /></span>
+        {'badge' in a && <span class="dock-badge" aria-hidden="true">{a.badge}</span>}
         <span class="dock-dot" aria-hidden="true"></span>
       </button>
     ))}
     <span class="dock-sep" aria-hidden="true"></span>
     <button type="button" class="dock-item" data-app="trash" aria-label={t.dockApps.trash}>
       <span class="dock-tip" aria-hidden="true">{t.dockApps.trash}</span>
-      <span class="dock-icon dock-icon--glass" style="--fg:var(--fg)"><Icon name="trash-2" size={size === 'lg' ? 26 : 20} stroke={1.7} /></span>
+      <span class="dock-icon dock-icon--bin"><Icon name="trash-2" size={24} stroke={1.5} /></span>
       <span class="dock-dot" aria-hidden="true"></span>
     </button>
   </div>
@@ -36,40 +41,70 @@ const apps = [
 
 <style>
   @property --s { syntax: '<number>'; inherits: true; initial-value: 1; }
-  .dock { --size: 46px; --gap: 6px; display: flex; justify-content: center; pointer-events: none; }
-  .dock--lg { --size: clamp(44px, 5.2vw, 64px); --gap: 8px; }
+  .dock {
+    --size: var(--dk-icon); --gap: var(--dk-gap); --pad-y: var(--dk-pad-y); --radius: var(--dk-r);
+    --veil: var(--dk-veil); --light: var(--dk-light-top); --e0: var(--dk-edge-top); --e1: var(--dk-edge-mid); --e2: var(--dk-edge-bottom);
+    --dot: var(--dk-dot); --sepc: var(--dk-sep-c); --tipbg: var(--dk-tip-bg); --tipedge: var(--dk-tip-edge);
+    --tipfg: var(--panel-ink); --ring: rgba(0, 0, 0, 0.16);
+    display: flex; justify-content: center; pointer-events: none; font-family: var(--app-font);
+  }
+  /* Light glass (theme or the stage's tone switch): milky veil, bright rim, a faint grey hairline outside */
+  :global([data-tone='light']) .dock {
+    --veil: rgba(255, 255, 255, 0.40); --light: rgba(255, 255, 255, 0.16); --e0: rgba(255, 255, 255, 0.95); --e1: rgba(255, 255, 255, 0.55); --e2: rgba(255, 255, 255, 0.40);
+    --dot: rgba(18, 18, 18, 0.74); --sepc: rgba(18, 18, 18, 0.43); --tipbg: rgba(247, 247, 250, 0.90); --tipedge: rgba(0, 0, 0, 0.08); --tipfg: rgba(18, 18, 18, 0.92); --ring: rgba(0, 0, 0, 0.07);
+  }
   .dock-plate {
-    pointer-events: auto; display: flex; align-items: flex-end; gap: var(--gap); padding: 8px; border-radius: calc(var(--size) * 0.44 + 8px);
-    background: color-mix(in oklab, var(--bg) 35%, transparent);
-    -webkit-backdrop-filter: blur(20px) saturate(190%) brightness(1.05); backdrop-filter: blur(20px) saturate(190%) brightness(1.05);
-    border: 1px solid var(--glass-border);
-    box-shadow: inset 0 1px 0 var(--glass-spec), inset 0 -1px 0 rgba(255, 255, 255, 0.04), 0 20px 50px -20px rgba(0, 0, 0, 0.7);
+    position: relative; pointer-events: auto; display: flex; align-items: flex-end;
+    height: calc(var(--size) + 2 * var(--pad-y)); padding: var(--pad-y) calc(var(--pad-y) - var(--gap) / 2);
+    border-radius: var(--radius);
+    background: linear-gradient(var(--light), transparent 60%), var(--veil);
+    -webkit-backdrop-filter: blur(1.5px) saturate(150%); backdrop-filter: blur(1.5px) saturate(150%);
+    /* Shadow: 7 faint rings just outside the slab, a little heavier below */
+    box-shadow: 0 0 0 1px var(--ring), 0 1.5px 4px rgba(0, 0, 0, 0.14), 0 4px 14px rgba(0, 0, 0, 0.12);
     max-width: calc(100vw - 16px);
   }
-  :global([data-tone='light']) .dock-plate { background: rgba(255, 255, 255, 0.55); border-color: rgba(255, 255, 255, 0.6); box-shadow: inset 0 1px 0 #fff, 0 20px 50px -20px rgba(0, 0, 0, 0.45); }
-  .dock-item {
-    position: relative; width: calc(var(--size) * var(--s)); height: calc(var(--size) * var(--s)); flex: none;
-    transition: --s 0.5s var(--ease-spring);
-    margin-top: calc(var(--size) * (var(--s) - 1) * -1);
+  /* Specular rim: 1 px, bright on top (0.42 → 0.12 → 0.06) and in the side curves */
+  .dock-plate::before, .dock-plate::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
   }
-  .dock.is-hover .dock-item { transition: --s 0.12s linear; }
+  .dock-plate::before { background: linear-gradient(var(--e0), var(--e1) 35%, var(--e2)); }
+  .dock-plate::after { background: linear-gradient(90deg, rgba(255, 255, 255, 0.38), transparent 10% 90%, rgba(255, 255, 255, 0.26)); }
+  .dock-item {
+    position: relative; width: calc((var(--size) + var(--gap)) * var(--s)); height: calc(var(--size) * var(--s)); flex: none;
+    display: grid; place-items: end center;
+    transition: --s var(--dk-spring-t) var(--dk-spring);
+  }
+  .dock.is-hover .dock-item { transition: --s 0.09s linear; }
   .dock-icon {
-    display: grid; place-items: center; width: 100%; height: 100%; border-radius: 23%; background: var(--bg); color: var(--fg);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 4px 10px -4px rgba(0, 0, 0, 0.5);
+    display: grid; place-items: center; width: calc(var(--size) * var(--s)); height: calc(var(--size) * var(--s)); border-radius: 22.5%; background: var(--bg); color: var(--fg);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.3);
     transition: filter 0.15s;
   }
-  .dock-icon :global(svg) { width: 48%; height: 48%; }
-  .dock-icon--glass { background: color-mix(in oklab, var(--fg) 12%, transparent); }
-  .dock-item:active .dock-icon { filter: brightness(0.75); }
-  .dock-dot { position: absolute; left: 50%; bottom: -6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--fg-muted); opacity: 0; transition: opacity 0.3s; }
-  .dock-item[data-running='true'] .dock-dot { opacity: 0.9; }
+  .dock-icon :global(svg) { width: 50%; height: 50%; }
+  .dock-icon--bin { background: linear-gradient(160deg, rgba(255, 255, 255, 0.92), rgba(220, 224, 230, 0.86)); color: #5a6270; }
+  /* Pressed: the icon darkens (38 %), it does not shrink */
+  .dock-item:active .dock-icon { filter: brightness(0.62); }
+  /* Running: grey dot r 2 on the floor of the slab (bottom − pad_y · 0.42); it does not grow or hop */
+  .dock-dot { position: absolute; left: 50%; bottom: calc(var(--pad-y) * -0.58 - 2px); width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--dot); opacity: 0; transition: opacity 0.3s; }
+  .dock-item[data-running='true'] .dock-dot { opacity: 1; }
+  /* Badge: the red circle, 40 % of the icon, top right and a little outside */
+  .dock-badge {
+    position: absolute; top: calc(var(--size) * var(--s) * -0.06); right: calc(var(--gap) / 2 - var(--size) * var(--s) * 0.06);
+    min-width: calc(var(--size) * var(--s) * 0.4); height: calc(var(--size) * var(--s) * 0.4); padding: 0 5px; border-radius: 99px;
+    display: grid; place-items: center; background: var(--dk-badge); color: #fff; font-size: calc(var(--size) * var(--s) * 0.25); font-weight: 600;
+    box-shadow: 0 0.8px 0 rgba(0, 0, 0, 0.2);
+  }
+  /* Name: the capsule above the icon (26 DIP, 13 DIP medium, 13 of padding) */
   .dock-tip {
-    position: absolute; bottom: calc(100% + 12px); left: 50%; translate: -50% 4px; padding: 4px 10px; border-radius: 8px; white-space: nowrap;
-    font-size: 12.5px; font-weight: 550; color: var(--fg); background: var(--glass-bg-strong); border: 1px solid var(--glass-border);
-    box-shadow: var(--shadow-sm); opacity: 0; pointer-events: none; transition: opacity 0.15s, translate 0.25s var(--ease-spring);
+    position: absolute; bottom: calc(100% + var(--pad-y) + 6px); left: 50%; translate: -50% 4px; height: 26px; padding: 0 13px; border-radius: 13px; white-space: nowrap;
+    display: grid; place-items: center; font-size: var(--dk-tip-fs); font-weight: 500; color: var(--tipfg); background: var(--tipbg);
+    box-shadow: inset 0 0 0 1px var(--tipedge), 0 1px 2px rgba(0, 0, 0, 0.14); opacity: 0; pointer-events: none; transition: opacity 0.15s, translate 0.2s var(--ease-out);
   }
   .dock-item:hover .dock-tip, .dock-item:focus-visible .dock-tip { opacity: 1; translate: -50% 0; }
-  .dock-sep { width: 1px; align-self: stretch; margin: 6px 2px; background: var(--line-strong); }
+  /* Separator: 13 DIP slot with a 1 px line, shorter than the icons */
+  .dock-sep { position: relative; width: var(--dk-sep); height: var(--size); flex: none; }
+  .dock-sep::before { content: ''; position: absolute; left: 50%; top: calc(var(--size) * 0.1); bottom: calc(var(--size) * 0.1); width: 1px; background: var(--sepc); }
   .dock-item.is-bouncing .dock-icon { animation: dock-bounce 0.9s cubic-bezier(0.3, 0, 0.4, 1); }
   @keyframes dock-bounce {
     0%, 100% { transform: translateY(0); }
@@ -79,8 +114,7 @@ const apps = [
     80% { transform: translateY(0); }
   }
   @media (max-width: 640px) {
-    .dock { --size: 38px; --gap: 4px; }
-    .dock--lg { --size: 38px; }
+    .dock { --size: 36px; --gap: 4px; --pad-y: 7px; --radius: 15px; }
     .dock-item[data-app='terminal'], .dock-item[data-app='settings'], .dock-item[data-app='notes'] { display: none; }
   }
 </style>

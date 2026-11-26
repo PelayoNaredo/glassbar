@@ -209,9 +209,11 @@ export default function init(wrap: HTMLElement) {
 
   // Live content: calendar, clocks, countdown, CPU.
   const now = new Date();
-  const loc = navigator.language || undefined;
+  const loc = document.documentElement.lang || undefined;
   wrap.querySelector('[data-cal-dow]')!.textContent = now.toLocaleDateString(loc, { weekday: 'long' });
   wrap.querySelector('[data-cal-day]')!.textContent = String(now.getDate());
+  const month = wrap.querySelector('[data-cal-month]');
+  if (month) month.textContent = now.toLocaleDateString(loc, { month: 'long', year: 'numeric' });
   const grid = wrap.querySelector<HTMLElement>('[data-cal-grid]');
   if (grid) {
     const first = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -227,7 +229,7 @@ export default function init(wrap: HTMLElement) {
   const cd = wrap.querySelector('[data-countdown]');
   if (cd) cd.textContent = String(Math.ceil((+ny - +now) / 86_400_000));
   const clocks = [...wrap.querySelectorAll<HTMLElement>('[data-tz]')];
-  const tickClocks = () => clocks.forEach((c) => { c.textContent = new Date().toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit', timeZone: c.dataset.tz }); });
+  const tickClocks = () => clocks.forEach((c) => { c.textContent = new Date().toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: c.dataset.tz }); });
   tickClocks();
   setInterval(tickClocks, 30_000);
 

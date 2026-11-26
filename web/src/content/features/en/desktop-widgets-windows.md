@@ -13,6 +13,18 @@ shots:
   - file: macbar-desktop-widgets.png
     alt: macbar desktop widgets on Windows 11 with system graphs, music queue, phone, calendar, projects, weather curve and storage
     caption: A full desktop of widgets (demo data).
+  - file: macbar-widget-weather.png
+    alt: macbar weather widget, medium size, with the temperature and the next hours
+    caption: Weather.
+  - file: macbar-widget-music.png
+    alt: macbar music widget with the album cover, title and controls
+    caption: Music.
+  - file: macbar-widget-calendar.png
+    alt: macbar calendar widget with the month, today highlighted and focus timer buttons
+    caption: Calendar.
+  - file: macbar-widget-stocks.png
+    alt: macbar stocks widget with an intraday chart and a watch list (sample data)
+    caption: Stocks.
   - file: macbar-phone-widget.png
     alt: macbar phone widget for Phone Link with battery, latest photos and mirrored notifications
     caption: The Phone Link widget.

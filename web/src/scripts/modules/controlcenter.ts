@@ -55,7 +55,8 @@ export default function init(root: HTMLElement) {
   const setBrightness = (pct: number, hud = true) => {
     bright.value = String(Math.round(pct));
     paintSlider(bright);
-    html.style.setProperty('--dim', ((1 - pct / 100) * 0.72).toFixed(3));
+    // The panel opens at 72 %: below that the page dims, above it nothing changes
+    html.style.setProperty('--dim', (Math.max(0, 72 - pct) / 62 * 0.6).toFixed(3));
     if (hud) window.dispatchEvent(new CustomEvent('macbar:hud', { detail: { kind: 'brightness', level: pct / 100 } }));
   };
 
@@ -64,12 +65,18 @@ export default function init(root: HTMLElement) {
     b.addEventListener('click', () => {
       const on = b.getAttribute('aria-checked') !== 'true';
       b.setAttribute('aria-checked', String(on));
-      const small = b.parentElement?.querySelector<HTMLElement>('small[data-on]');
+      const small = b.querySelector<HTMLElement>('small[data-on]');
       if (small) small.textContent = on ? small.dataset.on! : small.dataset.off!;
       if (b.dataset.cc === 'dark') applyTheme(on ? 'dark' : 'light');
+      if (b.dataset.cc === 'mute') window.dispatchEvent(new CustomEvent('macbar:hud', { detail: { kind: 'volume', level: on ? 0 : +vol.value / 100 } }));
     });
   });
-  const syncDark = () => dark.setAttribute('aria-checked', String(currentTheme() === 'dark'));
+  const syncDark = () => {
+    const on = currentTheme() === 'dark';
+    dark.setAttribute('aria-checked', String(on));
+    const small = dark.querySelector<HTMLElement>('small[data-on]');
+    if (small) small.textContent = on ? small.dataset.on! : small.dataset.off!;
+  };
   onPrefsChange(syncDark);
   syncDark();
   const extSwitch = (name: string, on: boolean) => {
@@ -127,22 +134,20 @@ export default function init(root: HTMLElement) {
     else raf = requestAnimationFrame(loop);
   });
   place(hour);
-  setBrightness(100, false);
+  setBrightness(72, false);
 
   // Stop the demo and restore brightness when the section leaves the screen.
   new IntersectionObserver(([e]) => {
-    if (!e.isIntersecting) { if (raf) stopAuto(); setBrightness(100, false); }
+    if (!e.isIntersecting) { if (raf) stopAuto(); html.style.setProperty('--dim', '0'); }
   }).observe(root);
 
   // Live-ish meters
   const cpuEl = q('[data-meter="cpu"]'), ramEl = q('[data-meter="ram"]');
-  const cpuBar = q('[data-bar="cpu"]'), ramBar = q('[data-bar="ram"]');
   let ram = 41;
   setInterval(() => {
     if (document.hidden) return;
-    const cpu = Math.max(0, Math.round(Math.random() * 4 + (Math.random() < 0.1 ? 9 : 0)));
+    const cpu = Math.max(0, Math.round(6 + Math.random() * 5 + (Math.random() < 0.1 ? 9 : 0)));
     ram = Math.min(60, Math.max(36, ram + Math.round((Math.random() - 0.5) * 3)));
     cpuEl.textContent = `${cpu}%`; ramEl.textContent = `${ram}%`;
-    cpuBar.style.setProperty('--v', String(cpu / 100)); ramBar.style.setProperty('--v', String(ram / 100));
   }, 1600);
 }

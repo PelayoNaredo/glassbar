@@ -62,13 +62,16 @@ function clock() {
   document.querySelectorAll('[data-hero-date]').forEach((el) => (el.textContent = String(new Date().getDate())));
   const els = document.querySelectorAll<HTMLTimeElement>('[data-clock]');
   if (!els.length) return;
-  const loc = navigator.language || undefined;
+  // The bar speaks the page's language, like the app speaks its own
+  const loc = document.documentElement.lang || undefined;
   const tick = () => {
     const now = new Date();
-    const date = now.toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'short' });
-    const time = now.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+    // Same shape as the app's clock_text(): "Wed, Nov 18  14:05" (weekday, day and month, two spaces, 24 h)
+    const wd = now.toLocaleDateString(loc, { weekday: 'short' });
+    const dm = now.toLocaleDateString(loc, { day: 'numeric', month: 'short' });
+    const time = now.toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
     els.forEach((el) => {
-      el.textContent = `${date}  ${time}`;
+      el.textContent = `${wd}, ${dm}  ${time}`;
       el.dateTime = now.toISOString();
     });
   };
@@ -92,6 +95,19 @@ function prefControls() {
   });
   onPrefsChange(sync);
   sync();
+}
+
+/** Over the page content the bar turns solid, like the app's bar over a maximised window (solid_k). */
+function solidBar() {
+  const bar = document.querySelector<HTMLElement>('.menubar');
+  if (!bar) return;
+  let solid = false;
+  const check = () => {
+    const v = scrollY > 24;
+    if (v !== solid) { solid = v; bar.classList.toggle('is-solid', v); }
+  };
+  addEventListener('scroll', check, { passive: true });
+  check();
 }
 
 function mobilePanel() {
@@ -138,6 +154,7 @@ function smoothScroll() {
 initMenus();
 clock();
 prefControls();
+solidBar();
 mobilePanel();
 searchShortcut();
 // Demos hydrate after the first paint settles, so they never compete with the hero.

@@ -36,7 +36,7 @@
 
   --radius: 18px;
   --radius-lg: 28px;
-  --bar-h: 44px;
+  --bar-h: 40px; /* = --mb-h (app-tokens.css, BAR_H) */
 
   /* Springs approximated with linear(): a barely visible overshoot, like the app. */
   --ease-spring: linear(0, 0.034 1.6%, 0.137 3.4%, 0.468 8.6%, 0.638 11.6%, 0.773 14.8%, 0.882 18.5%, 0.958 22.6%, 1.01 27.3%, 1.036 32.6%, 1.043 37.7%, 1.035 45.6%, 1.007 62%, 0.999 73.6%, 1);
