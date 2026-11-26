@@ -1096,6 +1096,9 @@ pub(crate) fn plan_page(sz: desk::Sz, w: f32, h: f32, idx: &[usize], photo: &dyn
     Plan { slots, seps }
 }
 
+/// Páginas que se muestran con `n` titulares de `per` en `per`: solo las completas (al menos una).
+fn pages_for(n: usize, per: usize) -> usize { (n / per.max(1)).max(1) }
+
 pub struct NewsW {
     ver: u64, items: Vec<Item>, fetched: i64, offline: bool,
     page: usize,
@@ -1264,7 +1267,9 @@ impl NewsW {
             if self.cfg.per_page >= ROWS_MAX { n } else { n.min(self.cfg.per_page).max(1) }
         } else { let (c, r) = self.grid(); c * r }
     }
-    fn pages(&self) -> usize { self.items.len().div_ceil(self.per_page()).max(1) }
+    /// Solo páginas completas: la última a medias (p. ej. 10 titulares de 3 en 3) salía con un único
+    /// titular, que en los tamaños grandes era el destacado solo — una página que era solo una imagen.
+    fn pages(&self) -> usize { pages_for(self.items.len(), self.per_page()) }
     fn turn(&mut self, to: usize) {
         let to = to % self.pages();
         if to == self.page { return; }
@@ -1606,6 +1611,15 @@ impl Widget for NewsW {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sin_pagina_final_a_medias() {
+        assert_eq!(pages_for(10, 3), 3);
+        assert_eq!(pages_for(9, 3), 3);
+        assert_eq!(pages_for(2, 3), 1);
+        assert_eq!(pages_for(0, 3), 1);
+        assert_eq!(pages_for(5, 0), 5);
+    }
 
     const RSS: &str = r#"<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Noticias destacadas - Google News</title><link>https://news.google.com/</link><image><title>Google News</title></image>
 <item><title>Encuestas en Madrid: resultados de PSOE, PP y Vox - ABC</title><link>https://news.google.com/rss/articles/AAA?oc=5</link><guid isPermaLink="false">AAA</guid><pubDate>Sun, 22 Nov 2026 04:00:06 GMT</pubDate><description>&lt;ol&gt;&lt;li&gt;x&lt;/li&gt;&lt;/ol&gt;</description><source url="https://www.abc.es">ABC</source></item>
