@@ -10,8 +10,10 @@ use popup::Ui;
 pub mod shot;
 /// «Ordenar widgets»: rejilla sin solapes, anclaje, deshacer y orden automático.
 pub mod arrange;
+/// Medidas de la rejilla en píxeles físicos (celda, hueco, paso y ventana de cada tamaño).
+pub mod grid;
 
-const GAP: f32 = 16.0;
+/// Imán sin rejilla (con «Ajustar a la rejilla al mover» apagado): la esquina cae en pasos de 8 DIP.
 const SNAP: f32 = 8.0;
 const TIMER_SEC: usize = 1;
 const TIMER_FRAME: usize = 2;
@@ -516,49 +518,59 @@ pub fn start() {
     arrange::env_start();
 }
 
-/// Crea un widget en su sitio guardado o, si nunca se movió, en el de por defecto: tres columnas
-/// arriba a la derecha (los iconos suelen estar a la izquierda). Derecha: calendario y música;
-/// centro: tiempo y sistema; izquierda: proyectos y almacenamiento.
+/// Crea un widget en su sitio guardado o, si nunca se movió, en el de por defecto (`default_spot`).
+/// Siempre con las medidas de la rejilla de su monitor y, con el imán encendido, encajado en ella: un
+/// sitio guardado con la geometría de antes (hueco de 16 DIP, pasos con decimales) pasa a la esquina de
+/// la rejilla más cercana, así se conserva la disposición. Nunca encima de otro ni fuera del área.
 fn place(k: Kind, order: usize) {
-    let s = scale_of(bar_hwnd()) * ZOOM;
-    let mut wa = RECT::default();
-    unsafe { let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
-    let px = |v: f32| (v * s) as i32;
-    let (gap, m) = (px(GAP), px(28.0));
-    let w_of = |k: Kind| px(size(k).0);
-    let h_of = |k: Kind| px(size(k).1);
-    let x3 = wa.right - m - w_of(Kind::Calendar);
-    let x2 = x3 - gap - w_of(Kind::Music);
-    let x1 = x2 - gap - w_of(Kind::System);
+    let saved: Option<(i32, i32)> = ini_get(&ini(), &pos_key(k)).and_then(|v| { let (a, b) = v.split_once(',')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) });
+    let (x, y) = saved.unwrap_or_else(|| {
+        let s = scale_of(bar_hwnd()) * ZOOM;
+        let mut wa = RECT::default();
+        unsafe { let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
+        default_spot(wa, s, k, sz)
+    });
+    // Medidas con el DPI del monitor donde cae
+    let (wa, ms) = monitor_at(x + 1, y + 1);
+    set_px_scale(k, ms);
+    let (wpx, hpx) = grid::size_px(sz(k), ms);
+    let at = settle(wa, ms, RECT { left: x, top: y, right: x + wpx, bottom: y + hpx }, &live_rects(None), arrange::snap_on());
+    create(k, at.left, at.top, wpx, hpx, order);
+}
+
+/// Sitio por defecto (esquina, en píxeles) de un widget que nunca se movió, en el área de trabajo `wa` a
+/// la escala `s` (con el tamaño de cada uno según `sz_of`): arriba a la derecha, en grupos de derecha a
+/// izquierda (los iconos suelen estar a la izquierda): calendario y almacenamiento, música y tiempo,
+/// sistema y proyectos, y el móvil; cada grupo alineado a la derecha, uno debajo del otro. Los nuevos,
+/// en columnas desde la izquierda (fotos, visualizador, relojes, cuenta atrás, tareas, noticias y bolsa),
+/// empezando otra cuando no caben hasta abajo. Con el margen y el hueco de la rejilla: cada uno cae en
+/// ella (contada desde la derecha o desde la izquierda).
+pub(crate) fn default_spot(wa: RECT, s: f32, k: Kind, sz_of: impl Fn(Kind) -> Sz) -> (i32, i32) {
+    const GROUPS: [&[Kind]; 4] = [&[Kind::Calendar, Kind::Storage], &[Kind::Music, Kind::Weather], &[Kind::System, Kind::Projects], &[Kind::Phone]];
+    const LEFT: [Kind; 7] = [Kind::Photos, Kind::Visual, Kind::Clocks, Kind::Countdown, Kind::Todo, Kind::News, Kind::Stocks];
+    let (gap, m) = (grid::gap_px(s), grid::margin_px(s));
+    let dim = |k: Kind| grid::size_px(sz_of(k), s);
     let y0 = wa.top + m;
-    // Columna izquierda, de arriba abajo: fotos, visualizador, relojes, cuenta atrás y tareas. Lo que
-    // no quepa hasta abajo empieza otra columna a su derecha (nada se sale del área de trabajo)
-    let left_col = |k: Kind| -> (i32, i32) {
-        let (mut x, mut y, mut col_w) = (wa.left + m, y0, 0);
-        for c in [Kind::Photos, Kind::Visual, Kind::Clocks, Kind::Countdown, Kind::Todo, Kind::News, Kind::Stocks] {
-            if y > y0 && y + h_of(c) > wa.bottom - m { x += col_w + gap; y = y0; col_w = 0; }
-            if c == k { return ((x).min(wa.right - w_of(c)).max(wa.left), y.min(wa.bottom - h_of(c)).max(wa.top)); }
-            col_w = col_w.max(w_of(c));
-            y += h_of(c) + gap;
+    let mut right = wa.right - m;
+    for grp in GROUPS {
+        let (mut y, mut left) = (y0, right);
+        for &g in grp {
+            let (w, h) = dim(g);
+            if g == k { return (right - w, y); }
+            left = left.min(right - w);
+            y += h + gap;
         }
-        (wa.left + m, y0)
-    };
-    let def = match k {
-        Kind::Calendar => (x3, y0), Kind::Storage => (x3, y0 + h_of(Kind::Calendar) + gap),
-        Kind::Music => (x2, y0), Kind::Weather => (x2, y0 + h_of(Kind::Music) + gap),
-        Kind::System => (x1, y0), Kind::Projects => (x1, y0 + h_of(Kind::System) + gap),
-        // El del móvil, vertical: una columna más a la izquierda
-        Kind::Phone => (x1 - gap - w_of(Kind::Phone), y0),
-        // Los nuevos, a la izquierda de la pantalla (en la cara de widgets los iconos no están): fotos arriba
-        // y el visualizador debajo
-        Kind::Photos | Kind::Visual | Kind::Clocks | Kind::Countdown | Kind::Todo | Kind::News | Kind::Stocks => left_col(k),
-    };
-    let (x, y) = ini_get(&ini(), &pos_key(k)).and_then(|v| { let (a, b) = v.split_once(',')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) }).unwrap_or(def);
-    // Medidas con el DPI del monitor donde cae; dentro de su área de trabajo y sin pisar a nadie
-    let (_, ms) = monitor_at(x + 1, y + 1);
-    let (wpx, hpx) = ((size(k).0 * ms) as i32, (size(k).1 * ms) as i32);
-    let (x, y) = free_spot(None, x, y, wpx, hpx);
-    create(k, x, y, wpx, hpx, order);
+        right = left - gap;
+    }
+    let (mut x, mut y, mut col_w) = (wa.left + m, y0, 0);
+    for c in LEFT {
+        let (w, h) = dim(c);
+        if y > y0 && y + h > wa.bottom - m { x += col_w + gap; y = y0; col_w = 0; }
+        if c == k { return (x.min(wa.right - w).max(wa.left), y.min(wa.bottom - h).max(wa.top)); }
+        col_w = col_w.max(w);
+        y += h + gap;
+    }
+    (wa.left + m, y0)
 }
 
 // ---------------------------------------------------------------- diseños de cada widget
@@ -809,10 +821,20 @@ pub fn sz(k: Kind) -> Sz {
 
 /// Medidas para maquetar un widget responsive (ver `Lay`).
 #[allow(dead_code)]
-pub fn lay(k: Kind) -> Lay { let s = sz(k); let (w, h) = s.dims(); Lay { w, h, sz: s } }
+pub fn lay(k: Kind) -> Lay { let s = sz(k); let (w, h) = size(k); Lay { w, h, sz: s } }
 
-/// Tamaño de la ventana de cada widget (DIP): el de su `Sz`.
-pub fn size(k: Kind) -> (f32, f32) { sz(k).dims() }
+/// Escala de píxeles (DPI × `ZOOM`) de la ventana de cada widget, por `Kind as usize` (bits de un f32;
+/// 0 = sin ventana todavía).
+static PX_SCALE: [std::sync::atomic::AtomicU32; ALL.len()] = [const { std::sync::atomic::AtomicU32::new(0) }; ALL.len()];
+
+fn set_px_scale(k: Kind, s: f32) { PX_SCALE[k as usize].store(s.to_bits(), Ordering::Relaxed); }
+
+/// Tamaño de la ventana de cada widget (DIP): el de su `Sz` en la rejilla de su monitor, es decir, sus
+/// píxeles enteros (`grid::size_px`) entre su escala; sin ventana, el nominal (`Sz::dims`).
+pub fn size(k: Kind) -> (f32, f32) {
+    let s = f32::from_bits(PX_SCALE[k as usize].load(Ordering::Relaxed));
+    if s > 0.0 { grid::dims_at(sz(k), s) } else { sz(k).dims() }
+}
 
 /// Widgets que ya maquetan con las medidas reales (`Widget::layouts`), por `Kind as usize`.
 static RESPONSIVE: [std::sync::atomic::AtomicBool; ALL.len()] = [const { std::sync::atomic::AtomicBool::new(false) }; ALL.len()];
@@ -938,17 +960,26 @@ fn win_rect(h: HWND) -> RECT { let mut r = RECT::default(); unsafe { let _ = Get
 fn overlaps(a: &RECT, b: &RECT) -> bool { a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom }
 
 /// Sitio para un widget de `want` (píxeles): lo más cerca posible de su esquina superior izquierda,
-/// dentro del área de trabajo `wa` y sin pisar ninguno de `others` (si se mueve, queda a `gap` del que
-/// pisaba). Si no cabe en ningún sitio, se queda dentro del área aunque pise.
+/// dentro del área de trabajo `wa` y a un hueco (`gap`) como poco de cada uno de `others` (si se mueve,
+/// queda justo a `gap` del que pisaba, como en la rejilla). Si así no cabe, sin pisar aunque quede más
+/// cerca; y si tampoco, se queda dentro del área aunque pise.
 pub(crate) fn resolve(want: RECT, wa: RECT, others: &[RECT], gap: i32) -> (i32, i32) {
+    resolve_sep(want, wa, others, gap, gap.max(0)).or_else(|| resolve_sep(want, wa, others, gap, 0)).unwrap_or_else(|| {
+        let (w, h) = (want.right - want.left, want.bottom - want.top);
+        (want.left.min(wa.right - w).max(wa.left), want.top.min(wa.bottom - h).max(wa.top))
+    })
+}
+
+/// Como `resolve`, pero solo sitios a `sep` píxeles como poco de cada uno de `others` (`None` si no hay).
+pub(crate) fn resolve_sep(want: RECT, wa: RECT, others: &[RECT], gap: i32, sep: i32) -> Option<(i32, i32)> {
     let (w, h) = (want.right - want.left, want.bottom - want.top);
     let cx = |x: i32| x.min(wa.right - w).max(wa.left);
     let cy = |y: i32| y.min(wa.bottom - h).max(wa.top);
-    let fits = |x: i32, y: i32| { let r = RECT { left: x, top: y, right: x + w, bottom: y + h }; !others.iter().any(|o| overlaps(&r, o)) };
     let (x0, y0) = (cx(want.left), cy(want.top));
-    if fits(x0, y0) { return (x0, y0); }
     let d2 = |x: i32, y: i32| { let (dx, dy) = ((x - x0) as i64, (y - y0) as i64); dx * dx + dy * dy };
-    // Candidatos: pegado a cada lado de cada widget, alineado con sus bordes y a los bordes del área
+    let fits = |x: i32, y: i32| { let r = RECT { left: x - sep, top: y - sep, right: x + w + sep, bottom: y + h + sep }; !others.iter().any(|o| overlaps(&r, o)) };
+    if fits(x0, y0) { return Some((x0, y0)); }
+    // Candidatos: a un hueco de cada lado de cada widget, alineado con sus bordes y a los bordes del área
     let mut xs = vec![x0, wa.left, wa.right - w];
     let mut ys = vec![y0, wa.top, wa.bottom - h];
     for o in others {
@@ -962,7 +993,7 @@ pub(crate) fn resolve(want: RECT, wa: RECT, others: &[RECT], gap: i32) -> (i32, 
             if fits(x, y) && best.is_none_or(|b| d2(x, y) < b.0) { best = Some((d2(x, y), x, y)); }
         }
     }
-    if let Some((_, x, y)) = best { return (x, y); }
+    if let Some((_, x, y)) = best { return Some((x, y)); }
     // Último recurso: barrido del área entera
     let step = gap.max(8) as usize;
     for y in (wa.top..=(wa.bottom - h).max(wa.top)).step_by(step) {
@@ -970,7 +1001,7 @@ pub(crate) fn resolve(want: RECT, wa: RECT, others: &[RECT], gap: i32) -> (i32, 
             if fits(x, y) && best.is_none_or(|b| d2(x, y) < b.0) { best = Some((d2(x, y), x, y)); }
         }
     }
-    best.map(|b| (b.1, b.2)).unwrap_or((x0, y0))
+    best.map(|b| (b.1, b.2))
 }
 
 /// Área de trabajo y escala de píxeles de widget (DPI × `ZOOM`) del monitor que contiene ese punto.
@@ -995,12 +1026,40 @@ fn live_rects(except: Option<HWND>) -> Vec<RECT> {
     }).collect())
 }
 
-/// Hueco libre más cercano para un widget de `wpx`×`hpx` cuya esquina quiere ir a (x, y).
-fn free_spot(me: Option<HWND>, x: i32, y: i32, wpx: i32, hpx: i32) -> (i32, i32) {
-    let (wa, s) = monitor_at(x + wpx / 2, y + hpx / 2);
-    resolve(RECT { left: x, top: y, right: x + wpx, bottom: y + hpx }, wa, &live_rects(me), (GAP * s) as i32)
+/// Ventana de un tamaño a una escala (píxeles): la de la rejilla.
+pub(crate) fn win_px(z: Sz, s: f32) -> (i32, i32) { grid::size_px(z, s) }
+
+/// Lleva un widget con su rectángulo en `r` (área de trabajo `wa`, escala `s`) a su sitio: con el imán
+/// (`snap`), a la esquina de la rejilla más cercana (la misma de «Ordenar widgets», ver `arrange::grid_spot`);
+/// y nunca a menos de un hueco de `others` ni fuera del área (`resolve`).
+pub(crate) fn settle(wa: RECT, s: f32, r: RECT, others: &[RECT], snap: bool) -> RECT {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let (x, y) = if snap { arrange::grid_spot(wa, s, r, others) } else { (r.left, r.top) };
+    let (x, y) = resolve(RECT { left: x, top: y, right: x + w, bottom: y + h }, wa, others, grid::gap_px(s));
+    RECT { left: x, top: y, right: x + w, bottom: y + h }
 }
 
+/// Dónde cae un widget que se suelta con su rectángulo en `r` (sin ventanas: lo usan el arrastre y las
+/// capturas). Con el imán, en la rejilla (`settle`); sin él, la esquina en pasos de 8 DIP, pegada a un
+/// hueco de los vecinos o alineada con sus bordes si está cerca. El `bool` dice si cayó en la rejilla.
+pub(crate) fn drop_in(wa: RECT, s: f32, r: RECT, others: &[RECT], snap: bool) -> (RECT, bool) {
+    if snap {
+        let (x, y) = arrange::grid_spot(wa, s, r, others);
+        let at = settle(wa, s, r, others, true);
+        return (at, (at.left, at.top) == (x, y));
+    }
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let g = (SNAP * s) as i32;
+    let (gap, near) = (grid::gap_px(s), (14.0 * s) as i32);
+    let (x, y) = (r.left, r.top);
+    let (mut nx, mut ny) = ((x + g / 2).div_euclid(g) * g, (y + g / 2).div_euclid(g) * g);
+    // Se pega a un hueco de otro widget, o se alinea con sus bordes (izquierdo/derecho, arriba/abajo)
+    for o in others {
+        for cand in [o.left, o.right + gap, o.left - w - gap, o.right - w] { if (x - cand).abs() < near { nx = cand; } }
+        for cand in [o.top, o.bottom + gap, o.top - h - gap, o.bottom - h] { if (y - cand).abs() < near { ny = cand; } }
+    }
+    (settle(wa, s, RECT { left: nx, top: ny, right: nx + w, bottom: ny + h }, others, false), false)
+}
 /// Tamaño de siempre (v0.5) de cada widget y diseño, en DIP: de él sale el tamaño fijo de quien
 /// actualiza, y con él siguen maquetando los widgets que aún no son responsive.
 pub fn legacy_size(k: Kind, variant: usize) -> (f32, f32) {
@@ -1630,10 +1689,10 @@ fn resize_move(hwnd: HWND) {
 
 fn resize_target(hwnd: HWND, t: Sz) {
     let Some(rs) = with_dw(hwnd, |w| { if let Some(r) = w.resize.as_mut() { r.target = t; } w.resize }).flatten() else { return };
-    let s = scale(hwnd);
-    let (w, h) = t.dims();
+    // Del tamaño exacto que tendrá en la rejilla
+    let (w, h) = grid::size_px(t, scale(hwnd));
     unsafe {
-        let _ = SetWindowPos(rs.ghost, None, rs.origin.x, rs.origin.y, (w * s) as i32, (h * s) as i32, SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(rs.ghost, None, rs.origin.x, rs.origin.y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         let _ = InvalidateRect(Some(rs.ghost), None, false);
     }
 }
@@ -1671,36 +1730,15 @@ const TIMER_GHOST_DROP: usize = 6;
 
 fn lp_xy(lp: LPARAM) -> (i32, i32) { ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32) }
 
-/// Imán: la esquina cae en una rejilla de 8 DIP y se pega a los bordes del área de trabajo y a los
-/// demás widgets cuando está cerca.
-fn snapped(hwnd: HWND, x: i32, y: i32) -> (i32, i32) {
-    let s = scale(hwnd);
-    let g = (SNAP * s) as i32;
-    let mut me = RECT::default();
-    unsafe { let _ = GetWindowRect(hwnd, &mut me); }
-    let (wpx, hpx) = (me.right - me.left, me.bottom - me.top);
-    let (gap, near) = ((GAP * s) as i32, (14.0 * s) as i32);
-    let (mut nx, mut ny) = ((x + g / 2) / g * g, (y + g / 2) / g * g);
-    let others: Vec<RECT> = DESKS.with(|d| d.borrow().iter().filter(|w| w.hwnd != hwnd).map(|w| { let mut r = RECT::default(); unsafe { let _ = GetWindowRect(w.hwnd, &mut r); } r }).collect());
-    // Se pega al lado de otro widget, o se alinea con sus bordes (izquierdo/derecho, arriba/abajo)
-    for r in others {
-        for cand in [r.left, r.right + gap, r.left - wpx - gap, r.right - wpx] { if (x - cand).abs() < near { nx = cand; } }
-        for cand in [r.top, r.bottom + gap, r.top - hpx - gap, r.bottom - hpx] { if (y - cand).abs() < near { ny = cand; } }
-    }
-    (nx, ny)
-}
-
-/// Dónde cae un widget que se suelta con su rectángulo en `r`: en la rejilla de ordenar si el imán lo
-/// alcanza (y está encendido); si no, el imán de siempre (8 DIP y bordes de los demás). Nunca encima de
-/// otro ni fuera del área de trabajo. El `bool` dice si cayó en la rejilla.
+/// Dónde cae un widget que se suelta con su rectángulo en `r`: con el imán (encendido por defecto), en
+/// la esquina más cercana de la rejilla de «Ordenar widgets»; sin él, el imán de siempre (8 DIP y a un
+/// hueco de los demás). Nunca encima ni a menos de un hueco de otro, ni fuera del área de trabajo (ver
+/// `drop_in`). El `bool` dice si cayó en la rejilla.
 fn drop_spot(hwnd: HWND, r: RECT) -> (i32, i32, bool) {
-    let (w, h) = (r.right - r.left, r.bottom - r.top);
-    let g = arrange::grid_spot(r);
-    let (x, y) = g.unwrap_or_else(|| snapped(hwnd, r.left, r.top));
-    let (fx, fy) = free_spot(Some(hwnd), x, y, w, h);
-    (fx, fy, g.is_some() && (fx, fy) == (x, y))
+    let (wa, s) = monitor_at((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    let (at, on) = drop_in(wa, s, r, &live_rects(Some(hwnd)), arrange::snap_on());
+    (at.left, at.top, on)
 }
-
 /// Guía del imán mientras se arrastra: contorno fantasma donde caerá si se suelta ahora (solo cuando
 /// cae en la rejilla y no justo donde está).
 fn guide_update(hwnd: HWND) {
@@ -1733,7 +1771,7 @@ pub(crate) fn drag_step(hwnd: HWND) {
 }
 
 /// Se suelta un arrastre: encima de otro, el plan (intercambio o reacomodo, que se puede deshacer); si
-/// no, a la rejilla si está cerca (o al imán de siempre), nunca encima de otro ni fuera del área.
+/// no, a la rejilla (o, con el imán apagado, al de siempre), nunca encima ni a menos de un hueco de otro ni fuera del área.
 pub(crate) fn drag_release(hwnd: HWND) {
     with_dw(hwnd, |w| { w.pressed = None; w.drag = None; });
     guide_off(hwnd);
@@ -1976,7 +2014,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_DPICHANGED | WM_DISPLAYCHANGE => {
                 let k = with_dw(hwnd, |w| { w.target = None; w.kind });
                 let s = scale(hwnd);
-                if let Some(k) = k { let (ww, wh) = size(k); let _ = SetWindowPos(hwnd, None, 0, 0, (ww * s) as i32, (wh * s) as i32, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); }
+                if let Some(k) = k {
+                    // Celda y hueco de la nueva escala (enteros); lo que se dibuja, a la medida de la ventana
+                    set_px_scale(k, s);
+                    let (pw, ph) = grid::size_px(sz(k), s);
+                    with_dw(hwnd, |w| { w.dims = size(k); w.ldims = layout_size(k); });
+                    let _ = SetWindowPos(hwnd, None, 0, 0, pw, ph, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                }
                 // Otra resolución, otro DPI u otros monitores: que nadie se salga ni se pise
                 arrange::screens_changed();
                 LRESULT(0)
@@ -2196,8 +2240,12 @@ mod tests {
         let wa = r(0, 0, 1000, 800);
         // Libre: se queda donde quiere
         assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(400, 100, 100, 100)], 16), (100, 100));
-        // Tocarse no es pisarse
-        assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(300, 100, 100, 100)], 16), (100, 100));
+        // A un hueco justo se queda; pegado a otro (o a menos de un hueco) se aparta hasta dejar el hueco
+        assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(316, 100, 100, 100)], 16), (100, 100));
+        assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(300, 100, 100, 100)], 16), (84, 100));
+        assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(310, 100, 100, 100)], 16), (94, 100));
+        // Si con el hueco no cabe en ningún sitio, basta con no pisarse
+        assert_eq!(resolve(r(0, 0, 500, 800), wa, &[r(500, 0, 500, 800)], 16), (0, 0));
         // Pisa a otro: va al hueco libre más cercano, a `gap` de él
         let o = [r(250, 100, 300, 300)];
         let (x, y) = resolve(r(100, 100, 200, 200), wa, &o, 16);
@@ -2210,6 +2258,84 @@ mod tests {
         assert!(x >= wa.left && y >= wa.top && x + 300 <= wa.right && y + 300 <= wa.bottom);
         // Sin sitio en ningún lado: dentro del área aunque pise
         assert_eq!(resolve(r(500, 500, 300, 300), wa, &[r(0, 0, 1000, 800)], 16), (500, 500));
+    }
+
+    #[test]
+    fn sitio_por_defecto_y_sitios_viejos_en_la_rejilla() {
+        let szf = |k: Kind| nearest(legacy_size(k, 0), sizes(k, 0));
+        let def = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone];
+        for dpi in [1.0f32, 1.25, 1.5, 1.75] {
+            let s = dpi * ZOOM;
+            let wa = r(0, (30.0 * dpi) as i32, (2560.0 * dpi) as i32, (1350.0 * dpi) as i32);
+            let (g, p, m) = (grid::gap_px(s), grid::pitch_px(s), grid::margin_px(s));
+            let px = |k: Kind| grid::size_px(szf(k), s);
+            // Por defecto: ya en la rejilla (desde la derecha, desde arriba), sin pisarse y a un hueco
+            let mut placed: Vec<(Kind, RECT)> = Vec::new();
+            for k in def {
+                let (x, y) = default_spot(wa, s, k, szf);
+                let (w, h) = px(k);
+                let others: Vec<RECT> = placed.iter().map(|q| q.1).collect();
+                let at = settle(wa, s, r(x, y, w, h), &others, true);
+                assert_eq!((at.left, at.top), (x, y), "{dpi} {k:?}: ya estaba en la rejilla");
+                assert_eq!(((wa.right - m - at.right) % p, (at.top - wa.top - m) % p), (0, 0), "{dpi} {k:?}");
+                placed.push((k, at));
+            }
+            let at = |k: Kind| placed.iter().find(|q| q.0 == k).unwrap().1;
+            for (a, b) in [(Kind::Calendar, Kind::Storage), (Kind::Music, Kind::Weather), (Kind::System, Kind::Projects)] { assert_eq!(at(b).top - at(a).bottom, g, "{dpi}"); }
+            assert_eq!(at(Kind::Calendar).left - at(Kind::Music).right, g);
+            assert_eq!(at(Kind::Music).left - at(Kind::System).right, g);
+            assert_eq!(at(Kind::System).left - at(Kind::Phone).right, g);
+            // Sitios guardados con la geometría de antes (hueco de 16 DIP, medidas truncadas): cada uno va
+            // a la esquina de la rejilla más cercana, sin saltar lejos y quedando igual ordenados
+            let old = |v: f32| (v * s) as i32;
+            let (og, om) = (old(16.0), old(28.0));
+            let ow = |k: Kind| old(szf(k).dims().0);
+            let oh = |k: Kind| old(szf(k).dims().1);
+            let x3 = wa.right - om - ow(Kind::Calendar);
+            let x2 = x3 - og - ow(Kind::Music);
+            let x1 = x2 - og - ow(Kind::System);
+            let y0 = wa.top + om;
+            let saved = [(Kind::Calendar, x3, y0), (Kind::Storage, x3, y0 + oh(Kind::Calendar) + og), (Kind::Music, x2, y0), (Kind::Weather, x2, y0 + oh(Kind::Music) + og),
+                (Kind::System, x1, y0), (Kind::Projects, x1, y0 + oh(Kind::System) + og)];
+            let mut moved: Vec<(Kind, RECT)> = Vec::new();
+            for (k, x, y) in saved {
+                let (w, h) = px(k);
+                let others: Vec<RECT> = moved.iter().map(|q| q.1).collect();
+                let a = settle(wa, s, r(x, y, w, h), &others, true);
+                assert!((a.left - x).abs() <= p / 2 && (a.top - y).abs() <= p / 2, "{dpi} {k:?}: saltó lejos");
+                moved.push((k, a));
+            }
+            let mv = |k: Kind| moved.iter().find(|q| q.0 == k).unwrap().1;
+            assert!(mv(Kind::System).right < mv(Kind::Music).left && mv(Kind::Music).right < mv(Kind::Calendar).left);
+            for (a, b) in [(Kind::Calendar, Kind::Storage), (Kind::Music, Kind::Weather), (Kind::System, Kind::Projects)] {
+                assert_eq!(mv(b).top - mv(a).bottom, g, "{dpi} {a:?}/{b:?}");
+            }
+            assert_eq!(mv(Kind::Calendar).left - mv(Kind::Music).right, g, "{dpi}");
+        }
+    }
+
+    #[test]
+    fn soltar_con_el_iman_deja_el_hueco_de_la_rejilla() {
+        // Dos widgets soltados a mano cerca uno del otro (a 3 px, o pisándose un poco): con el imán quedan
+        // en la rejilla a un hueco exacto; sin el imán, tampoco se quedan a menos de un hueco
+        for dpi in [1.0f32, 1.25, 1.5, 1.75] {
+            let s = dpi * ZOOM;
+            let wa = r(0, 30, 3000, 1500);
+            let (g, p, m) = (grid::gap_px(s), grid::pitch_px(s), grid::margin_px(s));
+            let (w, h) = grid::size_px(Sz::Grande, s);
+            let (pw, ph) = grid::size_px(Sz::Pequeno, s);
+            let a = drop_in(wa, s, r(m + 5, 30 + m - 2, w, h), &[], true).0;
+            assert_eq!((a.left, a.top), (m, 30 + m));
+            for (dx, dy) in [(3, 0), (-6, 4), (11, -9)] {
+                let b = drop_in(wa, s, r(a.right + dx, a.top + dy, pw, ph), &[a], true).0;
+                assert_eq!((b.left - a.right, b.top), (g, a.top), "{dpi} ({dx},{dy})");
+                let c = drop_in(wa, s, r(b.left + dy, b.bottom + dx, pw, ph), &[a, b], true).0;
+                assert_eq!((c.left, c.top - b.bottom, c.bottom), (b.left, g, a.bottom), "{dpi}: dos Pequeños apilados miden un Grande");
+                let free = drop_in(wa, s, r(a.right + dx, a.top + 40, pw, ph), &[a], false).0;
+                assert!(free.left - a.right >= g || free.top >= a.bottom + g, "{dpi} sin imán: {free:?}");
+            }
+            let _ = p;
+        }
     }
 
     #[test]

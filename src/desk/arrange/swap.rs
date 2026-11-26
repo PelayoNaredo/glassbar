@@ -10,7 +10,7 @@
 //!   pegados a los demás); los que no pisa no se mueven y los fijados nunca.
 
 use super::*;
-use pack::snap_grid;
+use crate::desk::grid;
 
 /// Plan de un soltar encima de otro: rectángulo nuevo de cada uno (en el orden de `items`), si es un
 /// intercambio, a quién pisaba y si todos quedaron sin pisarse dentro del área.
@@ -45,22 +45,23 @@ pub(crate) fn target_of(items: &[It], drag: usize, now: RECT) -> Option<usize> {
 /// Esquinas de la rejilla (desde la izquierda y la derecha, desde arriba y abajo del área con margen)
 /// donde cabe un widget de `w`×`h` píxeles dentro de `wa`.
 fn lattice(wa: RECT, s: f32, w: i32, h: i32) -> Vec<(i32, i32)> {
-    let p = (CELL + CELL_GAP) * s;
-    let m = (pack::MARGIN * s).round();
-    let axis = |a: f32, b: f32, len: i32| -> Vec<i32> {
+    // Paso y margen en píxeles enteros: la misma rejilla que al ordenar y que el imán (`grid`)
+    let p = grid::pitch_px(s);
+    let m = grid::margin_px(s);
+    let axis = |a: i32, b: i32, len: i32| -> Vec<i32> {
         let mut v = Vec::new();
-        let n = ((b - a - len as f32) / p).floor().max(0.0) as i32;
+        let n = ((b - a - len) as f32 / p as f32).floor().max(0.0) as i32;
         for k in 0..=n {
-            v.push((a + k as f32 * p).round() as i32);
-            v.push((b - len as f32 - k as f32 * p).round() as i32);
+            v.push(a + k * p);
+            v.push(b - len - k * p);
         }
         v.sort();
         v.dedup();
-        v.retain(|&x| x as f32 >= a - 0.5 && (x + len) as f32 <= b + 0.5);
+        v.retain(|&x| x >= a && x + len <= b);
         v
     };
-    let xs = axis(wa.left as f32 + m, wa.right as f32 - m, w);
-    let ys = axis(wa.top as f32 + m, wa.bottom as f32 - m, h);
+    let xs = axis(wa.left + m, wa.right - m, w);
+    let ys = axis(wa.top + m, wa.bottom - m, h);
     xs.iter().flat_map(|&x| ys.iter().map(move |&y| (x, y))).collect()
 }
 
@@ -79,13 +80,14 @@ pub(crate) fn plan_drop(wa: RECT, s: f32, items: &[It], drag: usize, now: RECT) 
         to[t] = at(&tr, orig.left, orig.top);
         return Some(DropPlan { to, swap: true, target: t, ok: true });
     }
-    let g = (CELL_GAP * s) as i32;
+    let g = grid::gap_px(s);
     // Holgura al comprobar si dos se pisan: el hueco de la rejilla, con margen para los redondeos
     let pad = (g / 2).max(1);
     let clash = |r: &RECT, others: &[RECT]| others.iter().any(|o| overlaps(&grow(r, pad), o));
     let pins: Vec<RECT> = items.iter().enumerate().filter(|(i, it)| *i != drag && it.pin).map(|(_, it)| it.r).collect();
     // Sitio del arrastrado: donde se suelta, en la rejilla y dentro del área
-    let (sx, sy) = snap_grid(wa, s, now, f32::MAX).unwrap_or((now.left, now.top));
+    let rest: Vec<RECT> = items.iter().enumerate().filter(|(i, _)| *i != drag).map(|(_, it)| it.r).collect();
+    let (sx, sy) = pack::snap_near(wa, s, now, &rest);
     let clamp = |x: i32, y: i32| (x.min(wa.right - dw).max(wa.left), y.min(wa.bottom - dh).max(wa.top));
     let (sx, sy) = clamp(sx, sy);
     let mut d = at(&orig, sx, sy);

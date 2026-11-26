@@ -29,7 +29,7 @@ mod swap;
 /// Perfiles de widgets (disposiciones completas guardadas).
 pub mod perfiles;
 pub use pack::{Anchor, Zone, Opts};
-pub(crate) use pack::{It, Mon};
+pub(crate) use pack::{It, Mon, plan};
 
 /// Cascada entre widgets al moverse (s).
 const STAGGER: f32 = 0.03;
@@ -363,13 +363,12 @@ thread_local! {
 }
 
 // ---------------------------------------------------------------- imán al mover a mano
-/// Esquina en la rejilla para un widget que se suelta (o se arrastra) con su rectángulo en `r`, si el
-/// imán está encendido y queda a menos de ~24 DIP de un punto de la rejilla.
-pub(crate) fn grid_spot(r: RECT) -> Option<(i32, i32)> {
-    if !snap_on() { return None; }
-    let (wa, s) = monitor_at((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-    pack::snap_grid(wa, s, r, 24.0 * s / ZOOM)
-}
+/// Esquina de la rejilla más cercana para un widget que se suelta (o se arrastra) con su rectángulo en
+/// `r` en el área de trabajo `wa` a la escala `s`, entre los widgets `others`: siempre la rejilla, la
+/// misma de «Ordenar widgets» (y, en cada eje, la del vecino más cercano: ver `pack::snap_near`), así
+/// los huecos con los vecinos son siempre el de la rejilla. (Antes solo encajaba a menos de ~24 DIP de
+/// un punto y, más lejos, quedaba suelto con huecos de cualquier medida.)
+pub(crate) fn grid_spot(wa: RECT, s: f32, r: RECT, others: &[RECT]) -> (i32, i32) { pack::snap_near(wa, s, r, others) }
 
 // ---------------------------------------------------------------- orden automático
 static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -461,7 +460,7 @@ fn on_screens() {
             if let Some((_, x, y)) = st.iter().find(|e| e.0 == k.key()) { target[i] = RECT { left: *x, top: *y, right: x + r.right - r.left, bottom: y + r.bottom - r.top }; }
         }
     }
-    let fixed = pack::rescue(&mons, &target);
+    let fixed = pack::rescue(&mons, &target, snap_on());
     let moves: Vec<(HWND, POINT)> = sc.live.iter().zip(&fixed).filter(|((_, _, r), t)| r.left != t.left || r.top != t.top).map(|((h, _, _), t)| (*h, POINT { x: t.left, y: t.top })).collect();
     if moves.is_empty() { save(true); return; }
     forget();

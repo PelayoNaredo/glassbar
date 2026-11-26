@@ -23,8 +23,10 @@
 
 use super::*;
 
-/// Margen exterior en DIP de widget (× `ZOOM` ≈ 24 DIP reales).
-pub(crate) const MARGIN: f32 = 28.0;
+/// Margen exterior en DIP de widget (ver `grid::MARGIN`; fuera de las pruebas se usa `grid::margin_px`).
+#[cfg(test)]
+pub(crate) use crate::desk::grid::MARGIN;
+use crate::desk::grid;
 /// Peso de la estabilidad: desempata entre disposiciones que se diferencian en menos de esto.
 const STAB: f32 = 0.5;
 /// Lo que más crece cada hueco al repartir por la zona (en pasos de la rejilla).
@@ -323,7 +325,7 @@ impl Geo {
     fn frame_origin(&self) -> (f32, f32) {
         let fw = self.cols as f32 * self.p - self.g;
         let fh = self.rows as f32 * self.p - self.g;
-        let pos = |s: Side, a: f32, b: f32, len: f32| match s { Side::Start => a, Side::End => b - len, Side::Mid => a + ((b - a) - len) / 2.0 };
+        let pos = |s: Side, a: f32, b: f32, len: f32| match s { Side::Start => a, Side::End => b - len, Side::Mid => a + (((b - a) - len) / 2.0).floor() };
         (pos(self.sides.0, self.zl, self.zr, fw), pos(self.sides.1, self.zt, self.zb, fh))
     }
     /// Rectángulo en píxeles de la celda lógica (x, y) (en espejo en los ejes del final).
@@ -352,8 +354,9 @@ impl Geo {
 
 /// Geometría con la zona de `main` celdas a lo largo de su eje (o la de la opción si `main` es 0).
 fn geo(wa: RECT, s: f32, o: Opts, main: u32) -> Geo {
-    let (p, g) = ((CELL + CELL_GAP) * s, CELL_GAP * s);
-    let m = (MARGIN * s).round();
+    // Paso y hueco en píxeles enteros (`grid`): cada borde cae en origen + k·paso, sin decimales
+    let (p, g) = (grid::pitch_px(s) as f32, grid::gap_px(s) as f32);
+    let m = grid::margin_px(s) as f32;
     let (il, it, ir, ib) = (wa.left as f32 + m, wa.top as f32 + m, wa.right as f32 - m, wa.bottom as f32 - m);
     let (iw, ih) = ((ir - il).max(0.0), (ib - it).max(0.0));
     let sides = o.anchor.sides();
@@ -362,10 +365,12 @@ fn geo(wa: RECT, s: f32, o: Opts, main: u32) -> Geo {
     let full_len = if vert { ih } else { iw };
     let mut len = match o.zone { Zone::Fit | Zone::Full => full_len, z => full_len * z.frac() };
     if main > 0 { len = len.max(main as f32 * p - g); }
-    let len = len.min(full_len);
+    // (en píxeles enteros: así el marco y cada widget empiezan en un píxel exacto)
+    let len = len.min(full_len).floor();
     let side = if vert { sides.1 } else { sides.0 };
     let span = |a: f32, b: f32| match side { Side::Start => (a, a + len), Side::End => (b - len, b), Side::Mid => { let c = (a + b) / 2.0; (c - len / 2.0, c + len / 2.0) } };
     let ((zl, zr), (zt, zb)) = if vert { ((il, ir), span(it, ib)) } else { (span(il, ir), (it, ib)) };
+    let (zl, zt, zr, zb) = (zl.floor(), zt.floor(), zr.floor(), zb.floor());
     let (cols, rows) = (cells_in(zr - zl, p, g), cells_in(zb - zt, p, g));
     // Proporción buscada: la de la zona; con «Lo justo», una que queda bien en cada anclaje
     let aspect = match o.zone {
@@ -411,7 +416,8 @@ fn to_px(geo: &Geo, cells: &Cells, dims: &[(i32, i32)], grid: &Grid, pinned: boo
         if kmax == 0 { return base; }
         // El mayor extra con el que nadie se sale de la zona (alguno queda justo en el borde)
         let extra = (0..n).filter(|&i| k[i] > 0).map(|i| (avail - base[i] - len(i) as f32) / k[i] as f32).fold(f32::MAX, f32::min);
-        let extra = extra.clamp(0.0, geo.p * STRETCH_MAX);
+        // (en píxeles enteros: los huecos que crecen, crecen todos exactamente lo mismo)
+        let extra = extra.clamp(0.0, geo.p * STRETCH_MAX).floor();
         (0..n).map(|i| base[i] + extra * k[i] as f32).collect()
     };
     let ox = spread(geo.stretch.0, geo.zr - geo.zl, false);
@@ -449,7 +455,7 @@ fn to_px(geo: &Geo, cells: &Cells, dims: &[(i32, i32)], grid: &Grid, pinned: boo
             Side::Start => (a + off).round() as i32,
             Side::End => (b - off - len as f32).round() as i32,
             Side::Mid if pinned => (f0 + off + shift as f32 * geo.p).round() as i32,
-            Side::Mid => (a + ((b - a) - blen) / 2.0 + off).round() as i32,
+            Side::Mid => (a + (((b - a) - blen) / 2.0).floor() + off).round() as i32,
         }
     };
     (0..n).map(|i| {
@@ -652,18 +658,24 @@ fn fallback(wa: RECT, s: f32, items: &[It], o: Opts, free: &[usize], reading: &[
     let cd: Vec<(i32, i32)> = chosen.iter().map(|&j| dims[j]).collect();
     let px = to_px(&Geo { stretch: (false, false), ..gm }, &cells, &cd, &grid, !pins.is_empty());
     for (k, &j) in chosen.iter().enumerate() { out[free[j]] = Some(px[k]); }
-    let m = (MARGIN * s).round() as i32;
+    let m = grid::margin_px(s);
     let inner = RECT { left: wa.left + m, top: wa.top + m, right: wa.right - m, bottom: wa.bottom - m };
-    let g = (GAP * s) as i32;
+    let g = grid::gap_px(s);
     let mut ok = true;
     for &j in reading {
         let i = free[j];
         if out[i].is_some() { continue; }
         let placed: Vec<RECT> = out.iter().flatten().copied().collect();
         let (w, h) = dims[j];
-        let at = |area: RECT| { let (x, y) = resolve(items[i].r, area, &placed, g); RECT { left: x, top: y, right: x + w, bottom: y + h } };
-        let mut r = at(inner);
-        if placed.iter().any(|o| overlaps(&r, o)) || w > inner.right - inner.left || h > inner.bottom - inner.top { r = at(wa); }
+        // Desde la esquina de la rejilla más cercana a donde estaba (y a un hueco de los demás)
+        let (sx, sy) = snap_near(wa, s, items[i].r, &placed);
+        let want = RECT { left: sx, top: sy, right: sx + w, bottom: sy + h };
+        // A un hueco de todos dentro del margen; si no, a un hueco aunque sea sin margen; si tampoco, sin
+        // pisarse; y si ni eso, dentro del área aunque pise
+        let fits_in = |a: &RECT| w <= a.right - a.left && h <= a.bottom - a.top;
+        let try_at = |area: &RECT, sep: i32| if fits_in(area) { resolve_sep(want, *area, &placed, g, sep) } else { None };
+        let (x, y) = try_at(&inner, g).or_else(|| try_at(&wa, g)).or_else(|| try_at(&inner, 0)).or_else(|| try_at(&wa, 0)).unwrap_or_else(|| resolve(want, wa, &placed, g));
+        let r = RECT { left: x, top: y, right: x + w, bottom: y + h };
         if placed.iter().any(|o| overlaps(&r, o)) { ok = false; }
         out[i] = Some(r);
     }
@@ -708,50 +720,89 @@ pub(crate) fn plan(mons: &[Mon], items: &[It], o: Opts, alt: usize) -> (Vec<RECT
 
 // ---------------------------------------------------------------- imán a la rejilla
 /// Esquina en la rejilla más cercana a la de `r` (desde la izquierda o desde la derecha, desde arriba o
-/// desde abajo del área con margen) si queda a menos de `near` píxeles; si no, `None`.
+/// desde abajo del área con margen) si queda a menos de `near` píxeles; si no, `None`. Paso y margen en
+/// píxeles enteros (`grid`): la misma rejilla que sale al ordenar. (El imán de verdad es `snap_near`,
+/// que además sigue la rejilla del vecino; esta queda para las pruebas.)
+#[cfg(test)]
 pub(crate) fn snap_grid(wa: RECT, s: f32, r: RECT, near: f32) -> Option<(i32, i32)> {
-    let p = (CELL + CELL_GAP) * s;
-    let m = (MARGIN * s).round();
-    let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
-    let best = |pos: f32, a: f32, b: f32, len: f32| -> f32 {
+    let p = grid::pitch_px(s);
+    let m = grid::margin_px(s);
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let best = |pos: i32, a: i32, b: i32, len: i32| -> i32 {
         // Desde el principio (a + k·p) y desde el final (b − len − k·p)
-        let k1 = ((pos - a) / p).round().max(0.0);
-        let k2 = ((b - len - pos) / p).round().max(0.0);
+        let k1 = ((pos - a) as f32 / p as f32).round().max(0.0) as i32;
+        let k2 = ((b - len - pos) as f32 / p as f32).round().max(0.0) as i32;
         let (c1, c2) = (a + k1 * p, b - len - k2 * p);
         if (c1 - pos).abs() <= (c2 - pos).abs() { c1 } else { c2 }
     };
-    let x = best(r.left as f32, wa.left as f32 + m, wa.right as f32 - m, w);
-    let y = best(r.top as f32, wa.top as f32 + m, wa.bottom as f32 - m, h);
-    let d = ((x - r.left as f32).powi(2) + (y - r.top as f32).powi(2)).sqrt();
-    (d <= near).then(|| (x.round() as i32, y.round() as i32))
+    let x = best(r.left, wa.left + m, wa.right - m, w);
+    let y = best(r.top, wa.top + m, wa.bottom - m, h);
+    let d = (((x - r.left) as f32).powi(2) + ((y - r.top) as f32).powi(2)).sqrt();
+    (d <= near).then_some((x, y))
+}
+
+/// Imán con vecinos: la esquina de la rejilla más cercana (sin límite), pero en cada eje en la rejilla
+/// donde está el vecino más cercano (contada desde el principio o desde el final del área: con otro
+/// ancho de pantalla las dos no coinciden y entre una y otra quedarían huecos de un par de píxeles de
+/// más o de menos). Si ese vecino está en las dos o en ninguna, la más cercana.
+pub(crate) fn snap_near(wa: RECT, s: f32, r: RECT, others: &[RECT]) -> (i32, i32) {
+    let p = grid::pitch_px(s);
+    let m = grid::margin_px(s);
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let dist = |o: &RECT| { let dx = (o.left - r.right).max(r.left - o.right).max(0) as i64; let dy = (o.top - r.bottom).max(r.top - o.bottom).max(0) as i64; dx * dx + dy * dy };
+    let near = others.iter().min_by_key(|o| dist(o));
+    let axis = |pos: i32, a: i32, b: i32, len: i32, lo: Option<(i32, i32)>| -> i32 {
+        let k1 = ((pos - a) as f32 / p as f32).round().max(0.0) as i32;
+        let k2 = ((b - len - pos) as f32 / p as f32).round().max(0.0) as i32;
+        let (c1, c2) = (a + k1 * p, b - len - k2 * p);
+        match lo.map(|(l, h)| ((l - a).rem_euclid(p) == 0, (b - h).rem_euclid(p) == 0)) {
+            Some((true, false)) => c1,
+            Some((false, true)) => c2,
+            _ => if (c1 - pos).abs() <= (c2 - pos).abs() { c1 } else { c2 },
+        }
+    };
+    let x = axis(r.left, wa.left + m, wa.right - m, w, near.map(|o| (o.left, o.right)));
+    let y = axis(r.top, wa.top + m, wa.bottom - m, h, near.map(|o| (o.top, o.bottom)));
+    (x, y)
 }
 
 // ---------------------------------------------------------------- cambios de pantalla
 /// Tras cambiar las pantallas, sin reordenar: los que siguen dentro de un área de trabajo y sin pisar a
-/// otro se quedan; el resto va al hueco libre más cercano de su monitor (con margen si cabe).
-pub(crate) fn rescue(mons: &[Mon], rs: &[RECT]) -> Vec<RECT> {
+/// otro se quedan; el resto va al hueco libre más cercano de su monitor (con margen si cabe, y a un hueco
+/// de los demás). Con el imán (`snap`), además cada uno pasa a la esquina más cercana de la rejilla de su
+/// monitor (con otro DPI u otra área de trabajo, la rejilla es otra).
+pub(crate) fn rescue(mons: &[Mon], rs: &[RECT], snap: bool) -> Vec<RECT> {
     let mut out: Vec<Option<RECT>> = vec![None; rs.len()];
     if mons.is_empty() { return rs.to_vec(); }
+    let owner = owners(mons, rs);
+    // (cada uno en la rejilla de su monitor y, en cada eje, en la de su vecino más cercano ya colocado)
+    let mut rs: Vec<RECT> = rs.to_vec();
+    if snap {
+        for i in 0..rs.len() {
+            let mon = mons[owner[i]];
+            let r = rs[i];
+            let (x, y) = snap_near(mon.work, mon.s, r, &rs[..i]);
+            rs[i] = RECT { left: x, top: y, right: x + r.right - r.left, bottom: y + r.bottom - r.top };
+        }
+    }
     let inside = |r: &RECT| mons.iter().any(|m| r.left >= m.work.left && r.top >= m.work.top && r.right <= m.work.right && r.bottom <= m.work.bottom);
     let mut kept: Vec<RECT> = Vec::new();
     for (i, r) in rs.iter().enumerate() {
         if inside(r) && !kept.iter().any(|k| overlaps(k, r)) { kept.push(*r); out[i] = Some(*r); }
     }
-    let owner = owners(mons, rs);
     for (i, r) in rs.iter().enumerate() {
         if out[i].is_some() { continue; }
         let mon = mons[owner[i]];
-        let m = (MARGIN * mon.s).round() as i32;
+        let m = grid::margin_px(mon.s);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         let inner = RECT { left: mon.work.left + m, top: mon.work.top + m, right: mon.work.right - m, bottom: mon.work.bottom - m };
         let area = if w <= inner.right - inner.left && h <= inner.bottom - inner.top { inner } else { mon.work };
         let placed: Vec<RECT> = out.iter().flatten().copied().collect();
-        let (x, y) = resolve(*r, area, &placed, (GAP * mon.s) as i32);
+        let (x, y) = resolve(*r, area, &placed, grid::gap_px(mon.s));
         out[i] = Some(RECT { left: x, top: y, right: x + w, bottom: y + h });
     }
     out.into_iter().map(|r| r.unwrap_or_default()).collect()
 }
-
 /// Clave de una configuración de monitores: resolución y DPI de cada uno, por posición
 /// («2560x1600_144+1920x1080_96»).
 pub(crate) fn screens_key(mons: &[(RECT, u32)]) -> String {
@@ -776,7 +827,7 @@ mod tests {
 
     fn r(l: i32, t: i32, w: i32, h: i32) -> RECT { RECT { left: l, top: t, right: l + w, bottom: t + h } }
     /// Un widget de tamaño `z` con la esquina en (x, y) a escala `s` (como lo crea `place`).
-    fn wid(x: i32, y: i32, z: Sz, s: f32) -> It { let (w, h) = z.dims(); It { r: r(x, y, (w * s) as i32, (h * s) as i32), sz: z, pin: false } }
+    fn wid(x: i32, y: i32, z: Sz, s: f32) -> It { let (w, h) = grid::size_px(z, s); It { r: r(x, y, w, h), sz: z, pin: false } }
     fn o(a: Anchor, z: Zone) -> Opts { Opts { anchor: a, zone: z } }
     fn bbox(v: &[RECT]) -> RECT { RECT { left: v.iter().map(|a| a.left).min().unwrap(), top: v.iter().map(|a| a.top).min().unwrap(), right: v.iter().map(|a| a.right).max().unwrap(), bottom: v.iter().map(|a| a.bottom).max().unwrap() } }
 
@@ -1046,23 +1097,69 @@ mod tests {
     }
 
     #[test]
+    fn huecos_iguales_al_ordenar_en_cada_escala() {
+        // Con las ventanas de la rejilla (`grid::size_px`), al ordenar con lo justo cada borde cae en un
+        // paso entero de la rejilla: entre dos que se tocan por un lado queda exactamente el hueco (igual
+        // en horizontal y en vertical), y entre dos cualesquiera, el hueco más pasos enteros
+        for dpi in [1.0f32, 1.25, 1.5, 1.75] {
+            let s = dpi * ZOOM;
+            let wa = r(0, (30.0 * dpi) as i32, (2560.0 * dpi) as i32, (1350.0 * dpi) as i32);
+            let (g, p) = (grid::gap_px(s), grid::pitch_px(s));
+            for a in Anchor::ALL {
+                let items = demo(s);
+                let (out, ok) = layout(wa, s, &items, o(a, Zone::Fit));
+                assert!(ok, "{dpi} {a:?}");
+                check(wa, s, &items, &out);
+                let (mut hx, mut hy) = (0, 0);
+                for (i, x) in out.iter().enumerate() {
+                    for y in out.iter().skip(i + 1) {
+                        let (l, rr) = if x.left < y.left { (x, y) } else { (y, x) };
+                        let (t, b) = if x.top < y.top { (x, y) } else { (y, x) };
+                        if t.bottom > b.top && rr.left >= l.right { assert_eq!((rr.left - l.right - g) % p, 0, "{dpi} {a:?} horizontal {l:?} {rr:?}"); if rr.left - l.right == g { hx += 1; } }
+                        if l.right > rr.left && b.top >= t.bottom { assert_eq!((b.top - t.bottom - g) % p, 0, "{dpi} {a:?} vertical {t:?} {b:?}"); if b.top - t.bottom == g { hy += 1; } }
+                    }
+                }
+                assert!(hx > 0 && hy > 0, "{dpi} {a:?}: hay vecinos a un hueco en los dos ejes");
+            }
+            // Con toda la pantalla los huecos crecen, pero en píxeles enteros y todos lo mismo por vecino
+            let items = demo(s);
+            let (out, _) = layout(wa, s, &items, o(Anchor::TopLeft, Zone::Full));
+            check(wa, s, &items, &out);
+        }
+    }
+
+    #[test]
     fn iman_a_la_rejilla() {
         let s = 1.5 * ZOOM;
         let wa = r(0, 56, 2560, 1544);
         let m = (MARGIN * s).round() as i32;
-        let p = (CELL + CELL_GAP) * s;
+        let p = grid::pitch_px(s);
         let near = 24.0 * 1.5;
-        let (w, h) = Sz::Grande.dims();
-        let (w, h) = ((w * s) as i32, (h * s) as i32);
-        // Cerca de la columna 2 y la fila 1 desde la esquina de arriba a la izquierda: se pega
-        let (gx, gy) = (m + (2.0 * p).round() as i32, 56 + m + p.round() as i32);
+        let (w, h) = grid::size_px(Sz::Grande, s);
+        // Cerca de la columna 2 y la fila 1 desde la esquina de arriba a la izquierda: se pega (paso entero)
+        let (gx, gy) = (m + 2 * p, 56 + m + p);
         assert_eq!(snap_grid(wa, s, r(gx + 12, gy - 9, w, h), near), Some((gx, gy)));
-        // Lejos de cualquier punto: no se fuerza
-        assert_eq!(snap_grid(wa, s, r(gx + (p / 2.0) as i32, gy + (p / 2.0) as i32, w, h), near), None);
+        // Lejos de cualquier punto: no se fuerza (salvo sin límite, que es lo que usan el imán y el orden)
+        assert_eq!(snap_grid(wa, s, r(gx + p / 3, gy + p / 3, w, h), near), None);
+        let (x, y) = snap_grid(wa, s, r(gx + p / 3, gy + p / 3, w, h), f32::MAX).unwrap();
+        let on = |v: i32, a: i32, b: i32, len: i32| (v - a) % p == 0 || (b - len - v) % p == 0;
+        assert!(on(x, m, wa.right - m, w) && on(y, 56 + m, wa.bottom - m, h), "{x},{y}");
         // También la rejilla desde la derecha y desde abajo (la de los anclajes de ese lado)
         let rx = wa.right - m - w;
         let by = wa.bottom - m - h;
         assert_eq!(snap_grid(wa, s, r(rx - 10, by + 8, w, h), near), Some((rx, by)));
+        // Con vecinos, en cada eje la rejilla del vecino más cercano aunque la otra quede un poco más
+        // cerca: un Pequeño junto a un Grande pegado a la derecha va a la rejilla de la derecha y queda
+        // justo a un hueco de él (con la de la izquierda quedaría a un hueco ± unos píxeles)
+        let g = grid::gap_px(s);
+        let (pw, ph) = grid::size_px(Sz::Pequeno, s);
+        let big = r(rx, m + 56, w, h);
+        for dx in -40..=40 {
+            let (x, y) = snap_near(wa, s, r(rx - g - pw + dx, m + 56 + dx / 3, pw, ph), &[big]);
+            assert_eq!((rx - (x + pw), y), (g, m + 56), "{dx}");
+        }
+        // Sin vecinos, la más cercana de las dos
+        assert_eq!(snap_near(wa, s, r(gx + 12, gy - 9, w, h), &[]), (gx, gy));
     }
 
     #[test]
@@ -1071,7 +1168,7 @@ mod tests {
         // De 2560×1440 a 1920×1080: los de la derecha quedan fuera; dos se pisan
         let mons = [Mon { bounds: r(0, 0, 1920, 1080), work: r(0, 0, 1920, 1040), s }];
         let rs = vec![r(40, 40, 300, 300), r(2100, 100, 300, 200), r(1800, 900, 400, 300), r(200, 200, 200, 200), r(600, 600, 200, 150)];
-        let out = rescue(&mons, &rs);
+        let out = rescue(&mons, &rs, false);
         // Los que estaban bien no se mueven
         assert_eq!(out[0], rs[0]);
         assert_eq!(out[4], rs[4]);

@@ -14,6 +14,7 @@
 //! enseña su vista previa (sin escribir widgets.ini ni los perfiles).
 
 use super::*;
+use crate::desk::grid;
 
 /// Un widget de un perfil: clase, tamaño, diseño, esquina en celdas dentro del bloque y si va fijado.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,10 +103,11 @@ pub(crate) fn builtins() -> Vec<Perfil> {
 /// Rectángulos de un perfil en un monitor sin adaptarlo (en el orden de `items`) y si caben dentro del
 /// área con margen sin pisarse.
 pub(crate) fn place_rects(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
-    let step = (CELL + CELL_GAP) * s;
-    let m = (pack::MARGIN * s).round() as i32;
+    // Paso, margen y medidas en píxeles enteros: la misma rejilla que al ordenar (`grid`)
+    let step = grid::pitch_px(s) as f32;
+    let m = grid::margin_px(s);
     let inner = RECT { left: wa.left + m, top: wa.top + m, right: wa.right - m, bottom: wa.bottom - m };
-    let dims: Vec<(i32, i32)> = p.items.iter().map(|i| { let (a, b) = i.sz.dims(); ((a * s) as i32, (b * s) as i32) }).collect();
+    let dims: Vec<(i32, i32)> = p.items.iter().map(|i| grid::size_px(i.sz, s)).collect();
     let local: Vec<(i32, i32)> = p.items.iter().map(|i| ((i.x * step).round() as i32, (i.y * step).round() as i32)).collect();
     let bw = local.iter().zip(&dims).map(|(l, d)| l.0 + d.0).max().unwrap_or(0);
     let bh = local.iter().zip(&dims).map(|(l, d)| l.1 + d.1).max().unwrap_or(0);
@@ -137,8 +139,8 @@ pub(crate) fn layout_for(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
 /// Perfil a partir de una disposición (clase, tamaño, diseño, fijado y rectángulo) en un monitor: el
 /// bloque en celdas y la esquina más cercana con su distancia.
 pub(crate) fn from_layout(name: &str, wa: RECT, s: f32, v: &[(Kind, Sz, usize, bool, RECT)]) -> Perfil {
-    let step = (CELL + CELL_GAP) * s;
-    let m = (pack::MARGIN * s).round() as i32;
+    let step = grid::pitch_px(s) as f32;
+    let m = grid::margin_px(s);
     let inner = RECT { left: wa.left + m, top: wa.top + m, right: wa.right - m, bottom: wa.bottom - m };
     let bl = v.iter().map(|e| e.4.left).min().unwrap_or(0);
     let bt = v.iter().map(|e| e.4.top).min().unwrap_or(0);
