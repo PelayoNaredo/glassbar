@@ -1,0 +1,86 @@
+---
+import Icon from '../Icon.astro';
+import { useT, type Locale } from '../../i18n';
+interface Props { lang: Locale; size?: 'md' | 'lg'; id: string }
+const { lang, size = 'md', id } = Astro.props;
+const t = useT(lang);
+const apps = [
+  { key: 'files', icon: 'folder', bg: 'linear-gradient(160deg,#5fb2ff,#1d6fe0)', running: true },
+  { key: 'browser', icon: 'globe', bg: 'linear-gradient(160deg,#4ade80,#0e9f6e)', running: true },
+  { key: 'mail', icon: 'mail', bg: 'linear-gradient(160deg,#60a5fa,#2563eb)' },
+  { key: 'music', icon: 'music', bg: 'linear-gradient(160deg,#fb7185,#e11d48)', running: true },
+  { key: 'calendar', icon: 'calendar', bg: 'linear-gradient(160deg,#ffffff,#e5e7eb)', fg: '#ef4444' },
+  { key: 'notes', icon: 'notebook-pen', bg: 'linear-gradient(160deg,#fde68a,#f59e0b)', fg: '#3f2d00' },
+  { key: 'photos', icon: 'image', bg: 'conic-gradient(from 45deg,#f97316,#eab308,#22c55e,#3b82f6,#a855f7,#ec4899,#f97316)' },
+  { key: 'terminal', icon: 'terminal', bg: 'linear-gradient(160deg,#3f3f46,#18181b)' },
+  { key: 'settings', icon: 'settings', bg: 'linear-gradient(160deg,#a1a1aa,#52525b)' },
+] as const;
+---
+<div class:list={['dock', `dock--${size}`]} data-island="dock" id={id} role="toolbar" aria-label={t.dockApps.label}>
+  <div class="dock-plate">
+    {apps.map((a) => (
+      <button type="button" class="dock-item" data-app={a.key} data-running={'running' in a ? 'true' : undefined} aria-label={t.dockApps[a.key]}>
+        <span class="dock-tip" aria-hidden="true">{t.dockApps[a.key]}</span>
+        <span class="dock-icon" style={`--bg:${a.bg};--fg:${'fg' in a ? a.fg : '#fff'}`}><Icon name={a.icon} size={size === 'lg' ? 28 : 22} stroke={1.8} /></span>
+        <span class="dock-dot" aria-hidden="true"></span>
+      </button>
+    ))}
+    <span class="dock-sep" aria-hidden="true"></span>
+    <button type="button" class="dock-item" data-app="trash" aria-label={t.dockApps.trash}>
+      <span class="dock-tip" aria-hidden="true">{t.dockApps.trash}</span>
+      <span class="dock-icon dock-icon--glass" style="--fg:var(--fg)"><Icon name="trash-2" size={size === 'lg' ? 26 : 20} stroke={1.7} /></span>
+      <span class="dock-dot" aria-hidden="true"></span>
+    </button>
+  </div>
+</div>
+
+<style>
+  @property --s { syntax: '<number>'; inherits: true; initial-value: 1; }
+  .dock { --size: 46px; --gap: 6px; display: flex; justify-content: center; pointer-events: none; }
+  .dock--lg { --size: clamp(44px, 5.2vw, 64px); --gap: 8px; }
+  .dock-plate {
+    pointer-events: auto; display: flex; align-items: flex-end; gap: var(--gap); padding: 8px; border-radius: calc(var(--size) * 0.44 + 8px);
+    background: color-mix(in oklab, var(--bg) 35%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(190%) brightness(1.05); backdrop-filter: blur(20px) saturate(190%) brightness(1.05);
+    border: 1px solid var(--glass-border);
+    box-shadow: inset 0 1px 0 var(--glass-spec), inset 0 -1px 0 rgba(255, 255, 255, 0.04), 0 20px 50px -20px rgba(0, 0, 0, 0.7);
+    max-width: calc(100vw - 16px);
+  }
+  :global([data-tone='light']) .dock-plate { background: rgba(255, 255, 255, 0.55); border-color: rgba(255, 255, 255, 0.6); box-shadow: inset 0 1px 0 #fff, 0 20px 50px -20px rgba(0, 0, 0, 0.45); }
+  .dock-item {
+    position: relative; width: calc(var(--size) * var(--s)); height: calc(var(--size) * var(--s)); flex: none;
+    transition: --s 0.5s var(--ease-spring);
+    margin-top: calc(var(--size) * (var(--s) - 1) * -1);
+  }
+  .dock.is-hover .dock-item { transition: --s 0.12s linear; }
+  .dock-icon {
+    display: grid; place-items: center; width: 100%; height: 100%; border-radius: 23%; background: var(--bg); color: var(--fg);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 4px 10px -4px rgba(0, 0, 0, 0.5);
+    transition: filter 0.15s;
+  }
+  .dock-icon :global(svg) { width: 48%; height: 48%; }
+  .dock-icon--glass { background: color-mix(in oklab, var(--fg) 12%, transparent); }
+  .dock-item:active .dock-icon { filter: brightness(0.75); }
+  .dock-dot { position: absolute; left: 50%; bottom: -6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--fg-muted); opacity: 0; transition: opacity 0.3s; }
+  .dock-item[data-running='true'] .dock-dot { opacity: 0.9; }
+  .dock-tip {
+    position: absolute; bottom: calc(100% + 12px); left: 50%; translate: -50% 4px; padding: 4px 10px; border-radius: 8px; white-space: nowrap;
+    font-size: 12.5px; font-weight: 550; color: var(--fg); background: var(--glass-bg-strong); border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-sm); opacity: 0; pointer-events: none; transition: opacity 0.15s, translate 0.25s var(--ease-spring);
+  }
+  .dock-item:hover .dock-tip, .dock-item:focus-visible .dock-tip { opacity: 1; translate: -50% 0; }
+  .dock-sep { width: 1px; align-self: stretch; margin: 6px 2px; background: var(--line-strong); }
+  .dock-item.is-bouncing .dock-icon { animation: dock-bounce 0.9s cubic-bezier(0.3, 0, 0.4, 1); }
+  @keyframes dock-bounce {
+    0%, 100% { transform: translateY(0); }
+    22% { transform: translateY(-42%); }
+    44% { transform: translateY(0); }
+    62% { transform: translateY(-16%); }
+    80% { transform: translateY(0); }
+  }
+  @media (max-width: 640px) {
+    .dock { --size: 38px; --gap: 4px; }
+    .dock--lg { --size: 38px; }
+    .dock-item[data-app='terminal'], .dock-item[data-app='settings'], .dock-item[data-app='notes'] { display: none; }
+  }
+</style>

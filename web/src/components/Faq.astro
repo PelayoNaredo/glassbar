@@ -1,0 +1,25 @@
+---
+import Icon from './Icon.astro';
+interface Props { items: { id?: string; q: string; a: string }[]; idPrefix?: string }
+const { items, idPrefix = 'faq-' } = Astro.props;
+---
+<div class="faq">
+  {items.map((it, i) => (
+    <details class="faq-item" id={it.id ? `${idPrefix}${it.id}` : undefined} name="faq" open={i === 0 || undefined}>
+      <summary><span>{it.q}</span><Icon name="chevron-right" size={18} class="faq-chev" /></summary>
+      <div class="faq-a"><p>{it.a}</p></div>
+    </details>
+  ))}
+</div>
+
+<style>
+  .faq { display: grid; gap: 10px; }
+  .faq-item { border-radius: 20px; border: 1px solid var(--line); background: color-mix(in oklab, var(--bg-elev) 60%, transparent); interpolate-size: allow-keywords; }
+  .faq-item summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 22px; cursor: pointer; list-style: none; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+  .faq-item summary::-webkit-details-marker { display: none; }
+  .faq-item summary :global(.faq-chev) { flex: none; color: var(--fg-muted); transition: transform 0.4s var(--ease-spring); }
+  .faq-item[open] summary :global(.faq-chev) { transform: rotate(90deg); }
+  .faq-item::details-content { block-size: 0; overflow: clip; transition: block-size 0.45s var(--ease-out), content-visibility 0.45s allow-discrete; }
+  .faq-item[open]::details-content { block-size: auto; }
+  .faq-a { padding: 0 22px 22px; color: var(--fg-muted); font-size: 16px; max-width: 72ch; }
+</style>

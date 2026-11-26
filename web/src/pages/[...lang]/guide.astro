@@ -1,0 +1,51 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import PageHead from '../../components/PageHead.astro';
+import Faq from '../../components/Faq.astro';
+import { useT, langFromParam, localeStaticPaths, localizePath } from '../../i18n';
+import { getLocalized, getFaq } from '../../lib/content';
+import { breadcrumbs, faqPage } from '../../lib/schema';
+import { GUIDE_LINKS } from '../../config/nav';
+
+export const getStaticPaths = () => localeStaticPaths();
+const lang = langFromParam(Astro.params.lang);
+const t = useT(lang);
+const entry = (await getLocalized('guide', 'guide', lang))!;
+const { Content } = await render(entry);
+const faq = await getFaq(lang);
+const jsonLd = [
+  breadcrumbs([{ name: t.feature.breadcrumbHome, path: localizePath('/', lang) }, { name: t.guide.h1, path: localizePath('/guide', lang) }]),
+  faqPage(faq),
+];
+---
+<Base lang={lang} path="/guide" title={t.meta.guide.title} description={t.meta.guide.description} og="guide" jsonLd={jsonLd}>
+  <PageHead crumbs={[{ name: t.feature.breadcrumbHome, href: localizePath('/', lang) }, { name: t.guide.h1 }]} title={t.guide.h1} lead={t.guide.lead} />
+  <div class="container guide">
+    <nav class="toc" aria-labelledby="toc-title">
+      <p id="toc-title" class="toc-title">{t.guide.toc}</p>
+      <ul>{GUIDE_LINKS.map((g) => <li><a href={`#${g.key}`}>{t.nav.guideItems[g.key]}</a></li>)}</ul>
+    </nav>
+    <div class="guide-main">
+      <article class="prose"><Content /></article>
+      <section class="guide-faq" aria-labelledby="faq">
+        <h2 id="faq" class="guide-faq-title">{t.nav.guideItems.faq}</h2>
+        <Faq items={faq} />
+      </section>
+    </div>
+  </div>
+</Base>
+
+<style>
+  .guide { display: grid; grid-template-columns: 200px minmax(0, 760px); gap: clamp(32px, 6vw, 96px); margin-bottom: clamp(96px, 12vw, 160px); }
+  .toc { position: sticky; top: calc(var(--bar-h) + 32px); align-self: start; }
+  .toc-title { font-size: 12px; font-weight: 600; color: var(--fg-subtle); margin-bottom: 10px; }
+  .toc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; border-left: 1px solid var(--line); }
+  .toc a { display: block; padding: 4px 14px; font-size: 14.5px; color: var(--fg-muted); margin-left: -1px; border-left: 1px solid transparent; }
+  .toc a:hover { color: var(--fg); border-left-color: var(--accent); }
+  .guide-faq { margin-top: 72px; }
+  .guide-faq-title { font-size: clamp(1.6rem, 3vw, 2.2rem); margin-bottom: 22px; }
+  .prose :global(h2:first-child) { margin-top: 0; }
+  .guide-main { min-width: 0; }
+  @media (max-width: 860px) { .guide { grid-template-columns: minmax(0, 1fr); } .toc { position: static; } .toc ul { display: flex; flex-wrap: wrap; border: 0; gap: 8px; } .toc a { border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; } }
+</style>

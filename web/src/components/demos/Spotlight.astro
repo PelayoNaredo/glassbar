@@ -1,0 +1,87 @@
+---
+import Icon from '../Icon.astro';
+import { useT, type Locale } from '../../i18n';
+interface Props { lang: Locale; mode: 'dialog' | 'inline'; id: string }
+const { lang, mode, id } = Astro.props;
+const t = useT(lang);
+const Tag = mode === 'dialog' ? 'dialog' : 'div';
+---
+<Tag
+  class:list={['spot', `spot--${mode}`]}
+  id={id}
+  data-island="spotlight"
+  data-spot-mode={mode}
+  aria-label={mode === 'dialog' ? t.search.dialogTitle : undefined}
+>
+  <div class="spot-box glass">
+    <div class="spot-field">
+      <Icon name="search" size={20} />
+      <input
+        class="spot-input"
+        type="text"
+        role="combobox"
+        aria-expanded="false"
+        aria-autocomplete="list"
+        aria-controls={`${id}-list`}
+        aria-label={t.search.label}
+        placeholder={t.search.placeholder}
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <span class="kbd">esc</span>
+    </div>
+    <ul class="spot-list" id={`${id}-list`} role="listbox" aria-label={t.search.label}></ul>
+    <div class="spot-foot" aria-hidden="true">
+      <span><span class="kbd">↑</span><span class="kbd">↓</span> {t.search.keys.move}</span>
+      <span><span class="kbd">↵</span> {t.search.keys.open}</span>
+      <span><span class="kbd">esc</span> {t.search.keys.close}</span>
+    </div>
+  </div>
+  {mode === 'inline' && (
+    <div class="spot-suggest">
+      {t.search.suggestions.map((s) => <button type="button" class="chip" data-suggest={s}>{s}</button>)}
+    </div>
+  )}
+  <p class="sr-only" aria-live="polite" data-spot-live></p>
+</Tag>
+
+<style>
+  .spot--dialog {
+    width: min(640px, calc(100vw - 24px)); max-width: none; padding: 0; margin: 12vh auto auto; border: 0; background: none; color: var(--fg); overflow: visible;
+  }
+  .spot--dialog::backdrop { background: rgba(0, 0, 0, 0.35); backdrop-filter: blur(2px); }
+  .spot--dialog[open] .spot-box { animation: spot-in 0.42s var(--ease-spring); }
+  @keyframes spot-in { from { opacity: 0; transform: scale(0.96) translateY(-8px); } }
+  .spot--inline { width: min(680px, 100%); margin-inline: auto; }
+
+  .spot-box { border-radius: 22px; overflow: hidden; --glass-bg: var(--glass-bg-strong); }
+  .spot-field { display: flex; align-items: center; gap: 12px; padding: 0 18px; height: 64px; color: var(--fg-muted); }
+  .spot-input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: none; font-size: 20px; letter-spacing: -0.02em; color: var(--fg); }
+  .spot-input::placeholder { color: var(--fg-subtle); }
+  .spot-list { list-style: none; margin: 0; padding: 0 8px; max-height: min(52vh, 380px); overflow-y: auto; }
+  .spot-list:not(:empty) { border-top: 1px solid var(--line); padding: 8px; }
+  .spot-foot { display: flex; gap: 16px; padding: 10px 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--fg-subtle); }
+  .spot-foot > span { display: inline-flex; align-items: center; gap: 4px; }
+  .spot-suggest { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
+  .spot-suggest .chip { font-family: var(--font-mono); font-size: 12.5px; transition: border-color 0.2s, color 0.2s; }
+  .spot-suggest .chip:hover { color: var(--fg); border-color: var(--line-strong); }
+  @media (max-width: 560px) { .spot-foot { display: none; } .spot-input { font-size: 17px; } }
+</style>
+
+<style is:global>
+  .spot-group { padding: 8px 10px 4px; font-size: 11.5px; font-weight: 600; color: var(--fg-subtle); letter-spacing: 0.02em; }
+  .spot-item {
+    display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; cursor: pointer;
+    animation: spot-row 0.4s var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 28ms);
+  }
+  @keyframes spot-row { from { opacity: 0; transform: translateY(6px); } }
+  .spot-item[aria-selected='true'] { background: var(--accent-fill); color: var(--accent-ink); }
+  .spot-item[aria-selected='true'] .spot-sub { color: inherit; opacity: 0.85; }
+  .spot-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; flex: none; background: color-mix(in oklab, var(--fg) 8%, transparent); }
+  .spot-item[aria-selected='true'] .spot-ico { background: rgba(255, 255, 255, 0.18); }
+  .spot-text { min-width: 0; flex: 1; }
+  .spot-title { display: block; font-size: 15px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spot-title.big { font-family: var(--font-mono); font-size: 22px; letter-spacing: -0.02em; }
+  .spot-sub { display: block; font-size: 12.5px; color: var(--fg-muted); }
+  .spot-empty { padding: 18px 10px; font-size: 14px; color: var(--fg-muted); }
+</style>

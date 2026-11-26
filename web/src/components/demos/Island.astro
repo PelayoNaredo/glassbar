@@ -1,0 +1,130 @@
+---
+import Icon from '../Icon.astro';
+import { useT, type Locale } from '../../i18n';
+interface Props { lang: Locale; variant?: 'bar' | 'stage' }
+const { lang, variant = 'bar' } = Astro.props;
+const t = useT(lang);
+const id = `isl-${variant}`;
+---
+<div class:list={['island', `island--${variant}`]} data-island="island" data-state="music" data-playing="true">
+  <div class="isl-shell">
+    <button class="isl-compact" type="button" aria-expanded="false" aria-controls={`${id}-card`} aria-label={t.island.open}>
+      <span class="isl-art" aria-hidden="true"></span>
+      <span class="isl-slot isl-slot--music" aria-hidden="true">
+        <span class="isl-eq"><i></i><i></i><i></i><i></i><i></i></span>
+      </span>
+      <span class="isl-slot isl-slot--hud" aria-hidden="true">
+        <span class="isl-hud-icon" data-hud-icon="volume"><Icon name="volume-2" size={14} stroke={2} /></span>
+        <span class="isl-hud-icon" data-hud-icon="brightness"><Icon name="sun" size={14} stroke={2} /></span>
+        <span class="isl-hud-bar"><i></i></span>
+      </span>
+      <span class="isl-slot isl-slot--timer" aria-hidden="true">
+        <span class="isl-ring"></span><span class="isl-timer mono">5:00</span>
+      </span>
+    </button>
+    <div class="isl-card" id={`${id}-card`} role="group" aria-label={t.island.label} inert>
+      <div class="isl-card-art" aria-hidden="true"></div>
+      <div class="isl-card-main">
+        <p class="isl-card-title">{t.island.song}</p>
+        <p class="isl-card-artist">{t.island.artist}</p>
+        <div class="isl-progress">
+          <input class="isl-seek" type="range" min="0" max="214" value="62" aria-label={t.island.progress} />
+          <div class="isl-times mono"><span data-cur>1:02</span><span data-dur>3:34</span></div>
+        </div>
+        <div class="isl-controls">
+          <button type="button" data-act="back" aria-label={t.island.back15}><Icon name="rotate-ccw" size={18} /></button>
+          <button type="button" data-act="prev" aria-label={t.island.prev}><Icon name="skip-back" size={20} /></button>
+          <button type="button" class="isl-play" data-act="toggle" aria-label={t.island.pause} data-pause={t.island.pause} data-play={t.island.play}>
+            <span class="i-pause"><Icon name="pause" size={22} /></span><span class="i-play"><Icon name="play" size={22} /></span>
+          </button>
+          <button type="button" data-act="next" aria-label={t.island.next}><Icon name="skip-forward" size={20} /></button>
+          <button type="button" data-act="fwd" aria-label={t.island.fwd15}><Icon name="rotate-cw" size={18} /></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="sr-only" aria-live="polite" data-live></p>
+</div>
+
+<style>
+  .island { position: relative; width: 150px; height: 30px; display: grid; justify-items: center; }
+  .isl-shell {
+    --w: 132px; --h: 30px; --r: 15px;
+    position: absolute; top: 0; left: 50%; translate: -50% 0;
+    width: var(--w); height: var(--h); border-radius: var(--r);
+    background: #000; color: #fff; overflow: hidden; z-index: 5;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+    transition: width 0.6s var(--ease-spring), height 0.6s var(--ease-spring), border-radius 0.6s var(--ease-spring);
+  }
+  .island[data-state='hud'] .isl-shell { --w: 196px; }
+  .island[data-state='timer'] .isl-shell { --w: 150px; }
+  .island.is-open .isl-shell { --w: min(392px, calc(100vw - 24px)); --h: 176px; --r: 34px; }
+
+  .isl-compact {
+    position: absolute; inset: 0; display: flex; align-items: center; padding: 0 6px; color: inherit;
+    transition: opacity 0.2s;
+  }
+  .island.is-open .isl-compact { opacity: 0; pointer-events: none; }
+  .isl-art {
+    width: 20px; height: 20px; border-radius: 50%; flex: none;
+    background: conic-gradient(from 210deg, #ff6b4a, #f72585, #7b2ff7, #ff9f1c, #ff6b4a);
+    transition: opacity 0.25s;
+  }
+  .island:not([data-state='music']) .isl-art { opacity: 0; }
+  .isl-slot { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px; gap: 8px; opacity: 0; transition: opacity 0.25s; }
+  .island[data-state='music'] .isl-slot--music,
+  .island[data-state='hud'] .isl-slot--hud,
+  .island[data-state='timer'] .isl-slot--timer { opacity: 1; }
+  .isl-slot--hud, .isl-slot--timer { justify-content: space-between; }
+
+  .isl-eq { display: flex; align-items: center; gap: 2.5px; height: 14px; }
+  .isl-eq i { width: 3px; height: 100%; border-radius: 2px; background: #ff8a5c; transform-origin: center; animation: eq 0.9s ease-in-out infinite alternate; }
+  .isl-eq i:nth-child(2) { animation-duration: 0.7s; animation-delay: -0.3s; background: #ff6f91; }
+  .isl-eq i:nth-child(3) { animation-duration: 1.05s; animation-delay: -0.5s; background: #f15bb5; }
+  .isl-eq i:nth-child(4) { animation-duration: 0.8s; animation-delay: -0.1s; background: #c77dff; }
+  .isl-eq i:nth-child(5) { animation-duration: 0.95s; animation-delay: -0.7s; background: #9d4edd; }
+  .island[data-playing='false'] .isl-eq i { animation-play-state: paused; }
+  @keyframes eq { 0% { transform: scaleY(0.25); } 50% { transform: scaleY(1); } 100% { transform: scaleY(0.45); } }
+
+  .isl-hud-icon { display: none; color: #fff; }
+  .island[data-hud='volume'] [data-hud-icon='volume'], .island[data-hud='brightness'] [data-hud-icon='brightness'] { display: block; }
+  .isl-hud-bar { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); overflow: hidden; margin-left: 4px; }
+  .isl-hud-bar i { display: block; height: 100%; width: calc(var(--level, 0.5) * 100%); background: #fff; border-radius: inherit; transition: width 0.2s; }
+
+  .isl-ring { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(#ffb020 calc(var(--t, 1) * 360deg), rgba(255, 255, 255, 0.18) 0); mask: radial-gradient(circle, transparent 5px, #000 5.5px); }
+  .isl-timer { font-size: 13px; color: #ffb020; font-weight: 600; }
+
+  .isl-card {
+    position: absolute; left: 0; top: 0; width: min(392px, calc(100vw - 24px)); height: 176px;
+    display: grid; grid-template-columns: 112px 1fr; gap: 16px; padding: 18px; align-items: center;
+    opacity: 0; transition: opacity 0.2s;
+  }
+  .island.is-open .isl-card { opacity: 1; transition: opacity 0.35s 0.12s; }
+  .isl-card-art {
+    width: 112px; height: 112px; border-radius: 18px;
+    background: radial-gradient(circle at 30% 30%, #ffd6a5 0, transparent 40%), conic-gradient(from 210deg, #ff6b4a, #f72585, #7b2ff7, #ff9f1c, #ff6b4a);
+    box-shadow: 0 12px 30px -10px rgba(247, 37, 133, 0.6);
+    transform: scale(0.2); transform-origin: 0 0; transition: transform 0.6s var(--ease-spring);
+  }
+  .island.is-open .isl-card-art { transform: none; }
+  .isl-card-main { min-width: 0; }
+  .isl-card-title { font-weight: 650; font-size: 16px; letter-spacing: -0.02em; line-height: 1.2; }
+  .isl-card-artist { font-size: 13px; color: rgba(255, 255, 255, 0.6); }
+  .isl-progress { margin-top: 10px; }
+  .isl-seek { -webkit-appearance: none; appearance: none; width: 100%; height: 5px; border-radius: 3px; margin: 0; cursor: pointer;
+    background: linear-gradient(to right, #fff 0 var(--p, 30%), rgba(255, 255, 255, 0.22) var(--p, 30%) 100%); }
+  .isl-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .isl-seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+  .isl-times { display: flex; justify-content: space-between; font-size: 11px; color: rgba(255, 255, 255, 0.55); margin-top: 4px; }
+  .isl-controls { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+  .isl-controls button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; transition: background-color 0.2s, transform 0.3s var(--ease-spring); }
+  .isl-controls button:hover { background: rgba(255, 255, 255, 0.1); }
+  .isl-controls button:active { transform: scale(0.88); }
+  .isl-play { width: 42px !important; height: 42px !important; }
+  .island[data-playing='true'] .i-play, .island[data-playing='false'] .i-pause { display: none; }
+
+  /* Stage variant: bigger, used on the hero for mobile where the bar has no room. */
+  .island--stage { width: 100%; height: 36px; }
+  .island--stage .isl-shell { --h: 36px; --r: 18px; --w: 150px; }
+  .island--stage[data-state='hud'] .isl-shell { --w: 210px; }
+</style>

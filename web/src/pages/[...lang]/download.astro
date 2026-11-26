@@ -1,0 +1,81 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHead from '../../components/PageHead.astro';
+import Icon from '../../components/Icon.astro';
+import GitHubMark from '../../components/GitHubMark.astro';
+import { useT, langFromParam, localeStaticPaths, localizePath, fmt } from '../../i18n';
+import { getRelease, formatDate } from '../../lib/release';
+import { breadcrumbs, softwareApplication } from '../../lib/schema';
+import { RELEASES_URL, REPO_URL, LICENSE_URL } from '../../config/site';
+
+export const getStaticPaths = () => localeStaticPaths();
+const lang = langFromParam(Astro.params.lang);
+const t = useT(lang);
+const r = await getRelease();
+const desc = fmt(t.meta.download.description, { version: r.tag, size: r.sizeLabel });
+const jsonLd = [
+  breadcrumbs([{ name: t.feature.breadcrumbHome, path: localizePath('/', lang) }, { name: t.download.h1, path: localizePath('/download', lang) }]),
+  softwareApplication(r, desc, '/og/en-download.png'),
+];
+const D = t.download;
+---
+<Base lang={lang} path="/download" title={t.meta.download.title} description={desc} og="download" jsonLd={jsonLd}>
+  <PageHead crumbs={[{ name: t.feature.breadcrumbHome, href: localizePath('/', lang) }, { name: D.h1 }]} title={D.h1} lead={D.lead}>
+    <div class="dl-cta">
+      <a class="btn btn-primary btn-lg" href={r.downloadUrl}><Icon name="download" size={20} />{D.button}</a>
+      <a class="link dl-zip" href={r.pageUrl} rel="noopener">{D.zip}</a>
+    </div>
+  </PageHead>
+
+  <div class="container dl">
+    <dl class="dl-facts card">
+      <div><dt>{D.version}</dt><dd class="mono">{r.tag}</dd></div>
+      <div><dt>{D.released}</dt><dd class="mono">{formatDate(r.date, lang)}</dd></div>
+      <div><dt>{D.size}</dt><dd class="mono">{r.sizeLabel}</dd></div>
+      <div><dt>{D.requires}</dt><dd>{D.requiresValue}</dd></div>
+      <div><dt>{D.license}</dt><dd><a class="link" href={LICENSE_URL} rel="noopener license">MIT</a></dd></div>
+    </dl>
+
+    <section class="dl-steps" aria-labelledby="steps-title">
+      <h2 id="steps-title">{D.steps}</h2>
+      <ol>
+        <li><span class="mono">1</span><p>{D.step1}</p></li>
+        <li><span class="mono">2</span><p>{D.step2}</p></li>
+        <li><span class="mono">3</span><p>{D.step3}</p></li>
+      </ol>
+      <p class="dl-note"><Icon name="shield-check" size={16} />{D.smartscreen}</p>
+    </section>
+
+    <section class="dl-build card" aria-labelledby="build-title">
+      <h2 id="build-title">{D.build}</h2>
+      <p>{D.buildBody}</p>
+      <pre><code>git clone {REPO_URL}.git
+cd macbar
+cargo build --release</code></pre>
+      <a class="dl-gh" href={RELEASES_URL} rel="noopener"><GitHubMark size={16} />{D.releasesLink}</a>
+    </section>
+  </div>
+</Base>
+
+<style>
+  .dl-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; margin-top: 36px; }
+  .dl-zip { font-size: 14.5px; }
+  .dl { display: grid; gap: 20px; margin-bottom: clamp(96px, 12vw, 160px); }
+  .dl-facts { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 20px; padding: 24px 28px; margin: 0; }
+  .dl-facts dt { font-size: 12.5px; color: var(--fg-subtle); font-weight: 550; }
+  .dl-facts dd { margin: 4px 0 0; font-size: 15px; font-weight: 550; }
+  .dl-steps { padding: 40px 0 20px; }
+  .dl-steps h2, .dl-build h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); margin-bottom: 22px; }
+  .dl-steps ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .dl-steps li { padding: 22px; border-radius: 22px; border: 1px solid var(--line); background: color-mix(in oklab, var(--bg-elev) 60%, transparent); }
+  .dl-steps li span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); font-weight: 700; margin-bottom: 14px; }
+  .dl-steps li p { color: var(--fg-muted); font-size: 15px; }
+  .dl-note { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; font-size: 14px; color: var(--fg-muted); max-width: 80ch; }
+  .dl-note :global(svg) { flex: none; margin-top: 3px; color: var(--accent-text); }
+  .dl-build { padding: 28px; }
+  .dl-build p { color: var(--fg-muted); }
+  .dl-build pre { margin: 16px 0 0; padding: 16px 18px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); overflow-x: auto; font-size: 14px; }
+  .dl-gh { display: inline-flex; gap: 8px; align-items: center; margin-top: 18px; font-size: 14.5px; color: var(--fg-muted); }
+  .dl-gh:hover { color: var(--fg); }
+  @media (max-width: 860px) { .dl-facts { grid-template-columns: 1fr 1fr; } .dl-steps ol { grid-template-columns: 1fr; } }
+</style>

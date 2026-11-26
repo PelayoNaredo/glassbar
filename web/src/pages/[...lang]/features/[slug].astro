@@ -1,0 +1,121 @@
+---
+import { render } from 'astro:content';
+import { Picture } from 'astro:assets';
+import Base from '../../../layouts/Base.astro';
+import PageHead from '../../../components/PageHead.astro';
+import Island from '../../../components/demos/Island.astro';
+import DockStage from '../../../components/demos/DockStage.astro';
+import Widgets from '../../../components/demos/Widgets.astro';
+import MenuBarDemo from '../../../components/demos/MenuBarDemo.astro';
+import Faq from '../../../components/Faq.astro';
+import FinalCta from '../../../components/sections/FinalCta.astro';
+import { useT, langFromParam, localizePath, ENABLED_LOCALES, DEFAULT_LOCALE, LOCALES } from '../../../i18n';
+import { getFeatures } from '../../../lib/content';
+import { getRelease } from '../../../lib/release';
+import { shot } from '../../../lib/shots';
+import { breadcrumbs, faqPage } from '../../../lib/schema';
+import { FEATURE_LINKS } from '../../../config/nav';
+
+export async function getStaticPaths() {
+  const out = [];
+  for (const l of ENABLED_LOCALES) {
+    const feats = await getFeatures(l);
+    for (const f of feats) out.push({ params: { lang: l === DEFAULT_LOCALE ? undefined : l, slug: (f as any).data.route } });
+  }
+  return out;
+}
+
+const lang = langFromParam(Astro.params.lang);
+const t = useT(lang);
+const release = await getRelease();
+const feats = await getFeatures(lang);
+const entry: any = feats.find((f: any) => f.data.route === Astro.params.slug)!;
+const d = entry.data;
+const { Content } = await render(entry);
+const path = `/features/${d.route}`;
+const others = FEATURE_LINKS.filter((f) => f.key !== d.navKey);
+const jsonLd = [
+  breadcrumbs([
+    { name: t.feature.breadcrumbHome, path: localizePath('/', lang) },
+    { name: t.feature.breadcrumbFeatures, path: localizePath('/features', lang) },
+    { name: d.kicker, path: localizePath(path, lang) },
+  ]),
+  ...(d.faq.length ? [faqPage(d.faq)] : []),
+];
+void LOCALES;
+---
+<Base lang={lang} path={path} title={d.metaTitle} description={d.description} og={`feature-${d.route}`} jsonLd={jsonLd}>
+  <PageHead
+    crumbs={[{ name: t.feature.breadcrumbHome, href: localizePath('/', lang) }, { name: t.feature.breadcrumbFeatures, href: localizePath('/features', lang) }, { name: d.kicker }]}
+    kicker={d.kicker}
+    title={d.h1}
+    lead={d.lead}
+  />
+
+  <section class="container fdemo" aria-label={t.feature.tryIt}>
+    {d.demo === 'island' && (
+      <div class="fdemo-island">
+        <div class="fdemo-bar"><Island lang={lang} variant="stage" /></div>
+      </div>
+    )}
+    {d.demo === 'dock' && <DockStage lang={lang} id="dock-feature" />}
+    {d.demo === 'widgets' && <Widgets lang={lang} />}
+    {d.demo === 'menubar' && <MenuBarDemo lang={lang} />}
+    <p class="fdemo-cap">{d.demoCaption}</p>
+  </section>
+
+  <div class="container fbody">
+    <article class="prose"><Content /></article>
+    {d.shots.length > 0 && (
+      <aside class="fshots" aria-labelledby="shots-title">
+        <h2 id="shots-title" class="fshots-title">{t.feature.screens}</h2>
+        {d.shots.map((s: any, i: number) => (
+          <figure class="fshot">
+            <Picture src={shot(s.file)} formats={['avif', 'webp']} widths={[480, 960, 1440]} sizes="(min-width: 1100px) 440px, 92vw" alt={s.alt} loading={i === 0 ? 'eager' : 'lazy'} />
+            {s.caption && <figcaption>{s.caption}</figcaption>}
+          </figure>
+        ))}
+      </aside>
+    )}
+  </div>
+
+  {d.faq.length > 0 && (
+    <section class="container-narrow ffaq" aria-labelledby="ffaq-title">
+      <h2 id="ffaq-title" class="ffaq-title">{t.faq.eyebrow}</h2>
+      <Faq items={d.faq} />
+    </section>
+  )}
+
+  <nav class="container frel" aria-labelledby="frel-title">
+    <h2 id="frel-title" class="frel-title">{t.feature.related}</h2>
+    <ul>
+      {others.map((o) => (
+        <li><a href={localizePath(o.href, lang)} class="frel-card card"><b>{t.nav.features[o.key].label}</b><span>{t.nav.features[o.key].hint}</span></a></li>
+      ))}
+    </ul>
+  </nav>
+
+  <FinalCta lang={lang} release={release} />
+</Base>
+
+<style>
+  .fdemo { margin-bottom: clamp(56px, 8vw, 96px); }
+  .fdemo-island { height: 300px; border-radius: 36px; border: 1px solid var(--line); background: radial-gradient(90% 90% at 20% 0%, color-mix(in oklab, var(--accent) 25%, transparent), transparent 60%), color-mix(in oklab, var(--bg-elev) 80%, transparent); box-shadow: var(--shadow); }
+  .fdemo-bar { height: 52px; display: flex; align-items: center; padding-top: 10px; border-bottom: 1px solid var(--line); background: color-mix(in oklab, var(--bg) 40%, transparent); border-radius: 36px 36px 0 0; }
+  .fdemo-cap { margin-top: 14px; text-align: center; font-size: 13.5px; color: var(--fg-subtle); }
+  .fbody { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: clamp(32px, 6vw, 80px); align-items: start; }
+  .fshots { display: grid; gap: 22px; position: sticky; top: calc(var(--bar-h) + 24px); }
+  .fshots-title { font-size: 13px; font-weight: 600; color: var(--fg-muted); letter-spacing: 0; }
+  .fshot { margin: 0; }
+  .fshot :global(img) { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--line); box-shadow: var(--shadow-sm); background: var(--bg-elev); }
+  .fshot figcaption { margin-top: 8px; font-size: 13px; color: var(--fg-subtle); }
+  .ffaq { margin-top: clamp(72px, 10vw, 120px); }
+  .ffaq-title { font-size: clamp(1.8rem, 4vw, 2.6rem); margin-bottom: 24px; }
+  .frel { margin-top: clamp(72px, 10vw, 120px); margin-bottom: clamp(72px, 10vw, 120px); }
+  .frel-title { font-size: 13px; font-weight: 600; color: var(--fg-muted); letter-spacing: 0; margin-bottom: 16px; }
+  .frel ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .frel-card { display: grid; gap: 4px; padding: 18px 20px; border-radius: 20px; transition: transform 0.4s var(--ease-spring), border-color 0.2s; }
+  .frel-card:hover { transform: translateY(-2px); border-color: var(--line-strong); }
+  .frel-card span { font-size: 13.5px; color: var(--fg-muted); }
+  @media (max-width: 1000px) { .fbody { grid-template-columns: 1fr; } .fshots { position: static; } }
+</style>

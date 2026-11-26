@@ -1,0 +1,133 @@
+---
+import Icon from '../Icon.astro';
+import { useT, type Locale } from '../../i18n';
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const t = useT(lang);
+---
+<div class="ccwrap" data-island="cc">
+  <div class="cc glass" role="group" aria-label={t.cc.eyebrow}>
+    <div class="cc-net cc-tile">
+      <div class="cc-row">
+        <button type="button" class="cc-circle" role="switch" aria-checked="true" data-cc="wifi" aria-label={t.cc.wifi}><Icon name="wifi" size={17} stroke={2} /></button>
+        <span class="cc-txt"><b>{t.cc.wifi}</b><small data-on={t.cc.wifiOn} data-off={t.cc.off}>{t.cc.wifiOn}</small></span>
+      </div>
+      <div class="cc-row">
+        <button type="button" class="cc-circle" role="switch" aria-checked="true" data-cc="bt" aria-label={t.cc.bluetooth}><Icon name="bluetooth" size={17} stroke={2} /></button>
+        <span class="cc-txt"><b>{t.cc.bluetooth}</b><small data-on={t.cc.btOn} data-off={t.cc.off}>{t.cc.btOn}</small></span>
+      </div>
+    </div>
+    <button type="button" class="cc-tile cc-small" role="switch" aria-checked="true" data-cc="dark">
+      <span class="cc-circle" aria-hidden="true"><Icon name="moon" size={16} stroke={2} /></span><b>{t.cc.dark}</b>
+    </button>
+    <button type="button" class="cc-tile cc-small" role="switch" aria-checked="false" data-cc="caffeine">
+      <span class="cc-circle" aria-hidden="true"><Icon name="coffee" size={16} stroke={2} /></span><b>{t.cc.caffeine}</b>
+    </button>
+
+    <div class="cc-tile cc-wide">
+      <label class="cc-label" for="cc-bright">{t.cc.brightness}</label>
+      <div class="cc-slider-row">
+        <div class="cc-slider">
+          <Icon name="sun-medium" size={15} class="cc-sl-ico" />
+          <input id="cc-bright" class="slider" type="range" min="10" max="100" value="100" data-cc="brightness" />
+        </div>
+        <button type="button" class="cc-auto" aria-pressed="false" data-cc="auto" aria-label={t.cc.auto}>A</button>
+      </div>
+    </div>
+    <div class="cc-tile cc-wide">
+      <label class="cc-label" for="cc-vol">{t.cc.volume}</label>
+      <div class="cc-slider">
+        <Icon name="volume-2" size={15} class="cc-sl-ico" />
+        <input id="cc-vol" class="slider" type="range" min="0" max="100" value="60" data-cc="volume" />
+      </div>
+    </div>
+    <div class="cc-tile cc-meter">
+      <span class="cc-meter-top"><Icon name="cpu" size={14} />{t.cc.cpu}</span>
+      <span class="mono cc-num" data-meter="cpu">2%</span>
+      <span class="cc-bar"><i data-bar="cpu" style="--v:.02"></i></span>
+    </div>
+    <div class="cc-tile cc-meter">
+      <span class="cc-meter-top"><Icon name="memory-stick" size={14} />{t.cc.ram}</span>
+      <span class="mono cc-num" data-meter="ram">41%</span>
+      <span class="cc-bar"><i data-bar="ram" style="--v:.41"></i></span>
+    </div>
+  </div>
+
+  <div class="sun card" data-sun aria-live="polite">
+    <div class="sun-head">
+      <span class="sun-badge">A</span>
+      <div>
+        <p class="sun-title">{t.cc.sunTitle}</p>
+        <p class="sun-state" data-on={t.cc.autoOn} data-off={t.cc.off}>{t.cc.off}</p>
+      </div>
+      <span class="mono sun-clock" data-sun-clock>12:00</span>
+    </div>
+    <svg class="sun-chart" viewBox="0 0 320 150" role="img" aria-label={t.cc.sunBody}>
+      <defs>
+        <linearGradient id="sunfill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="var(--accent)" stop-opacity=".35" />
+          <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <line x1="0" y1="110" x2="320" y2="110" class="sun-horizon" />
+      <path data-elev class="sun-elev" d="" />
+      <path data-bright-fill fill="url(#sunfill)" d="" />
+      <path data-bright class="sun-bright" d="" />
+      <path data-learned class="sun-learned" d="" />
+      <circle data-dot r="6" class="sun-dot" cx="160" cy="40" />
+    </svg>
+    <div class="sun-axis mono"><span>{t.cc.sunrise}</span><span>{t.cc.noon}</span><span>{t.cc.sunset}</span></div>
+    <p class="sun-body">{t.cc.sunBody}</p>
+    <p class="sun-learn"><Icon name="sparkles" size={14} />{t.cc.sunLearned}</p>
+  </div>
+</div>
+
+<style>
+  .ccwrap { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 420px); gap: 28px; justify-content: center; align-items: start; }
+  .cc { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; border-radius: 30px; --glass-bg: var(--glass-bg-strong); }
+  .cc-tile { border-radius: 20px; background: color-mix(in oklab, var(--fg) 7%, transparent); padding: 12px; text-align: left; color: var(--fg); }
+  .cc-net { grid-row: span 2; display: grid; gap: 14px; align-content: center; }
+  .cc-row { display: flex; align-items: center; gap: 10px; }
+  .cc-circle {
+    display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; flex: none;
+    background: color-mix(in oklab, var(--fg) 14%, transparent); color: var(--fg); transition: background-color 0.25s, color 0.25s, transform 0.35s var(--ease-spring);
+  }
+  .cc-circle[aria-checked='true'], [aria-checked='true'] > .cc-circle { background: var(--accent-fill); color: var(--accent-ink); }
+  .cc-circle:active, .cc-small:active .cc-circle { transform: scale(0.9); }
+  .cc-txt b, .cc-small b { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.2; }
+  .cc-txt small { font-size: 12px; color: var(--fg-muted); }
+  .cc-small { display: flex; align-items: center; gap: 10px; min-height: 64px; }
+  .cc-wide { grid-column: span 2; }
+  .cc-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+  .cc-slider-row { display: flex; gap: 10px; align-items: center; }
+  .cc-slider { position: relative; flex: 1; }
+  .cc-slider :global(.cc-sl-ico) { position: absolute; left: 8px; top: 50%; translate: 0 -50%; color: #111; pointer-events: none; z-index: 1; mix-blend-mode: normal; }
+  :global([data-theme='light']) .cc-slider :global(.slider) { --fg: #1a1a20; }
+  :global([data-theme='light']) .cc-slider :global(.cc-sl-ico) { color: #fff; }
+  .cc-auto { width: 36px; height: 36px; border-radius: 50%; font-weight: 700; font-size: 14px; background: color-mix(in oklab, var(--fg) 14%, transparent); transition: background-color 0.25s, color 0.25s; }
+  .cc-auto[aria-pressed='true'] { background: var(--accent-fill); color: var(--accent-ink); }
+  .cc-meter { display: grid; gap: 6px; }
+  .cc-meter-top { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted); font-weight: 550; }
+  .cc-num { font-size: 22px; font-weight: 600; }
+  .cc-bar { height: 5px; border-radius: 3px; background: color-mix(in oklab, var(--fg) 12%, transparent); overflow: hidden; }
+  .cc-bar i { display: block; height: 100%; width: calc(var(--v) * 100%); background: var(--fg); border-radius: inherit; transition: width 0.8s var(--ease-out); }
+
+  .sun { padding: 22px; transition: opacity 0.4s, transform 0.6s var(--ease-spring); }
+  .sun-chart { transition: opacity 0.4s; }
+  .ccwrap:not(.is-auto) .sun-chart { opacity: 0.6; }
+  .sun-head { display: flex; align-items: center; gap: 12px; }
+  .sun-badge { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); font-weight: 700; }
+  .sun-title { font-weight: 600; letter-spacing: -0.01em; }
+  .sun-state { font-size: 13px; color: var(--fg-muted); }
+  .sun-clock { margin-left: auto; font-size: 20px; font-weight: 600; }
+  .sun-chart { width: 100%; height: auto; margin-top: 14px; overflow: visible; }
+  .sun-horizon { stroke: var(--line-strong); stroke-dasharray: 3 4; }
+  .sun-elev { fill: none; stroke: var(--fg-subtle); stroke-width: 1.5; stroke-dasharray: 2 4; }
+  .sun-bright { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
+  .sun-learned { fill: none; stroke: var(--fg); stroke-width: 1.2; opacity: 0.45; stroke-dasharray: 4 4; }
+  .sun-dot { fill: #ffcc4d; stroke: var(--bg); stroke-width: 3; filter: drop-shadow(0 0 8px #ffcc4d); }
+  .sun-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-subtle); margin-top: 4px; padding: 0 12%; }
+  .sun-body { margin-top: 14px; font-size: 14px; color: var(--fg-muted); }
+  .sun-learn { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--accent-text); font-weight: 550; }
+  @media (max-width: 820px) { .ccwrap { grid-template-columns: minmax(0, 380px); } }
+</style>

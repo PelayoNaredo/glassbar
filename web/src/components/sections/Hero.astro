@@ -1,0 +1,87 @@
+---
+import Icon from '../Icon.astro';
+import Island from '../demos/Island.astro';
+import Dock from '../demos/Dock.astro';
+import { useT, fmt, localizePath, type Locale } from '../../i18n';
+import { METRICS } from '../../config/site';
+import type { ReleaseInfo } from '../../lib/release';
+interface Props { lang: Locale; release: ReleaseInfo }
+const { lang, release } = Astro.props;
+const t = useT(lang);
+---
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-mobile-island"><Island lang={lang} variant="stage" /></div>
+
+  <aside class="hw hw-left glass" aria-hidden="true">
+    <p class="hw-k">{t.widgetsMini.today}</p>
+    <p class="hw-big mono" data-hero-date>26</p>
+    <div class="hw-ev"><span></span><p>{t.widgetsMini.eventA}<small>16:30</small></p></div>
+    <div class="hw-ev hw-ev--b"><span></span><p>{t.widgetsMini.eventB}<small>19:00</small></p></div>
+  </aside>
+  <aside class="hw hw-right glass" aria-hidden="true">
+    <div class="hw-wx"><Icon name="sun" size={26} /><span class="mono">21°</span></div>
+    <p class="hw-k">{t.widgetsMini.weatherCity} · {t.widgetsMini.weatherState}</p>
+    <div class="hw-focus"><span class="hw-ring"></span><p>{t.widgetsMini.focus}<small class="mono">24:59</small></p></div>
+  </aside>
+
+  <div class="hero-inner container">
+    <p class="chip hero-eyebrow"><span class="dot"></span>{t.hero.eyebrow}</p>
+    <h1 id="hero-title" class="hero-title">{t.hero.title}</h1>
+    <p class="hero-lead">{t.hero.lead}</p>
+    <div class="hero-ctas">
+      <a class="btn btn-primary btn-lg" href={localizePath('/download', lang)}><Icon name="download" size={18} />{t.hero.download}</a>
+      <a class="btn btn-ghost btn-lg" href="#island">{t.hero.secondary}</a>
+    </div>
+    <p class="hero-meta mono">{fmt(t.hero.meta, { version: release.tag, size: release.sizeLabel })}</p>
+    <ul class="hero-chips">
+      <li class="chip"><Icon name="memory-stick" size={14} />{fmt(t.hero.chipRam, { ram: METRICS.ramMB })}</li>
+      <li class="chip"><Icon name="cpu" size={14} />{t.hero.chipCpu}</li>
+      <li class="chip"><Icon name="sparkles" size={14} />{t.hero.chipNative}</li>
+    </ul>
+  </div>
+
+  <div class="hero-dock">
+    <p class="hero-hint">{t.hero.hint}</p>
+    <Dock lang={lang} id="hero-dock" />
+  </div>
+</section>
+
+<style>
+  .hero { position: relative; min-height: max(720px, 100svh); display: grid; place-items: center; padding: calc(var(--bar-h) + 48px) 0 150px; overflow: hidden; }
+  .hero-inner { text-align: center; display: grid; justify-items: center; }
+  .hero-eyebrow { margin-bottom: 28px; }
+  .hero-title { font-size: clamp(3rem, 9.2vw, 8.4rem); font-weight: 680; letter-spacing: -0.055em; line-height: 0.92; max-width: 11ch; }
+  .hero-lead { margin-top: 28px; max-width: 46ch; font-size: clamp(1.05rem, 1.7vw, 1.3rem); color: var(--fg-muted); line-height: 1.5; }
+  .hero-ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 36px; }
+  .hero-meta { margin-top: 16px; font-size: 12.5px; color: var(--fg-subtle); }
+  .hero-chips { list-style: none; padding: 0; margin: 28px 0 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .hero-chips .chip { font-family: var(--font-mono); font-size: 12px; }
+  .hero-dock { position: absolute; left: 0; right: 0; bottom: 18px; display: grid; justify-items: center; gap: 12px; animation: dock-in 1s 0.2s var(--ease-spring) backwards; }
+  @keyframes dock-in { from { transform: translateY(140%); } }
+  .hero-hint { font-size: 12.5px; color: var(--fg-subtle); }
+  .hero-mobile-island { display: none; position: absolute; top: calc(var(--bar-h) + 14px); left: 0; right: 0; z-index: 5; }
+
+  .hw { position: absolute; width: 210px; padding: 16px; border-radius: 26px; display: none; }
+  .hw-left { left: max(24px, 4vw); top: 26%; transform: rotate(-2deg); }
+  .hw-right { right: max(24px, 4vw); top: 34%; transform: rotate(2deg); }
+  .hw-k { font-size: 12px; color: var(--fg-muted); font-weight: 600; }
+  .hw-big { font-size: 46px; font-weight: 600; letter-spacing: -0.05em; line-height: 1.05; }
+  .hw-ev { display: flex; gap: 8px; margin-top: 10px; font-size: 13px; font-weight: 550; }
+  .hw-ev span { width: 3px; border-radius: 2px; background: var(--accent); }
+  .hw-ev--b span { background: #22c55e; }
+  .hw-ev small { display: block; font-size: 11.5px; color: var(--fg-muted); font-weight: 400; }
+  .hw-wx { display: flex; align-items: center; gap: 10px; color: #fbbf24; }
+  .hw-wx span { font-size: 40px; color: var(--fg); font-weight: 600; letter-spacing: -0.04em; }
+  .hw-focus { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 550; }
+  .hw-focus small { display: block; color: #ffb020; font-size: 12px; }
+  .hw-ring { width: 30px; height: 30px; border-radius: 50%; background: conic-gradient(#ffb020 300deg, color-mix(in oklab, var(--fg) 14%, transparent) 0); mask: radial-gradient(circle, transparent 10px, #000 11px); }
+  @media (min-width: 1560px) { .hw { display: block; } }
+  @media (max-width: 960px) {
+    .hero-mobile-island { display: block; }
+    .hero { padding-top: calc(var(--bar-h) + 90px); }
+  }
+  @media (max-width: 560px) {
+    .hero-ctas .btn { width: 100%; }
+    .hero-ctas { width: 100%; }
+  }
+</style>

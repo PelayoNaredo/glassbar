@@ -1,0 +1,237 @@
+---
+import Icon from './Icon.astro';
+import Logo from './Logo.astro';
+import GitHubMark from './GitHubMark.astro';
+import Island from './demos/Island.astro';
+import { useT, fmt, localizePath, unlocalizePath, ENABLED_LOCALES, LOCALES, type Locale } from '../i18n';
+import { FEATURE_LINKS, GUIDE_LINKS, PAGES } from '../config/nav';
+import { REPO_URL, RELEASES_URL, ISSUES_URL, ACCENTS } from '../config/site';
+import type { ReleaseInfo } from '../lib/release';
+
+interface Props { lang: Locale; release: ReleaseInfo }
+const { lang, release } = Astro.props;
+const t = useT(lang);
+const L = (p: string) => localizePath(p, lang);
+const here = unlocalizePath(Astro.url.pathname);
+const isActive = (p: string) => (p === '/' ? here === '/' : here.startsWith(p));
+const multiLang = ENABLED_LOCALES.length > 1;
+---
+<header class="menubar" data-menubar>
+  <nav class="mb" aria-label={t.nav.label}>
+    <div class="mb-left">
+      <div class="mb-menu">
+        <button class="mb-btn mb-logo" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="menu-logo" data-menu-btn>
+          <Logo size={17} /><span class="sr-only">{t.brand}</span>
+        </button>
+        <div class="mb-pop glass" id="menu-logo" data-menu hidden>
+          <a href={L('/')} class="mb-item"><span>{t.brand}</span></a>
+          <hr />
+          <a href={L(PAGES.download)} class="mb-item"><span>{t.nav.menuDownload}…</span></a>
+          <a href={L(PAGES.changelog)} class="mb-item"><span>{t.nav.menuChangelog}</span></a>
+          <a href={L(PAGES.privacy)} class="mb-item"><span>{t.footer.privacy}</span></a>
+        </div>
+      </div>
+      <a href={L('/')} class="mb-app" aria-current={here === '/' ? 'page' : undefined}>{t.brand}</a>
+
+      <div class="mb-menus">
+        <div class="mb-menu">
+          <button class="mb-btn" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="menu-features" data-menu-btn data-active={isActive('/features') || undefined}>{t.nav.menuFeatures}</button>
+          <div class="mb-pop mb-pop--wide glass" id="menu-features" data-menu hidden>
+            {FEATURE_LINKS.map((f) => (
+              <a href={L(f.href)} class="mb-item mb-item--rich">
+                <span class="mb-ico"><Icon name={f.icon} size={16} /></span>
+                <span><b>{t.nav.features[f.key].label}</b><small>{t.nav.features[f.key].hint}</small></span>
+              </a>
+            ))}
+            <hr />
+            <a href={L(PAGES.features)} class="mb-item"><span>{t.nav.features.all}</span><Icon name="chevron-right" size={14} /></a>
+          </div>
+        </div>
+        <div class="mb-menu">
+          <button class="mb-btn" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="menu-download" data-menu-btn data-active={isActive('/download') || undefined}>{t.nav.menuDownload}</button>
+          <div class="mb-pop glass" id="menu-download" data-menu hidden>
+            <a href={release.downloadUrl} class="mb-item mb-item--rich">
+              <span class="mb-ico mb-ico--accent"><Icon name="download" size={16} /></span>
+              <span><b>{fmt(t.nav.downloadItems.latest, { version: release.tag })}</b><small>{fmt(t.nav.downloadItems.latestHint, { size: release.sizeLabel })}</small></span>
+            </a>
+            <hr />
+            <a href={L(PAGES.download)} class="mb-item"><span>{t.nav.downloadItems.page}</span></a>
+            <a href={RELEASES_URL} class="mb-item" rel="noopener"><span>{t.nav.downloadItems.releases}</span><Icon name="arrow-up-right" size={14} /></a>
+          </div>
+        </div>
+        <div class="mb-menu">
+          <button class="mb-btn" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="menu-guide" data-menu-btn data-active={isActive('/guide') || undefined}>{t.nav.menuGuide}</button>
+          <div class="mb-pop glass" id="menu-guide" data-menu hidden>
+            {GUIDE_LINKS.map((g) => (
+              <a href={L(g.href)} class="mb-item"><span class="mb-ico"><Icon name={g.icon} size={15} /></span><span>{t.nav.guideItems[g.key]}</span></a>
+            ))}
+          </div>
+        </div>
+        <a class="mb-btn" href={L(PAGES.changelog)} aria-current={isActive('/changelog') ? 'page' : undefined}>{t.nav.menuChangelog}</a>
+        <div class="mb-menu">
+          <button class="mb-btn" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="menu-gh" data-menu-btn>{t.nav.menuGitHub}</button>
+          <div class="mb-pop glass" id="menu-gh" data-menu hidden>
+            <a href={REPO_URL} class="mb-item" rel="noopener"><span class="mb-ico"><GitHubMark size={15} /></span><span>{t.nav.githubItems.repo}</span></a>
+            <a href={REPO_URL + '/stargazers'} class="mb-item" rel="noopener">
+              <span class="mb-ico"><Icon name="star" size={15} /></span><span>{t.nav.githubItems.star}</span>
+              <span class="mb-count mono" data-stars data-template={t.nav.stars} hidden={release.stars < 1}>{fmt(t.nav.stars, { count: release.stars })}</span>
+            </a>
+            <a href={ISSUES_URL} class="mb-item" rel="noopener"><span class="mb-ico"><Icon name="bug" size={15} /></span><span>{t.nav.githubItems.issues}</span></a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mb-center"><Island lang={lang} variant="bar" /></div>
+
+    <div class="mb-right">
+      <span class="mb-status" role="img" aria-label={t.nav.decorative}>
+        <Icon name="wifi" size={16} /><Icon name="battery-medium" size={18} />
+      </span>
+      <button class="mb-btn mb-search" type="button" data-open-search aria-keyshortcuts="Control+K">
+        <Icon name="search" size={16} /><span class="sr-only">{t.nav.search}</span><span class="kbd mb-kbd" aria-hidden="true">{t.nav.searchShortcut}</span>
+      </button>
+      {multiLang && (
+        <div class="mb-menu">
+          <button class="mb-btn" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="menu-lang" data-menu-btn>
+            <Icon name="languages" size={16} /><span class="sr-only">{t.nav.language}</span>
+          </button>
+          <div class="mb-pop mb-pop--right glass" id="menu-lang" data-menu hidden>
+            {ENABLED_LOCALES.map((l) => (
+              <a href={localizePath(here, l)} hreflang={LOCALES[l].hreflang} lang={l} class="mb-item" aria-current={l === lang ? 'true' : undefined}>
+                <span>{LOCALES[l].label}</span>{l === lang && <Icon name="check" size={14} />}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+      <time class="mb-clock mono" data-clock aria-label={t.nav.clockLabel}></time>
+      <a class="mb-dl" href={L(PAGES.download)}>{t.nav.download}</a>
+      <button class="mb-btn mb-panel-btn" type="button" aria-expanded="false" aria-controls="mobile-panel" data-panel-btn>
+        <Icon name="sliders-horizontal" size={18} /><span class="sr-only">{t.nav.openPanel}</span>
+      </button>
+    </div>
+  </nav>
+
+  <div class="mpanel glass" id="mobile-panel" data-panel hidden>
+    <div class="mp-grid">
+      {FEATURE_LINKS.map((f) => (
+        <a href={L(f.href)} class="mp-tile"><span class="mp-ico"><Icon name={f.icon} size={18} /></span>{t.nav.features[f.key].label}</a>
+      ))}
+    </div>
+    <div class="mp-row">
+      <a class="mp-wide" href={L(PAGES.guide)}><Icon name="circle-help" size={17} />{t.nav.menuGuide}</a>
+      <a class="mp-wide" href={L(PAGES.changelog)}><Icon name="scroll-text" size={17} />{t.nav.menuChangelog}</a>
+      <a class="mp-wide" href={REPO_URL} rel="noopener"><GitHubMark size={16} />{t.nav.menuGitHub}</a>
+      <button class="mp-wide" type="button" data-open-search><Icon name="search" size={17} />{t.nav.search}</button>
+    </div>
+    <div class="mp-appearance">
+      <span class="mp-label">{t.nav.appearance}</span>
+      <div class="seg" role="group" aria-label={t.nav.appearance}>
+        <button type="button" data-set-theme="dark" aria-pressed="true"><Icon name="moon" size={15} />{t.nav.themeDark}</button>
+        <button type="button" data-set-theme="light" aria-pressed="false"><Icon name="sun" size={15} />{t.nav.themeLight}</button>
+      </div>
+      <span class="mp-label">{t.nav.accent}</span>
+      <div class="swatches" role="group" aria-label={t.nav.accent}>
+        {ACCENTS.map((a) => (
+          <button type="button" class="swatch" style={`--c:${a.hex}`} data-set-accent={a.id} aria-label={t.accents[a.id]} aria-pressed={a.id === 'blue' ? 'true' : 'false'}></button>
+        ))}
+      </div>
+      {multiLang && (
+        <div class="mp-langs">
+          {ENABLED_LOCALES.map((l) => <a href={localizePath(here, l)} hreflang={LOCALES[l].hreflang} aria-current={l === lang ? 'true' : undefined}>{LOCALES[l].label}</a>)}
+        </div>
+      )}
+    </div>
+  </div>
+</header>
+
+<style>
+  .menubar { position: fixed; inset: 0 0 auto; z-index: 100; animation: bar-in 0.9s var(--ease-spring) backwards; }
+  @keyframes bar-in { from { transform: translateY(-110%); } }
+  .mb {
+    height: var(--bar-h); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
+    padding: 0 10px; position: relative; isolation: isolate;
+  }
+  /* The glass lives on a pseudo-element so the drop-down menus can blur the page, not just the bar. */
+  .mb::before {
+    content: ''; position: absolute; inset: 0; z-index: -1;
+    background: color-mix(in oklab, var(--bg) 55%, transparent);
+    -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+    box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--glass-spec), 0 10px 30px -20px rgba(0, 0, 0, 0.5);
+  }
+  .mb-left, .mb-right, .mb-menus { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .mb-right { justify-content: flex-end; gap: 4px; }
+  .mb-center { display: flex; justify-content: center; }
+  .mb-menu { position: relative; }
+  .mb-btn {
+    display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px;
+    font-size: 14px; font-weight: 500; color: var(--fg); white-space: nowrap; transition: background-color 0.15s;
+  }
+  .mb-btn:hover, .mb-btn[aria-expanded='true'] { background: color-mix(in oklab, var(--fg) 10%, transparent); }
+  .mb-btn[data-active], .mb-btn[aria-current='page'] { color: var(--accent-text); }
+  .mb-logo { padding: 0 9px; }
+  .mb-app { font-weight: 700; font-size: 14px; padding: 0 10px; letter-spacing: -0.01em; }
+  .mb-status { display: inline-flex; align-items: center; gap: 10px; padding: 0 8px; color: var(--fg-muted); }
+  .mb-kbd { height: 20px; font-size: 10.5px; }
+  .mb-clock { font-size: 13px; font-weight: 500; padding: 0 8px; min-width: 9.5em; text-align: right; color: var(--fg); white-space: nowrap; }
+  .mb-dl {
+    display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px; margin-left: 4px;
+    background: var(--accent-fill); color: var(--accent-ink); font-size: 13.5px; font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    transition: transform 0.35s var(--ease-spring);
+  }
+  .mb-dl:hover { transform: translateY(-1px); }
+  .mb-panel-btn { display: none; }
+
+  .mb-pop {
+    position: absolute; top: calc(100% + 8px); left: 0; min-width: 232px; padding: 6px; border-radius: 14px;
+    --glass-bg: var(--glass-bg-strong); z-index: 10;
+    transform-origin: top left; animation: pop-in 0.32s var(--ease-spring);
+  }
+  .mb-pop--wide { min-width: 320px; }
+  .mb-pop--right { left: auto; right: 0; transform-origin: top right; }
+  @keyframes pop-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+  .mb-pop hr { border: 0; height: 1px; background: var(--line); margin: 5px 8px; }
+  .mb-item {
+    display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 9px; font-size: 14px; color: var(--fg);
+    outline-offset: -2px;
+  }
+  .mb-item > span:not(.mb-ico):not(.mb-count) { flex: 1; }
+  .mb-item:hover, .mb-item:focus-visible { background: var(--accent-fill); color: var(--accent-ink); }
+  .mb-item:hover small, .mb-item:focus-visible small { color: inherit; opacity: 0.85; }
+  .mb-item--rich b { display: block; font-weight: 550; font-size: 14px; }
+  .mb-item small { display: block; font-size: 12.5px; color: var(--fg-muted); line-height: 1.35; }
+  .mb-ico { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; flex: none; background: color-mix(in oklab, var(--fg) 8%, transparent); }
+  .mb-item:not(.mb-item--rich) .mb-ico { width: 20px; height: 20px; background: none; }
+  .mb-ico--accent { background: var(--accent-soft); color: var(--accent-text); }
+  .mb-count { font-size: 12px; color: var(--fg-muted); }
+
+  /* Mobile panel, like a Control Center */
+  .mpanel {
+    position: absolute; top: calc(var(--bar-h) + 8px); right: 8px; left: 8px; max-width: 420px; margin-left: auto;
+    padding: 12px; border-radius: 26px; --glass-bg: var(--glass-bg-strong);
+    transform-origin: top right; animation: pop-in 0.4s var(--ease-spring);
+    max-height: calc(100dvh - var(--bar-h) - 24px); overflow: auto;
+  }
+  .mp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .mp-tile {
+    display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 18px; font-size: 13px; font-weight: 550;
+    background: color-mix(in oklab, var(--fg) 7%, transparent); min-height: 84px;
+  }
+  .mp-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); }
+  .mp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .mp-wide { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-radius: 16px; font-size: 14px; font-weight: 550; background: color-mix(in oklab, var(--fg) 7%, transparent); }
+  .mp-appearance { margin-top: 8px; padding: 14px; border-radius: 18px; background: color-mix(in oklab, var(--fg) 7%, transparent); display: grid; gap: 10px; }
+  .mp-label { font-size: 12px; color: var(--fg-muted); font-weight: 550; }
+  .mp-langs { display: flex; gap: 12px; font-size: 14px; }
+  .mp-langs [aria-current] { color: var(--accent-text); font-weight: 600; }
+
+  @media (max-width: 1180px) { .mb-status, .mb-kbd { display: none; } }
+  @media (max-width: 1060px) { .mb-clock { display: none; } }
+  @media (max-width: 960px) {
+    .mb { grid-template-columns: 1fr auto; }
+    .mb-menus, .mb-center, .mb-search, .mb-right > .mb-menu { display: none; }
+    .mb-panel-btn { display: inline-flex; }
+  }
+</style>

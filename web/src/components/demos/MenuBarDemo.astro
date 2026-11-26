@@ -1,0 +1,52 @@
+---
+import Icon from '../Icon.astro';
+import Logo from '../Logo.astro';
+import { useT, type Locale } from '../../i18n';
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const t = useT(lang);
+const menus = t.menubarDemo.menus;
+---
+<div class="mbd" data-menubar role="group" aria-label={t.menubarDemo.label}>
+  <div class="mbd-bar">
+    <span class="mbd-logo"><Logo size={15} /></span>
+    <b class="mbd-app">{t.menubarDemo.app}</b>
+    {menus.map((m) => (
+      <div class="mbd-menu">
+        <button type="button" class="mbd-btn" data-menu-btn aria-expanded="false" aria-haspopup="true" aria-controls={`mbd-${m.id}`}>{m.label}</button>
+        <div class="mbd-pop" id={`mbd-${m.id}`} hidden>
+          {m.items.map((it) => <button type="button" class="mbd-item">{it}</button>)}
+        </div>
+      </div>
+    ))}
+    <span class="mbd-isl" aria-hidden="true"><span></span><em></em></span>
+    <span class="mbd-right" aria-hidden="true"><Icon name="search" size={13} /><Icon name="wifi" size={13} /><Icon name="bluetooth" size={13} /><span class="mono">18:42</span></span>
+  </div>
+  <div class="mbd-desk" aria-hidden="true"><div class="mbd-win"><i></i><i></i><i></i></div></div>
+</div>
+
+<style>
+  .mbd { border-radius: 26px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow);
+    background: radial-gradient(80% 80% at 10% 0%, #2c4bb3 0, transparent 60%), radial-gradient(80% 80% at 100% 100%, #8b2c7f 0, transparent 60%), #0d1020; }
+  .mbd-bar { position: relative; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 10px; color: #fff; background: rgba(12, 12, 18, 0.45); backdrop-filter: blur(16px); font-size: 13.5px; }
+  .mbd-logo { padding: 0 8px; }
+  .mbd-app { padding: 0 8px; }
+  .mbd-menu { position: relative; }
+  .mbd-btn { height: 28px; padding: 0 9px; border-radius: 7px; color: #fff; font-size: 13.5px; }
+  .mbd-btn:hover, .mbd-btn[aria-expanded='true'] { background: rgba(255, 255, 255, 0.16); }
+  .mbd-pop { position: absolute; top: calc(100% + 6px); left: 0; min-width: 180px; padding: 5px; border-radius: 12px; z-index: 3;
+    background: rgba(30, 30, 38, 0.82); backdrop-filter: blur(22px) saturate(170%); border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 20px 40px -12px rgba(0, 0, 0, 0.6); animation: mbd-in 0.3s var(--ease-spring); }
+  @keyframes mbd-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+  .mbd-item { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 7px; color: #fff; font-size: 13.5px; }
+  .mbd-item:hover, .mbd-item:focus-visible { background: var(--accent-fill); color: var(--accent-ink); }
+  .mbd-isl { position: absolute; left: 50%; translate: -50% 0; display: flex; align-items: center; justify-content: space-between; width: 110px; height: 26px; padding: 0 6px; border-radius: 13px; background: #000; }
+  .mbd-isl span { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(#ff6b4a, #f72585, #7b2ff7, #ff6b4a); }
+  .mbd-isl em { width: 26px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ff6f91, #c77dff); }
+  .mbd-right { margin-left: auto; display: flex; gap: 14px; align-items: center; font-size: 12.5px; }
+  .mbd-desk { height: 300px; display: grid; place-items: center; }
+  .mbd-win { width: 60%; height: 64%; border-radius: 14px; background: rgba(250, 250, 252, 0.92); padding: 24px; display: grid; gap: 12px; align-content: start; box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6); }
+  .mbd-win i { height: 10px; border-radius: 5px; background: #d4d4d8; }
+  .mbd-win i:nth-child(1) { width: 40%; height: 14px; background: #a1a1aa; } .mbd-win i:nth-child(3) { width: 70%; }
+  @media (max-width: 760px) { .mbd-isl, .mbd-right, .mbd-menu:nth-child(n + 6) { display: none; } .mbd-desk { height: 220px; } }
+</style>

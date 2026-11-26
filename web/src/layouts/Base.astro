@@ -1,0 +1,135 @@
+---
+import '../styles/global.css';
+import interWoff2 from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
+import monoWoff2 from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
+import MenuBar from '../components/MenuBar.astro';
+import Footer from '../components/Footer.astro';
+import Spotlight from '../components/demos/Spotlight.astro';
+import { SITE_URL, ACCENTS } from '../config/site';
+import { useT, localizePath, fmt, ENABLED_LOCALES, DEFAULT_LOCALE, LOCALES, type Locale } from '../i18n';
+import { getRelease } from '../lib/release';
+import { getFeatures, getFaq } from '../lib/content';
+import { iconMap } from '../lib/icons';
+import { FEATURE_LINKS, GUIDE_LINKS, PAGES } from '../config/nav';
+
+interface Props {
+  lang: Locale;
+  /** Path without locale prefix, e.g. "/guide". */
+  path: string;
+  title: string;
+  description: string;
+  /** OG image key, generated at /og/<lang>-<key>.png */
+  og: string;
+  jsonLd?: object[];
+  noindex?: boolean;
+}
+const { lang, path, title, description, og, jsonLd = [], noindex = false } = Astro.props;
+const t = useT(lang);
+const release = await getRelease();
+const canonical = new URL(localizePath(path, lang), SITE_URL).href;
+const ogImage = new URL(`/og/${lang}-${og}.png`, SITE_URL).href;
+const alternates = ENABLED_LOCALES.map((l) => ({ hreflang: LOCALES[l].hreflang, href: new URL(localizePath(path, l), SITE_URL).href }));
+const xDefault = new URL(localizePath(path, DEFAULT_LOCALE), SITE_URL).href;
+
+// Search index for the Ctrl+K palette and the search demo (built at compile time, all strings from the dictionary).
+const L = (p: string) => localizePath(p, lang);
+const features = await getFeatures(lang);
+const faq = await getFaq(lang);
+const searchData = {
+  t: t.search,
+  accents: ACCENTS.map((a) => ({ id: a.id, hex: a.hex, name: t.accents[a.id] })),
+  links: {
+    settings: L('/guide#settings'),
+    download: L(PAGES.download),
+    downloadFile: release.downloadUrl,
+  },
+  pages: [
+    ...FEATURE_LINKS.map((f) => ({ title: t.nav.features[f.key].label, sub: t.nav.features[f.key].hint, href: L(f.href), icon: f.icon, kw: f.key })),
+    ...GUIDE_LINKS.map((g) => ({ title: t.nav.guideItems[g.key], sub: t.nav.menuGuide, href: L(g.href), icon: g.icon, kw: g.key })),
+    { title: t.nav.menuChangelog, sub: release.tag, href: L(PAGES.changelog), icon: 'scroll-text', kw: 'release notes version news' },
+    { title: t.nav.menuDownload, sub: `${release.tag} · ${release.sizeLabel}`, href: L(PAGES.download), icon: 'download', kw: 'exe install get' },
+    { title: t.footer.privacy, sub: t.brand, href: L(PAGES.privacy), icon: 'shield-check', kw: 'privacy data telemetry' },
+    ...features.map((f: any) => ({ title: f.data.h1, sub: f.data.kicker, href: L(`/features/${f.data.route}`), icon: 'sparkles', kw: f.data.description })),
+    ...faq.map((q) => ({ title: q.q, sub: t.nav.guideItems.faq, href: L(`/guide#faq-${q.id}`), icon: 'circle-help', kw: q.a.slice(0, 160) })),
+  ],
+  icons: iconMap(['calculator', 'ruler', 'wifi', 'bluetooth', 'settings', 'moon', 'sun', 'timer', 'globe', 'download', 'lock', 'copy', 'sparkles', 'circle-help', 'scroll-text', 'shield-check', 'panel-top', 'pill', 'sliders-horizontal', 'layout-grid', 'panel-bottom', 'search', 'settings-2', 'keyboard', 'palette']),
+};
+---
+<!doctype html>
+<html lang={LOCALES[lang].hreflang} dir={LOCALES[lang].dir} data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
+    {!noindex && alternates.map((a) => <link rel="alternate" hreflang={a.hreflang} href={a.href} />)}
+    {!noindex && <link rel="alternate" hreflang="x-default" href={xDefault} />}
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="macbar" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={title} />
+    <meta property="og:locale" content={LOCALES[lang].ogLocale} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#0a0a0c" />
+    <link rel="preload" href={interWoff2} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={monoWoff2} as="font" type="font/woff2" crossorigin />
+    {/* Both fonts are preloaded and use font-display: optional, so text never reflows after first paint (CLS 0). */}
+    <style is:inline set:html={`@font-face{font-family:"Inter Variable";font-style:normal;font-display:optional;font-weight:100 900;src:url(${interWoff2}) format("woff2-variations");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"Geist Mono Variable";font-style:normal;font-display:optional;font-weight:100 900;src:url(${monoWoff2}) format("woff2-variations");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}`} />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+
+    <script is:inline define:vars={{ accents: ACCENTS }}>
+      // Runs before first paint: theme, accent and capability classes. Storage may be unavailable.
+      (function () {
+        var d = document.documentElement, theme = null, accent = null;
+        try { theme = localStorage.getItem('macbar-theme'); accent = localStorage.getItem('macbar-accent'); } catch (e) {}
+        if (theme === 'light' || theme === 'dark') d.dataset.theme = theme;
+        d.classList.add('js');
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('motion');
+        var a = accents.find(function (x) { return x.id === accent; });
+        if (a && a.id !== 'blue') {
+          var n = parseInt(a.hex.slice(1), 16), rgb = [n >> 16 & 255, n >> 8 & 255, n & 255];
+          var lum = function (c) { var l = c.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+          var dk = rgb.map(function (v) { return Math.round(v * 0.85); });
+          var hex = function (c) { return '#' + c.map(function (v) { return v.toString(16).padStart(2, '0'); }).join(''); };
+          var white = 1.05 / (lum(dk) + 0.05) >= 4.5;
+          d.style.setProperty('--accent', a.hex);
+          d.style.setProperty('--accent-fill', white ? hex(dk) : a.hex);
+          d.style.setProperty('--accent-ink', white ? '#ffffff' : '#0b0b0f');
+          d.dataset.accent = a.id;
+        }
+      })();
+    </script>
+    {jsonLd.map((j) => <script type="application/ld+json" set:html={JSON.stringify(j)} />)}
+  </head>
+  <body>
+    <a class="skip" href="#main">{t.skip}</a>
+    <div class="wallpaper" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <MenuBar lang={lang} release={release} />
+    <main id="main">
+      <slot />
+    </main>
+    <Footer lang={lang} />
+    <Spotlight lang={lang} mode="dialog" id="spotlight" />
+    <div class="dim-layer" aria-hidden="true"></div>
+    <script type="application/json" id="search-data" set:html={JSON.stringify(searchData)} />
+    <script>
+      import '../scripts/boot';
+    </script>
+  </body>
+</html>

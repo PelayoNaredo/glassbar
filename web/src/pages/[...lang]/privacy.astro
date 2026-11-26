@@ -1,0 +1,22 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import PageHead from '../../components/PageHead.astro';
+import { useT, langFromParam, localeStaticPaths, localizePath } from '../../i18n';
+import { getLocalized } from '../../lib/content';
+import { formatDate } from '../../lib/release';
+import { breadcrumbs } from '../../lib/schema';
+
+export const getStaticPaths = () => localeStaticPaths();
+const lang = langFromParam(Astro.params.lang);
+const t = useT(lang);
+const entry: any = (await getLocalized('legal', 'privacy', lang))!;
+const { Content } = await render(entry);
+const jsonLd = [breadcrumbs([{ name: t.feature.breadcrumbHome, path: localizePath('/', lang) }, { name: t.privacy.h1, path: localizePath('/privacy', lang) }])];
+---
+<Base lang={lang} path="/privacy" title={t.meta.privacy.title} description={t.meta.privacy.description} og="privacy" jsonLd={jsonLd}>
+  <PageHead crumbs={[{ name: t.feature.breadcrumbHome, href: localizePath('/', lang) }, { name: t.privacy.h1 }]} title={t.privacy.h1} lead={formatDate(entry.data.updated, lang)} />
+  <div class="container-narrow" style="margin-bottom: clamp(96px, 12vw, 160px)">
+    <article class="prose"><Content /></article>
+  </div>
+</Base>

@@ -1,0 +1,27 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { useT, DEFAULT_LOCALE, localizePath } from '../i18n';
+const lang = DEFAULT_LOCALE;
+const t = useT(lang);
+---
+<Base lang={lang} path="/404" title={t.meta.notFound.title} description={t.meta.notFound.description} og="home" noindex>
+  <section class="nf container">
+    <div class="nf-island" aria-hidden="true"><span></span><b class="mono">404</b></div>
+    <h1>{t.notFound.h1}</h1>
+    <p class="lead">{t.notFound.lead}</p>
+    <div class="nf-ctas">
+      <a class="btn btn-primary" href={localizePath('/', lang)}>{t.notFound.home}</a>
+      <button type="button" class="btn btn-ghost" data-open-search><Icon name="search" size={16} />{t.nav.search}</button>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .nf { min-height: 80vh; display: grid; place-content: center; justify-items: center; text-align: center; padding: calc(var(--bar-h) + 80px) 0 80px; }
+  .nf-island { display: flex; align-items: center; justify-content: space-between; width: 200px; height: 44px; padding: 0 16px 0 10px; border-radius: 22px; background: #000; color: #ffb020; margin-bottom: 40px; box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.8); }
+  .nf-island span { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(#ef4444 270deg, rgba(255, 255, 255, 0.15) 0); mask: radial-gradient(circle, transparent 8px, #000 8.5px); }
+  .nf h1 { font-size: clamp(3rem, 9vw, 6.5rem); letter-spacing: -0.06em; }
+  .nf .lead { margin-inline: auto; }
+  .nf-ctas { display: flex; gap: 12px; margin-top: 32px; flex-wrap: wrap; justify-content: center; }
+</style>

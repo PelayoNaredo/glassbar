@@ -1,0 +1,34 @@
+{
+  "items": [
+    {
+      "id": "safe",
+      "q": "Is macbar safe?",
+      "a": "macbar is open source under the MIT license, so anyone can read every line it runs. It does not send telemetry, has no account and needs no admin rights. It only goes online for things you can see: the weather (Open‑Meteo), news feeds and stock prices you add, and GitHub when you open the Projects widget. Windows SmartScreen may warn you the first time because the .exe is not code-signed yet."
+    },
+    {
+      "id": "battery",
+      "q": "Does it drain the battery?",
+      "a": "No. macbar is plain Win32 and Direct2D and only redraws while something is animating, so its CPU use is about 0% when nothing changes. Widgets pause while windows cover the desktop, and the bar hides itself with fullscreen apps and games."
+    },
+    {
+      "id": "monitors",
+      "q": "Does it work with several monitors?",
+      "a": "The bar docks to your main monitor and reserves its space like the taskbar does, so maximised windows never cover it. It is per-monitor DPI aware and recovers after sleep, lock, display changes and Explorer restarts. Widgets reposition themselves when the screen layout changes."
+    },
+    {
+      "id": "uninstall",
+      "q": "How do I uninstall it?",
+      "a": "Right-click an empty part of the bar and choose Quit, turn off Start with Windows first if you enabled it, then delete macbar.exe. Settings live in %APPDATA%\\macbar; delete that folder to remove everything. There is no installer and nothing in the registry apart from the optional startup entry."
+    },
+    {
+      "id": "electron",
+      "q": "Why not Electron?",
+      "a": "A menu bar is on screen all day, so it should cost close to nothing. Electron ships a whole browser per app. macbar draws with Direct2D and DirectComposition, the same APIs Windows uses for its own interface, which keeps it to a single small .exe that idles at about 0% CPU."
+    },
+    {
+      "id": "taskbar",
+      "q": "Does it replace the Windows taskbar?",
+      "a": "It works alongside it. The bar sits at the top; the optional Dock can sit at the bottom and replace the taskbar if you auto-hide it. Win+S, the Start menu and everything else in Windows keep working."
+    }
+  ]
+}

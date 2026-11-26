@@ -1,0 +1,73 @@
+---
+import Logo from './Logo.astro';
+import GitHubMark from './GitHubMark.astro';
+import { useT, fmt, localizePath, type Locale } from '../i18n';
+import { FEATURE_LINKS, GUIDE_LINKS, PAGES } from '../config/nav';
+import { REPO_URL, LICENSE_URL, ISSUES_URL, RELEASES_URL } from '../config/site';
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const t = useT(lang);
+const L = (p: string) => localizePath(p, lang);
+const year = new Date().getFullYear();
+---
+<footer class="footer">
+  <div class="container">
+    <div class="f-top">
+      <div class="f-brand">
+        <a href={L('/')} class="f-logo"><Logo size={22} /><span>{t.brand}</span></a>
+        <p>{t.footer.tagline}</p>
+        <a href={REPO_URL} class="f-gh" rel="noopener"><GitHubMark size={16} /> PelayoNaredo/macbar</a>
+      </div>
+      <nav class="f-cols" aria-label="Footer">
+        <div>
+          <h2>{t.footer.product}</h2>
+          <ul>
+            {FEATURE_LINKS.map((f) => <li><a href={L(f.href)}>{t.nav.features[f.key].label}</a></li>)}
+            <li><a href={L(PAGES.download)}>{t.nav.menuDownload}</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>{t.footer.resources}</h2>
+          <ul>
+            {GUIDE_LINKS.map((g) => <li><a href={L(g.href)}>{t.nav.guideItems[g.key]}</a></li>)}
+            <li><a href={L(PAGES.changelog)}>{t.nav.menuChangelog}</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>{t.footer.project}</h2>
+          <ul>
+            <li><a href={REPO_URL} rel="noopener">{t.nav.menuGitHub}</a></li>
+            <li><a href={RELEASES_URL} rel="noopener">{t.footer.releases}</a></li>
+            <li><a href={ISSUES_URL} rel="noopener">{t.footer.issues}</a></li>
+            <li><a href={LICENSE_URL} rel="noopener license">{t.footer.license}</a></li>
+            <li><a href={L(PAGES.privacy)}>{t.footer.privacy}</a></li>
+          </ul>
+        </div>
+      </nav>
+    </div>
+    <div class="f-bottom">
+      <p>{fmt(t.footer.madeBy, { year })}</p>
+      <p class="f-disc">{t.footer.disclaimer}</p>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .footer { border-top: 1px solid var(--line); padding: 72px 0 40px; background: color-mix(in oklab, var(--bg) 85%, transparent); position: relative; }
+  .f-top { display: grid; grid-template-columns: 1.1fr 2fr; gap: 48px; }
+  .f-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+  .f-brand p { margin-top: 12px; color: var(--fg-muted); max-width: 32ch; font-size: 15px; }
+  .f-gh { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; font-size: 14px; color: var(--fg-muted); }
+  .f-gh:hover { color: var(--fg); }
+  .f-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+  .f-cols h2 { font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--fg); margin-bottom: 14px; }
+  .f-cols ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .f-cols a { font-size: 14.5px; color: var(--fg-muted); transition: color 0.15s; }
+  .f-cols a:hover { color: var(--fg); }
+  .f-bottom { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: 13px; color: var(--fg-subtle); }
+  .f-disc { max-width: 90ch; }
+  @media (max-width: 760px) {
+    .f-top { grid-template-columns: 1fr; }
+    .f-cols { grid-template-columns: 1fr 1fr; }
+  }
+</style>

@@ -1,0 +1,82 @@
+---
+import { useT, fmt, type Locale } from '../../i18n';
+import { METRICS } from '../../config/site';
+import type { ReleaseInfo } from '../../lib/release';
+interface Props { lang: Locale; release: ReleaseInfo }
+const { lang, release } = Astro.props;
+const t = useT(lang);
+const s = t.stats;
+const items = [
+  { v: 1, label: s.items.exe.label, note: fmt(s.items.exe.note, { size: release.sizeLabel }) },
+  { v: METRICS.ramMB, prefix: '~', unit: s.items.ram.unit, label: s.items.ram.label, note: s.items.ram.note },
+  { v: 0, prefix: s.items.cpu.prefix, unit: s.items.cpu.unit, label: s.items.cpu.label, note: s.items.cpu.note },
+  { v: 0, label: s.items.electron.label, note: s.items.electron.note },
+];
+const max = METRICS.electronTypicalMax * 1.1;
+const pct = (n: number) => `${((n / max) * 100).toFixed(1)}%`;
+---
+<section class="section stats" aria-labelledby="stats-title" data-island="counters">
+  <div class="container">
+    <div class="section-head" data-reveal>
+      <p class="eyebrow">{s.eyebrow}</p>
+      <h2 id="stats-title" class="h-section">{s.title}</h2>
+      <p class="lead">{s.lead}</p>
+    </div>
+    <ul class="st-grid">
+      {items.map((it) => (
+        <li class="st card" data-reveal>
+          <p class="st-num mono">{it.prefix && <span class="st-pre">{it.prefix}</span>}<span data-count={it.v}>{it.v}</span>{it.unit && <span class="st-unit">{it.unit}</span>}</p>
+          <p class="st-label">{it.label}</p>
+          <p class="st-note">{it.note}</p>
+        </li>
+      ))}
+    </ul>
+
+    <figure class="mem card" data-reveal>
+      <figcaption class="mem-title">{s.chartTitle}</figcaption>
+      <div class="mem-rows">
+        <div class="mem-row">
+          <span class="mem-name">{s.chartMacbar}<small>{s.chartMacbarNote}</small></span>
+          <span class="mem-track"><span class="mem-bar mem-bar--mac" style={`--w:${pct(METRICS.ramMB)}`}></span></span>
+          <span class="mem-val mono">~{METRICS.ramMB} {s.mb}</span>
+        </div>
+        <div class="mem-row">
+          <span class="mem-name">{s.chartElectron}<small>{s.chartElectronNote}</small></span>
+          <span class="mem-track"><span class="mem-bar mem-bar--range" style={`--l:${pct(METRICS.electronTypicalMin)};--w:${pct(METRICS.electronTypicalMax - METRICS.electronTypicalMin)}`}></span></span>
+          <span class="mem-val mono">{METRICS.electronTypicalMin}–{METRICS.electronTypicalMax} {s.mb}</span>
+        </div>
+      </div>
+      <p class="mem-foot">{s.chartFoot}</p>
+    </figure>
+  </div>
+</section>
+
+<style>
+  .st-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .st { padding: 26px 24px 24px; }
+  .st-num { font-size: clamp(3rem, 6vw, 4.6rem); font-weight: 600; letter-spacing: -0.06em; line-height: 1; display: flex; align-items: baseline; }
+  .st-pre { color: var(--fg-subtle); font-size: 0.6em; margin-right: 0.05em; }
+  .st-unit { font-size: 0.36em; color: var(--fg-muted); margin-left: 0.25em; letter-spacing: 0; }
+  .st-label { margin-top: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  .st-note { margin-top: 4px; font-size: 13.5px; color: var(--fg-muted); }
+  .mem { margin-top: 14px; padding: 28px; }
+  .mem-title { font-weight: 600; letter-spacing: -0.01em; }
+  .mem-rows { display: grid; gap: 18px; margin-top: 22px; }
+  .mem-row { display: grid; grid-template-columns: 210px 1fr 120px; gap: 18px; align-items: center; }
+  .mem-name { font-size: 14px; font-weight: 550; }
+  .mem-name small { display: block; font-size: 12px; font-weight: 400; color: var(--fg-subtle); }
+  .mem-track { position: relative; height: 14px; border-radius: 7px; background: color-mix(in oklab, var(--fg) 6%, transparent); overflow: hidden; }
+  .mem-bar { position: absolute; top: 0; bottom: 0; left: var(--l, 0); width: var(--w); border-radius: 7px; transform-origin: left; }
+  html.js.motion .mem:not(.is-in) .mem-bar { transform: scaleX(0); }
+  .mem.is-in .mem-bar { transition: transform 1.4s 0.2s var(--ease-out); }
+  .mem-bar--mac { background: var(--accent); box-shadow: 0 0 20px color-mix(in oklab, var(--accent) 60%, transparent); }
+  .mem-bar--range { background: repeating-linear-gradient(-45deg, color-mix(in oklab, var(--fg) 30%, transparent) 0 6px, color-mix(in oklab, var(--fg) 14%, transparent) 6px 12px); }
+  .mem-val { font-size: 14px; text-align: right; }
+  .mem-foot { margin-top: 22px; font-size: 12.5px; color: var(--fg-subtle); max-width: 80ch; }
+  @media (max-width: 900px) { .st-grid { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 640px) {
+    .mem-row { grid-template-columns: 1fr auto; }
+    .mem-track { grid-column: 1 / -1; grid-row: 2; }
+    .st { padding: 20px 18px; }
+  }
+</style>

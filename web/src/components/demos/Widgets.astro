@@ -1,0 +1,260 @@
+---
+import Icon from '../Icon.astro';
+import { useT, fmt, type Locale } from '../../i18n';
+interface Props { lang: Locale; compact?: boolean }
+const { lang, compact = false } = Astro.props;
+const t = useT(lang);
+
+// Deterministic sample series (build time), so the static HTML already shows charts.
+function series(n: number, seed: number, drift = 0) {
+  let s = seed, v = 50;
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    s = (s * 9301 + 49297) % 233280;
+    v += (s / 233280 - 0.5 + drift) * 9;
+    v = Math.max(8, Math.min(92, v));
+    out.push(v);
+  }
+  return out;
+}
+const line = (vals: number[], w: number, h: number) =>
+  vals.map((v, i) => `${i ? 'L' : 'M'}${((i / (vals.length - 1)) * w).toFixed(1)} ${(h - (v / 100) * h).toFixed(1)}`).join('');
+const stock = series(60, 7, 0.06);
+const stockPath = line(stock, 200, 60);
+const cpu = series(40, 3).map((v) => v * 0.25);
+const cpuPath = line(cpu, 200, 50);
+const temps = [17, 18, 20, 22, 23, 24, 23, 21, 19, 18];
+const tempPath = line(temps.map((v) => (v - 12) * 7), 200, 50);
+const dayName = (i: number) => new Date(Date.UTC(2024, 0, 4 + i)).toLocaleDateString(lang, { weekday: 'short', timeZone: 'UTC' });
+const days = ([[23, 'sun'], [21, 'cloud-sun'], [19, 'cloud-sun'], [22, 'sun'], [24, 'sun']] as const).map(([v, i], n) => [dayName(n), v, i] as const);
+
+const widgets = [
+  { id: 'weather', size: 'm', c: 0, r: 0 },
+  { id: 'music', size: 'm', c: 4, r: 0 },
+  { id: 'calendar', size: 's', c: 0, r: 2 },
+  { id: 'clocks', size: 's', c: 2, r: 2 },
+  { id: 'stocks', size: 'm', c: 4, r: 3 },
+  { id: 'todo', size: 's', c: 0, r: 5 },
+  { id: 'countdown', size: 's', c: 2, r: 4 },
+  { id: 'cpu', size: 's', c: 6, r: 5 },
+  { id: 'news', size: 'm', c: 2, r: 6 },
+  { id: 'disk', size: 's', c: 6, r: 7 },
+] as const;
+const list = compact ? widgets.filter((w) => ['weather', 'calendar', 'clocks', 'todo', 'music'].includes(w.id)) : widgets;
+const names: Record<string, string> = {
+  weather: t.widgets.weather, music: t.widgets.music, calendar: t.widgets.calendar, clocks: t.widgets.clocks, stocks: t.widgets.stocks,
+  todo: t.widgets.todo, countdown: t.widgets.countdown, cpu: t.widgets.cpu, news: t.widgets.news, disk: t.widgets.disk,
+};
+---
+<div class="wboard-wrap" data-island="widgets" data-moved={t.widgets.moved} data-sizes={JSON.stringify(t.widgets.sizeNames)}>
+  <div class="wtools">
+    <button type="button" class="btn btn-primary wbtn" data-arrange><Icon name="layout-grid" size={16} />{t.widgets.arrange}</button>
+    <button type="button" class="btn btn-ghost wbtn" data-reset><Icon name="rotate-ccw" size={16} />{t.widgets.reset}</button>
+  </div>
+  <div class="wboard" data-board>
+    <div class="wghost" data-ghost hidden></div>
+    {list.map((w) => (
+      <article class={`widget w-${w.id}`} data-w={w.id} data-size={w.size} data-c={w.c} data-r={w.r} aria-label={names[w.id]}
+        style={`--c:${w.c + 1};--r:${w.r + 1};--sc:${w.size === 's' ? 2 : 4};--sr:${w.size === 'l' ? 4 : 2}`}>
+        <div class="w-bar">
+          <span class="w-handle" data-handle title={t.widgets.drag}><Icon name="grip-vertical" size={14} /></span>
+          <span class="w-name">{names[w.id]}</span>
+          <button type="button" class="w-size" data-size-btn aria-label={`${t.widgets.size}: ${names[w.id]}`}><Icon name="maximize-2" size={13} /></button>
+        </div>
+        <div class="w-body">
+          {w.id === 'weather' && (
+            <>
+              <div class="wx-now"><Icon name="sun" size={30} class="wx-ico" /><span class="wx-temp mono">21°</span>
+                <span class="wx-meta"><b>{t.widgetsMini.weatherCity}</b><small>{t.widgetsMini.weatherState} · 24° / 15°</small></span></div>
+              <svg class="wx-curve m-up" viewBox="0 0 200 50" preserveAspectRatio="none" aria-hidden="true"><path d={tempPath} /></svg>
+              <div class="wx-days l-up">{days.map(([d, v, i]) => <span><small>{d}</small><Icon name={i} size={16} /><b class="mono">{v}°</b></span>)}</div>
+            </>
+          )}
+          {w.id === 'music' && (
+            <div class="mu">
+              <span class="mu-art" aria-hidden="true"><span class="isl-eq-mini"><i></i><i></i><i></i><i></i></span></span>
+              <div class="mu-info"><b>{t.island.song}</b><small>{t.island.artist}</small>
+                <span class="mu-bar"><i></i></span>
+                <span class="mu-ctl"><Icon name="skip-back" size={16} /><Icon name="pause" size={18} /><Icon name="skip-forward" size={16} /></span>
+              </div>
+            </div>
+          )}
+          {w.id === 'calendar' && (
+            <div class="cal">
+              <p class="cal-dow" data-cal-dow>Thursday</p>
+              <p class="cal-day mono" data-cal-day>26</p>
+              <div class="cal-grid m-up" data-cal-grid aria-hidden="true"></div>
+              <p class="cal-next s-only"><span></span>{t.widgetsMini.eventA} · 16:30</p>
+            </div>
+          )}
+          {w.id === 'clocks' && (
+            <ul class="clk">
+              {t.widgets.cities.map((c, i) => (
+                <li><span>{c}</span><b class="mono" data-tz={['Europe/Lisbon', 'America/New_York', 'Asia/Tokyo'][i]}>--:--</b></li>
+              ))}
+            </ul>
+          )}
+          {w.id === 'stocks' && (
+            <div class="stk">
+              <div class="stk-top"><span><b>DEMO</b><small>{t.widgets.stockName}</small></span><span class="stk-px mono">182.40<small>+1.84%</small></span></div>
+              <svg class="stk-chart" viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path class="stk-fill" d={`${stockPath}L200 60L0 60Z`} /><path d={stockPath} /></svg>
+            </div>
+          )}
+          {w.id === 'todo' && (
+            <ul class="todo">
+              {t.widgets.todoItems.map((it, i) => (
+                <li><button type="button" role="checkbox" aria-checked={i === 1 ? 'true' : 'false'}><span class="todo-box"><Icon name="check" size={12} stroke={3} /></span><span>{it}</span></button></li>
+              ))}
+            </ul>
+          )}
+          {w.id === 'countdown' && (
+            <div class="cd"><p class="cd-num mono" data-countdown>35</p><p class="cd-lbl">{t.widgets.days} · {t.widgets.countdownTo}</p></div>
+          )}
+          {w.id === 'cpu' && (
+            <div class="cpu"><p class="cpu-num mono"><span data-cpu>3</span>%</p><small>{t.cc.cpu}</small>
+              <svg class="cpu-chart" viewBox="0 0 200 50" preserveAspectRatio="none" aria-hidden="true"><path data-cpu-path d={cpuPath} /></svg></div>
+          )}
+          {w.id === 'disk' && (
+            <div class="dsk">
+              <span class="dsk-ring" style="--v:.68" aria-hidden="true"></span>
+              <span class="dsk-txt"><b>C:</b><small>{fmt(t.widgets.diskFree, { free: 312, total: 952 })}</small></span>
+            </div>
+          )}
+          {w.id === 'news' && (
+            <ul class="news">
+              {t.widgets.newsItems.map((n, i) => (
+                <li><span class="news-img" style={`--h:${[24, 200, 330][i]}`} aria-hidden="true"></span><span><b>{n}</b><small>{t.widgets.newsSource}</small></span></li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </article>
+    ))}
+  </div>
+  <p class="wnote">{t.widgets.sampleNote}</p>
+  <p class="sr-only" aria-live="polite" data-wlive></p>
+</div>
+
+<style>
+  .wboard-wrap { --cols: 8; --gap: 14px; --cell: 118px; }
+  .wtools { display: flex; gap: 10px; justify-content: center; margin-bottom: 24px; }
+  .wbtn { height: 42px; font-size: 14px; }
+  .wboard {
+    position: relative; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: var(--cell);
+    gap: var(--gap); min-height: calc(var(--cell) * 8 + var(--gap) * 7);
+  }
+  .wghost { grid-column: var(--c) / span var(--sc); grid-row: var(--r) / span var(--sr); border-radius: 24px; border: 1.5px dashed color-mix(in oklab, var(--accent) 70%, transparent); background: var(--accent-soft); z-index: 0; }
+  .widget {
+    grid-column: var(--c) / span var(--sc); grid-row: var(--r) / span var(--sr);
+    position: relative; z-index: 1; container: w / inline-size; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    border-radius: 24px; padding: 12px 14px 14px; color: var(--fg); touch-action: auto; user-select: none;
+    background: var(--glass-bg); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%); backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+    border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 var(--glass-spec), var(--shadow-sm);
+  }
+  @media (pointer: fine) { .widget { cursor: grab; } }
+  .widget.is-dragging { z-index: 20; cursor: grabbing; box-shadow: inset 0 1px 0 var(--glass-spec), 0 30px 60px -20px rgba(0, 0, 0, 0.6); transition: none; }
+  .w-bar { display: flex; align-items: center; gap: 6px; height: 22px; margin-bottom: 6px; color: var(--fg-muted); }
+  .w-handle { display: grid; place-items: center; width: 22px; height: 22px; margin-left: -6px; border-radius: 6px; touch-action: none; cursor: grab; }
+  .w-name { font-size: 12px; font-weight: 600; letter-spacing: 0.01em; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .w-size { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: var(--fg-muted); transition: background-color 0.15s; }
+  .w-size:hover { background: color-mix(in oklab, var(--fg) 10%, transparent); color: var(--fg); }
+  .w-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+
+  /* size-dependent pieces */
+  .m-up, .l-up { display: none !important; }
+  .widget[data-size='m'] .m-up, .widget[data-size='l'] .m-up { display: revert !important; }
+  .widget[data-size='l'] .l-up { display: flex !important; }
+  .widget:not([data-size='s']) .s-only { display: none; }
+
+  .wx-now { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .wx-now :global(.wx-ico) { color: #fbbf24; }
+  .wx-temp { font-size: 40px; font-weight: 600; letter-spacing: -0.04em; line-height: 1; }
+  .wx-meta b { display: block; font-size: 14px; }
+  .wx-meta small { color: var(--fg-muted); font-size: 12px; }
+  .widget[data-size='s'] .wx-meta { flex-basis: 100%; }
+  .wx-curve { width: 100%; height: 56px; }
+  .wx-curve path { fill: none; stroke: #fbbf24; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .wx-days { justify-content: space-between; }
+  .wx-days span { display: grid; justify-items: center; gap: 6px; font-size: 13px; }
+  .wx-days small { color: var(--fg-muted); }
+
+  .mu { display: flex; gap: 14px; align-items: center; height: 100%; }
+  .mu-art { width: 40%; max-width: 150px; aspect-ratio: 1; border-radius: 16px; flex: none; display: grid; place-items: end start; padding: 10px;
+    background: radial-gradient(circle at 30% 30%, #ffd6a5 0, transparent 40%), conic-gradient(from 210deg, #ff6b4a, #f72585, #7b2ff7, #ff9f1c, #ff6b4a); }
+  .widget[data-size='s'] .mu-art { width: 100%; max-width: none; }
+  .widget[data-size='s'] .mu-info { display: none; }
+  .mu-info { min-width: 0; flex: 1; display: grid; gap: 4px; }
+  .mu-info b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mu-info small { font-size: 12.5px; color: var(--fg-muted); }
+  .mu-bar { height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--fg) 15%, transparent); margin-top: 8px; overflow: hidden; }
+  .mu-bar i { display: block; width: 38%; height: 100%; background: var(--fg); border-radius: inherit; }
+  .mu-ctl { display: flex; gap: 18px; align-items: center; margin-top: 6px; }
+  .isl-eq-mini { display: flex; gap: 3px; height: 16px; align-items: flex-end; }
+  .isl-eq-mini i { width: 3px; height: 100%; background: #fff; border-radius: 2px; transform-origin: bottom; animation: eqm 0.8s ease-in-out infinite alternate; }
+  .isl-eq-mini i:nth-child(2) { animation-delay: -0.3s; } .isl-eq-mini i:nth-child(3) { animation-delay: -0.55s; } .isl-eq-mini i:nth-child(4) { animation-delay: -0.15s; }
+  @keyframes eqm { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+
+  .cal-dow { font-size: 13px; font-weight: 600; color: #ef4444; text-transform: uppercase; letter-spacing: 0.04em; }
+  .cal-day { font-size: 44px; font-weight: 600; line-height: 1; letter-spacing: -0.04em; }
+  .widget:not([data-size='s']) .cal { display: grid; grid-template-columns: auto 1fr; column-gap: 18px; align-items: start; }
+  .widget:not([data-size='s']) .cal-grid { grid-row: span 2; grid-column: 2; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; font-size: 11px; text-align: center; font-family: var(--font-mono); color: var(--fg-muted); }
+  .cal-grid :global(span) { padding: 3px 0; border-radius: 6px; }
+  .cal-grid :global(.is-today) { background: #ef4444; color: #fff; font-weight: 700; }
+  .cal-grid :global(.is-head) { color: var(--fg-subtle); font-weight: 600; }
+  .cal-next { font-size: 12px; color: var(--fg-muted); display: flex; gap: 6px; align-items: center; }
+  .cal-next span { width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
+
+  .clk { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: center; height: 100%; }
+  .clk li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; color: var(--fg-muted); }
+  .clk b { font-size: 18px; color: var(--fg); font-weight: 600; }
+  .widget:not([data-size='s']) .clk b { font-size: 28px; }
+
+  .stk-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .stk-top b { display: block; font-size: 15px; }
+  .stk-top small { font-size: 11.5px; color: var(--fg-muted); }
+  .stk-px { text-align: right; font-size: 18px; font-weight: 600; }
+  .stk-px small { display: block; font-size: 12px; color: #22c55e; }
+  .stk-chart { width: 100%; flex: 1; min-height: 40px; }
+  .stk-chart path { fill: none; stroke: #22c55e; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .stk-chart .stk-fill { fill: color-mix(in oklab, #22c55e 18%, transparent); stroke: none; }
+  .widget[data-size='s'] .stk-top small { display: none; }
+
+  .todo { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .todo button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font-size: 13px; padding: 3px 0; }
+  .todo-box { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--fg-subtle); color: transparent; flex: none; transition: background-color 0.2s, border-color 0.2s; }
+  .todo [aria-checked='true'] .todo-box { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); }
+  .todo [aria-checked='true'] span:last-child { text-decoration: line-through; color: var(--fg-subtle); }
+
+  .cd { display: grid; align-content: center; height: 100%; }
+  .cd-num { font-size: 56px; font-weight: 600; letter-spacing: -0.05em; line-height: 1; color: var(--accent-text); }
+  .cd-lbl { font-size: 13px; color: var(--fg-muted); margin-top: 6px; }
+  .cpu-num { font-size: 36px; font-weight: 600; line-height: 1; }
+  .cpu small { color: var(--fg-muted); font-size: 12px; }
+  .cpu-chart { width: 100%; height: 44px; margin-top: 8px; }
+  .cpu-chart path { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .dsk { display: flex; align-items: center; gap: 12px; height: 100%; }
+  .widget[data-size='s'] .dsk { flex-direction: column; align-items: flex-start; justify-content: center; }
+  .dsk-ring { width: 64px; height: 64px; border-radius: 50%; flex: none; background: conic-gradient(var(--accent) calc(var(--v) * 360deg), color-mix(in oklab, var(--fg) 12%, transparent) 0); mask: radial-gradient(circle, transparent 23px, #000 24px); }
+  .dsk-txt b { display: block; font-size: 16px; }
+  .dsk-txt small { font-size: 12px; color: var(--fg-muted); }
+  .news { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .news li { display: flex; gap: 10px; align-items: center; }
+  .news li:nth-child(n + 3) { display: none; }
+  .widget[data-size='l'] .news li:nth-child(n + 3) { display: flex; }
+  .widget[data-size='s'] .news li:nth-child(n + 2) { display: none; }
+  .news-img { width: 54px; height: 54px; border-radius: 12px; flex: none; background: linear-gradient(135deg, hsl(var(--h) 70% 60%), hsl(calc(var(--h) + 40) 60% 35%)); }
+  .widget[data-size='s'] .news li { flex-direction: column; align-items: stretch; }
+  .widget[data-size='s'] .news-img { width: 100%; height: 70px; }
+  .news b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.3; font-weight: 550; }
+  .news small { font-size: 11.5px; color: var(--fg-muted); }
+
+  .wnote { margin-top: 20px; text-align: center; font-size: 13px; color: var(--fg-subtle); }
+  @media (max-width: 900px) {
+    .wboard-wrap { --cols: 4; --gap: 10px; --cell: 80px; }
+    .widget { border-radius: 20px; padding: 10px 12px 12px; }
+    /* Before the script runs, let the grid place widgets itself so nothing overflows. */
+    .wboard-wrap:not(.is-live) .wboard { grid-auto-flow: row dense; min-height: 0; }
+    .wboard-wrap:not(.is-live) .widget { grid-column: auto / span var(--sc); grid-row: auto / span var(--sr); }
+  }
+</style>

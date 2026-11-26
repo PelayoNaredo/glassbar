@@ -1,0 +1,27 @@
+---
+/** Breadcrumbs + H1 + lead used by inner pages. */
+interface Props { crumbs: { name: string; href?: string }[]; kicker?: string; title: string; lead?: string }
+const { crumbs, kicker, title, lead } = Astro.props;
+---
+<header class="ph container">
+  <nav aria-label="Breadcrumb" class="ph-crumbs">
+    <ol>
+      {crumbs.map((c, i) => (
+        <li>{c.href && i < crumbs.length - 1 ? <a href={c.href}>{c.name}</a> : <span aria-current="page">{c.name}</span>}</li>
+      ))}
+    </ol>
+  </nav>
+  {kicker && <p class="eyebrow">{kicker}</p>}
+  <h1 class="ph-title">{title}</h1>
+  {lead && <p class="lead ph-lead">{lead}</p>}
+  <slot />
+</header>
+
+<style>
+  .ph { padding-top: calc(var(--bar-h) + clamp(56px, 9vw, 120px)); padding-bottom: clamp(32px, 5vw, 56px); }
+  .ph-crumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 28px; padding: 0; font-size: 13px; color: var(--fg-subtle); }
+  .ph-crumbs li + li::before { content: '/'; margin-right: 6px; opacity: 0.6; }
+  .ph-crumbs a:hover { color: var(--fg); }
+  .ph-title { font-size: clamp(2.6rem, 7vw, 5.6rem); letter-spacing: -0.055em; line-height: 0.95; max-width: 16ch; }
+  .ph-lead { font-size: clamp(1.1rem, 1.8vw, 1.35rem); }
+</style>

@@ -1,0 +1,40 @@
+---
+import Icon from '../Icon.astro';
+import GitHubMark from '../GitHubMark.astro';
+import Logo from '../Logo.astro';
+import { useT, fmt, type Locale } from '../../i18n';
+import { REPO_URL } from '../../config/site';
+import { formatDate, type ReleaseInfo } from '../../lib/release';
+interface Props { lang: Locale; release: ReleaseInfo; headingLevel?: 'h2' | 'h1' }
+const { lang, release } = Astro.props;
+const t = useT(lang);
+---
+<section class="cta" aria-labelledby="cta-title">
+  <div class="cta-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="container cta-inner" data-reveal>
+    <span class="cta-logo"><Logo size={40} /></span>
+    <h2 id="cta-title" class="cta-title">{t.cta.title}</h2>
+    <p class="lead">{t.cta.lead}</p>
+    <a class="btn btn-primary cta-btn" href={release.downloadUrl}><Icon name="download" size={22} />{fmt(t.cta.button, { version: release.tag })}</a>
+    <p class="cta-meta mono">{fmt(t.cta.meta, { size: release.sizeLabel, date: formatDate(release.date, lang) })}</p>
+    <a class="cta-src" href={REPO_URL} rel="noopener"><GitHubMark size={16} />{t.cta.source}</a>
+  </div>
+</section>
+
+<style>
+  .cta { position: relative; overflow: hidden; padding: clamp(120px, 16vw, 220px) 0; text-align: center; border-top: 1px solid var(--line); }
+  .cta-bg { position: absolute; inset: 0; z-index: -1; }
+  .cta-bg i { position: absolute; width: 60vmax; height: 60vmax; left: 50%; top: 50%; border-radius: 50%; opacity: 0.45; }
+  .cta-bg i:nth-child(1) { background: radial-gradient(circle, var(--accent), transparent 60%); translate: -70% -50%; animation: cta1 18s ease-in-out infinite alternate; }
+  .cta-bg i:nth-child(2) { background: radial-gradient(circle, #a855f7, transparent 60%); translate: -30% -60%; opacity: 0.3; animation: cta2 22s ease-in-out infinite alternate; }
+  .cta-bg i:nth-child(3) { background: radial-gradient(circle, #14b8a6, transparent 60%); translate: -50% -20%; opacity: 0.22; animation: cta1 26s ease-in-out infinite alternate-reverse; }
+  @keyframes cta1 { to { transform: translate(10vmax, -6vmax) scale(1.15); } }
+  @keyframes cta2 { to { transform: translate(-12vmax, 8vmax) scale(0.9); } }
+  .cta-inner { display: grid; justify-items: center; }
+  .cta-logo { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 24px; background: #0b0b0f; color: #fff; border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 20px 50px -16px rgba(0, 0, 0, 0.7); margin-bottom: 30px; }
+  .cta-title { font-size: clamp(3.4rem, 10vw, 8rem); letter-spacing: -0.06em; line-height: 0.9; }
+  .cta-btn { margin-top: 40px; height: 72px; padding: 0 38px; font-size: 19px; }
+  .cta-meta { margin-top: 18px; font-size: 13px; color: var(--fg-muted); }
+  .cta-src { display: inline-flex; align-items: center; gap: 8px; margin-top: 22px; font-size: 14.5px; color: var(--fg-muted); }
+  .cta-src:hover { color: var(--fg); }
+</style>

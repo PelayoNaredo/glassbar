@@ -1,0 +1,69 @@
+---
+import { Picture } from 'astro:assets';
+import Base from '../../../layouts/Base.astro';
+import PageHead from '../../../components/PageHead.astro';
+import Icon from '../../../components/Icon.astro';
+import FinalCta from '../../../components/sections/FinalCta.astro';
+import { useT, langFromParam, localeStaticPaths, localizePath } from '../../../i18n';
+import { getFeatures } from '../../../lib/content';
+import { getRelease } from '../../../lib/release';
+import { shot } from '../../../lib/shots';
+import { breadcrumbs } from '../../../lib/schema';
+import { FEATURE_LINKS } from '../../../config/nav';
+
+export const getStaticPaths = () => localeStaticPaths();
+const lang = langFromParam(Astro.params.lang);
+const t = useT(lang);
+const release = await getRelease();
+const feats: any[] = await getFeatures(lang);
+const extra = FEATURE_LINKS.filter((f) => !feats.some((x) => x.data.navKey === f.key));
+const jsonLd = [breadcrumbs([{ name: t.feature.breadcrumbHome, path: localizePath('/', lang) }, { name: t.feature.breadcrumbFeatures, path: localizePath('/features', lang) }])];
+---
+<Base lang={lang} path="/features" title={t.meta.features.title} description={t.meta.features.description} og="features" jsonLd={jsonLd}>
+  <PageHead crumbs={[{ name: t.feature.breadcrumbHome, href: localizePath('/', lang) }, { name: t.feature.breadcrumbFeatures }]} title={t.feature.allTitle} lead={t.feature.allLead} />
+  <div class="container">
+    <ul class="fl">
+      {feats.map((f, i) => (
+        <li class="fl-item card">
+          <a href={localizePath(`/features/${f.data.route}`, lang)} class="fl-link">
+            {f.data.shots[0] && (
+              <Picture src={shot(f.data.shots[0].file)} formats={['avif', 'webp']} widths={[480, 960]} sizes="(min-width: 900px) 560px, 92vw" alt={f.data.shots[0].alt} loading={i < 2 ? 'eager' : 'lazy'} class="fl-img" />
+            )}
+            <span class="fl-text">
+              <span class="eyebrow">{f.data.kicker}</span>
+              <span class="fl-h">{f.data.h1}</span>
+              <span class="fl-p">{f.data.lead}</span>
+              <span class="fl-more">{t.feature.read} <Icon name="chevron-right" size={15} /></span>
+            </span>
+          </a>
+        </li>
+      ))}
+      {extra.map((f) => (
+        <li class="fl-item card">
+          <a href={localizePath(f.href, lang)} class="fl-link fl-link--small">
+            <span class="fl-text">
+              <span class="eyebrow">{t.nav.features[f.key].label}</span>
+              <span class="fl-p">{t.nav.features[f.key].hint}</span>
+              <span class="fl-more">{t.feature.onHome} <Icon name="chevron-right" size={15} /></span>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </div>
+  <FinalCta lang={lang} release={release} />
+</Base>
+
+<style>
+  .fl { list-style: none; margin: 0 0 clamp(80px, 10vw, 140px); padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .fl-item { overflow: hidden; transition: transform 0.4s var(--ease-spring), border-color 0.2s; }
+  .fl-item:hover { transform: translateY(-3px); border-color: var(--line-strong); }
+  .fl-link { display: grid; height: 100%; }
+  .fl-link :global(.fl-img) { width: 100%; height: 240px; object-fit: cover; object-position: top center; border-bottom: 1px solid var(--line); }
+  .fl-text { display: grid; gap: 8px; padding: 24px; align-content: start; }
+  .fl-text .eyebrow { margin: 0; }
+  .fl-h { font-size: 1.6rem; font-weight: 650; letter-spacing: -0.035em; line-height: 1.1; }
+  .fl-p { color: var(--fg-muted); font-size: 15px; }
+  .fl-more { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-text); font-weight: 600; font-size: 14px; margin-top: 4px; }
+  @media (max-width: 800px) { .fl { grid-template-columns: 1fr; } }
+</style>

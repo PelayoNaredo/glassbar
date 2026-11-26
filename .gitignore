@@ -1,2 +1,5 @@
 /target
 /*.png
+/web/node_modules
+/web/dist
+/web/.astro
