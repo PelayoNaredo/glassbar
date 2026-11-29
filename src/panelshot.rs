@@ -7,7 +7,7 @@
 //! - `MACBAR_PANELSHOT_IDIOMA=en`: en inglés.
 //! - `MACBAR_PANELSHOT_BUSCAR=<texto>`: lo que se escribe en el buscador (de serie, «vis»).
 //!
-//! No crea ventanas ni toca la configuración: es un proceso aparte del macbar que esté abierto.
+//! No crea ventanas ni toca la configuración: es un proceso aparte del Glassbar que esté abierto.
 
 use super::*;
 use desk::shot::{bitmap, device, primary_monitor, read_back, save_png};

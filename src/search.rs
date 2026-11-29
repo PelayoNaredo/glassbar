@@ -443,7 +443,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
     }
 }
 
-/// MACBAR_SEARCHTEST="consulta": escribe lo que encontraría el buscador en %TEMP%\macbar_search.txt.
+/// MACBAR_SEARCHTEST="consulta": escribe lo que encontraría el buscador en %TEMP%\glassbar_search.txt.
 pub fn selftest(q: &str) {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     if q == "__teclas" {
@@ -457,7 +457,7 @@ pub fn selftest(q: &str) {
             p.data();
             s += &format!("{:?} -> «{}» filas={} alto={}\n", c, p.query, p.rows.len(), p.size().1);
         }
-        let _ = std::fs::write(std::env::temp_dir().join("macbar_search.txt"), s);
+        let _ = std::fs::write(std::env::temp_dir().join("glassbar_search.txt"), s);
         return;
     }
     let t = Instant::now();
@@ -479,7 +479,7 @@ pub fn selftest(q: &str) {
     if let Ok(wic) = unsafe { CoCreateInstance::<_, IWICImagingFactory>(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) } {
         if let Some((_, a)) = f.first() { s += &format!("icono app: {:?} bytes\n", shell_icon(&wic, &a.item).map(|v| v.len())); }
     }
-    let _ = std::fs::write(std::env::temp_dir().join("macbar_search.txt"), s);
+    let _ = std::fs::write(std::env::temp_dir().join("glassbar_search.txt"), s);
 }
 
 fn parent_of(p: &str) -> String {

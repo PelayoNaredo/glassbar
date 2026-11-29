@@ -3,7 +3,7 @@
 //! Windows no da otra vía, así que se leen del panel de desbordamiento de Windows con UI Automation.
 //! Sus iconos solo existen mientras ese panel está abierto: se abre un instante VUELTO TRANSPARENTE,
 //! se lee o se pulsa el icono, y se deja exactamente como estaba (también al arrancar, por si
-//! macbar se cerró a mitad).
+//! Glassbar se cerró a mitad).
 
 use super::*;
 use std::collections::HashMap;
@@ -23,9 +23,9 @@ const WM_TRAY_READY: u32 = WM_USER + 30;
 #[derive(Clone)]
 struct Item { name: String, short: String, icon: Option<Arc<Vec<u8>>>, glyph: Option<&'static str>, host: Option<trayhost::TrayIcon>, own: bool }
 
-/// El icono de la propia macbar va siempre el primero: abre la Configuración (clic derecho: su menú).
+/// El icono de la propia Glassbar va siempre el primero: abre la Configuración (clic derecho: su menú).
 fn with_own(mut v: Vec<Item>) -> Vec<Item> {
-    v.insert(0, Item { name: "macbar".into(), short: "macbar".into(), icon: None, glyph: Some("\u{E713}"), host: None, own: true });
+    v.insert(0, Item { name: "Glassbar".into(), short: "Glassbar".into(), icon: None, glyph: Some("\u{E713}"), host: None, own: true });
     v
 }
 
@@ -267,7 +267,7 @@ fn worker(rx: std::sync::mpsc::Receiver<TJob>) {
                 let Some(els) = open_invisible(&uia) else { close_invisible(Duration::from_millis(800)); continue };
                 // Se busca por posición y se confirma por nombre (los iconos pueden haber cambiado)
                 let want = ITEMS.lock().unwrap().get(idx).map(|i| i.name.clone()).unwrap_or_default();
-                let el = els.iter().find(|(n, _)| *n == want).or_else(|| els.get(idx.saturating_sub(1))) /* el 0 es el de macbar */.map(|(_, e)| e.clone());
+                let el = els.iter().find(|(n, _)| *n == want).or_else(|| els.get(idx.saturating_sub(1))) /* el 0 es el de Glassbar */.map(|(_, e)| e.clone());
                 if let Some(el) = el {
                     unsafe {
                         if right {
@@ -335,7 +335,7 @@ fn hide_ex(restore: bool) {
 fn create() {
     unsafe {
         repair();
-        let hwnd = popup::create_window(w!("MacBarTrayPanel"), w!("Iconos ocultos"), Some(wndproc));
+        let hwnd = popup::create_window(w!("GlassbarTrayPanel"), w!("Iconos ocultos"), Some(wndproc));
         TR_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
         let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
         let t = Tr {
@@ -481,10 +481,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_LBUTTONUP | WM_RBUTTONUP => {
                 if let Some(i) = item_at(hwnd, lp) {
                     let right = msg == WM_RBUTTONUP;
-                    // El icono de macbar: clic abre la Configuración; clic derecho, su menú de siempre
+                    // El icono de Glassbar: clic abre la Configuración; clic derecho, su menú de siempre
                     if ITEMS.lock().unwrap().get(i).is_some_and(|it| it.own) {
                         hide_ex(false);
-                        if right { crate::macbar_menu(); } else { crate::settings::open(); }
+                        if right { crate::glassbar_menu(); } else { crate::settings::open(); }
                         return LRESULT(0);
                     }
                     let host = ITEMS.lock().unwrap().get(i).and_then(|it| it.host.clone());

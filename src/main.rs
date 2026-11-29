@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-//! macbar: barra superior estilo macOS para Windows 11.
+//! Glassbar: barra superior estilo macOS para Windows 11.
 //! Win32 + Direct2D, sin webview. Fondo transparente con "píldoras" flotantes.
 
 use std::cell::RefCell;
@@ -314,8 +314,8 @@ fn log_draw_fail(where_: &str, e: &windows::core::Error) {
 }
 thread_local! { static BAR_INK: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) }; }
 
-/// Vigía: cada 2 s comprueba que la interfaz de macbar responde. Si tarda más de un segundo, apunta en
-/// crash.log cuánto estuvo parada (para saber, si algo se congela, si fue macbar o no).
+/// Vigía: cada 2 s comprueba que la interfaz de Glassbar responde. Si tarda más de un segundo, apunta en
+/// crash.log cuánto estuvo parada (para saber, si algo se congela, si fue Glassbar o no).
 fn hang_watch() {
     std::thread::spawn(|| {
         let mut stuck_since: Option<Instant> = None;
@@ -390,7 +390,7 @@ fn bar_backdrop_luma() -> Option<f32> {
                     let mut cls = [0u16; 32];
                     let n_ = GetClassNameW(wnd, &mut cls) as usize;
                     let c = String::from_utf16_lossy(&cls[..n_]);
-                    if !["Progman", "WorkerW", "SHELLDLL_DefView", "SysListView32", "MacBarDesk"].contains(&c.as_str()) { continue; }
+                    if !["Progman", "WorkerW", "SHELLDLL_DefView", "SysListView32", "GlassbarDesk"].contains(&c.as_str()) { continue; }
                     for yy in [1, hh / 2, hh - 2] {
                         let k = ((yy * sw + x) * 4) as usize;
                         if k + 2 >= px.len() { continue; }
@@ -649,14 +649,14 @@ pub fn panel_y(hpx: i32, s: f32) -> i32 {
 }
 
 /// Con la barra abajo, la barra de tareas de Windows (en ocultación automática) saldría encima al tocar
-/// el borde: se esconde mientras macbar está abajo y vuelve al cerrar macbar o al subirla.
+/// el borde: se esconde mientras Glassbar está abajo y vuelve al cerrar Glassbar o al subirla.
 pub fn windows_taskbar(show: bool) {
     if let Some(h) = trayhost::explorer_tray() {
         unsafe { let _ = ShowWindow(h, if show { SW_SHOWNOACTIVATE } else { SW_HIDE }); }
     }
 }
 
-/// Cambia la posición (menú): se guarda y macbar se reinicia para colocarlo todo de nuevo.
+/// Cambia la posición (menú): se guarda y Glassbar se reinicia para colocarlo todo de nuevo.
 pub fn set_bar_bottom(bottom: bool) {
     if bottom == bar_bottom() { return; }
     card::close(card::Why::BarMoved);
@@ -1001,10 +1001,10 @@ fn media_thread(rx: Receiver<Cmd>) {
 }
 
 // ---------------------------------------------------------------- hilo del tiempo (Open-Meteo, sin clave)
-/// %APPDATA%\macbar\config.ini admite `ciudad = Madrid` o `lat = ...` + `lon = ...`.
+/// %APPDATA%\glassbar\config.ini admite `ciudad = Madrid` o `lat = ...` + `lon = ...`.
 fn config_location() -> Option<(f64, f64)> {
     if sys::demo() { return Some((40.42, -3.70)); } // Madrid
-    let path = std::env::var("APPDATA").ok()? + "\\macbar\\config.ini";
+    let path = sys::config_path();
     let txt = std::fs::read_to_string(path).ok()?;
     let val = |k: &str| txt.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()));
     if let (Some(a), Some(b)) = (val("lat").and_then(|v| v.parse().ok()), val("lon").and_then(|v| v.parse().ok())) {
@@ -1019,7 +1019,7 @@ fn http_get(url: String) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     let (host, path) = rest.split_at(rest.find('/')?);
     unsafe {
-        let s = WinHttpOpen(w!("macbar/0.1"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+        let s = WinHttpOpen(w!("glassbar/0.1"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
         if s.is_null() { return None; }
         let c = WinHttpConnect(s, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0);
         let r = if c.is_null() { std::ptr::null_mut() } else {
@@ -1131,8 +1131,8 @@ fn open_claude() {
     sys::open("shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude");
 }
 
-/// Menú de macbar (el de clic derecho en la barra), donde esté el ratón: lo abre su icono en "Iconos ocultos".
-fn macbar_menu() {
+/// Menú de Glassbar (el de clic derecho en la barra), donde esté el ratón: lo abre su icono en "Iconos ocultos".
+fn glassbar_menu() {
     let hwnd = bar_hwnd();
     unsafe {
         let mut pt = POINT::default();
@@ -3258,9 +3258,9 @@ fn restart_storm() -> bool {
 
 fn main() {
     if std::env::args().any(|a| a == "--statusline") { statusline_mode(); return; }
-    // Prueba del cuentagotas: `macbar --picker` lo abre y escribe el color elegido (nada si se cancela)
+    // Prueba del cuentagotas: `glassbar --picker` lo abre y escribe el color elegido (nada si se cancela)
     if std::env::args().any(|a| a == "--picker") { if let Some((r, g, b)) = picker::pick() { println!("#{r:02X}{g:02X}{b:02X}"); } return; }
-    // Prueba de la nota: `macbar --nota` la abre con un bucle de mensajes mínimo (sale al cerrarla)
+    // Prueba de la nota: `glassbar --nota` la abre con un bucle de mensajes mínimo (sale al cerrarla)
     if std::env::args().any(|a| a == "--nota") {
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -3271,7 +3271,7 @@ fn main() {
         return;
     }
     // Render fuera de pantalla de cada widget × diseño × tamaño a PNG (sin ventanas; ver desk/shot.rs).
-    // Antes del aviso de fallos (no relanza nada) y del candado de instancia única: corre aparte del macbar que esté abierto
+    // Antes del aviso de fallos (no relanza nada) y del candado de instancia única: corre aparte del Glassbar que esté abierto
     if let Ok(dir) = std::env::var("MACBAR_WIDGETSHOT") { std::process::exit(desk::shot::run(&dir)); }
     // Lo mismo para el Dock (ver dock/shot.rs)
     if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
@@ -3310,20 +3310,39 @@ fn main() {
     unsafe {
         // Una sola instancia (MACBAR_INSTANCIA=nombre: otra aparte, para medir una copia en un escritorio
         // de Win32 propio sin chocar con la que está abierta)
-        let mutex_name = HSTRING::from(match std::env::var("MACBAR_INSTANCIA") { Ok(s) if !s.is_empty() => format!("macbar-single-instance-{s}"), _ => "macbar-single-instance".into() });
-        let mut _mutex = CreateMutexW(None, true, &mutex_name);
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            // Relanzada tras un fallo: la instancia que cae aún está cerrándose; se espera a que suelte el sitio
-            if !std::env::args().any(|a| a == "--tras-fallo" || a == "--reinicio") { return; }
-            let mut ok = false;
+        let instancia = std::env::var("MACBAR_INSTANCIA").ok().filter(|s| !s.is_empty());
+        let mutex_of = |base: &str| HSTRING::from(match &instancia { Some(s) => format!("{base}-{s}"), None => base.to_string() });
+        let relaunched = std::env::args().any(|a| a == "--tras-fallo" || a == "--reinicio");
+        // Toma un candado con nombre. Si ya lo tiene otro proceso y esta es una relanzada (tras un fallo o
+        // un reinicio), la instancia anterior aún está cerrándose: se espera hasta 10 s a que lo suelte.
+        let take = |name: &HSTRING| -> Option<windows::core::Result<HANDLE>> {
+            let mut m = CreateMutexW(None, true, name);
+            if GetLastError() != ERROR_ALREADY_EXISTS { return Some(m); }
+            if !relaunched { if let Ok(h) = m.as_ref() { let _ = CloseHandle(*h); } return None; }
             for _ in 0..40 {
                 std::thread::sleep(Duration::from_millis(250));
-                if let Ok(h) = _mutex.as_ref() { let _ = CloseHandle(*h); }
-                _mutex = CreateMutexW(None, true, &mutex_name);
-                if GetLastError() != ERROR_ALREADY_EXISTS { ok = true; break; }
+                if let Ok(h) = m.as_ref() { let _ = CloseHandle(*h); }
+                m = CreateMutexW(None, true, name);
+                if GetLastError() != ERROR_ALREADY_EXISTS { return Some(m); }
             }
-            if !ok { return; }
-        }
+            if let Ok(h) = m.as_ref() { let _ = CloseHandle(*h); }
+            None
+        };
+        let Some(_mutex) = take(&mutex_of("glassbar-single-instance")) else { return };
+        // El candado que usaba la app cuando se llamaba macbar. Glassbar también lo toma (y lo guarda
+        // mientras vive): así un macbar viejo que se abra después ve «ya hay una abierta» y se cierra solo,
+        // y si el que está abierto es un macbar viejo, Glassbar no arranca una segunda barra encima.
+        let Some(_mutex_legacy) = take(&mutex_of("macbar-single-instance")) else {
+            if !relaunched {
+                let txt = HSTRING::from(i18n::t("Hay abierta una versión anterior de esta app (macbar). Ciérrala desde su menú (Salir de macbar) y vuelve a abrir Glassbar."));
+                MessageBoxW(None, &txt, w!("Glassbar"), MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
+            }
+            return;
+        };
+        // Datos y arranque de cuando la app se llamaba macbar: se copian una vez a %APPDATA%\glassbar
+        // (antes de leer nada de la configuración) y la entrada vieja de inicio pasa a la nueva
+        sys::migrate_legacy_data_now();
+        sys::migrate_legacy_autostart();
         // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 
@@ -3331,7 +3350,7 @@ fn main() {
         profiles::load_accent();
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let hinst = GetModuleHandleW(None).unwrap();
-        let class = w!("MacBarWindow");
+        let class = w!("GlassbarWindow");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: hinst.into(),
@@ -3343,7 +3362,7 @@ fn main() {
 
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-            class, w!("macbar"), WS_POPUP,
+            class, w!("Glassbar"), WS_POPUP,
             0, 0, GetSystemMetrics(SM_CXSCREEN), BAR_H as i32,
             None, None, Some(hinst.into()), None,
         ).unwrap();
@@ -3374,7 +3393,7 @@ fn main() {
         };
         let user = if sys::demo() { "alex".into() } else { std::env::var("USERNAME").unwrap_or_default().to_lowercase() };
         menus::enable_dark_menus();
-        // Si macbar se cerró con el panel de Windows transparente, se deja como estaba
+        // Si Glassbar se cerró con el panel de Windows transparente, se deja como estaba
         tray::repair();
         // Foto de la cuenta de Windows (a 2x para que se vea nítida en pantallas con escala)
         let avatar_path = sys::account_picture(64);
@@ -3512,7 +3531,7 @@ fn main() {
                 let dir = std::env::current_exe().ok().and_then(|p| p.parent()?.parent()?.parent().map(|d| d.to_path_buf())).unwrap_or_default();
                 let f = |n: &str| dir.join(n).to_string_lossy().to_string();
                 std::thread::sleep(Duration::from_millis(1500));
-                live::shelf_add(vec![f("Cargo.toml"), f("README.md"), f("PLAN_TARJETA_ISLA.md"), f("docs\\macbar-search.png"), f("tarjeta_abierta.png"), f("src")]);
+                live::shelf_add(vec![f("Cargo.toml"), f("README.md"), f("PLAN_TARJETA_ISLA.md"), f("docs\\glassbar-search.png"), f("tarjeta_abierta.png"), f("src")]);
                 std::thread::sleep(Duration::from_millis(2500));
                 post(6, 0);
                 std::thread::sleep(Duration::from_millis(1500));

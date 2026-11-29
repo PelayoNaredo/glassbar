@@ -945,7 +945,7 @@ impl Settings {
     /// Prueba visual (MACBAR_SETTINGSTEST): `bolsa`, `bolsa_buscar` (escribe «santander» en el buscador),
     /// `bolsa_abajo`, `bolsa_arrastre` (una fila a medio arrastrar),
     /// `noticias`, `noticias_medio` (añade una fuente de ejemplo y una palabra, y escribe otra) o
-    /// `noticias_abajo` (baja hasta el final); `escritorio` abre «Escritorio y widgets» (ordenar).
+    /// `noticias_abajo` (baja hasta el final); `escritorio` abre «Escritorio y widgets» (ordenar); `acerca`, «Acerca de».
     pub(super) fn feeds_test_hook(&mut self) {
         static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let Ok(v) = std::env::var("MACBAR_SETTINGSTEST") else { return };
@@ -953,6 +953,7 @@ impl Settings {
         match v.as_str() {
             "bolsa" => self.sec = Sec::Stocks,
             "escritorio" => self.sec = Sec::Desk,
+            "acerca" => self.sec = Sec::About,
             // Perfiles de widgets, con el nombre de uno nuevo a medio escribir
             "perfiles" => { self.sec = Sec::Desk; self.wp_start(None); }
             "bolsa_abajo" => { self.sec = Sec::Stocks; self.scroll_to = 10_000.0; }

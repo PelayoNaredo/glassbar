@@ -56,7 +56,7 @@ Ajustes de la tabla al hacer los clásicos (F4):
 
 **Ajustes al hacerlo (lote de los siete clásicos de `deskw.rs`):** la tabla de arriba ya es la que se hizo; cambia respecto a la primera idea en lo que los datos no dan o no tenía sentido:
 - **Tiempo:** la previsión (Open-Meteo) trae 6 días (`forecast_days=6`) y no trae viento ni índice UV, así que no hay «7 días» y los detalles son lluvia, sol (amanecer y anochecer), mañana y el margen de las próximas 24 h.
-- **Calendario:** macbar no lee ningún calendario: los «eventos» son las fechas de **Cuenta atrás** (`cuenta_atras`), marcadas con un punto en el mes; pulsar una salta a su mes y, sin fechas, se invita a añadirlas. La «agenda de 7 días» pasa a **próximas fechas**, porque siete días seguidos casi siempre salen vacíos.
+- **Calendario:** Glassbar no lee ningún calendario: los «eventos» son las fechas de **Cuenta atrás** (`cuenta_atras`), marcadas con un punto en el mes; pulsar una salta a su mes y, sin fechas, se invita a añadirlas. La «agenda de 7 días» pasa a **próximas fechas**, porque siete días seguidos casi siempre salen vacíos.
 - **Música:** la letra no está en el widget clásico, así que Columna enseña la cola. En Extragrande, el espectro va bajo la cola (solo pide fotogramas mientras suena).
 - **Sistema:** la batería es un anillo más cuando el equipo la tiene (y una línea en Alto); «lo que más gasta» entra ya en Grande.
 - **Almacenamiento:** no hay datos de «carpetas más grandes» (habría que recorrer el disco entero); en su lugar, lo más grande de la papelera, lo usado de cada unidad y el total.

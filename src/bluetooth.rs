@@ -112,7 +112,7 @@ pub fn con_bateria(name: &str, batt: Option<u8>, en: bool) -> String {
 /// no se cuenta).
 pub const HOLD: Duration = Duration::from_secs(2);
 
-/// Decide qué cambios de conexión se avisan: el primer estado (al arrancar macbar) no se avisa, y un
+/// Decide qué cambios de conexión se avisan: el primer estado (al arrancar Glassbar) no se avisa, y un
 /// cambio solo cuenta si dura `HOLD`; si vuelve atrás antes, no pasa nada.
 #[derive(Default)]
 pub struct Rebotes { base: Option<HashMap<String, bool>>, pend: HashMap<String, (bool, Instant)> }

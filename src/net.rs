@@ -56,7 +56,7 @@ pub(crate) fn fetch(url: &str) -> Result<Vec<u8>, Fail> { fetch_ex(url, MAX).map
 
 /// ¿Es un servidor de internet? (no `localhost`, ni una dirección de la red de casa o de la propia
 /// máquina, ni una IP sin más que el programa pueda interpretar a su manera). Lo que llega de un feed
-/// (fotos, iconos) no debe hacer que macbar pida cosas a los aparatos de la red local.
+/// (fotos, iconos) no debe hacer que Glassbar pida cosas a los aparatos de la red local.
 pub(crate) fn public_host(host: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
     if h.is_empty() || h.starts_with('[') || !h.contains('.') { return false; }

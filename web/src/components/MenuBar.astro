@@ -52,7 +52,7 @@ const multiLang = ENABLED_LOCALES.length > 1;
           <div class="mb-pop glass" id="menu-download" data-menu hidden>
             <a href={release.downloadUrl} class="mb-item mb-item--rich">
               <span class="mb-ico mb-ico--accent"><Icon name="download" size={16} /></span>
-              <span><b>{fmt(t.nav.downloadItems.latest, { version: release.tag })}</b><small>{fmt(t.nav.downloadItems.latestHint, { size: release.sizeLabel })}</small></span>
+              <span><b>{fmt(t.nav.downloadItems.latest, { version: release.tag })}</b><small>{fmt(t.nav.downloadItems.latestHint, { file: release.exeName, size: release.sizeLabel })}</small></span>
             </a>
             <hr />
             <a href={L(PAGES.download)} class="mb-item"><span>{t.nav.downloadItems.page}</span></a>
@@ -149,7 +149,7 @@ const multiLang = ENABLED_LOCALES.length > 1;
 </header>
 
 <style>
-  /* The site navigation drawn as the real macbar bar (app-tokens.css): transparent over the wallpaper,
+  /* The site navigation drawn as the real Glassbar bar (app-tokens.css): transparent over the wallpaper,
      white text with a 1 DIP shadow, the island in the middle; solid (like over a maximised window) once
      the page scrolls under it. */
   .menubar {

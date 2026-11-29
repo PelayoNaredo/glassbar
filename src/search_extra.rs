@@ -1,5 +1,5 @@
 //! Extras del buscador: historial del portapapeles, conversión de unidades y accesos rápidos
-//! («yt gatos», «gh macbar», «github.com»…).
+//! («yt gatos», «gh glassbar», «github.com»…).
 
 use super::*;
 
@@ -450,7 +450,7 @@ pub const CMDS: &[(&str, &str, &str, &str, &str)] = &[
     ("taskmgr", "Administrador de tareas", "administrador tareas procesos", "task manager processes", "\u{E9D9}"),
     ("restart", "Reiniciar el equipo…", "reiniciar", "restart reboot", "\u{E72C}"),
     ("shutdown", "Apagar el equipo…", "apagar", "shut down power off", "\u{E7E8}"),
-    ("settings", "Configuración de macbar", "configuracion ajustes opciones preferencias settings", "settings preferences options configuration", "\u{E713}"),
+    ("settings", "Configuración de Glassbar", "configuracion ajustes opciones preferencias settings", "settings preferences options configuration", "\u{E713}"),
 ];
 
 pub fn run_cmd(code: &str) {
@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn dev_utilities() {
         assert_eq!(b64_encode(b"hola"), "aG9sYQ==");
-        assert_eq!(b64_encode(b"macbar!"), "bWFjYmFyIQ==");
+        assert_eq!(b64_encode(b"glassbar!"), "Z2xhc3NiYXIh");
         assert_eq!(b64_decode("aG9sYQ==").unwrap(), b"hola");
         assert_eq!(b64_decode("aG9sYQ").unwrap(), b"hola");
         assert!(b64_decode("a").is_none());
@@ -620,8 +620,8 @@ mod tests {
         assert!(looks_secret("sk-proj-9fK2mQx7Lp0aZ3vB8nC1"));
         assert!(looks_secret("Contraseña#2026Segura!"));
         assert!(!looks_secret("hola qué tal"));
-        assert!(!looks_secret("https://github.com/PelayoNaredo/macbar"));
-        assert!(!looks_secret("C:\\Users\\nared\\Desktop\\macbar"));
+        assert!(!looks_secret("https://github.com/PelayoNaredo/glassbar"));
+        assert!(!looks_secret("C:\\Users\\nared\\Desktop\\glassbar"));
         assert!(!looks_secret("supercalifragilistico"));
     }
     #[test]

@@ -773,16 +773,16 @@ pub fn start() {
         let Ok(dw) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else { return };
         let Ok(hm) = GetModuleHandleW(None) else { return };
         let hinst: HINSTANCE = hm.into();
-        let class = w!("MacBarBasket");
+        let class = w!("GlassbarBasket");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(basket_proc), hInstance: hinst, lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() });
-        let Ok(hwnd) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("macbar basket"), WS_POPUP,
+        let Ok(hwnd) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("Glassbar basket"), WS_POPUP,
             0, 0, 1, 1, None, None, Some(hinst), None) else { return };
         let t: IDropTarget = Target { files: Cell::new(false) }.into();
         let _ = RegisterDragDrop(hwnd, &t);
         STATE.with(|s| if let Ok(mut g) = s.try_borrow_mut() { *g = Some(Basket::new(hwnd, fac, dw)); });
         HWND_BASKET.store(hwnd.0 as isize, Ordering::Relaxed);
     }
-    let _ = std::thread::Builder::new().name("macbar-cesta".into()).spawn(watch);
+    let _ = std::thread::Builder::new().name("glassbar-cesta".into()).spawn(watch);
 }
 
 #[cfg(test)]

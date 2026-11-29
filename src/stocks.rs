@@ -9,7 +9,7 @@
 //!
 //! Los datos salen de la API pública de gráficos de Yahoo (sin clave): un hilo los pide mientras el widget
 //! se ve (o, si hay avisos, también sin verse, como mucho cada 5 min) y los guarda en
-//! `%APPDATA%\macbar\bolsa_cache.txt`; sin red se enseña lo último guardado con la marca «Sin conexión».
+//! `%APPDATA%\glassbar\bolsa_cache.txt`; sin red se enseña lo último guardado con la marca «Sin conexión».
 //! Un clic en una fila abre la página del valor en Yahoo Finance.
 //!
 //! Cada valor lleva un puntito con el estado de su mercado (`market`: abierto, preapertura, fuera de

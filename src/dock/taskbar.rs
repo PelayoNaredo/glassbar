@@ -4,7 +4,7 @@
 //! «ocultar automáticamente» (así Windows deja de reservarle su hueco y las ventanas maximizadas llegan
 //! hasta el Dock) y se esconden sus ventanas (la principal y las de los demás monitores). Antes de tocar
 //! nada se apunta en `barra_windows_oculta.ini` cómo estaba. Al salir, al apagar la opción, al cerrar la
-//! sesión o si macbar se cae (aviso de fallo), se deja como estaba y se borra la nota; si macbar se cerró
+//! sesión o si Glassbar se cae (aviso de fallo), se deja como estaba y se borra la nota; si Glassbar se cerró
 //! sin poder hacerlo (lo mataron, se fue la luz), al arrancar encuentra la nota y lo arregla. No se
 //! escribe nada en el registro: el estado de «ocultar automáticamente» lo guarda Windows por su cuenta y
 //! se le devuelve el que tenía.
@@ -58,7 +58,7 @@ pub(super) fn hide() {
         let _ = std::fs::create_dir_all(sys::config_dir());
         // Escritura atómica: nunca queda una nota a medias
         let tmp = marker() + ".tmp";
-        if std::fs::write(&tmp, format!("; macbar ocultó la barra de tareas de Windows; al arrancar se deja como estaba\nestado = {st}\n")).is_err() || std::fs::rename(&tmp, marker()).is_err() { return; }
+        if std::fs::write(&tmp, format!("; Glassbar ocultó la barra de tareas de Windows; al arrancar se deja como estaba\nestado = {st}\n")).is_err() || std::fs::rename(&tmp, marker()).is_err() { return; }
     }
     let orig = saved_state().unwrap_or(0);
     if orig & ABS_AUTOHIDE == 0 && get_state() & ABS_AUTOHIDE == 0 { set_state(orig | ABS_AUTOHIDE); }
@@ -84,7 +84,7 @@ pub(crate) fn restore() {
         if get_state() != orig { set_state(orig); }
     }
     for (h, primary) in trays() {
-        // Con la barra de macbar abajo, la principal la gestiona ella (sigue escondida)
+        // Con la barra de Glassbar abajo, la principal la gestiona ella (sigue escondida)
         if primary && crate::bar_bottom() { continue; }
         unsafe { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); }
     }

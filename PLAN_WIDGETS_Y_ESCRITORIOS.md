@@ -19,8 +19,8 @@ El escritorio tiene dos «caras» y se pasa de una a otra con una transición:
 **Técnica:** mostrar u ocultar los iconos es lo que hace Windows con *Ver → Mostrar iconos del escritorio* (mensaje 0x7402 a la vista del escritorio). Los widgets ya se pueden mostrar u ocultar (`desk::set_hidden`). No toca archivos ni el registro más allá de esa opción. Dificultad: **baja-media**; lo delicado es que la transición no parpadee porque Explorer repinta los iconos de golpe.
 
 ### B. Ligado a los escritorios virtuales de Windows (opción)
-«Escritorio 1 = widgets, Escritorio 2 = iconos» (o el reparto que elijas). Al cambiar con `Win+Ctrl+←/→` o con cuatro dedos, Windows ya hace su animación de deslizar y macbar enseña u oculta iconos y widgets según el escritorio. Se parece mucho a Linux.
-- macbar ya detecta el cambio de escritorio virtual (es el aviso de los puntos en la isla).
+«Escritorio 1 = widgets, Escritorio 2 = iconos» (o el reparto que elijas). Al cambiar con `Win+Ctrl+←/→` o con cuatro dedos, Windows ya hace su animación de deslizar y Glassbar enseña u oculta iconos y widgets según el escritorio. Se parece mucho a Linux.
+- Glassbar ya detecta el cambio de escritorio virtual (es el aviso de los puntos en la isla).
 - Pega: los iconos del escritorio son los mismos en todos los escritorios virtuales, así que hay que conmutarlos en cada cambio. Puede verse medio segundo de iconos al llegar; habrá que medirlo.
 - Dificultad: **media**.
 

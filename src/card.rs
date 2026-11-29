@@ -341,10 +341,10 @@ fn ensure() -> Option<()> {
     if CARD.with(|c| c.borrow().is_some()) { return Some(()); }
     unsafe {
         let hinst = GetModuleHandleW(None).ok()?;
-        let class = w!("MacBarCard");
+        let class = w!("GlassbarCard");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).ok()?, ..Default::default() };
         RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("Isla de macbar"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst.into()), None).ok()?;
+        let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("Isla de Glassbar"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst.into()), None).ok()?;
         let fac: ID2D1Factory = popup::factory()?;
         let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
         let mk = |fam, size, wt| make_format(&dw, fam, size, wt);
@@ -372,7 +372,7 @@ fn ensure() -> Option<()> {
 }
 
 /// Abre la tarjeta desde la isla (o la cierra si ya estaba abierta).
-fn dbg(m: &str) { if std::env::var_os("MACBAR_CARDTEST").is_some() { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("macbar_card.log")) { let _ = writeln!(f, "{m}"); } } }
+fn dbg(m: &str) { if std::env::var_os("MACBAR_CARDTEST").is_some() { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("glassbar_card.log")) { let _ = writeln!(f, "{m}"); } } }
 
 pub fn open(origin: Origin) { open_tab(origin, None) }
 

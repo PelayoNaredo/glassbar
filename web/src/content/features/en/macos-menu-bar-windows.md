@@ -2,38 +2,38 @@
 route: macos-menu-bar-windows
 order: 1
 navKey: menubar
-h1: A macOS menu bar for Windows 11
-metaTitle: macOS menu bar for Windows 11 · global app menus, native and free · macbar
-description: Get a real macOS-style menu bar on Windows 11. macbar reserves its space like the taskbar, shows the active app’s menus, and adds Wi‑Fi, Bluetooth, weather, calendar and search panels.
+h1: A macOS-style menu bar for Windows 11
+metaTitle: macOS-style menu bar for Windows 11 · global app menus, native and free · Glassbar
+description: Get a real macOS-style menu bar on Windows 11. Glassbar reserves its space like the taskbar, shows the active app’s menus, and adds Wi‑Fi, Bluetooth, weather, calendar and search panels.
 kicker: Menu bar
 lead: A translucent bar across the top of the screen with the active app’s menus on the left and your status on the right. It reserves its own space, so maximised windows never cover it.
 demo: menubar
 demoCaption: Open a menu, then move across the others. They hop like on a Mac.
 shots:
-  - file: macbar-menu-bar-windows-11.png
-    alt: macbar menu bar across the top of Windows 11 with app menus, the Dynamic Island, search, Wi‑Fi, weather and clock
+  - file: glassbar-menu-bar-windows-11.png
+    alt: Glassbar menu bar across the top of Windows 11 with app menus, the Dynamic Island, search, Wi‑Fi, weather and clock
     caption: The bar on a 4K display.
-  - file: macbar-control-center-dark.png
-    alt: macbar Control Center in dark mode with Wi‑Fi, Bluetooth, dark mode and mute toggles, brightness and volume sliders, CPU, RAM and disk
+  - file: glassbar-control-center-dark.png
+    alt: Glassbar Control Center in dark mode with Wi‑Fi, Bluetooth, dark mode and mute toggles, brightness and volume sliders, CPU, RAM and disk
     caption: Control Center (dark).
-  - file: macbar-control-center-light.png
-    alt: macbar Control Center on light glass, which it uses when Windows is in light mode
+  - file: glassbar-control-center-light.png
+    alt: Glassbar Control Center on light glass, which it uses when Windows is in light mode
     caption: Control Center (light).
-  - file: macbar-wifi-panel.png
-    alt: macbar Wi‑Fi panel listing nearby networks with signal strength and one-click connect
+  - file: glassbar-wifi-panel.png
+    alt: Glassbar Wi‑Fi panel listing nearby networks with signal strength and one-click connect
     caption: Wi‑Fi panel.
-  - file: macbar-weather-panel-en.png
-    alt: macbar weather panel with current conditions, hourly forecast and six-day forecast from Open-Meteo
+  - file: glassbar-weather-panel-en.png
+    alt: Glassbar weather panel with current conditions, hourly forecast and six-day forecast from Open-Meteo
     caption: Weather panel.
-  - file: macbar-calendar-panel-en.png
-    alt: macbar clock panel with a month calendar and quick timer buttons
+  - file: glassbar-calendar-panel-en.png
+    alt: Glassbar clock panel with a month calendar and quick timer buttons
     caption: Calendar and quick timer.
-  - file: macbar-search.png
-    alt: macbar search panel with apps, settings, files and web results
+  - file: glassbar-search.png
+    alt: Glassbar search panel with apps, settings, files and web results
     caption: Search.
 faq:
   - q: Will maximised windows go under the bar?
-    a: No. macbar registers as an AppBar, the same mechanism the taskbar uses, so Windows keeps that strip free. It recovers its space after sleep, lock, DPI changes and Explorer restarts.
+    a: No. Glassbar registers as an AppBar, the same mechanism the taskbar uses, so Windows keeps that strip free. It recovers its space after sleep, lock, DPI changes and Explorer restarts.
   - q: Can the bar go at the bottom?
     a: Yes. Settings lets you put it at the top or bottom, make it solid, and choose which icons appear.
 ---

@@ -1,7 +1,7 @@
 /** Live GitHub star count, fetched only when the GitHub menu is opened; falls back to the build-time value. */
 import { REPO } from '../../config/site';
 
-const KEY = 'macbar-stars';
+const KEY = 'glassbar-stars';
 
 export default async function init(el: HTMLElement) {
   const show = (n: number) => {

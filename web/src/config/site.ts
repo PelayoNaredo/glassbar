@@ -3,21 +3,27 @@
  * Change SITE_URL once the domain is decided (or set PUBLIC_SITE_URL at build time).
  */
 export const SITE_URL: string =
-  (typeof process !== 'undefined' && process.env?.PUBLIC_SITE_URL) || 'https://macbar.app';
+  (typeof process !== 'undefined' && process.env?.PUBLIC_SITE_URL) || 'https://glassbar.pages.dev';
 
-export const REPO = 'PelayoNaredo/macbar';
+export const REPO = 'PelayoNaredo/glassbar';
 export const REPO_URL = `https://github.com/${REPO}`;
 export const RELEASES_URL = `${REPO_URL}/releases`;
 export const LATEST_RELEASE_URL = `${REPO_URL}/releases/latest`;
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`;
 export const ISSUES_URL = `${REPO_URL}/issues`;
 
-/** Used when the GitHub API is unreachable at build time. Keep it in sync with the latest tag. */
+/**
+ * Used when the GitHub API is unreachable at build time. Keep it in sync with the latest tag.
+ * v0.7.0 is the last release published as macbar, so its real assets are still `macbar.exe` and
+ * `macbar-v0.7.0-windows-x64.zip`. From the first Glassbar release on, set them to `glassbar.exe`
+ * and `glassbar-vX.Y.Z-windows-x64.zip` (with the API reachable they are picked automatically).
+ */
 export const RELEASE_FALLBACK = {
-  tag: 'v0.6.0',
-  date: '2026-11-23',
+  tag: 'v0.7.0',
+  date: '2026-11-29',
   exeName: 'macbar.exe',
-  exeSize: 2486784,
+  zipName: 'macbar-v0.7.0-windows-x64.zip',
+  exeSize: 3270656,
   stars: 0,
 };
 

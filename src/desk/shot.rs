@@ -24,7 +24,7 @@
 //!   `rejilla_<etiqueta>.txt`. Estilo tarjeta salvo `MACBAR_WIDGETSHOT_ESTILO=flotante`.
 //!
 //! Nunca escribe widgets.ini (ni lo lee: cada widget sale con lo de por defecto), no crea ventanas y es
-//! un proceso aparte del macbar que esté abierto (se atiende antes del candado de instancia única).
+//! un proceso aparte del Glassbar que esté abierto (se atiende antes del candado de instancia única).
 
 use super::*;
 use windows::core::Interface;
@@ -113,7 +113,7 @@ pub fn run(dir: &str) -> i32 {
 
 fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\widgetshot.txt"), format!("{s}\n")); }
 
-/// Datos de la demo que en macbar llegan por otros hilos de la barra (canción y previsión del tiempo).
+/// Datos de la demo que en Glassbar llegan por otros hilos de la barra (canción y previsión del tiempo).
 fn seed() {
     deskdata::start();
     crate::demo_media();

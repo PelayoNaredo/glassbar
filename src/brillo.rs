@@ -111,7 +111,7 @@ pub struct Retencion { pub desde: f64, pub franja: Franja }
 pub fn retenido(r: &Retencion, ahora: f64, f: Franja) -> bool { r.franja == f && ahora - r.desde < RETENCION_S }
 
 pub fn a_ini(d: &Datos) -> String {
-    let mut s = String::from("# macbar: brillo automático según el sol (lo aprendido de tus ajustes)\n");
+    let mut s = String::from("# Glassbar: brillo automático según el sol (lo aprendido de tus ajustes)\n");
     s += &format!("activo = {}\nnoche = {:.3}\ndia = {:.3}\n", d.activo as u8, d.curva.noche, d.curva.dia);
     for (k, v) in ["off_noche", "off_amanecer", "off_dia", "off_atardecer"].iter().zip(d.off) { s += &format!("{k} = {v:.3}\n"); }
     if let Some((la, lo)) = d.ubic { s += &format!("lat = {la:.1}\nlon = {lo:.1}\n"); }
@@ -150,7 +150,7 @@ static TX: OnceLock<Sender<Msg>> = OnceLock::new();
 static ACTIVO: AtomicBool = AtomicBool::new(false);
 /// 0 = aún no se sabe, 1 = la pantalla admite brillo por WMI, 2 = no lo admite.
 static SOPORTE: AtomicU8 = AtomicU8::new(0);
-/// Cuándo puso macbar el brillo por última vez (para que la isla no lo tome por un ajuste a mano).
+/// Cuándo puso Glassbar el brillo por última vez (para que la isla no lo tome por un ajuste a mano).
 static PROPIO: Mutex<Option<Instant>> = Mutex::new(None);
 /// Ubicación que pasa el hilo del tiempo.
 static UBIC: Mutex<Option<(f64, f64)>> = Mutex::new(None);
@@ -170,7 +170,7 @@ pub fn restablecer() { enviar(Msg::Restablecer); }
 /// La ubicación del tiempo (se guarda redondeada para seguir funcionando sin red).
 pub fn ubicacion(lat: f64, lon: f64) { *UBIC.lock().unwrap() = Some(((lat * 10.0).round() / 10.0, (lon * 10.0).round() / 10.0)); }
 
-/// ¿Este aviso de cambio de brillo lo ha provocado macbar? (puesto hace menos de 3 s)
+/// ¿Este aviso de cambio de brillo lo ha provocado Glassbar? (puesto hace menos de 3 s)
 pub fn es_propio() -> bool { PROPIO.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(3)) }
 
 /// Segundos desde la última pulsación o movimiento del ratón.
@@ -182,7 +182,7 @@ fn inactivo_s() -> f64 {
     }
 }
 
-/// Windows avisa de un brillo nuevo que no ha puesto macbar. Solo cuenta como ajuste del usuario si
+/// Windows avisa de un brillo nuevo que no ha puesto Glassbar. Solo cuenta como ajuste del usuario si
 /// acaba de tocar el teclado o el ratón: el atenuado por inactividad no se aprende.
 pub fn aviso_externo(v: f32) {
     if activo() && inactivo_s() < 15.0 { enviar(Msg::Manual(v)); }

@@ -533,5 +533,5 @@ pub fn selftest() {
     match wpn_phone_notifs() { Some((v, b)) => { s += &format!("base de avisos: {} del móvil, contador {b}\n", v.len()); for n in v.iter().take(5) { s += &format!("  app={} textos={} hace={}s\n", n.app, 1 + n.body.split(" · ").filter(|x| !x.is_empty()).count(), deskdata::now_unix().saturating_sub(n.when)); } } None => s += "base de avisos: no legible\n" }
     s += &format!("nombre=«{}» batería={:?}\n", device_name(), read_battery());
     match read_window_notifs() { Some(v) => { s += &format!("ventana: {} avisos\n", v.len()); for n in &v { s += &format!("  app={} titulo={}c texto={}c hace={}s\n", n.app, n.title.chars().count(), n.body.chars().count(), deskdata::now_unix().saturating_sub(n.when)); } } None => s += "ventana: cerrada\n" }
-    let _ = std::fs::write(std::env::temp_dir().join("macbar_phone.txt"), s);
+    let _ = std::fs::write(std::env::temp_dir().join("glassbar_phone.txt"), s);
 }

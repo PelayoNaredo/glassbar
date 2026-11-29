@@ -377,7 +377,7 @@ unsafe extern "system" fn auto_fire(_: HWND, _: u32, id: usize, _: u32) {
     unsafe { let _ = KillTimer(None, id); }
     let _ = PENDING.compare_exchange(id, 0, Ordering::Relaxed, Ordering::Relaxed);
     // (las pruebas visuales esperan a esta marca para contar los tiempos)
-    if env_test() { let _ = std::fs::write(std::env::temp_dir().join("macbar_autofire.txt"), "1"); }
+    if env_test() { let _ = std::fs::write(std::env::temp_dir().join("glassbar_autofire.txt"), "1"); }
     // Prueba visual: la vista previa (o el orden) a los 2 s de arrancar; o el arrastre o el perfil
     if env_test() && START_TEST.swap(false, Ordering::Relaxed) {
         if std::env::var_os("MACBAR_DRAGTEST").is_some() { drag_test_start(); }

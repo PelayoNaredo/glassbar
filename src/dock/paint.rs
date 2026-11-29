@@ -336,7 +336,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                 rt.SetTransform(&m_b);
             }
             // Punto de app abierta: 4 pt, gris neutro como en macOS (igual en todas las apps abiertas, también la
-            // activa: macOS no la distingue y el acento de macbar se queda para los detalles mínimos de la barra).
+            // activa: macOS no la distingue y el acento de Glassbar se queda para los detalles mínimos de la barra).
             // No crece con la ampliación ni salta con el icono: se queda en el suelo de la placa
             if t.dot_a > 0.004 && !t.lifted {
                 let dr = (sc.m.icon / 48.0 * 2.0).clamp(1.6, 2.6);

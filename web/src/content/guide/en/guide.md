@@ -4,8 +4,8 @@ title: Guide
 
 ## Install
 
-1. Download `macbar.exe` from the [download page](/download/) or the latest GitHub release.
-2. Move it somewhere permanent, for example `Documents\macbar\macbar.exe`. It is a single file with no installer and no dependencies.
+1. Download `glassbar.exe` from the [download page](/download/) or the latest GitHub release.
+2. Move it somewhere permanent, for example `Documents\glassbar\glassbar.exe`. It is a single file with no installer and no dependencies.
 3. Run it. The bar appears at the top of your main monitor and reserves its space, so maximised windows stop below it.
 4. To start it with Windows, open Settings and turn on **Start with Windows** (*Iniciar con Windows*). This adds one entry under `HKCU\…\CurrentVersion\Run` and nothing else.
 
@@ -15,11 +15,15 @@ Windows SmartScreen may show a warning the first time because the .exe is not co
 
 ### Uninstall
 
-Right-click an empty part of the bar and choose **Quit**. If you enabled Start with Windows, turn it off first (or delete the `macbar` value in the Run key). Delete `macbar.exe`, and delete `%APPDATA%\macbar` if you also want your settings gone.
+Right-click an empty part of the bar and choose **Quit**. If you enabled Start with Windows, turn it off first (or delete the `glassbar` value in the Run key). Delete `glassbar.exe`, and delete `%APPDATA%\glassbar` if you also want your settings gone.
+
+### Coming from an older version
+
+Up to v0.7.0 the app was called macbar. The first time Glassbar starts it copies your settings from `%APPDATA%\macbar` to `%APPDATA%\glassbar` and leaves the old folder untouched as a backup (delete it whenever you like). If the old version started with Windows, Glassbar replaces that entry with its own. Quit the old version before opening Glassbar: only one of them runs at a time.
 
 ## Settings
 
-Open Settings in any of three ways: click macbar’s icon among the hidden tray icons, right-click an empty part of the bar and choose *Configuración…*, or search for `settings`.
+Open Settings in any of three ways: click Glassbar’s icon among the hidden tray icons, right-click an empty part of the bar and choose *Configuración…*, or search for `settings`.
 
 | Section | What you can change |
 |---|---|
@@ -29,14 +33,14 @@ Open Settings in any of three ways: click macbar’s icon among the hidden tray 
 | Dock | On or off, auto-hide, pinned apps, light or dark glass |
 | News and Stocks | Topics, country, language, your own feeds, muted words; tickers, chart period, refresh rate |
 | Weather | City or exact coordinates (otherwise detected automatically) |
-| Profiles and themes | Work, Leisure, Personal, accent colour, export or import a `.macbartema` file |
-| Start with Windows | Launch macbar when you sign in |
+| Profiles and themes | Work, Leisure, Personal, accent colour, export or import a `.glassbartema` file |
+| Start with Windows | Launch Glassbar when you sign in |
 
 The interface follows your Windows language: Spanish or English.
 
 ### Config file
 
-Some options also live in `%APPDATA%\macbar\config.ini`:
+Some options also live in `%APPDATA%\glassbar\config.ini`:
 
 ```ini
 ; weather location (otherwise detected automatically)
@@ -54,7 +58,7 @@ Widget positions are saved in `widgets.ini` and Dock options in `dock.ini`, in t
 
 ### Profiles and accents
 
-Pick one of eight accents: Blue, Violet, Pink, Orange, Green, Red, Graphite or your Windows accent colour. Profiles bundle accent, widgets and island options; export one as `.macbartema` to share it or move it to another PC.
+Pick one of eight accents: Blue, Violet, Pink, Orange, Green, Red, Graphite or your Windows accent colour. Profiles bundle accent, widgets and island options; export one as `.glassbartema` to share it or move it to another PC.
 
 ## Shortcuts
 
@@ -79,12 +83,12 @@ Pick one of eight accents: Blue, Violet, Pink, Orange, Green, Red, Graphite or y
 | `2*(3+4)` | Calculator, `Enter` copies the result |
 | `10 km to mi`, `30 c to f` | Unit conversion |
 | `5 min`, `timer 90s`, `1h 30m` | Starts a timer in the island |
-| `yt cats`, `gh macbar`, `w Madrid`, `maps cafe` | Searches that site |
+| `yt cats`, `gh glassbar`, `w Madrid`, `maps cafe` | Searches that site |
 | `:fire` | Emoji picker |
 | `#ff8800`, `rgb(255,136,0)` | Colour preview |
 | `left`, `right`, `max`, `center`, `min` | Snaps the window you were using |
 | `uuid`, `password 24`, `b64 text`, `ip` | Developer tools, `Enter` copies |
 | `lock`, `sleep`, `dark`, `mute`, `shot` | System commands |
-| `caffeine`, `pomodoro`, `picker`, `note`, `present`, `settings` | macbar tools |
+| `caffeine`, `pomodoro`, `picker`, `note`, `present`, `settings` | Glassbar tools |
 
 The clipboard history lives only in memory and skips passwords and anything a password manager marks as private.

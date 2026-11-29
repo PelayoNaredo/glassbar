@@ -119,11 +119,11 @@ fn ensure(owner: HWND) -> Option<HWND> {
     if let Some(h) = with(|p| p.hwnd) { return Some(h); }
     unsafe {
         let hinst = GetModuleHandleW(None).ok()?;
-        let class = w!("MacBarDockPreview");
+        let class = w!("GlassbarDockPreview");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&wc);
         // Propiedad del Dock: siempre por encima de él (el Dock se vuelve a poner encima de todo cada poco)
-        let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, class, w!("macbar dock preview"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(hinst.into()), None).ok()?;
+        let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, class, w!("Glassbar dock preview"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(hinst.into()), None).ok()?;
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         let corner: i32 = 1;

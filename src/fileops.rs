@@ -133,7 +133,7 @@ mod tests {
         assert!(is_image("a.webp"));
         assert!(!is_image("informe.pdf"));
         assert!(!is_image("carpeta"));
-        let dir = std::env::temp_dir().join(format!("macbar_fileops_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glassbar_fileops_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let a = unique(&dir, "x", "png");
         assert_eq!(a.file_name().unwrap(), "x.png");
@@ -146,9 +146,9 @@ mod tests {
     #[test]
     fn convertir_comprimir_y_leer() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        let dir = std::env::temp_dir().join(format!("macbar_ops_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glassbar_ops_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join("macbar-search.png");
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join("glassbar-search.png");
         let png = dir.join("captura.png");
         std::fs::copy(&src, &png).unwrap();
         let jpg = dir.join("captura.jpg");

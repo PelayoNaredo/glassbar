@@ -99,11 +99,11 @@ function results(qRaw: string): Item[] {
   const conv = convert(q);
   if (conv) out.push({ group: G.top, title: conv, sub: R.convert, icon: 'ruler', big: true, run: () => { copy(conv.split('= ')[1]); return R.copied; } });
   const tm = timerSeconds(q);
-  if (tm) out.push({ group: G.commands, title: fill(R.timer, { label: tm[1] }), sub: R.timerHint, icon: 'timer', run: () => { window.dispatchEvent(new CustomEvent('macbar:timer', { detail: { seconds: tm[0] } })); return R.timerHint; } });
+  if (tm) out.push({ group: G.commands, title: fill(R.timer, { label: tm[1] }), sub: R.timerHint, icon: 'timer', run: () => { window.dispatchEvent(new CustomEvent('Glassbar:timer', { detail: { seconds: tm[0] } })); return R.timerHint; } });
 
   const has = (...w: string[]) => w.some((x) => x.startsWith(lq) || (lq.length > 2 && x.includes(lq)));
-  if (has('wifi', 'wi-fi', 'network', 'red')) out.push({ group: G.commands, title: R.wifi, sub: fill(R.wifiHint, { state: wifiOn ? R.on : R.off }), icon: 'wifi', run: () => { wifiOn = !wifiOn; window.dispatchEvent(new CustomEvent('macbar:wifi', { detail: { on: wifiOn } })); return `${R.wifi}: ${wifiOn ? R.on : R.off}`; } });
-  if (has('bluetooth')) out.push({ group: G.commands, title: R.bluetooth, sub: fill(R.wifiHint, { state: btOn ? R.on : R.off }).replace(R.wifi, R.bluetooth), icon: 'bluetooth', run: () => { btOn = !btOn; window.dispatchEvent(new CustomEvent('macbar:bt', { detail: { on: btOn } })); return `${R.bluetooth}: ${btOn ? R.on : R.off}`; } });
+  if (has('wifi', 'wi-fi', 'network', 'red')) out.push({ group: G.commands, title: R.wifi, sub: fill(R.wifiHint, { state: wifiOn ? R.on : R.off }), icon: 'wifi', run: () => { wifiOn = !wifiOn; window.dispatchEvent(new CustomEvent('Glassbar:wifi', { detail: { on: wifiOn } })); return `${R.wifi}: ${wifiOn ? R.on : R.off}`; } });
+  if (has('bluetooth')) out.push({ group: G.commands, title: R.bluetooth, sub: fill(R.wifiHint, { state: btOn ? R.on : R.off }).replace(R.wifi, R.bluetooth), icon: 'bluetooth', run: () => { btOn = !btOn; window.dispatchEvent(new CustomEvent('Glassbar:bt', { detail: { on: btOn } })); return `${R.bluetooth}: ${btOn ? R.on : R.off}`; } });
   if (has('settings', 'preferences', 'configuración', 'configuracion')) out.push({ group: G.commands, title: R.settings, sub: R.settingsHint, icon: 'settings', run: () => { location.href = data.links.settings; } });
   if (has('dark', 'night', 'oscuro')) out.push({ group: G.commands, title: R.dark, sub: R.themeHint, icon: 'moon', run: () => { applyTheme('dark'); return R.dark; } });
   if (has('light', 'day', 'claro')) out.push({ group: G.commands, title: R.light, sub: R.themeHint, icon: 'sun', run: () => { applyTheme('light'); return R.light; } });

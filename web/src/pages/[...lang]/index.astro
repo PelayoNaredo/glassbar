@@ -25,7 +25,7 @@ const faq = await getFaq(lang);
 const L = (p: string) => localizePath(p, lang);
 const accentHex = Object.fromEntries(ACCENTS.map((a) => [a.id, a.hex]));
 const jsonLd = [
-  website('macbar', t.meta.home.description),
+  website('Glassbar', t.meta.home.description),
   softwareApplication(release, t.meta.home.description, '/og/en-home.png'),
   faqPage(faq),
 ];

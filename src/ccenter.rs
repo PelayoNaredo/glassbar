@@ -302,7 +302,7 @@ const APP_H: f32 = 30.0;
 const APPS_MAX: usize = 4;
 const APP_TL: f32 = PAD + 118.0;
 
-/// Apps con sonido ahora mismo en la salida por defecto (sin los sonidos del sistema ni macbar).
+/// Apps con sonido ahora mismo en la salida por defecto (sin los sonidos del sistema ni Glassbar).
 fn app_sessions() -> Vec<AppVol> {
     use windows::Win32::Media::Audio::*;
     use windows::core::Interface;
@@ -491,7 +491,7 @@ fn hide() {
 
 fn create() {
     // Vidrio con desenfoque y esquinas redondeadas de Windows 11 (ver popup.rs)
-    let hwnd = popup::create_window(w!("MacBarControlCenter"), w!("Centro de control"), Some(wndproc));
+    let hwnd = popup::create_window(w!("GlassbarControlCenter"), w!("Centro de control"), Some(wndproc));
     CC_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
     let cc = new_cc(hwnd);
     CC.with(|c| *c.borrow_mut() = Some(cc));

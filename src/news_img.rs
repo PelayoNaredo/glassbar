@@ -14,7 +14,7 @@
 //!
 //! Todo va en dos hilos y con límites: solo http(s) a servidores de internet (`net::public_host`), tope
 //! de tamaño, solo tipos de imagen, decodificado con WIC y reducido a miniatura (tres tamaños, para que
-//! cada hueco use el que le toca sin dientes de sierra). Se guarda en `%APPDATA%\macbar\noticias_img\`
+//! cada hueco use el que le toca sin dientes de sierra). Se guarda en `%APPDATA%\glassbar\noticias_img\`
 //! (7 días, 40 MB como mucho; lo que falló se recuerda un día para no insistir) y en memoria (32 MB; sale
 //! antes lo que lleva más tiempo sin usarse). El widget pide lo que va a enseñar y pinta lo que ya esté:
 //! nunca espera. En el modo demo no se toca la red ni el disco: las fotos son degradados con formas.

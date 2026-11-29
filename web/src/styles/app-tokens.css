@@ -1,5 +1,5 @@
 /*
- * macbar app tokens: the measurements, colours and curves of the real app, used by every demo.
+ * Glassbar app tokens: the measurements, colours and curves of the real app, used by every demo.
  *
  * Source of truth: the Rust code in /src. Each value names the constant (or the drawing call) it comes
  * from, so a change in the app can be carried over here. 1 CSS px = 1 DIP: the app draws in

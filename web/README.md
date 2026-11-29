@@ -1,6 +1,6 @@
-# macbar website
+# Glassbar website
 
-The official site for [macbar](https://github.com/PelayoNaredo/macbar). It is a static [Astro](https://astro.build) site. The page is itself a desktop running macbar: the menu bar, the Dynamic Island, the Dock, the Control Center, the widgets and the search all work in the browser.
+The official site for [Glassbar](https://github.com/PelayoNaredo/glassbar). It is a static [Astro](https://astro.build) site. The page is itself a desktop running Glassbar: the menu bar, the Dynamic Island, the Dock, the Control Center, the widgets and the search all work in the browser.
 
 ## Commands
 
@@ -19,7 +19,7 @@ The build reads the latest release and the star count from the GitHub API. Witho
 
 Everything that depends on the deploy target lives in **`src/config/site.ts`**:
 
-- `SITE_URL`: the domain (placeholder `https://macbar.app`). Change it here or set `PUBLIC_SITE_URL` at build time. Canonical URLs, Open Graph, hreflang, the sitemap, `robots.txt` and `llms.txt` all derive from it.
+- `SITE_URL`: the domain (placeholder `https://glassbar.pages.dev`). Change it here or set `PUBLIC_SITE_URL` at build time. Canonical URLs, Open Graph, hreflang, the sitemap, `robots.txt` and `llms.txt` all derive from it.
 - `METRICS`: the numbers quoted on the site (measured RAM, the Electron range, which is labelled as an estimate).
 - `RELEASE_FALLBACK`: used when GitHub is unreachable at build time.
 - `ACCENTS`: the 8 accents, the same values as `src/profiles.rs` in the app.
@@ -46,7 +46,7 @@ web/
       legal/en/privacy.md
     layouts/Base.astro     <head>: SEO, OG/Twitter, hreflang, JSON-LD, theme boot script
     components/
-      MenuBar.astro        the site navigation, built as a macbar menu bar
+      MenuBar.astro        the site navigation, built as a Glassbar menu bar
       demos/               Island, Dock, DockStage, ControlCenter, Widgets, Spotlight, BeforeAfter, MenuBarDemo
       sections/            Hero, Stats, IslandStory, FinalCta
     scripts/
@@ -102,7 +102,7 @@ The build reads screenshots from `../docs`, which is inside the repository clone
 
 ### GitHub Pages
 
-Use a workflow that runs `npm ci && npm run build` in `web/` and uploads `web/dist` with `actions/upload-pages-artifact`. Use a custom domain. If you serve the site from `https://<user>.github.io/macbar/` instead, add `base: '/macbar'` to `astro.config.ts`; internal links go through `localizePath()`, which respects `BASE_URL`.
+Use a workflow that runs `npm ci && npm run build` in `web/` and uploads `web/dist` with `actions/upload-pages-artifact`. Use a custom domain. If you serve the site from `https://<user>.github.io/glassbar/` instead, add `base: '/glassbar'` to `astro.config.ts`; internal links go through `localizePath()`, which respects `BASE_URL`.
 
 ## Privacy
 

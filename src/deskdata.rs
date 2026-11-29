@@ -257,7 +257,7 @@ fn pretty_exe(exe: &str) -> String {
     let stem = exe.trim_end_matches(".exe").trim_end_matches(".EXE");
     let known = [("msedge", "Edge"), ("chrome", "Chrome"), ("brave", "Brave"), ("firefox", "Firefox"), ("code", "VS Code"), ("explorer", "Explorador"),
         ("claude", "Claude"), ("discord", "Discord"), ("spotify", "Spotify"), ("steam", "Steam"), ("steamwebhelper", "Steam"), ("dwm", "Escritorio (DWM)"),
-        ("msmpeng", "Defender"), ("macbar", "macbar"), ("studio64", "Android Studio"), ("java", "Java"), ("node", "Node.js"), ("cargo", "Cargo"), ("rustc", "Rust"),
+        ("msmpeng", "Defender"), ("glassbar", "Glassbar"), ("studio64", "Android Studio"), ("java", "Java"), ("node", "Node.js"), ("cargo", "Cargo"), ("rustc", "Rust"),
         ("unity", "Unity"), ("powershell", "PowerShell"), ("pwsh", "PowerShell"), ("windowsterminal", "Terminal"), ("searchhost", "Búsqueda"), ("audiodg", "Audio")];
     let l = stem.to_lowercase();
     if let Some((_, n)) = known.iter().find(|(k, _)| *k == l) { return i18n::t(*n).to_string(); }
@@ -677,12 +677,12 @@ fn proj_thread() {
         // Render de estados vacíos: sin proyectos en local y GitHub sin configurar
         if desk::shot_empty() { p.gh_ok = Some(false); p.scanned = true; return; }
         p.local = vec![
-            r("macbar", "main", Some(3), "Rust", [0.87, 0.65, 0.52], 1), r("portfolio-web", "main", Some(0), "TypeScript", [0.19, 0.47, 0.78], 20),
+            r("glassbar", "main", Some(3), "Rust", [0.87, 0.65, 0.52], 1), r("portfolio-web", "main", Some(0), "TypeScript", [0.19, 0.47, 0.78], 20),
             r("api-tareas", "dev", Some(7), "Go", [0.0, 0.68, 0.85], 52), r("juego-plataformas", "main", Some(0), "C#", [0.4, 0.75, 0.3], 140),
             r("dotfiles", "main", Some(1), "Shell", [0.54, 0.88, 0.32], 300), r("notas", "main", Some(0), "Markdown", [0.5, 0.5, 0.5], 600),
         ];
         p.gh = vec![
-            g("macbar", false, 128, 1, "Rust", [0.87, 0.65, 0.52]), g("portfolio-web", false, 12, 20, "TypeScript", [0.19, 0.47, 0.78]),
+            g("glassbar", false, 128, 1, "Rust", [0.87, 0.65, 0.52]), g("portfolio-web", false, 12, 20, "TypeScript", [0.19, 0.47, 0.78]),
             g("api-tareas", true, 0, 52, "Go", [0.0, 0.68, 0.85]), g("dotfiles", false, 4, 300, "Shell", [0.54, 0.88, 0.32]),
         ];
         p.gh_ok = Some(true);
@@ -738,7 +738,7 @@ pub fn ago(unix: u64) -> String {
 mod tests {
     use super::git_safe;
     fn repo(cfg: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("macbar-gs-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let d = std::env::temp_dir().join(format!("glassbar-gs-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(d.join(".git")).unwrap();
         std::fs::write(d.join(".git").join("config"), cfg).unwrap();
         d

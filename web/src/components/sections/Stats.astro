@@ -36,7 +36,7 @@ const pct = (n: number) => `${((n / max) * 100).toFixed(1)}%`;
       <figcaption class="mem-title">{s.chartTitle}</figcaption>
       <div class="mem-rows">
         <div class="mem-row">
-          <span class="mem-name">{s.chartMacbar}<small>{s.chartMacbarNote}</small></span>
+          <span class="mem-name">{s.chartGlassbar}<small>{s.chartGlassbarNote}</small></span>
           <span class="mem-track"><span class="mem-bar mem-bar--mac" style={`--w:${pct(METRICS.ramMB)}`}></span></span>
           <span class="mem-val mono">~{METRICS.ramMB} {s.mb}</span>
         </div>

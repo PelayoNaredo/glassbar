@@ -26,7 +26,7 @@ const SIDE_Y0: f32 = 52.0;
 /// Separación interior de las filas dentro de su grupo.
 const IN: f32 = 14.0;
 const CTL_H: f32 = 26.0;
-const REPO: &str = "https://github.com/PelayoNaredo/macbar";
+const REPO: &str = "https://github.com/PelayoNaredo/glassbar";
 /// Umbrales del aviso de procesador (0 = apagado), en el orden del selector.
 const CPU_OPTS: [u32; 4] = [80, 90, 95, 0];
 /// Selector del color del texto (auto, claro, oscuro) → modo de `desk::set_ink_mode` (0 auto, 1 oscuro, 2 claro).
@@ -256,7 +256,7 @@ fn read() -> State {
 enum Act {
     /// La acción del menú con ese id; el panel sigue abierto.
     Bar(u32),
-    /// Igual, pero cierra el panel (reinicia macbar, abre un diálogo o una carpeta).
+    /// Igual, pero cierra el panel (reinicia Glassbar, abre un diálogo o una carpeta).
     BarClose(u32),
     Autostart(bool),
     Style,
@@ -343,7 +343,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         FaceDbl if sub == 0 => Act::FaceDbl,
         NewsSrc if sub == 1 => Act::Go(Sec::News),
         StockSyms if sub == 1 => Act::Go(Sec::Stocks),
-        // Un perfil ya guardado se carga y macbar se reinicia; uno vacío guarda en él lo de ahora
+        // Un perfil ya guardado se carga y Glassbar se reinicia; uno vacío guarda en él lo de ahora
         Profile => match pick(3) {
             Some(i) if st.profile != Some(i as usize) => if st.saved[i as usize] { Act::BarClose(crate::BAR_PROFILE0 + i) } else { Act::Bar(crate::BAR_PROFILE0 + i) },
             _ => Act::Nothing,
@@ -401,9 +401,9 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
     let t = |s: &'static str| i18n::t(s).to_string();
     let seg = |v: &[&'static str], sel: Option<usize>| Ctl::Seg(v.iter().map(|s| i18n::t(s).to_string()).collect(), sel);
     match row {
-        Autostart => (t("Iniciar con Windows"), t("Abre macbar al iniciar sesión"), Ctl::Switch(st.autostart), true),
+        Autostart => (t("Iniciar con Windows"), t("Abre Glassbar al iniciar sesión"), Ctl::Switch(st.autostart), true),
         Lang => (t("Idioma"), String::new(), seg(&["Automático", "Español", "English"], Some(st.lang.clamp(0, 2) as usize)), true),
-        Position => (t("Posición de la barra"), t("macbar se reinicia para colocarla"), seg(&["Arriba", "Abajo"], Some(st.bottom as usize)), true),
+        Position => (t("Posición de la barra"), t("Glassbar se reinicia para colocarla"), seg(&["Arriba", "Abajo"], Some(st.bottom as usize)), true),
         Solid => (t("Barra sólida con ventanas maximizadas"), t("Fondo opaco cuando una ventana ocupa la pantalla"), Ctl::Switch(st.solid), true),
         Accent => {
             let name = match st.accent { Some(i) => t(profiles::ACCENTS[i].0), None => t("Personalizado (config.ini)") };
@@ -469,7 +469,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         FaceDbl => (t("Doble clic en el escritorio"), t("Cambia entre los widgets y los iconos"), Ctl::Switch(st.face_dbl), true),
         Profile => {
             let sel = st.profile;
-            (t("Perfil"), t("Al cambiar, se guarda el actual y macbar se reinicia"), seg(&profiles::NAMES, sel), true)
+            (t("Perfil"), t("Al cambiar, se guarda el actual y Glassbar se reinicia"), seg(&profiles::NAMES, sel), true)
         }
         ProfileSave => {
             let desc = match st.profile { Some(i) => i18n::tf("Guarda los ajustes de ahora en «{}»", &[&i18n::t(profiles::NAMES[i])]), None => t("Elige antes un perfil") };
@@ -483,16 +483,16 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         Refresh => (t("Actualizar el tiempo"), t("Vuelve a pedirlo ahora"), Ctl::Buttons(vec![("\u{E72C}", t("Actualizar"))]), true),
         Version => (t("Versión"), String::new(), Ctl::Value(env!("CARGO_PKG_VERSION").to_string()), true),
-        Repo => (t("Código fuente"), "github.com/PelayoNaredo/macbar".to_string(), Ctl::Buttons(vec![("\u{E8A7}", t("Abrir"))]), true),
+        Repo => (t("Código fuente"), "github.com/PelayoNaredo/glassbar".to_string(), Ctl::Buttons(vec![("\u{E8A7}", t("Abrir"))]), true),
         Face => (t("Ahora se ve"), t("Win+Alt+W o doble clic en un hueco del escritorio"), seg(&["Widgets", "Iconos"], Some(st.away as usize)), true),
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
         Pomodoro => (t("Pomodoro"), t("25 min de concentración y descansos de 5"), Ctl::Switch(st.pomo), true),
         Picker => (t("Cuentagotas de color"), t("Copia el color de cualquier punto de la pantalla"), Ctl::Buttons(vec![("\u{E790}", t("Elegir color"))]), true),
         Note => (t("Nota rápida"), t("No sale en capturas ni al compartir pantalla"), Ctl::Switch(st.note), true),
-        Quit => (t("Salir de macbar"), t("Cierra la barra, la isla y los widgets"), Ctl::Buttons(vec![("\u{E7E8}", t("Salir"))]), true),
-        Folder => (t("Carpeta de configuración"), "%APPDATA%\\macbar".to_string(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir")), ("\u{E70F}", t("Editar config.ini"))]), true),
+        Quit => (t("Salir de Glassbar"), t("Cierra la barra, la isla y los widgets"), Ctl::Buttons(vec![("\u{E7E8}", t("Salir"))]), true),
+        Folder => (t("Carpeta de configuración"), "%APPDATA%\\glassbar".to_string(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir")), ("\u{E70F}", t("Editar config.ini"))]), true),
         DockOn => (t("Dock"), t("Apps ancladas y ventanas abiertas abajo, como en macOS"), Ctl::Switch(st.dock.on), true),
-        DockTaskbar => (t("Ocultar la barra de tareas de Windows"), t("Vuelve sola al salir de macbar o al apagar esta opción"), Ctl::Switch(st.dock.hide_taskbar && st.dock.on), st.dock.on),
+        DockTaskbar => (t("Ocultar la barra de tareas de Windows"), t("Vuelve sola al salir de Glassbar o al apagar esta opción"), Ctl::Switch(st.dock.hide_taskbar && st.dock.on), st.dock.on),
         DockSize => (t("Tamaño de los iconos"), String::new(), seg(&["Pequeño", "Mediano", "Grande"], Some(st.dock.size as usize)), st.dock.on),
         DockStyle => (t("Estilo"), String::new(), seg(&["Cristal", "Transparente"], Some(st.dock.clear as usize)), st.dock.on),
         DockMagnify => (t("Ampliación al pasar el ratón"), t("Nunca con «Reducir movimiento» de Windows"), Ctl::Switch(st.dock.magnify && st.dock.on), st.dock.on),
@@ -732,7 +732,7 @@ impl Settings {
             let e = D2D1_ELLIPSE { point: Vector2 { X: cx, Y: y + 30.0 }, radiusX: 26.0, radiusY: 26.0 };
             unsafe { rt.FillEllipse(&e, &ui.on); }
             ui.glyph(&ui.f.icon_xl, "\u{E713}", cx - 26.0, y + 4.0, 52.0, 52.0, &ui.brush(rgba(1.0, 1.0, 1.0, 0.97)));
-            ui.text_c(&ui.f.val, "macbar", cx, y + 64.0, 22.0, &ui.white);
+            ui.text_c(&ui.f.val, "Glassbar", cx, y + 64.0, 22.0, &ui.white);
             ui.text_c(&ui.f.sub, i18n::t("Barra de menús estilo macOS para Windows 11"), cx, y + 86.0, 16.0, &ui.dim);
             y += 116.0;
         }

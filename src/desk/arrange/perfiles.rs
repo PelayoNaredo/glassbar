@@ -1,9 +1,9 @@
 //! Perfiles de widgets: disposiciones completas guardadas (qué widgets están puestos, con qué tamaño,
-//! diseño, sitio y si están fijados). No son los perfiles generales de macbar (`profiles.rs`, que
+//! diseño, sitio y si están fijados). No son los perfiles generales de Glassbar (`profiles.rs`, que
 //! reinician la app): esto solo cambia los widgets, con la vista previa del orden y animación.
 //!
 //! - Seis predefinidos («Esencial», «Productividad», «Música», «Información», «Panel completo» y
-//!   «Mínimo») y los del usuario, en `%APPDATA%\macbar\widgets_perfiles.ini` (widgets.ini no se toca).
+//!   «Mínimo») y los del usuario, en `%APPDATA%\glassbar\widgets_perfiles.ini` (widgets.ini no se toca).
 //! - El sitio se guarda en celdas de la rejilla (170 + 20 DIP) dentro del bloque, más el anclaje (la
 //!   esquina más cercana) y la distancia del bloque a esa esquina: así vale en otras resoluciones y DPI.
 //!   Si no cabe (pantalla pequeña), se adapta con el empaquetado de «Ordenar widgets».
@@ -164,7 +164,7 @@ pub(crate) fn clean_name(s: &str) -> String {
 }
 
 pub(crate) fn to_ini(list: &[Perfil]) -> String {
-    let mut out = String::from("# Perfiles de widgets de macbar (Configuración → Escritorio y widgets)\n");
+    let mut out = String::from("# Perfiles de widgets de Glassbar (Configuración → Escritorio y widgets)\n");
     for p in list.iter().filter(|p| !p.builtin) {
         out += &format!("\n[perfil]\nnombre = {}\nanclaje = {}\ndesde = {:.2},{:.2}\n", clean_name(&p.name), p.anchor.key(), p.off.0, p.off.1);
         for i in &p.items { out += &format!("widget = {},{},{},{:.2},{:.2},{}\n", i.kind.key(), i.sz.key(), i.var, i.x, i.y, i.pin as u8); }

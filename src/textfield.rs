@@ -1,6 +1,6 @@
-//! Campo de texto de una línea dibujado con Direct2D, para los paneles de macbar (hoy, la ventana de
+//! Campo de texto de una línea dibujado con Direct2D, para los paneles de Glassbar (hoy, la ventana de
 //! Configuración). Caja redondeada sutil, caret del color de acento que parpadea, selección, deshacer y
-//! portapapeles, como un campo de Windows pero con el aspecto de macbar.
+//! portapapeles, como un campo de Windows pero con el aspecto de Glassbar.
 //!
 //! # Uso
 //!

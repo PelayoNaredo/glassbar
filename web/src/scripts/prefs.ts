@@ -42,7 +42,7 @@ export function applyAccent(id: string, persist = true) {
     d.dataset.accent = a.id;
     listeners.forEach((f) => f());
   });
-  if (persist) store('macbar-accent', a.id);
+  if (persist) store('glassbar-accent', a.id);
 }
 
 export function applyTheme(theme: 'dark' | 'light', persist = true) {
@@ -50,7 +50,7 @@ export function applyTheme(theme: 'dark' | 'light', persist = true) {
     d.dataset.theme = theme;
     listeners.forEach((f) => f());
   });
-  if (persist) store('macbar-theme', theme);
+  if (persist) store('glassbar-theme', theme);
 }
 
 export function onPrefsChange(fn: () => void) {

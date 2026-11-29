@@ -4,7 +4,7 @@
 //! disposiciones), el anclaje, la zona y «Cancelar». Intro aplica, Esc cancela y las flechas cambian de
 //! opción. Los contornos viajan con un deslizamiento corto de la disposición anterior a la nueva.
 //!
-//! Estilo macbar: casi monocromo; el acento solo en el punto de la opción elegida.
+//! Estilo Glassbar: casi monocromo; el acento solo en el punto de la opción elegida.
 
 use super::*;
 
@@ -71,9 +71,9 @@ fn classes() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| unsafe {
         let hinst = GetModuleHandleW(None).unwrap();
-        let lc = WNDCLASSW { lpfnWndProc: Some(layer_proc), hInstance: hinst.into(), lpszClassName: w!("MacBarArrangeLayer"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
+        let lc = WNDCLASSW { lpfnWndProc: Some(layer_proc), hInstance: hinst.into(), lpszClassName: w!("GlassbarArrangeLayer"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&lc);
-        let bc = WNDCLASSW { lpfnWndProc: Some(bar_proc), hInstance: hinst.into(), lpszClassName: w!("MacBarArrangeBar"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
+        let bc = WNDCLASSW { lpfnWndProc: Some(bar_proc), hInstance: hinst.into(), lpszClassName: w!("GlassbarArrangeBar"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&bc);
     });
 }
@@ -136,13 +136,13 @@ fn build(sc: Scene, opts: Opts, mode: Mode, marks: Vec<Mark>) -> bool {
         let b = m.bounds;
         unsafe {
             let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST,
-                w!("MacBarArrangeLayer"), w!("macbar"), WS_POPUP, b.left, b.top, b.right - b.left, b.bottom - b.top, None, None, Some(hinst.into()), None) else { continue };
+                w!("GlassbarArrangeLayer"), w!("Glassbar"), WS_POPUP, b.left, b.top, b.right - b.left, b.bottom - b.top, None, None, Some(hinst.into()), None) else { continue };
             let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
             layers.push(Layer { hwnd: h, bounds: b, gpu: None });
         }
     }
     let bar = unsafe {
-        CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, w!("MacBarArrangeBar"), w!("macbar"), WS_POPUP, 0, 0, 10, 10, None, None, Some(hinst.into()), None).unwrap_or_default()
+        CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, w!("GlassbarArrangeBar"), w!("Glassbar"), WS_POPUP, 0, 0, 10, 10, None, None, Some(hinst.into()), None).unwrap_or_default()
     };
     let from: Vec<RECT> = if marks.is_empty() { Vec::new() } else { sc.live.iter().map(|l| l.2).collect() };
     let pv = Pv { mode, marks, opts, alt: 0, n_alt: 1, ok: true, sc, to: from.clone(), from, t0: Instant::now(), layers, bar, bar_gpu: None, hits: Vec::new(), hover: None, dw, f_btn, f_name, f_small, f_icon };

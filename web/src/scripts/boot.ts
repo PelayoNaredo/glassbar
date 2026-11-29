@@ -23,7 +23,7 @@ export function hydrate(el: HTMLElement) {
   if (started.has(el)) return Promise.resolve();
   started.add(el);
   const name = el.dataset.island!;
-  return loaders[name]?.().then((m) => m.default(el)).catch((e) => console.warn('[macbar] demo failed', name, e));
+  return loaders[name]?.().then((m) => m.default(el)).catch((e) => console.warn('[Glassbar] demo failed', name, e));
 }
 
 function lazyIslands() {

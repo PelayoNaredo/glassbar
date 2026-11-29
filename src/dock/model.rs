@@ -104,7 +104,7 @@ pub(crate) fn parse(txt: &str) -> (Opts, Option<Vec<Target>>) {
 /// Escribe dock.ini (las anclas solo si ya se decidieron).
 pub(crate) fn write(o: &Opts, pins: Option<&[Target]>) -> String {
     let b = |v: bool| if v { "1" } else { "0" };
-    let mut s = String::from("; Dock de macbar (se cambia desde Configuración > Dock)\n");
+    let mut s = String::from("; Dock de Glassbar (se cambia desde Configuración > Dock)\n");
     s += &format!("activado = {}\nocultar_barra_windows = {}\nampliacion = {}\nocultar_solo = {}\n", b(o.on), b(o.hide_taskbar), b(o.magnify), b(o.autohide));
     s += &format!("tamano = {}\nabiertas = {}\npapelera = {}\nestilo = {}\n", SIZE_KEYS[(o.size as usize).min(2)], b(o.running), b(o.trash), if o.clear { "transparente" } else { "cristal" });
     if let Some(p) = pins {

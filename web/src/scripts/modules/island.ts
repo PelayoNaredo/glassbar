@@ -1,8 +1,8 @@
 /**
  * Dynamic Island demo: music pill with equalizer, card on click, volume/brightness HUD and timer,
  * driven by window events so the Control Center and search demos can talk to it.
- *   window.dispatchEvent(new CustomEvent('macbar:hud', { detail: { kind: 'volume', level: 0.6 } }))
- *   window.dispatchEvent(new CustomEvent('macbar:timer', { detail: { seconds: 300 } }))
+ *   window.dispatchEvent(new CustomEvent('Glassbar:hud', { detail: { kind: 'volume', level: 0.6 } }))
+ *   window.dispatchEvent(new CustomEvent('Glassbar:timer', { detail: { seconds: 300 } }))
  */
 const DURATION = 214;
 let pos = 62;
@@ -124,11 +124,11 @@ export default function init(el: HTMLElement) {
   });
 
   if (islands.size === 1) {
-    window.addEventListener('macbar:hud', (e) => {
+    window.addEventListener('Glassbar:hud', (e) => {
       const d = (e as CustomEvent).detail;
       hud(d.kind, d.level);
     });
-    window.addEventListener('macbar:timer', (e) => {
+    window.addEventListener('Glassbar:timer', (e) => {
       timerTotal = timerLeft = Math.max(1, Math.round((e as CustomEvent).detail.seconds));
       setState('timer');
       render();

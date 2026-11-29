@@ -4,41 +4,41 @@
  * Placeholders use {name} and are filled by `fmt()`.
  */
 const en = {
-  brand: 'macbar',
+  brand: 'Glassbar',
   skip: 'Skip to content',
 
   meta: {
     home: {
-      title: 'macbar: a macOS-style menu bar, Dynamic Island and Dock for Windows 11',
+      title: 'Glassbar: a macOS-style menu bar, Dynamic Island and Dock for Windows 11',
       description:
         'Free, open-source macOS-style menu bar for Windows 11 with a Dynamic Island, Control Center, GPU desktop widgets, a Dock and Spotlight-like search. Native Rust, one .exe, ~0% CPU idle.',
     },
     features: {
-      title: 'Features: menu bar, Dynamic Island, widgets and Dock for Windows 11 · macbar',
+      title: 'Features: menu bar, Dynamic Island, widgets and Dock for Windows 11 · Glassbar',
       description:
-        'Everything macbar adds to Windows 11: a global menu bar, a Dynamic Island, Control Center, desktop widgets, a Liquid Glass Dock and keyboard-first search.',
+        'Everything Glassbar adds to Windows 11: a global menu bar, a Dynamic Island, Control Center, desktop widgets, a glass Dock and keyboard-first search.',
     },
     download: {
-      title: 'Download macbar for Windows 11 (free, open source)',
+      title: 'Download Glassbar for Windows 11 (free, open source)',
       description:
-        'Download macbar {version}: a single {size} .exe for Windows 11 x64. No installer, no telemetry, MIT licensed. Checksums and every release on GitHub.',
+        'Download Glassbar {version}: a single {size} .exe for Windows 11 x64. No installer, no telemetry, MIT licensed. Checksums and every release on GitHub.',
     },
     guide: {
-      title: 'macbar guide: install, settings, shortcuts and FAQ',
+      title: 'Glassbar guide: install, settings, shortcuts and FAQ',
       description:
-        'How to install macbar on Windows 11, start it with Windows, use the island, search commands and widgets, change settings, and uninstall it cleanly.',
+        'How to install Glassbar on Windows 11, start it with Windows, use the island, search commands and widgets, change settings, and uninstall it cleanly.',
     },
     changelog: {
-      title: 'macbar changelog: every release and what changed',
-      description: 'Release notes for macbar, the native macOS-style menu bar for Windows 11, from v0.1.0 to today.',
+      title: 'Glassbar changelog: every release and what changed',
+      description: 'Release notes for Glassbar, the native macOS-style menu bar for Windows 11, from v0.1.0 to today.',
     },
     privacy: {
-      title: 'Privacy · macbar',
-      description: 'macbar and this website collect no data. No analytics, no cookies, no accounts.',
+      title: 'Privacy · Glassbar',
+      description: 'Glassbar and this website collect no data. No analytics, no cookies, no accounts.',
     },
     notFound: {
-      title: 'Page not found · macbar',
-      description: 'This page does not exist. Head back to macbar for Windows 11.',
+      title: 'Page not found · Glassbar',
+      description: 'This page does not exist. Head back to Glassbar for Windows 11.',
     },
   },
 
@@ -54,13 +54,13 @@ const en = {
       island: { label: 'Dynamic Island', hint: 'Music, timers and notices' },
       control: { label: 'Control Center', hint: 'Wi‑Fi, Bluetooth, brightness, volume' },
       widgets: { label: 'Widgets', hint: 'GPU widgets on your desktop' },
-      dock: { label: 'Dock', hint: 'Liquid Glass, magnification, bounce' },
+      dock: { label: 'Dock', hint: 'Glass, magnification, bounce' },
       search: { label: 'Search', hint: 'Apps, files, math, commands' },
       all: 'All features',
     },
     downloadItems: {
       latest: 'Download {version}',
-      latestHint: 'macbar.exe · {size} · Windows 11 x64',
+      latestHint: '{file} · {size} · Windows 11 x64',
       page: 'Download page',
       releases: 'All releases on GitHub',
     },
@@ -113,7 +113,7 @@ const en = {
   hero: {
     eyebrow: 'Free and open source · Windows 11',
     title: 'Windows 11, with a Mac soul.',
-    lead: 'macbar adds a macOS-style menu bar, a Dynamic Island, a Control Center, desktop widgets and a Dock to Windows. Native Rust, drawn by your GPU, one small .exe.',
+    lead: 'Glassbar adds a macOS-style menu bar, a Dynamic Island, a Control Center, desktop widgets and a Dock to Windows. Native Rust, drawn by your GPU, one small .exe.',
     download: 'Download for Windows',
     secondary: 'Try it on this page',
     meta: '{version} · {size} · no installer',
@@ -159,7 +159,7 @@ const en = {
     terminal: 'Terminal',
     settings: 'Settings',
     trash: 'Bin',
-    windowBody: 'This is a pretend window. In macbar, clicking a Dock icon opens or focuses the real app.',
+    windowBody: 'This is a pretend window. In Glassbar, clicking a Dock icon opens or focuses the real app.',
     closeWindow: 'Close window',
     minimize: 'Minimize',
   },
@@ -167,7 +167,7 @@ const en = {
   stats: {
     eyebrow: 'Built native',
     title: 'Small enough to forget it is running.',
-    lead: 'No browser engine, no runtime, no background updater. macbar is Win32 and Direct2D, and it only redraws while something moves.',
+    lead: 'No browser engine, no runtime, no background updater. Glassbar is Win32 and Direct2D, and it only redraws while something moves.',
     items: {
       exe: { value: '1', label: 'single Rust .exe', note: '{size} download' },
       ram: { value: '{ram}', unit: 'MB', label: 'private memory', note: 'measured, bar + island + widgets' },
@@ -175,11 +175,11 @@ const en = {
       electron: { value: '0', label: 'Electron or WebView', note: 'Win32 + Direct2D + DirectComposition' },
     },
     chartTitle: 'Memory in use',
-    chartMacbar: 'macbar',
-    chartMacbarNote: 'measured',
+    chartGlassbar: 'Glassbar',
+    chartGlassbarNote: 'measured',
     chartElectron: 'Typical Electron app',
     chartElectronNote: 'estimate, varies by app',
-    chartFoot: 'macbar figure measured as private working set on Windows 11. The Electron range is a typical estimate for a single desktop app, not a benchmark of any specific product.',
+    chartFoot: 'Glassbar figure measured as private working set on Windows 11. The Electron range is a typical estimate for a single desktop app, not a benchmark of any specific product.',
     mb: 'MB',
   },
 
@@ -227,7 +227,7 @@ const en = {
     ram: 'RAM',
     disk: 'Disk',
     sunTitle: 'Automatic brightness',
-    sunBody: 'macbar sets brightness from the sun’s height at your location, then learns from every manual change, like adaptive brightness on Android.',
+    sunBody: 'Glassbar sets brightness from the sun’s height at your location, then learns from every manual change, like adaptive brightness on Android.',
     sunLearned: 'Learned: +12% in the evening',
     sunNow: 'Now',
     sunrise: 'Sunrise',
@@ -273,7 +273,7 @@ const en = {
   dock: {
     eyebrow: 'Dock',
     title: 'A Dock that feels right.',
-    lead: 'Liquid Glass, magnification that follows the pointer, a bounce when an app opens and auto-hide. It can replace the taskbar or sit alongside it.',
+    lead: 'Refractive glass, magnification that follows the pointer, a bounce when an app opens and auto-hide. It can replace the taskbar or sit alongside it.',
     autohide: 'Auto-hide',
     lightDock: 'Light glass',
     hoverHint: 'Move the pointer along the Dock. Click an icon.',
@@ -299,7 +299,7 @@ const en = {
       on: 'On',
       off: 'Off',
       bluetooth: 'Bluetooth',
-      settings: 'macbar Settings',
+      settings: 'Glassbar Settings',
       settingsHint: 'Bar, island, widgets, profiles and themes',
       settingsGo: 'Opens the guide to Settings',
       dark: 'Dark appearance',
@@ -311,18 +311,18 @@ const en = {
       accentHint: 'Recolours this website',
       web: 'Search the web for “{q}”',
       webHint: 'Opens DuckDuckGo in a new tab',
-      download: 'Download macbar',
+      download: 'Download Glassbar',
       lock: 'Lock PC',
       lockHint: 'In the app this locks Windows. Here it does nothing.',
     },
     keys: { move: 'Move', open: 'Open', close: 'Close' },
-    dialogTitle: 'Search macbar',
+    dialogTitle: 'Search Glassbar',
   },
 
   personalize: {
     eyebrow: 'Make it yours',
     title: 'Eight accents. Light or dark. Profiles.',
-    lead: 'Pick an accent and the whole page follows, like macbar does on your desktop. Profiles bundle accent, widgets and island options, and export as a .macbartema file.',
+    lead: 'Pick an accent and the whole page follows, like Glassbar does on your desktop. Profiles bundle accent, widgets and island options, and export as a .glassbartema file.',
     accentLabel: 'Accent colour',
     themeLabel: 'Appearance',
     profilesLabel: 'Profiles',
@@ -348,12 +348,12 @@ const en = {
   compare: {
     eyebrow: 'Before and after',
     title: 'Same PC. Different mood.',
-    lead: 'Drag the divider. Left is a stock Windows 11 desktop, right is the same desktop with macbar.',
+    lead: 'Drag the divider. Left is a stock Windows 11 desktop, right is the same desktop with Glassbar.',
     before: 'Windows 11',
-    after: 'With macbar',
+    after: 'With Glassbar',
     slider: 'Comparison divider',
     illustration: 'Right: a real screenshot (demo data). Left: an illustration on the same wallpaper.',
-    shotAlt: 'Windows 11 desktop with macbar: the menu bar with the Dynamic Island at the top and desktop widgets for system, music, phone, calendar, projects, weather and storage',
+    shotAlt: 'Windows 11 desktop with Glassbar: the menu bar with the Dynamic Island at the top and desktop widgets for system, music, phone, calendar, projects, weather and storage',
   },
 
   faq: {
@@ -363,18 +363,19 @@ const en = {
   },
 
   cta: {
-    title: 'Get macbar.',
+    title: 'Get Glassbar.',
     lead: 'Free, open source and MIT licensed. Download, run, done.',
-    button: 'Download macbar {version}',
+    button: 'Download Glassbar {version}',
     meta: '{size} · Windows 11 x64 · released {date}',
     source: 'Read the source on GitHub',
   },
 
   download: {
-    h1: 'Download macbar',
+    h1: 'Download Glassbar',
     lead: 'One .exe, no installer, no dependencies. Run it and the bar appears at the top of your main screen.',
-    button: 'Download macbar.exe',
+    button: 'Download {file}',
     zip: 'or the .zip from GitHub Releases',
+    zipFile: 'or the .zip ({name})',
     version: 'Version',
     released: 'Released',
     size: 'Size',
@@ -382,10 +383,10 @@ const en = {
     requiresValue: 'Windows 11 x64 (Windows 10 may work, untested)',
     license: 'License',
     steps: 'Three steps',
-    step1: 'Download macbar.exe and put it somewhere permanent, like a folder in Documents.',
+    step1: 'Download {file} and put it somewhere permanent, like a folder in Documents.',
     step2: 'Run it. If SmartScreen warns you, choose More info → Run anyway. The app is unsigned for now.',
     step3: 'Right-click the bar → Settings… and turn on Start with Windows.',
-    smartscreen: 'Why the SmartScreen warning? Code-signing certificates cost money and macbar is a free side project. The source is public and every release is built from it.',
+    smartscreen: 'Why the SmartScreen warning? Code-signing certificates cost money and Glassbar is a free side project. The source is public and every release is built from it.',
     build: 'Prefer to build it yourself?',
     buildBody: 'Clone the repo and run cargo build --release with a recent stable Rust toolchain.',
     releasesLink: 'Every release and checksum on GitHub',
@@ -397,8 +398,8 @@ const en = {
     tryIt: 'Try it',
     screens: 'In the real app',
     related: 'More features',
-    cta: 'Download macbar',
-    allTitle: 'Everything macbar adds to Windows 11',
+    cta: 'Download Glassbar',
+    allTitle: 'Everything Glassbar adds to Windows 11',
     allLead: 'A native menu bar with a Dynamic Island in the middle, a Control Center, panels for Wi‑Fi, weather and calendar, search, GPU desktop widgets and a Dock.',
     read: 'Read more',
     onHome: 'Try it on the home page',
@@ -406,7 +407,7 @@ const en = {
 
   guide: {
     h1: 'Guide',
-    lead: 'Install macbar, find your way around and set it up the way you like.',
+    lead: 'Install Glassbar, find your way around and set it up the way you like.',
     toc: 'On this page',
   },
 
@@ -438,7 +439,7 @@ const en = {
     issues: 'Issues',
     releases: 'Releases',
     disclaimer:
-      'macbar is an independent open-source project, not affiliated with or endorsed by Apple or Microsoft. macOS is a trademark of Apple Inc. Windows is a trademark of Microsoft Corporation.',
+      'Glassbar is an independent open-source project, not affiliated with or endorsed by Apple or Microsoft. macOS is a trademark of Apple Inc. Windows is a trademark of Microsoft Corporation.',
     madeBy: '© {year} Pelayo Naredo · MIT',
   },
 

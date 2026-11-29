@@ -5,8 +5,8 @@ export const GET: APIRoute = () => {
   const t = useT(DEFAULT_LOCALE);
   return new Response(
     JSON.stringify({
-      name: 'macbar',
-      short_name: 'macbar',
+      name: 'Glassbar',
+      short_name: 'Glassbar',
       description: t.footer.tagline,
       start_url: '/',
       display: 'standalone',

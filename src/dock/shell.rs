@@ -44,7 +44,7 @@ pub(super) struct WinCache {
     win: HashMap<isize, (u32, String, Option<String>, Instant)>,
 }
 
-/// Ventanas de apps (las de Alt+Tab del escritorio virtual actual) en orden Z, sin las de macbar.
+/// Ventanas de apps (las de Alt+Tab del escritorio virtual actual) en orden Z, sin las de Glassbar.
 pub(super) fn snapshot(c: &mut WinCache) -> Vec<Win> {
     let own = std::process::id();
     let mut out = Vec::new();
@@ -464,7 +464,7 @@ pub(super) fn pin_target(exe: &str, aumid: Option<&str>) -> Option<Target> {
 }
 
 // ---------------------------------------------------------------- avisos
-/// Avisos de cada app en el centro de notificaciones (AUMID, cuántos). None si macbar no tiene permiso
+/// Avisos de cada app en el centro de notificaciones (AUMID, cuántos). None si Glassbar no tiene permiso
 /// para leerlos (se pide desde el widget del móvil; aquí nunca se pide).
 pub(super) fn notif_counts() -> Option<Vec<(String, u32)>> {
     use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};

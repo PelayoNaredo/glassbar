@@ -1,9 +1,9 @@
 {
-  "name": "macbar-web",
+  "name": "glassbar-web",
   "private": true,
   "type": "module",
   "version": "1.0.0",
-  "description": "Official website of macbar, a native macOS-style menu bar for Windows 11.",
+  "description": "Official website of Glassbar, a native macOS-style menu bar for Windows 11.",
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",

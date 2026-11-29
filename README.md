@@ -1,21 +1,21 @@
-# macbar — macOS-style menu bar for Windows 11
+# Glassbar — macOS-style menu bar for Windows 11
 
-**macbar** is a lightweight, native **macOS-style top menu bar for Windows 11**, written in **Rust** with **Win32 + Direct2D** (no Electron, no WebView). It adds a translucent top bar with app menus, a Dynamic Island–style media pill, a Control Center, Wi‑Fi and weather panels, a calendar, a system tray and its own Spotlight-like search, plus large animated **desktop widgets** rendered on the GPU — all using almost no CPU when idle.
+**Glassbar** is a lightweight, native **macOS-style top menu bar for Windows 11**, written in **Rust** with **Win32 + Direct2D** (no Electron, no WebView). It adds a translucent top bar with app menus, a Dynamic Island–style media pill, a Control Center, Wi‑Fi and weather panels, a calendar, a system tray and its own Spotlight-like search, plus large animated **desktop widgets** rendered on the GPU — all using almost no CPU when idle.
 
-![macbar: macOS-like menu bar on Windows 11](docs/macbar-menu-bar-windows-11.png)
+![Glassbar: macOS-like menu bar on Windows 11](docs/glassbar-menu-bar-windows-11.png)
 
 <p align="center">
-  <img src="docs/macbar-dynamic-island-now-playing.png" alt="Dynamic Island for Windows: now playing pill with live equalizer" width="340">
+  <img src="docs/glassbar-dynamic-island-now-playing.png" alt="Dynamic Island for Windows: now playing pill with live equalizer" width="340">
 </p>
 
 ## Screenshots
 
 | Control Center | Wi‑Fi | Weather | Calendar & timer |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/macbar-control-center.png" alt="macbar Control Center for Windows 11: Wi-Fi, Bluetooth, dark mode, brightness, volume, CPU and RAM" width="230"> | <img src="docs/macbar-wifi-panel.png" alt="macbar Wi-Fi panel: nearby networks and one-click connect" width="230"> | <img src="docs/macbar-weather-panel.png" alt="macbar weather panel with hourly and 6-day forecast from Open-Meteo" width="230"> | <img src="docs/macbar-calendar-timer.png" alt="macbar clock panel with month calendar and quick timer" width="200"> |
+| <img src="docs/glassbar-control-center.png" alt="Glassbar Control Center for Windows 11: Wi-Fi, Bluetooth, dark mode, brightness, volume, CPU and RAM" width="230"> | <img src="docs/glassbar-wifi-panel.png" alt="Glassbar Wi-Fi panel: nearby networks and one-click connect" width="230"> | <img src="docs/glassbar-weather-panel.png" alt="Glassbar weather panel with hourly and 6-day forecast from Open-Meteo" width="230"> | <img src="docs/glassbar-calendar-timer.png" alt="Glassbar clock panel with month calendar and quick timer" width="200"> |
 
 <p align="center">
-  <img src="docs/macbar-tray-icons.png" alt="macbar system tray icons drop-down" width="220">
+  <img src="docs/glassbar-tray-icons.png" alt="Glassbar system tray icons drop-down" width="220">
 </p>
 
 > 🇪🇸 Barra superior estilo macOS para Windows 11, nativa y ligera, hecha en Rust. La interfaz está en español.
@@ -32,7 +32,7 @@
 - **Weather panel** powered by [Open‑Meteo](https://open-meteo.com) (no API key): current conditions, hourly and 6‑day forecast, animated icons.
 - **Calendar & clock** with month navigation and a quick timer.
 - **Search** (the magnifier): Start-menu apps (Store apps too), files and folders from the Windows Search index, Settings pages, a calculator and web search. Keyboard driven: type, ↑/↓, Enter; Ctrl+Enter opens a file's folder.
-- **System tray** icons, battery and user avatar. macbar's own icon in the hidden-icons panel opens Settings.
+- **System tray** icons, battery and user avatar. Glassbar's own icon in the hidden-icons panel opens Settings.
 - **Bluetooth** icon next to Wi‑Fi with a devices panel and an island notice when a device connects.
 - **Cascading entrance animations** in the panels.
 - **Auto-hides with fullscreen apps** (games, video, F11) and comes back afterwards.
@@ -41,14 +41,14 @@
 ### Island card
 
 <p align="center">
-  <img src="docs/macbar-island-card-music.png" alt="macbar island card: big album art, seekable progress, ±15 s and media controls" width="380">
+  <img src="docs/glassbar-island-card-music.png" alt="Glassbar island card: big album art, seekable progress, ±15 s and media controls" width="380">
   &nbsp;
-  <img src="docs/macbar-island-card-timer.png" alt="macbar island card: big timer ring with +1 min, pause and stop" width="340">
+  <img src="docs/glassbar-island-card-timer.png" alt="Glassbar island card: big timer ring with +1 min, pause and stop" width="340">
 </p>
 <p align="center">
-  <img src="docs/macbar-island-card-shelf.png" alt="macbar island card: file shelf with drag and drop" width="380">
+  <img src="docs/glassbar-island-card-shelf.png" alt="Glassbar island card: file shelf with drag and drop" width="380">
   &nbsp;
-  <img src="docs/macbar-island-card-glance.png" alt="macbar island card: glance with clock, weather, battery and shortcuts" width="360">
+  <img src="docs/glassbar-island-card-glance.png" alt="Glassbar island card: glance with clock, weather, battery and shortcuts" width="360">
 </p>
 
 Click the island and it widens, drops down and turns into a card; the album art (or the timer ring) travels from the pill to its place in one piece. It closes when the mouse leaves it, with a click outside or with Esc, and shrinks back into the island.
@@ -63,12 +63,12 @@ Click the island and it widens, drops down and turns into a card; the album art 
 
 ### Desktop widgets
 
-![macbar desktop widgets for Windows 11: system, music with YouTube Music queue, phone, calendar, projects, weather and storage](docs/macbar-desktop-widgets.png)
+![Glassbar desktop widgets for Windows 11: system, music with YouTube Music queue, phone, calendar, projects, weather and storage](docs/glassbar-desktop-widgets.png)
 
 <p align="center">
-  <img src="docs/macbar-search.png" alt="macbar search panel: apps, settings, files and web search" width="460">
+  <img src="docs/glassbar-search.png" alt="Glassbar search panel: apps, settings, files and web search" width="460">
   &nbsp;
-  <img src="docs/macbar-phone-widget.png" alt="macbar phone widget for Phone Link: battery, latest photos and phone notifications" width="200">
+  <img src="docs/glassbar-phone-widget.png" alt="Glassbar phone widget for Phone Link: battery, latest photos and phone notifications" width="200">
 </p>
 
 Large, animated widgets that sit on the desktop (under your windows), rendered with Direct2D + DirectComposition on the GPU. Drag them anywhere — their positions are saved — resize them to one of 7 sizes, pick an alternative design and floating (no background) or glass-card style. Turn each one on or off in Settings.
@@ -93,7 +93,7 @@ Large, animated widgets that sit on the desktop (under your windows), rendered w
 | App menus | Menus of the active window (File, Edit, View…) | Hover across menus to hop between them |
 | Island (centre) | Opens the **island card** | Middle-click: play/pause · Horizontal swipe (touchpad / tilt wheel): next/previous track |
 | Search (magnifier) | Search panel | — |
-| Tray arrow | Hidden tray icons (blue dot = an icon wants attention) | macbar's own icon there opens **Settings** |
+| Tray arrow | Hidden tray icons (blue dot = an icon wants attention) | Glassbar's own icon there opens **Settings** |
 | Wi‑Fi | Networks, one-click connect | — |
 | Bluetooth | Radio switch, paired devices (type, status, battery), *Add device…* | — |
 | Weather | Hourly and 6-day forecast | — |
@@ -127,13 +127,13 @@ Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+
 | `2*(3+4)` | Calculator (`Enter` copies the result) |
 | `10 km to mi`, `5 kg en lb`, `30 c to f` | Unit conversion |
 | `5 min`, `timer 90s`, `1h 30m` | Starts a timer in the island |
-| `yt cats`, `gh macbar`, `w Madrid`, `maps cafe`, `tr hello`, `r rust`, `img dogs`, `so borrow`, `crates serde`, `npm react` | Searches that site |
+| `yt cats`, `gh glassbar`, `w Madrid`, `maps cafe`, `tr hello`, `r rust`, `img dogs`, `so borrow`, `crates serde`, `npm react` | Searches that site |
 | `:fire` | Emoji picker |
 | `#ff8800`, `rgb(255,136,0)` | Colour preview |
 | `left`, `right`, `top`, `bottom`, `max`, `almost`, `center`, `min` (or *izquierda*, *maximizar*…) | Snaps the window you were using |
 | `uuid` · `password 24` · `b64 text` · `ts 1700000000` · `ip` · `lorem` | Dev tools (`Enter` copies) |
 | `lock`, `sleep`, `dark`, `mute`, `shot`, `desktop`, `trash`, `taskmgr`, `restart`, `shutdown` | System commands |
-| `caffeine`, `pomodoro`, `picker`, `note`, `face`, `present`, `settings` | macbar tools |
+| `caffeine`, `pomodoro`, `picker`, `note`, `face`, `present`, `settings` | Glassbar tools |
 | anything else | Web search |
 
 The clipboard history lives only in memory and skips passwords and anything password managers mark as private.
@@ -146,12 +146,12 @@ The clipboard history lives only in memory and skips passwords and anything pass
 - **Size**: drag the handle in the bottom-right corner (it snaps to the nearest size), or right-click → *Tamaño*, or choose it in Settings. Sizes: Small, Medium, Strip, Tall, Large, Column, Extra large. The content changes with the size.
 - **Design**: right-click → *Diseño*, or in Settings. Each widget has alternative designs (e.g. Weather *Sky*/*Minimal*, Music *Artwork*/*Vinyl*/*Cassette*, Clocks *Eye*, Storage *Tubes*); each design offers only the sizes where it makes sense.
 - **Style**: floating (no background) or glass card.
-- **Arrange**: *Ordenar widgets* (bar right-click menu, any widget's right-click menu or *Configuración → Escritorio y widgets*) first shows a preview: thin outlines with each widget's name where it will land, plus a small floating bar with *Aplicar*, *Otra opción* (cycles the 3-4 best layouts), the anchor (the four corners, top, left, right or centre), how much to use (*Lo justo*, a third, half or the whole screen, where the widgets spread out with even gaps) and *Cancelar*; Enter applies, Esc cancels and the arrow keys switch layouts. Search `arrange`/`ordenar` arranges straight away. Layouts are scored for a tidy, rectangular block with straight edges, few gaps and a shape that suits the area, and widgets that were close stay close. Widgets keep their size and never overlap; *Fijar en su sitio* (widget right-click menu) pins one so the rest arrange around it. Undo with *Deshacer orden* (or by clicking the island notice) until you move something by hand, and turn on *Ordenar solos* to re-arrange whenever a widget is added, removed or resized. When dragged by hand, a widget snaps to the grid if dropped close to a grid spot (an outline shows where; *Ajustar a la rejilla al mover* in Settings). When the resolution, DPI or monitors change, macbar restores the layout it remembers for that monitor setup, or else moves back anything left off-screen or overlapping.
-- **Swap and widget layouts**: drop a widget clearly on top of another (its centre inside it, or more than 40 % overlap) and the others make room while you drag: widgets of the same size swap places; otherwise the dragged one stays where you drop it (on the grid) and only the widgets it covers move to the nearest free spot. Pinned widgets never move, `Esc` cancels and *Deshacer orden* undoes it. *Perfiles de widgets* (bar menu, widget right-click menu, *Configuración → Escritorio y widgets*, or search `perfil <name>` / `layout <name>`) applies complete layouts — which widgets, their size, design, position and pins — with the same preview as arranging (arrows switch layouts) and can be undone; there are six built-in ones (Essentials, Productivity, Music, Information, Full dashboard, Minimal) and you can save, rename and delete your own (`%APPDATA%\macbar\widgets_perfiles.ini`). Positions are stored relative to the grid and the nearest corner, so layouts work at other resolutions.
+- **Arrange**: *Ordenar widgets* (bar right-click menu, any widget's right-click menu or *Configuración → Escritorio y widgets*) first shows a preview: thin outlines with each widget's name where it will land, plus a small floating bar with *Aplicar*, *Otra opción* (cycles the 3-4 best layouts), the anchor (the four corners, top, left, right or centre), how much to use (*Lo justo*, a third, half or the whole screen, where the widgets spread out with even gaps) and *Cancelar*; Enter applies, Esc cancels and the arrow keys switch layouts. Search `arrange`/`ordenar` arranges straight away. Layouts are scored for a tidy, rectangular block with straight edges, few gaps and a shape that suits the area, and widgets that were close stay close. Widgets keep their size and never overlap; *Fijar en su sitio* (widget right-click menu) pins one so the rest arrange around it. Undo with *Deshacer orden* (or by clicking the island notice) until you move something by hand, and turn on *Ordenar solos* to re-arrange whenever a widget is added, removed or resized. When dragged by hand, a widget snaps to the grid if dropped close to a grid spot (an outline shows where; *Ajustar a la rejilla al mover* in Settings). When the resolution, DPI or monitors change, Glassbar restores the layout it remembers for that monitor setup, or else moves back anything left off-screen or overlapping.
+- **Swap and widget layouts**: drop a widget clearly on top of another (its centre inside it, or more than 40 % overlap) and the others make room while you drag: widgets of the same size swap places; otherwise the dragged one stays where you drop it (on the grid) and only the widgets it covers move to the nearest free spot. Pinned widgets never move, `Esc` cancels and *Deshacer orden* undoes it. *Perfiles de widgets* (bar menu, widget right-click menu, *Configuración → Escritorio y widgets*, or search `perfil <name>` / `layout <name>`) applies complete layouts — which widgets, their size, design, position and pins — with the same preview as arranging (arrows switch layouts) and can be undone; there are six built-in ones (Essentials, Productivity, Music, Information, Full dashboard, Minimal) and you can save, rename and delete your own (`%APPDATA%\glassbar\widgets_perfiles.ini`). Positions are stored relative to the grid and the nearest corner, so layouts work at other resolutions.
 
 Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link), Visualizer, Photos, World clocks, To-do, Countdown, **News** and **Stocks**.
 
-- **News**: in *Configuración → Noticias* pick Google News topics, country and language, add your own RSS/Atom feeds (checked when you add them), mute words and hide outlets. Headlines show the outlet's icon and, when the feed carries a photo (most outlet feeds do; Google News doesn't), a thumbnail — with a featured headline over a large photo in the big sizes. The same story from several outlets shows once (`+2`), opened headlines are dimmed. *Mostrar imágenes* turns photos and icons off (loading them contacts the outlets); they are cached in `%APPDATA%\macbar\noticias_img` for a week (40 MB max).
+- **News**: in *Configuración → Noticias* pick Google News topics, country and language, add your own RSS/Atom feeds (checked when you add them), mute words and hide outlets. Headlines show the outlet's icon and, when the feed carries a photo (most outlet feeds do; Google News doesn't), a thumbnail — with a featured headline over a large photo in the big sizes. The same story from several outlets shows once (`+2`), opened headlines are dimmed. *Mostrar imágenes* turns photos and icons off (loading them contacts the outlets); they are cached in `%APPDATA%\glassbar\noticias_img` for a week (40 MB max).
 - **Stocks**: in *Configuración → Bolsa* search a company by name (`santander` → `SAN.MC`), reorder by dragging, and choose the chart period, % or amount and refresh rate. Each symbol has a market-state dot (open, pre-market, after hours, closed; crypto is 24 h with a 24-hour change) and the time of its last price; the big chart marks the day's high and low, shows a crosshair with price and time on hover, and a day-range bar shows where the price sits. *Avisos de precio* (`SAN.MC > 7,20`) show a notice in the island once per crossing. In *Banda*, symbols that don't fit scroll as a ticker (paused on hover and with reduced motion). Data from Yahoo Finance.
 - **To-do / Countdown / Clocks**: edit them directly in the widget.
 
@@ -159,14 +159,14 @@ Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link)
 
 An optional macOS-style Dock at the bottom of the primary monitor, **off by default** (turn it on in *Configuración → Dock*). It sits on real glass that bends your actual wallpaper at its edge (with an animated wallpaper the glass is simply clear; with a window behind it, it turns solid instead of faking the wallpaper).
 
-- **What's in it**: your pinned apps (the first time, the ones pinned to the Windows taskbar; if they can't be read, File Explorer, your default browser, Terminal and Settings), then open apps that aren't pinned after a thin divider, and the Recycle Bin at the end. Real app icons, a small dot under open apps (the active app's dot uses your accent colour) and pending notifications from the notification centre as a small neutral count (only if macbar already has notification access, which the Phone widget asks for).
+- **What's in it**: your pinned apps (the first time, the ones pinned to the Windows taskbar; if they can't be read, File Explorer, your default browser, Terminal and Settings), then open apps that aren't pinned after a thin divider, and the Recycle Bin at the end. Real app icons, a small dot under open apps (the active app's dot uses your accent colour) and pending notifications from the notification centre as a small neutral count (only if Glassbar already has notification access, which the Phone widget asks for).
 - **Click**: opens the app; if it's open, brings it to the front; if it's already in front, minimizes it. With several windows, each click switches to the next one. **Middle-click**: new window. **Right-click**: its windows (pick one), *Abrir nueva ventana*, *Anclar al Dock* / *Desanclar del Dock*, *Cerrar*; on an empty spot, magnification, auto-hide and *Ajustes del Dock…*.
 - **Drag** pinned icons to reorder them.
 - **Hover**: the app name, and magnification if it's on (never with Windows animation effects off).
 - **Options** (*Configuración → Dock*): icon size, magnification, auto-hide (shows when the pointer touches the bottom edge), open apps on/off, Recycle Bin on/off, and **Ocultar la barra de tareas de Windows** (off by default). When the Dock doesn't auto-hide it reserves its space like the taskbar, so maximized windows stop above it.
-- **Hiding the Windows taskbar** is always reversible: macbar sets the taskbar to auto-hide and hides it on every monitor, after writing down how it was in `%APPDATA%\macbar\barra_windows_oculta.ini`. It's put back when you turn the option or the Dock off, quit macbar, sign out or shut down, or if macbar crashes; if macbar was killed, it's fixed the next time it starts.
+- **Hiding the Windows taskbar** is always reversible: Glassbar sets the taskbar to auto-hide and hides it on every monitor, after writing down how it was in `%APPDATA%\glassbar\barra_windows_oculta.ini`. It's put back when you turn the option or the Dock off, quit Glassbar, sign out or shut down, or if Glassbar crashes; if Glassbar was killed, it's fixed the next time it starts.
 
-Pinned apps and options live in `%APPDATA%\macbar\dock.ini`.
+Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 
 ### Tools
 
@@ -177,11 +177,11 @@ Pinned apps and options live in `%APPDATA%\macbar\dock.ini`.
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
-| **Profiles and themes** | *Configuración → Perfiles y temas*: Work / Leisure / Personal, accent colour, export/import `.macbartema` |
+| **Profiles and themes** | *Configuración → Perfiles y temas*: Work / Leisure / Personal, accent colour, export/import `.glassbartema` |
 
 ### Settings
 
-Open them from macbar's icon among the hidden tray icons, from the bar's right-click menu (*Configuración…*) or by searching `settings`. Everything is there: bar (position top/bottom, solid bar, Bluetooth icon), island and card (open on click/hover, glance, which notices to show), desktop and widgets (on/off, size, design, style), News, Stocks, weather location, profiles and themes, and *Iniciar con Windows*.
+Open them from Glassbar's icon among the hidden tray icons, from the bar's right-click menu (*Configuración…*) or by searching `settings`. Everything is there: bar (position top/bottom, solid bar, Bluetooth icon), island and card (open on click/hover, glance, which notices to show), desktop and widgets (on/off, size, design, style), News, Stocks, weather location, profiles and themes, and *Iniciar con Windows*.
 
 ### Keyboard shortcuts
 
@@ -193,15 +193,17 @@ Open them from macbar's icon among the hidden tray icons, from the bar's right-c
 
 ## Download
 
-Grab `macbar.exe` from the [latest release](https://github.com/PelayoNaredo/macbar/releases/latest) and run it. No installer, no dependencies.
+Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/glassbar/releases/latest) and run it. No installer, no dependencies.
 
-To start it with Windows, open Settings (macbar's icon in the hidden-icons panel, or right-click the bar → *Configuración…*) and turn on **Iniciar con Windows**.
+To start it with Windows, open Settings (Glassbar's icon in the hidden-icons panel, or right-click the bar → *Configuración…*) and turn on **Iniciar con Windows**.
 
 Requirements: Windows 11 (Windows 10 may work but is untested), x64.
 
+**Renamed from macbar.** Up to v0.7.0 the app was called *macbar* (`macbar.exe`). The first time Glassbar starts it copies `%APPDATA%\macbar` to `%APPDATA%\glassbar` and leaves the old folder untouched as a backup, and if the old version started with Windows it replaces that entry with its own, pointing to `glassbar.exe`. Only one of the two runs at a time: quit the old one before opening Glassbar.
+
 ## Configuration
 
-Optional file `%APPDATA%\macbar\config.ini`:
+Optional file `%APPDATA%\glassbar\config.ini`:
 
 ```ini
 ; weather location (otherwise it is detected automatically)
@@ -219,35 +221,35 @@ ciudad = Madrid
 ; tarjeta_vistazo = si
 ```
 
-Widget positions and which widgets are on live in `%APPDATA%\macbar\widgets.ini`.
+Widget positions and which widgets are on live in `%APPDATA%\glassbar\widgets.ini`.
 
 **Phone widget notes.** It needs Phone Link linked to your phone. Phone Link's own databases are encrypted, so the widget only uses what Windows exposes: the notifications Phone Link mirrors as Windows toasts, the phone's files under `%USERPROFILE%\CrossDevice` (for the latest photos), and the battery shown in the Phone Link window (read while that window is open, then remembered). The wallpaper isn't readable anywhere, so you pick the image yourself.
 
 ## Build from source
 
 ```bash
-git clone https://github.com/PelayoNaredo/macbar.git
-cd macbar
+git clone https://github.com/PelayoNaredo/glassbar.git
+cd glassbar
 cargo build --release
 ```
 
 Run it with `MACBAR_DEMO=1` to replace personal data (name, account picture, Wi‑Fi networks, city, PC name) with placeholders — handy for screenshots.
 
-The binary ends up in `target/release/macbar.exe`. Needs a recent stable Rust toolchain (edition 2024) for `x86_64-pc-windows-msvc` or `-gnu`.
+The binary ends up in `target/release/glassbar.exe`. Needs a recent stable Rust toolchain (edition 2024) for `x86_64-pc-windows-msvc` or `-gnu`.
 
 ## FAQ
 
-**How do I get a Mac menu bar on Windows 11?** Run macbar: it docks to the top of your primary monitor and reserves its space like the taskbar does.
+**How do I get a Mac menu bar on Windows 11?** Run Glassbar: it docks to the top of your primary monitor and reserves its space like the taskbar does.
 
 **Does it replace the Windows taskbar?** No, it sits at the top and works alongside it. You can auto-hide the taskbar for a cleaner, more Mac-like desktop.
 
 **Is it heavy?** No. It is plain Win32 + Direct2D and only redraws while something is animating. Widgets pause when your windows cover the desktop.
 
-**Does the search replace Windows Search?** It opens from macbar's magnifier; Win+S still opens Windows' own search.
+**Does the search replace Windows Search?** It opens from Glassbar's magnifier; Win+S still opens Windows' own search.
 
 ## Disclaimer
 
-macbar is an independent open-source project. It is not affiliated with or endorsed by Apple, Microsoft or Anthropic. macOS is a trademark of Apple Inc.; Windows is a trademark of Microsoft Corporation.
+Glassbar is an independent open-source project. It is not affiliated with or endorsed by Apple, Microsoft or Anthropic. macOS is a trademark of Apple Inc.; Windows is a trademark of Microsoft Corporation.
 
 ## License
 

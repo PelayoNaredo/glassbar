@@ -187,7 +187,7 @@ impl Widget for VisualW {
     fn frame_ms(&self) -> u32 { if self.alive > 0.01 { 16 } else { 60 } }
 }
 
-/// Segundos desde que arrancó macbar (para animaciones lentas y continuas).
+/// Segundos desde que arrancó Glassbar (para animaciones lentas y continuas).
 pub(crate) fn ui_time() -> f32 {
     static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     T0.get_or_init(Instant::now).elapsed().as_secs_f32()

@@ -1,12 +1,12 @@
 //! Receptor de iconos de bandeja (como hacen RetroBar y otras barras alternativas).
 //!
-//! Las apps mandan sus iconos a la primera ventana "Shell_TrayWnd" que encuentran. macbar crea la suya
+//! Las apps mandan sus iconos a la primera ventana "Shell_TrayWnd" que encuentran. Glassbar crea la suya
 //! (oculta, en la misma posición que la barra de tareas), se queda con una copia de cada icono y
 //! REENVÍA TODO al Explorador, que sigue funcionando igual. Al arrancar pide a las apps que vuelvan a
 //! registrar sus iconos (el mismo aviso que manda el Explorador cuando se reinicia).
 //!
 //! Así el panel tiene los iconos reales, sus nombres y sus clics, sin tocar el panel de Windows.
-//! Si macbar se cierra, su ventana desaparece y las apps vuelven a hablar solo con el Explorador.
+//! Si Glassbar se cierra, su ventana desaparece y las apps vuelven a hablar solo con el Explorador.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64};

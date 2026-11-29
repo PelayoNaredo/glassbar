@@ -22,8 +22,8 @@ const D = t.download;
 <Base lang={lang} path="/download" title={t.meta.download.title} description={desc} og="download" jsonLd={jsonLd}>
   <PageHead crumbs={[{ name: t.feature.breadcrumbHome, href: localizePath('/', lang) }, { name: D.h1 }]} title={D.h1} lead={D.lead}>
     <div class="dl-cta">
-      <a class="btn btn-primary btn-lg" href={r.downloadUrl}><Icon name="download" size={20} />{D.button}</a>
-      <a class="link dl-zip" href={r.pageUrl} rel="noopener">{D.zip}</a>
+      <a class="btn btn-primary btn-lg" href={r.downloadUrl}><Icon name="download" size={20} />{fmt(D.button, { file: r.exeName })}</a>
+      <a class="link dl-zip" href={r.zipUrl ?? r.pageUrl} rel="noopener">{r.zipUrl ? fmt(D.zipFile, { name: r.zipName }) : D.zip}</a>
     </div>
   </PageHead>
 
@@ -39,7 +39,7 @@ const D = t.download;
     <section class="dl-steps" aria-labelledby="steps-title">
       <h2 id="steps-title">{D.steps}</h2>
       <ol>
-        <li><span class="mono">1</span><p>{D.step1}</p></li>
+        <li><span class="mono">1</span><p>{fmt(D.step1, { file: r.exeName })}</p></li>
         <li><span class="mono">2</span><p>{D.step2}</p></li>
         <li><span class="mono">3</span><p>{D.step3}</p></li>
       </ol>
@@ -50,7 +50,7 @@ const D = t.download;
       <h2 id="build-title">{D.build}</h2>
       <p>{D.buildBody}</p>
       <pre><code>git clone {REPO_URL}.git
-cd macbar
+cd glassbar
 cargo build --release</code></pre>
       <a class="dl-gh" href={RELEASES_URL} rel="noopener"><GitHubMark size={16} />{D.releasesLink}</a>
     </section>

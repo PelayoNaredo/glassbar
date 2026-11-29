@@ -16,7 +16,7 @@
 //! - Ampliación al pasar el ratón (no con «Reducir movimiento»), nombre de la app, avisos pendientes del
 //!   centro de notificaciones, ocultación automática y su hueco reservado (AppBar) para que las ventanas
 //!   maximizadas no queden debajo.
-//! - Todo se guarda en `%APPDATA%\macbar\dock.ini`. Apagado de serie (`MACBAR_DOCK=1` lo enciende sin
+//! - Todo se guarda en `%APPDATA%\glassbar\dock.ini`. Apagado de serie (`MACBAR_DOCK=1` lo enciende sin
 //!   guardar nada, para probarlo). `MACBAR_DOCKSHOT=<carpeta>` pinta capturas sin ventanas (`shot`).
 //!
 //! Vive en el hilo de la interfaz (el de la barra y los widgets) y pinta con los mismos dispositivos de
@@ -1100,11 +1100,11 @@ fn open() {
     if is_open() { return; }
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap();
-        let class = w!("MacBarDock");
+        let class = w!("GlassbarDock");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&wc);
         // Sin superficie propia de Windows: el contenido lo compone la GPU, con transparencia de verdad
-        let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, class, w!("macbar dock"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst.into()), None) else { return };
+        let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, class, w!("Glassbar dock"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst.into()), None) else { return };
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         let corner: i32 = 1;
@@ -1167,14 +1167,14 @@ fn close() {
     }
 }
 
-/// Al arrancar macbar: arregla la barra de Windows si un cierre anterior la dejó oculta y, si el Dock
+/// Al arrancar Glassbar: arregla la barra de Windows si un cierre anterior la dejó oculta y, si el Dock
 /// está encendido, lo abre.
 pub fn start() {
     taskbar::recover();
     if active(&opts()) { open(); }
 }
 
-/// Al salir de macbar.
+/// Al salir de Glassbar.
 pub fn stop() {
     close();
     taskbar::restore();
@@ -1434,7 +1434,7 @@ fn prueba_vista() -> bool {
 
 /// `MACBAR_DOCK_PRUEBA=soltar` (con `MACBAR_DEMO=1`) y `MACBAR_DOCK_PRUEBA_ARCHIVO=<ruta>`: a los 2,5 s
 /// hace lo que haría el destino OLE con ese archivo, sin ratón: lo pasa por encima de una app y de la
-/// Papelera, lo suelta en la Papelera y apunta en `%APPDATA%\macbar\prueba_soltar.txt` el efecto, el
+/// Papelera, lo suelta en la Papelera y apunta en `%APPDATA%\glassbar\prueba_soltar.txt` el efecto, el
 /// texto de la cápsula y con qué se abriría cada elemento (no abre nada).
 fn prueba_soltar() -> Option<String> {
     (sys::demo() && std::env::var("MACBAR_DOCK_PRUEBA").is_ok_and(|v| v == "soltar")).then(|| std::env::var("MACBAR_DOCK_PRUEBA_ARCHIVO").unwrap_or_default())

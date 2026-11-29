@@ -41,7 +41,7 @@ pub fn force(en: bool) {
     EN.store(en as i8, Ordering::Relaxed);
 }
 
-/// Cambia el idioma (menú de macbar) y lo guarda en config.ini como `idioma`.
+/// Cambia el idioma (menú de Glassbar) y lo guarda en config.ini como `idioma`.
 pub fn set_mode(m: i8) {
     MODE.store(m, Ordering::Relaxed);
     EN.store(-1, Ordering::Relaxed);

@@ -694,7 +694,7 @@ fn input_open(pt: POINT, target: HWND) {
         if !cur.is_invalid() && IsWindow(Some(cur)).as_bool() { let _ = SetForegroundWindow(cur); return; }
         let Ok(hm) = GetModuleHandleW(None) else { return };
         let hinst: HINSTANCE = hm.into();
-        let class = w!("MacBarTaskInput");
+        let class = w!("GlassbarTaskInput");
         let wc = WNDCLASSW { lpfnWndProc: Some(input_proc), hInstance: hinst, lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&wc);
         let dpi = match GetDpiForWindow(target) { 0 => 96, d => d };
@@ -704,7 +704,7 @@ fn input_open(pt: POINT, target: HWND) {
         let wa = mi.rcWork;
         let x = (pt.x - w / 2).min(wa.right - w - 8).max(wa.left + 8);
         let y = (pt.y + in_px(16.0, dpi)).min(wa.bottom - h - 8).max(wa.top + 8);
-        let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, class, w!("macbar"), WS_POPUP | WS_CLIPCHILDREN, x, y, w, h, None, None, Some(hinst), None) else { return };
+        let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, class, w!("Glassbar"), WS_POPUP | WS_CLIPCHILDREN, x, y, w, h, None, None, Some(hinst), None) else { return };
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         let round: i32 = 2;

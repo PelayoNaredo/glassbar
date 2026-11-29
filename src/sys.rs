@@ -43,7 +43,7 @@ pub fn open_args(target: &str, args: &str) {
 }
 
 pub fn ask(owner: HWND, text: &str) -> bool {
-    unsafe { MessageBoxW(Some(owner), &HSTRING::from(text), w!("macbar"), MB_OKCANCEL | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) == IDOK }
+    unsafe { MessageBoxW(Some(owner), &HSTRING::from(text), w!("Glassbar"), MB_OKCANCEL | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) == IDOK }
 }
 
 // ---------------------------------------------------------------- procesos y ventanas
@@ -208,19 +208,101 @@ pub fn display_name() -> String {
 
 // ---------------------------------------------------------------- inicio con Windows
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_PATH: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+/// Nombre de la entrada de inicio en HKCU\...\Run.
+const RUN_VALUE: &str = "glassbar";
+/// La que dejaba la app cuando se llamaba macbar (apunta a `macbar.exe`). Solo se lee para sustituirla.
+const RUN_VALUE_LEGACY: &str = "macbar";
 
 pub fn autostart_enabled() -> bool {
-    reg_string(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Run", "macbar").is_some()
+    reg_string(HKEY_CURRENT_USER, RUN_PATH, RUN_VALUE).is_some()
+}
+
+fn run_value_set(name: &str, data: &str) {
+    let v: Vec<u16> = data.encode_utf16().chain([0]).collect();
+    unsafe { let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, &HSTRING::from(name), REG_SZ.0, Some(v.as_ptr() as _), (v.len() * 2) as u32); }
+}
+
+fn run_value_delete(name: &str) {
+    unsafe { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, &HSTRING::from(name)); }
+}
+
+/// El comando que se guarda en Run: el exe actual entre comillas.
+fn run_command() -> String {
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    format!("\"{exe}\"")
 }
 
 pub fn set_autostart(on: bool) {
-    unsafe {
-        if on {
-            let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-            let v: Vec<u16> = format!("\"{exe}\"").encode_utf16().chain([0]).collect();
-            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("macbar"), REG_SZ.0, Some(v.as_ptr() as _), (v.len() * 2) as u32);
-        } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("macbar"));
+    if on { run_value_set(RUN_VALUE, &run_command()); } else { run_value_delete(RUN_VALUE); }
+}
+
+/// Qué hacer con el inicio automático al arrancar, según las dos entradas de Run (la vieja de macbar y
+/// la de Glassbar). Devuelve `(escribir, borrar_vieja)`: el comando que hay que poner en la entrada de
+/// Glassbar (None: no tocarla) y si hay que quitar la vieja. La vieja solo existe si el usuario tenía
+/// activado «Iniciar con Windows» en macbar, así que se respeta esa decisión: se pasa a Glassbar
+/// apuntando al exe actual. Si ya había entrada de Glassbar, se deja como está.
+fn autostart_plan(legacy: Option<&str>, current: Option<&str>, cmd: &str) -> (Option<String>, bool) {
+    match (legacy, current) {
+        (None, _) => (None, false),
+        (Some(_), None) => (Some(cmd.to_string()), true),
+        (Some(_), Some(_)) => (None, true),
+    }
+}
+
+/// Sustituye la entrada vieja de inicio con Windows («macbar» → `macbar.exe`) por la de Glassbar con el
+/// exe actual. Solo la app real: las instancias de prueba (`MACBAR_INSTANCIA`) no tocan el registro.
+pub fn migrate_legacy_autostart() {
+    if std::env::var("MACBAR_INSTANCIA").is_ok_and(|s| !s.is_empty()) { return; }
+    let legacy = reg_string(HKEY_CURRENT_USER, RUN_PATH, RUN_VALUE_LEGACY);
+    let current = reg_string(HKEY_CURRENT_USER, RUN_PATH, RUN_VALUE);
+    let (write, drop_legacy) = autostart_plan(legacy.as_deref(), current.as_deref(), &run_command());
+    if let Some(cmd) = write { run_value_set(RUN_VALUE, &cmd); }
+    // Se borra solo si la nueva quedó escrita: nunca se pierde el inicio automático a medias
+    if drop_legacy && reg_string(HKEY_CURRENT_USER, RUN_PATH, RUN_VALUE).is_some() { run_value_delete(RUN_VALUE_LEGACY); }
+}
+
+// ---------------------------------------------------------------- datos de la versión anterior (macbar)
+/// Carpeta de datos de cuando la app se llamaba macbar (`%APPDATA%\macbar`).
+pub const LEGACY_DIR: &str = "macbar";
+
+/// Si `<appdata>\glassbar` no existe y `<appdata>\macbar` sí, COPIA todo su contenido a la nueva
+/// (una sola vez: en cuanto existe la nueva, no se vuelve a mirar). La vieja se queda intacta como copia
+/// de seguridad. Se copia primero a `glassbar.migrando` y se renombra al final, así un corte a medias no
+/// deja una carpeta nueva incompleta (se repite en el siguiente arranque). Nunca pisa nada: si la nueva
+/// aparece entre medias, se descarta la copia. Devuelve si se migró.
+pub fn migrate_legacy_data(appdata: &std::path::Path) -> std::io::Result<bool> {
+    let new = appdata.join("glassbar");
+    let old = appdata.join(LEGACY_DIR);
+    if new.exists() || !old.is_dir() { return Ok(false); }
+    let tmp = appdata.join("glassbar.migrando");
+    if tmp.exists() { std::fs::remove_dir_all(&tmp)?; } // resto de un intento cortado (es nuestro)
+    if let Err(e) = copy_tree(&old, &tmp) { let _ = std::fs::remove_dir_all(&tmp); return Err(e); }
+    if new.exists() { let _ = std::fs::remove_dir_all(&tmp); return Ok(false); }
+    std::fs::rename(&tmp, &new)?;
+    Ok(true)
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let ty = e.file_type()?;
+        let dst = to.join(e.file_name());
+        if ty.is_dir() { copy_tree(&e.path(), &dst)?; } else if ty.is_file() { std::fs::copy(e.path(), &dst)?; }
+        // Enlaces simbólicos y demás: no los crea la app; se saltan
+    }
+    Ok(())
+}
+
+/// La migración de datos sobre el `%APPDATA%` de este proceso (el real, o el temporal de una prueba).
+pub fn migrate_legacy_data_now() {
+    let Some(appdata) = std::env::var_os("APPDATA").filter(|a| !a.is_empty()) else { return };
+    if let Err(e) = migrate_legacy_data(std::path::Path::new(&appdata)) {
+        let _ = std::fs::create_dir_all(config_dir());
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(config_dir() + "\\crash.log") {
+            let _ = writeln!(f, "no se pudieron copiar los datos de %APPDATA%\\{LEGACY_DIR}: {e}");
         }
     }
 }
@@ -236,7 +318,7 @@ pub fn restart() { let _ = std::process::Command::new("shutdown").args(["/r", "/
 pub fn shutdown() { let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).spawn(); }
 
 // ---------------------------------------------------------------- configuración
-pub fn config_dir() -> String { std::env::var("APPDATA").unwrap_or_default() + "\\macbar" }
+pub fn config_dir() -> String { std::env::var("APPDATA").unwrap_or_default() + "\\glassbar" }
 pub fn config_path() -> String { config_dir() + "\\config.ini" }
 
 pub fn config_value(k: &str) -> Option<String> {
@@ -270,4 +352,94 @@ pub fn edit_config() {
         let _ = std::fs::write(&p, "# Ciudad para el tiempo (o usa lat = ... y lon = ...)\nciudad = Madrid\n");
     }
     open_args("notepad.exe", &format!("\"{p}\""));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    /// Carpeta temporal propia del test (hace de %APPDATA%: nunca se toca el real).
+    fn tmp_appdata(tag: &str) -> PathBuf {
+        let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let d = std::env::temp_dir().join(format!("glassbar-migra-{tag}-{}-{ns}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn write(p: &Path, s: &str) { std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, s).unwrap(); }
+    fn read(p: &Path) -> String { std::fs::read_to_string(p).unwrap() }
+
+    #[test]
+    fn migra_copiando_todo_una_sola_vez_y_deja_la_vieja() {
+        let a = tmp_appdata("copia");
+        let old = a.join("macbar");
+        write(&old.join("config.ini"), "acento = #3B82F5\n");
+        write(&old.join("perfiles").join("Trabajo").join("widgets.ini"), "x = 1\n");
+        write(&old.join("noticias_img").join("a.bin"), "img");
+
+        assert!(migrate_legacy_data(&a).unwrap());
+        let new = a.join("glassbar");
+        assert_eq!(read(&new.join("config.ini")), "acento = #3B82F5\n");
+        assert_eq!(read(&new.join("perfiles").join("Trabajo").join("widgets.ini")), "x = 1\n");
+        assert_eq!(read(&new.join("noticias_img").join("a.bin")), "img");
+        // La vieja sigue intacta (es la copia de seguridad) y no queda el temporal
+        assert_eq!(read(&old.join("config.ini")), "acento = #3B82F5\n");
+        assert!(old.join("perfiles").join("Trabajo").join("widgets.ini").is_file());
+        assert!(!a.join("glassbar.migrando").exists());
+
+        // Segunda vez: la nueva ya existe, no se vuelve a copiar ni se pisa lo cambiado después
+        write(&new.join("config.ini"), "acento = #EC4899\n");
+        write(&old.join("config.ini"), "acento = #22C55E\n");
+        write(&old.join("nuevo_en_la_vieja.txt"), "no debe llegar");
+        assert!(!migrate_legacy_data(&a).unwrap());
+        assert_eq!(read(&new.join("config.ini")), "acento = #EC4899\n");
+        assert!(!new.join("nuevo_en_la_vieja.txt").exists());
+        let _ = std::fs::remove_dir_all(&a);
+    }
+
+    #[test]
+    fn no_pisa_una_carpeta_nueva_que_ya_exista() {
+        let a = tmp_appdata("existe");
+        write(&a.join("macbar").join("config.ini"), "viejo\n");
+        write(&a.join("glassbar").join("config.ini"), "nuevo\n");
+        assert!(!migrate_legacy_data(&a).unwrap());
+        assert_eq!(read(&a.join("glassbar").join("config.ini")), "nuevo\n");
+        // Incluso vacía: existir basta para no migrar
+        let b = tmp_appdata("vacia");
+        write(&b.join("macbar").join("config.ini"), "viejo\n");
+        std::fs::create_dir_all(b.join("glassbar")).unwrap();
+        assert!(!migrate_legacy_data(&b).unwrap());
+        assert!(!b.join("glassbar").join("config.ini").exists());
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn sin_carpeta_vieja_no_hace_nada_y_limpia_un_intento_cortado() {
+        let a = tmp_appdata("nada");
+        assert!(!migrate_legacy_data(&a).unwrap());
+        assert!(!a.join("glassbar").exists());
+        // Un intento anterior cortado a medias deja `glassbar.migrando`: se rehace desde cero
+        write(&a.join("macbar").join("config.ini"), "bueno\n");
+        write(&a.join("glassbar.migrando").join("config.ini"), "a medias");
+        write(&a.join("glassbar.migrando").join("basura.txt"), "x");
+        assert!(migrate_legacy_data(&a).unwrap());
+        assert_eq!(read(&a.join("glassbar").join("config.ini")), "bueno\n");
+        assert!(!a.join("glassbar").join("basura.txt").exists());
+        assert!(!a.join("glassbar.migrando").exists());
+        let _ = std::fs::remove_dir_all(&a);
+    }
+
+    #[test]
+    fn plan_del_inicio_automatico() {
+        let cmd = "\"C:\\Apps\\glassbar.exe\"";
+        // Sin entrada vieja: no se toca nada (ni se activa el inicio si el usuario no lo tenía)
+        assert_eq!(autostart_plan(None, None, cmd), (None, false));
+        assert_eq!(autostart_plan(None, Some("\"C:\\x\\glassbar.exe\""), cmd), (None, false));
+        // Entrada vieja de macbar: se pasa a Glassbar con el exe actual y se quita la vieja
+        assert_eq!(autostart_plan(Some("\"C:\\Apps\\macbar.exe\""), None, cmd), (Some(cmd.to_string()), true));
+        // Las dos: se deja la de Glassbar y se quita la vieja (así no arrancan dos barras)
+        assert_eq!(autostart_plan(Some("\"C:\\Apps\\macbar.exe\""), Some("\"D:\\glassbar.exe\""), cmd), (None, true));
+    }
 }

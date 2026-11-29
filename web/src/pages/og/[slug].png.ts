@@ -14,7 +14,7 @@ export async function getStaticPaths() {
     add('home', t.hero.title, t.hero.eyebrow);
     add('features', t.feature.allTitle, t.nav.menuFeatures);
     add('download', fmt(t.cta.button, { version: rel.tag }), t.nav.menuDownload);
-    add('guide', t.meta.guide.title.replace(/^macbar guide: /i, ''), t.nav.menuGuide);
+    add('guide', t.meta.guide.title.replace(/^Glassbar guide: /i, ''), t.nav.menuGuide);
     add('changelog', t.changelog.lead, t.nav.menuChangelog);
     add('privacy', t.meta.privacy.description.split('.')[0] + '.', t.privacy.h1);
     for (const f of (await getFeatures(lang)) as any[]) add(`feature-${f.data.route}`, f.data.h1, f.data.kicker);

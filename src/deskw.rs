@@ -2605,7 +2605,7 @@ impl Widget for ProjectsW {
 }
 
 /// Copia texto marcado como privado: no entra en el historial de Windows (Win+V), ni en el portapapeles
-/// en la nube, ni lo leen los gestores de portapapeles que respetan la marca (el de macbar incluido).
+/// en la nube, ni lo leen los gestores de portapapeles que respetan la marca (el de Glassbar incluido).
 pub(crate) fn copy_secret(s: &str) { copy_with(s, true) }
 
 /// Copia texto al portapapeles (CF_UNICODETEXT).

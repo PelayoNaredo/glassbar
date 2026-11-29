@@ -29,7 +29,7 @@ pub enum A {
     Shutdown,
     Autostart(bool),
     EditConfig,
-    /// Ventana de Configuración de macbar.
+    /// Ventana de Configuración de Glassbar.
     Settings,
     /// Acciones que resuelve la barra (tiempo, salir…): se devuelven a main.
     Bar(u32),
@@ -352,6 +352,6 @@ pub fn bar_menu() -> Menu {
         .item(t("Cuentagotas de color"), A::Bar(crate::BAR_PICKER))
         .check(t("Nota rápida (no sale al compartir pantalla)"), crate::notes::is_open(), A::Bar(crate::BAR_NOTE))
         .sep()
-        .item(t("Salir de macbar"), A::Bar(crate::BAR_QUIT));
+        .item(t("Salir de Glassbar"), A::Bar(crate::BAR_QUIT));
     m
 }

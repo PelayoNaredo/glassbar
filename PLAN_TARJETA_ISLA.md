@@ -1,6 +1,6 @@
 # Tarjeta de la isla: plan completo
 
-Objetivo: que la isla, además de ensancharse dentro de la barra, pueda **crecer hacia abajo y convertirse en una tarjeta grande** con controles de verdad (como la Dynamic Island expandida del iPhone o NotchNook en Mac), con el mismo estilo limpio de macbar.
+Objetivo: que la isla, además de ensancharse dentro de la barra, pueda **crecer hacia abajo y convertirse en una tarjeta grande** con controles de verdad (como la Dynamic Island expandida del iPhone o NotchNook en Mac), con el mismo estilo limpio de Glassbar.
 
 ---
 
@@ -207,7 +207,7 @@ Objetivo: que la isla, además de ensancharse dentro de la barra, pueda **crecer
   - ↑ / ↓: volumen.
   - Tab: siguiente pestaña.
   - Esc: cierra.
-- **Lectores de pantalla:** nombre de ventana «Isla de macbar» y descripción con lo que suena. No se exige más en esta versión.
+- **Lectores de pantalla:** nombre de ventana «Isla de Glassbar» y descripción con lo que suena. No se exige más en esta versión.
 
 ---
 

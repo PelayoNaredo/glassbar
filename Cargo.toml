@@ -1,10 +1,10 @@
 [package]
-name = "macbar"
+name = "glassbar"
 version = "0.7.0"
 edition = "2024"
-description = "Native macOS-style menu bar for Windows 11 with Dynamic Island, Control Center, weather and media controls (Rust + Direct2D)"
+description = "Glassbar: a native macOS-style menu bar for Windows 11 with a Dynamic Island, Control Center, widgets and a Dock (Rust + Direct2D)"
 license = "MIT"
-repository = "https://github.com/PelayoNaredo/macbar"
+repository = "https://github.com/PelayoNaredo/glassbar"
 readme = "README.md"
 keywords = ["windows", "menu-bar", "macos", "direct2d", "dynamic-island"]
 categories = ["gui"]

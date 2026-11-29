@@ -57,7 +57,7 @@ export default function init(root: HTMLElement) {
     paintSlider(bright);
     // The panel opens at 72 %: below that the page dims, above it nothing changes
     html.style.setProperty('--dim', (Math.max(0, 72 - pct) / 62 * 0.6).toFixed(3));
-    if (hud) window.dispatchEvent(new CustomEvent('macbar:hud', { detail: { kind: 'brightness', level: pct / 100 } }));
+    if (hud) window.dispatchEvent(new CustomEvent('Glassbar:hud', { detail: { kind: 'brightness', level: pct / 100 } }));
   };
 
   // Toggles
@@ -68,7 +68,7 @@ export default function init(root: HTMLElement) {
       const small = b.querySelector<HTMLElement>('small[data-on]');
       if (small) small.textContent = on ? small.dataset.on! : small.dataset.off!;
       if (b.dataset.cc === 'dark') applyTheme(on ? 'dark' : 'light');
-      if (b.dataset.cc === 'mute') window.dispatchEvent(new CustomEvent('macbar:hud', { detail: { kind: 'volume', level: on ? 0 : +vol.value / 100 } }));
+      if (b.dataset.cc === 'mute') window.dispatchEvent(new CustomEvent('Glassbar:hud', { detail: { kind: 'volume', level: on ? 0 : +vol.value / 100 } }));
     });
   });
   const syncDark = () => {
@@ -83,8 +83,8 @@ export default function init(root: HTMLElement) {
     const b = root.querySelector<HTMLButtonElement>(`[data-cc="${name}"]`)!;
     if ((b.getAttribute('aria-checked') === 'true') !== on) b.click();
   };
-  addEventListener('macbar:wifi', (e) => extSwitch('wifi', (e as CustomEvent).detail.on));
-  addEventListener('macbar:bt', (e) => extSwitch('bt', (e as CustomEvent).detail.on));
+  addEventListener('Glassbar:wifi', (e) => extSwitch('wifi', (e as CustomEvent).detail.on));
+  addEventListener('Glassbar:bt', (e) => extSwitch('bt', (e as CustomEvent).detail.on));
 
   // Sliders
   bright.addEventListener('input', () => {
@@ -93,7 +93,7 @@ export default function init(root: HTMLElement) {
   });
   vol.addEventListener('input', () => {
     paintSlider(vol);
-    window.dispatchEvent(new CustomEvent('macbar:hud', { detail: { kind: 'volume', level: +vol.value / 100 } }));
+    window.dispatchEvent(new CustomEvent('Glassbar:hud', { detail: { kind: 'volume', level: +vol.value / 100 } }));
   });
   paintSlider(bright);
   paintSlider(vol);

@@ -276,7 +276,7 @@ impl Picker {
     fn init(&mut self) -> Option<()> {
         unsafe {
             let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
-            let (oc, lc) = (w!("MacBarPickerOverlay"), w!("MacBarPickerLoupe"));
+            let (oc, lc) = (w!("GlassbarPickerOverlay"), w!("GlassbarPickerLoupe"));
             let cross = LoadCursorW(None, IDC_CROSS).unwrap_or_default();
             // Fondo negro: el velo (alfa 1/255) es siempre el mismo, y se puede deshacer si hace falta
             let black = HBRUSH(GetStockObject(BLACK_BRUSH).0);
@@ -284,13 +284,13 @@ impl Picker {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(loupe_proc), hInstance: hinst, lpszClassName: lc, ..Default::default() });
 
             let (vx, vy, vw, vh) = virtual_screen();
-            self.overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, oc, w!("macbar picker"), WS_POPUP,
+            self.overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, oc, w!("Glassbar picker"), WS_POPUP,
                 vx, vy, vw, vh, None, None, Some(hinst), None).ok()?;
             // Alfa 1 (no 0): así la capa sigue recibiendo el ratón
             SetLayeredWindowAttributes(self.overlay, COLORREF(0), 1, LWA_ALPHA).ok()?;
             self.compensate = SetWindowDisplayAffinity(self.overlay, WDA_EXCLUDEFROMCAPTURE).is_err();
             // La lupa es "propiedad" de la capa: siempre queda encima de ella
-            self.loupe = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, lc, w!("macbar loupe"), WS_POPUP,
+            self.loupe = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, lc, w!("Glassbar loupe"), WS_POPUP,
                 0, 0, 1, 1, Some(self.overlay), None, Some(hinst), None).ok()?;
             // Si no se puede excluir, la colocación la mantiene lejos del cursor, pero sin deslizarse por encima
             // MACBAR_PICKER_SHOW=1 deja la lupa visible en capturas (para comprobarla a la vista)

@@ -7,7 +7,7 @@ export function softwareApplication(rel: ReleaseInfo, description: string, scree
   return {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
-    name: 'macbar',
+    name: 'Glassbar',
     description,
     applicationCategory: 'UtilitiesApplication',
     applicationSubCategory: 'Desktop customization',

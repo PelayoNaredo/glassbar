@@ -1,6 +1,6 @@
 //! Widgets del escritorio: tarjetas grandes de cristal oscuro que viven justo encima del fondo de
 //! pantalla (por debajo de todas las ventanas). Se arrastran a cualquier sitio con imán a una rejilla
-//! y la posición se guarda en `%APPDATA%\macbar\widgets.ini`. Solo se redibujan mientras se ven.
+//! y la posición se guarda en `%APPDATA%\glassbar\widgets.ini`. Solo se redibujan mientras se ven.
 
 use super::*;
 use deskw::Widget;
@@ -481,9 +481,9 @@ fn ensure_ready() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| unsafe {
         let hinst = GetModuleHandleW(None).unwrap();
-        let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: w!("MacBarDesk"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap(), ..Default::default() };
+        let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: w!("GlassbarDesk"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap(), ..Default::default() };
         RegisterClassW(&wc);
-        let gc = WNDCLASSW { lpfnWndProc: Some(ghost_proc), hInstance: hinst.into(), lpszClassName: w!("MacBarDeskGhost"), hCursor: LoadCursorW(None, IDC_SIZENWSE).unwrap_or_default(), ..Default::default() };
+        let gc = WNDCLASSW { lpfnWndProc: Some(ghost_proc), hInstance: hinst.into(), lpszClassName: w!("GlassbarDeskGhost"), hCursor: LoadCursorW(None, IDC_SIZENWSE).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&gc);
     });
 }
@@ -1109,7 +1109,7 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap();
         // Sin superficie propia de Windows: el contenido lo pone la composición (GPU), con transparencia real
-        let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, w!("MacBarDesk"), w!("macbar"), WS_POPUP, x, y, wpx, hpx, None, None, Some(hinst.into()), None) else { return };
+        let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, w!("GlassbarDesk"), w!("Glassbar"), WS_POPUP, x, y, wpx, hpx, None, None, Some(hinst.into()), None) else { return };
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         apply_style(hwnd);
@@ -1190,7 +1190,7 @@ fn paint(hwnd: HWND) {
         if st.elapsed().as_secs() >= 10 {
             let per: Vec<String> = (0..ALL.len()).map(|i| if p.0[i] > 0 { format!("{:.2}", p.1[i] / p.0[i] as f32) } else { "-".into() }).collect();
             let ed = ENDDRAW_MS.with(|e| e.replace(0.0));
-            let _ = std::fs::write(std::env::temp_dir().join("macbar_prof.txt"), format!("pintados={:?}\nms_por_pintado={:?}\nms_total={:?}\nms_en_EndDraw={:.0}", p.0, per, p.1.map(|v| v.round()), ed));
+            let _ = std::fs::write(std::env::temp_dir().join("glassbar_prof.txt"), format!("pintados={:?}\nms_por_pintado={:?}\nms_total={:?}\nms_en_EndDraw={:.0}", p.0, per, p.1.map(|v| v.round()), ed));
             *p = ([0; ALL.len()], [0.0; ALL.len()], Some(Instant::now()));
         }
     }
@@ -1635,7 +1635,7 @@ thread_local! {
 fn ghost_new(over: HWND, r: RECT) -> HWND {
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap();
-        let Ok(g) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, w!("MacBarDeskGhost"), w!("macbar"), WS_POPUP,
+        let Ok(g) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, w!("GlassbarDeskGhost"), w!("Glassbar"), WS_POPUP,
             r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(hinst.into()), None) else { return HWND::default() };
         GHOSTS.with(|v| v.borrow_mut().push((g, None)));
         // Justo por encima del widget (debajo de la ventana que tuviera encima)

@@ -2,7 +2,7 @@
 //!
 //! - Perfil: una copia de `config.ini` y `widgets.ini` (qué widgets, dónde, ciudad, idioma, acento…).
 //!   Cada perfil recuerda cómo lo dejaste: al cambiar a otro, el actual se guarda antes.
-//! - Tema: el color de acento y el aspecto de los widgets, en un archivo `.macbartema` para compartir.
+//! - Tema: el color de acento y el aspecto de los widgets, en un archivo `.glassbartema` para compartir (al importar se aceptan también los `.macbartema` de antes).
 //! - Modo presentación: oculta los widgets y calla los avisos de la isla hasta que se apague.
 
 use super::*;
@@ -34,7 +34,7 @@ fn copy_set(from: &str, to: &str) {
 }
 
 /// Clic en un perfil del menú. Vacío: se guarda en él lo de ahora. Con algo: se guarda el actual y se
-/// carga ese (macbar se reinicia para aplicarlo todo de una vez).
+/// carga ese (Glassbar se reinicia para aplicarlo todo de una vez).
 pub fn choose(i: usize) {
     if i >= NAMES.len() { return; }
     let cur = active();
@@ -143,7 +143,7 @@ const THEME_KEYS: [(&str, bool); 3] = [("acento", false), ("texto", true), ("est
 fn theme_text() -> String {
     let w = std::fs::read_to_string(sys::config_dir() + "\\widgets.ini").unwrap_or_default();
     let get_w = |k: &str| w.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()));
-    let mut s = String::from("# Tema de macbar\n");
+    let mut s = String::from("# Tema de Glassbar\n");
     for (k, in_widgets) in THEME_KEYS {
         let v = if in_widgets { get_w(k) } else { sys::config_value(k) };
         if let Some(v) = v.filter(|v| !v.is_empty()) { s += &format!("{k} = {v}\n"); }
@@ -178,12 +178,13 @@ fn dialog(save: bool) -> Option<String> {
     use windows::Win32::UI::Shell::*;
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     unsafe {
-        let name = HSTRING::from(i18n::t("Tema de macbar"));
-        let spec = [COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.macbartema") }];
+        let name = HSTRING::from(i18n::t("Tema de Glassbar"));
+        // Al importar también se aceptan los temas exportados cuando la app se llamaba macbar
+        let spec = [COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: if save { w!("*.glassbartema") } else { w!("*.glassbartema;*.macbartema") } }];
         let dlg: IFileDialog = if save {
             let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-            let _ = d.SetFileName(w!("mi-tema.macbartema"));
-            let _ = d.SetDefaultExtension(w!("macbartema"));
+            let _ = d.SetFileName(w!("mi-tema.glassbartema"));
+            let _ = d.SetDefaultExtension(w!("glassbartema"));
             d.into()
         } else {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;

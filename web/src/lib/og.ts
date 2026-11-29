@@ -27,7 +27,7 @@ export async function ogPng(opts: { title: string; kicker: string; footer: strin
   const bar = h('div', { position: 'absolute', top: 0, left: 0, right: 0, height: 56, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 28px', background: 'rgba(255,255,255,0.06)', borderBottom: '1px solid rgba(255,255,255,0.1)' }, [
     h('div', { display: 'flex', alignItems: 'center', gap: 18, color: '#fff', fontSize: 20, fontWeight: 700 }, [
       h('div', { width: 22, height: 20, borderRadius: 6, border: '2.5px solid #fff' }),
-      'macbar',
+      'Glassbar',
       h('div', { color: 'rgba(255,255,255,0.6)', fontWeight: 400, fontSize: 18 }, opts.nav),
     ]),
     h('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: 150, height: 34, borderRadius: 17, background: '#000', padding: '0 10px', border: '1px solid rgba(255,255,255,0.14)' }, [

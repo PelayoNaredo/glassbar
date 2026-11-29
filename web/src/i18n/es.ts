@@ -9,7 +9,7 @@ const es: DeepPartial<Dict> = {
   skip: 'Saltar al contenido',
   meta: {
     home: {
-      title: 'macbar: barra de menús estilo macOS, Dynamic Island y Dock para Windows 11',
+      title: 'Glassbar: barra de menús estilo macOS, Dynamic Island y Dock para Windows 11',
       description:
         'Barra superior estilo macOS para Windows 11, gratis y de código abierto, con Dynamic Island, Centro de control, widgets y Dock. Rust nativo, un solo .exe.',
     },

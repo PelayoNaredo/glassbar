@@ -3,36 +3,36 @@ route: desktop-widgets-windows
 order: 4
 navKey: widgets
 h1: Desktop widgets for Windows 11, drawn on the GPU
-metaTitle: Desktop widgets for Windows 11 · calendar, weather, stocks, news · macbar
+metaTitle: Desktop widgets for Windows 11 · calendar, weather, stocks, news · Glassbar
 description: Large animated desktop widgets for Windows 11 rendered with Direct2D on the GPU. Calendar, weather, music, system, storage, world clock, to-do, countdown, stocks and news, on a snapping grid.
 kicker: Widgets
 lead: Big, animated widgets that live on the desktop under your windows. They snap to a grid, come in seven sizes and pause when nothing can see them.
 demo: widgets
 demoCaption: Drag a widget, change its size, then press Arrange.
 shots:
-  - file: macbar-desktop-widgets.png
-    alt: macbar desktop widgets on Windows 11 with system graphs, music queue, phone, calendar, projects, weather curve and storage
+  - file: glassbar-desktop-widgets.png
+    alt: Glassbar desktop widgets on Windows 11 with system graphs, music queue, phone, calendar, projects, weather curve and storage
     caption: A full desktop of widgets (demo data).
-  - file: macbar-widget-weather.png
-    alt: macbar weather widget, medium size, with the temperature and the next hours
+  - file: glassbar-widget-weather.png
+    alt: Glassbar weather widget, medium size, with the temperature and the next hours
     caption: Weather.
-  - file: macbar-widget-music.png
-    alt: macbar music widget with the album cover, title and controls
+  - file: glassbar-widget-music.png
+    alt: Glassbar music widget with the album cover, title and controls
     caption: Music.
-  - file: macbar-widget-calendar.png
-    alt: macbar calendar widget with the month, today highlighted and focus timer buttons
+  - file: glassbar-widget-calendar.png
+    alt: Glassbar calendar widget with the month, today highlighted and focus timer buttons
     caption: Calendar.
-  - file: macbar-widget-stocks.png
-    alt: macbar stocks widget with an intraday chart and a watch list (sample data)
+  - file: glassbar-widget-stocks.png
+    alt: Glassbar stocks widget with an intraday chart and a watch list (sample data)
     caption: Stocks.
-  - file: macbar-phone-widget.png
-    alt: macbar phone widget for Phone Link with battery, latest photos and mirrored notifications
+  - file: glassbar-phone-widget.png
+    alt: Glassbar phone widget for Phone Link with battery, latest photos and mirrored notifications
     caption: The Phone Link widget.
 faq:
   - q: Do widgets slow down my PC?
     a: No. They render with Direct2D and DirectComposition on the GPU, and pause entirely while windows cover the desktop.
   - q: Can I keep my desktop icons?
-    a: Yes. macbar has two desktop faces, one for widgets and one for icons. Double-click an empty spot or press Win+Alt+W to switch.
+    a: Yes. Glassbar has two desktop faces, one for widgets and one for icons. Double-click an empty spot or press Win+Alt+W to switch.
 ---
 
 ## The widgets

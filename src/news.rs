@@ -8,7 +8,7 @@
 //! - `noticias_imagenes = 1|0`: fotos de los titulares e iconos de los medios (ver `news_img.rs`, que
 //!   explica de dónde salen y por qué los titulares de Google Noticias llevan solo el icono)
 //!
-//! Un hilo los pide cada 15 min mientras el widget se ve y los guarda en `%APPDATA%\macbar\noticias_cache.txt`,
+//! Un hilo los pide cada 15 min mientras el widget se ve y los guarda en `%APPDATA%\glassbar\noticias_cache.txt`,
 //! para arrancar con datos aunque no haya red. Los filtros se aplican al enseñarlos (cambiarlos no pide
 //! nada a la red). Los titulares pasan por páginas con un deslizamiento suave; un clic abre la noticia y
 //! la deja atenuada como leída (`noticias_leidas.txt`). El mismo titular de varios medios sale una vez,

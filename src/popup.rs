@@ -495,7 +495,7 @@ pub fn prewarm() { for k in [Kind::Calendar, Kind::Weather, Kind::Wifi, Kind::Bl
 
 fn ensure(k: Kind) {
     if PANELS.with(|p| p.borrow().iter().any(|w| w.kind == k)) { return; }
-    let hwnd = create_window(w!("MacBarPanel"), w!("macbar"), Some(wndproc));
+    let hwnd = create_window(w!("GlassbarPanel"), w!("Glassbar"), Some(wndproc));
     let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap() };
     let f = panel_fonts(&dw);
     HWNDS.lock().unwrap().push((k, hwnd.0 as isize));

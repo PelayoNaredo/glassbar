@@ -1,8 +1,8 @@
 //! Nota flotante (como Raycast Notes): una ventanita oscura siempre encima con un EDIT nativo.
 //!
 //! No sale en capturas, grabaciones ni al compartir pantalla (`WDA_EXCLUDEFROMCAPTURE`). El texto se
-//! guarda en `%APPDATA%\macbar\nota.txt` (UTF-8) poco después de dejar de escribir y al cerrar, y la
-//! posición en `%APPDATA%\macbar\nota.ini`. Usa el bucle de mensajes de la app: nada bloquea.
+//! guarda en `%APPDATA%\glassbar\nota.txt` (UTF-8) poco después de dejar de escribir y al cerrar, y la
+//! posición en `%APPDATA%\glassbar\nota.ini`. Usa el bucle de mensajes de la app: nada bloquea.
 //!
 //! El EDIT mide siempre lo que mediría con la nota en su alto máximo; la ventana, más baja, lo
 //! recorta. Así el EDIT no se desplaza solo mientras la ventana crece detrás del texto, y al llegar
@@ -217,8 +217,8 @@ fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 // ---------------------------------------------------------------- ficheros
 
 fn data_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(base).join("macbar"))
+    std::env::var_os("APPDATA")?;
+    Some(PathBuf::from(crate::sys::config_dir()))
 }
 
 /// Escribe a un temporal y lo cambia por el bueno: un corte a medias no deja la nota vacía.
@@ -380,7 +380,7 @@ fn open() {
     unsafe {
         let Ok(hm) = GetModuleHandleW(None) else { return };
         let hinst: HINSTANCE = hm.into();
-        let class = w!("MacBarNote");
+        let class = w!("GlassbarNote");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(note_proc),
             hInstance: hinst,
