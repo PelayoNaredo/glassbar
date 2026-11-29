@@ -16,6 +16,7 @@ use windows::core::Interface;
 pub(super) enum Dot { None, Open, Front, Launching }
 
 /// Un icono ya colocado (DIP de la ventana).
+#[derive(Clone)]
 pub(super) struct Tile {
     /// Centro en x y borde de abajo del icono
     pub cx: f32,
@@ -24,10 +25,13 @@ pub(super) struct Tile {
     pub icon: Option<ID2D1Bitmap>,
     /// Inicial del nombre (si no hay icono)
     pub letter: char,
-    pub dot: Dot,
+    /// Cuánto se ve el punto (se enciende y se apaga fundiéndose)
+    pub dot_a: f32,
     /// Centro del punto (no se mueve con la ampliación ni al saltar)
     pub dot_x: f32,
     pub badge: u32,
+    /// Tamaño del aviso (0..1, con un pelín de rebote al salir)
+    pub badge_k: f32,
     pub alpha: f32,
     /// Pulsado (0..1): se oscurece un poco
     pub press: f32,
@@ -37,22 +41,34 @@ pub(super) struct Tile {
     pub target: f32,
 }
 
+/// La cápsula del nombre: el nombre que entra (y el que se va, con lo que va de uno a otro), su centro
+/// en x, su borde de abajo y su opacidad.
+#[derive(Clone)]
+pub(super) struct TipView { pub now: String, pub was: Option<String>, pub mix: f32, pub cx: f32, pub bottom: f32, pub alpha: f32 }
+
+#[derive(Clone)]
 pub(super) struct Scene {
     pub m: Metrics,
     pub slab: D2D_RECT_F,
     /// x de cada separador
     pub seps: Vec<(f32, f32)>,
     pub tiles: Vec<Tile>,
-    /// Nombre al pasar el ratón: texto, centro en x, borde de abajo, opacidad
-    pub tip: Option<(String, f32, f32, f32)>,
+    /// Nombre al pasar el ratón
+    pub tip: Option<TipView>,
     /// Tema claro de Windows (velo y tinta claros)
     pub light: bool,
     /// Hay una ventana detrás: cristal opaco (no se finge el fondo)
     pub covered: bool,
     /// Opacidad de todo (al aparecer y esconderse)
     pub alpha: f32,
-    /// Nada se amplía ni se mueve: los iconos de tamaño justo caen en píxeles enteros (más nítidos)
+    /// Nada se amplía ni se mueve: los iconos de tamaño justo caen en píxeles enteros (más nítidos). En
+    /// pantalla ya vienen ajustados al píxel desde el Dock (poco a poco, al pararse); esto es para las capturas
     pub crisp: bool,
+    /// Estilo transparente (0 cristal, 1 sin placa: los iconos sobre el escritorio con una sombra leve;
+    /// entre medias, el fundido de uno a otro)
+    pub clear: f32,
+    /// Borde de abajo de la pantalla (DIP del lienzo): de ahí sube la sombra del estilo transparente
+    pub floor: f32,
 }
 
 /// Recursos de pintado de una ventana del Dock (o del render fuera de pantalla).
@@ -177,6 +193,34 @@ pub(super) fn well(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, rad
     }
 }
 
+/// Color de la sombra del estilo transparente, con la intensidad de la de la barra de arriba (su velo:
+/// 0,30 de negro bajo tinta blanca, con el tema oscuro; 0,22 de blanco bajo tinta oscura, con el claro).
+pub(super) fn veil_color(light: bool, a: f32) -> D2D1_COLOR_F { if light { rgba(1.0, 1.0, 1.0, 0.22 * a) } else { rgba(0.0, 0.0, 0.0, 0.30 * a) } }
+
+/// Sombra leve sin bordes (la del estilo transparente): el rectángulo redondeado `r` difuminado `spread`
+/// DIP hacia fuera, apilando capas muy tenues. Con `top` (0..1), la parte de arriba se apaga hasta esa
+/// fracción, como el velo de la barra, que es más fuerte junto al borde de la pantalla.
+pub(super) fn soft(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, rad: f32, spread: f32, light: bool, k: f32, top: Option<f32>) {
+    if k < 0.004 { return; }
+    let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
+    const N: usize = 8;
+    let full = veil_color(light, k);
+    // (cada capa lleva su parte: juntas, en el centro, dan la intensidad de la barra)
+    let a = 1.0 - (1.0 - full.a).powf(1.0 / N as f32);
+    let c = D2D1_COLOR_F { a, ..full };
+    unsafe {
+        for i in 0..N {
+            let g = spread * (1.0 - i as f32 / N as f32);
+            let q = rect(r.left - g, r.top - g, r.right + g, r.bottom + g * 0.4);
+            let rr = rrect(q, rad + g);
+            match top {
+                Some(t) => rt.FillRoundedRectangle(&rr, &p.vgrad(q.top, q.bottom, D2D1_COLOR_F { a: a * t, ..c }, c)),
+                None => rt.FillRoundedRectangle(&rr, &p.brush(c)),
+            }
+        }
+    }
+}
+
 /// Pinta la escena en `rt` (lienzo de `w` × `h` DIP a escala `s`), con `wall` como lo que hay detrás.
 pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wall: Option<&(ID2D1Bitmap, u64)>, w: f32, h: f32) {
     let glass = res.glass.brush(rt, s, w, h, sc.slab, sc.m.radius, if sc.covered { None } else { wall });
@@ -184,14 +228,27 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
     let dc: Option<ID2D1DeviceContext> = rt.cast().ok();
     let slab = sc.slab;
     let px = 1.0 / s;
+    let clear = sc.clear.clamp(0.0, 1.0);
+    // Halo de lo pequeño (puntos, separadores) en el estilo transparente: el color de la sombra, para que
+    // se lea sobre fondos claros, oscuros o muy cargados
+    let halo = |a: f32| { let c = veil_color(sc.light, 1.0); D2D1_COLOR_F { a: (c.a * 1.6).min(0.5) * a * clear, ..c } };
     unsafe {
         popup::push_alpha(rt, sc.alpha);
-        plate(rt, res, s, slab, sc.m.radius, sc.light, sc.covered, glass.as_ref());
+        // Transparente: sin placa, una sombra leve que sube desde el borde de la pantalla (la de la barra
+        // de arriba); cristal: la placa. Entre los dos, fundido.
+        if clear > 0.001 { soft(rt, res, s, rect(slab.left, slab.top, slab.right, sc.floor.max(slab.bottom)), sc.m.radius, 26.0, sc.light, clear, Some(0.25)); }
+        if clear < 0.999 {
+            popup::push_alpha(rt, 1.0 - clear);
+            plate(rt, res, s, slab, sc.m.radius, sc.light, sc.covered, glass.as_ref());
+            rt.PopLayer();
+        }
         // Separadores: una línea vertical de 1 px real, gris neutro, algo más corta que los iconos
         for &(x, a) in &sc.seps {
-            let x = p.snap(x) + px / 2.0;
+            // (en pantalla ya viene en su píxel cuando está quieto; en marcha, sin redondear: no tiembla)
+            let x = if sc.crisp { p.snap(x) + px / 2.0 } else { x };
             let inset = sc.m.pad_y + sc.m.icon * 0.10;
-            rt.DrawLine(Vector2 { X: x, Y: slab.top + inset }, Vector2 { X: x, Y: slab.bottom - inset }, &p.brush(ink(sc.light, 0.26 * a)), px, None);
+            if clear > 0.001 { rt.DrawLine(Vector2 { X: x, Y: slab.top + inset }, Vector2 { X: x, Y: slab.bottom - inset }, &p.brush(halo(a)), 3.0 * px, None); }
+            rt.DrawLine(Vector2 { X: x, Y: slab.top + inset }, Vector2 { X: x, Y: slab.bottom - inset }, &p.brush(ink(sc.light, (0.26 + 0.12 * clear) * a)), px, None);
         }
         // Iconos (el que se arrastra, al final: por encima)
         let order: Vec<&Tile> = sc.tiles.iter().filter(|t| !t.lifted).chain(sc.tiles.iter().filter(|t| t.lifted)).collect();
@@ -211,7 +268,14 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
             // con las del icono) y el icono un pelín más claro
             if t.target > 0.01 {
                 let g = sz * 0.10;
-                well(rt, res, s, rect(r.left - g, r.top - g, r.right + g, r.bottom + g), sz * 0.225 + g, sc.light, t.target * t.alpha);
+                let wr = rect(r.left - g, r.top - g, r.right + g, r.bottom + g);
+                // (sin placa detrás, un poco de sombra para que el hueco se vea sobre cualquier fondo)
+                if clear > 0.001 { soft(rt, res, s, wr, sz * 0.225 + g, 8.0, sc.light, clear * t.target * t.alpha, None); }
+                well(rt, res, s, wr, sz * 0.225 + g, sc.light, t.target * t.alpha * (1.0 + 0.5 * clear));
+            }
+            // Transparente: una sombra de contacto muy leve bajo el icono (lo separa del fondo)
+            if clear > 0.001 && !t.lifted {
+                soft(rt, res, s, rect(r.left + sz * 0.16, r.bottom - sz * 0.10, r.right - sz * 0.16, r.bottom - sz * 0.02), sz * 0.06, sz * 0.10, sc.light, 0.7 * clear * t.alpha, None);
             }
             match (&t.icon, &dc) {
                 // Del tamaño justo: tal cual. Más grande que el sitio (ampliación): reducción multimuestra, que
@@ -246,7 +310,14 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
             }
             // Aviso: el círculo rojo de macOS (rojo del sistema, número blanco), arriba a la derecha y algo
             // por fuera del icono; crece con él al ampliar
-            if t.badge > 0 && !t.lifted {
+            if t.badge > 0 && !t.lifted && t.badge_k > 0.01 {
+                // (sale creciendo desde su centro, con un pelín de rebote, y se va encogiéndose)
+                let bk = t.badge_k.max(0.0);
+                let m_b = cur_transform(rt);
+                let bh0 = (sz * 0.40).max(14.0);
+                let (bcx0, bcy0) = (r.right - bh0 * 0.42, r.top + bh0 * 0.42);
+                rt.SetTransform(&mul(&Matrix3x2 { M11: bk, M12: 0.0, M21: 0.0, M22: bk, M31: bcx0 * (1.0 - bk), M32: bcy0 * (1.0 - bk) }, &m_b));
+                popup::push_alpha(rt, bk.min(1.0));
                 let txt = model::badge_text(t.badge);
                 let bh = (sz * 0.40).max(14.0);
                 let kk = bh / 19.0;
@@ -261,32 +332,53 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                 rt.SetTransform(&mul(&Matrix3x2 { M11: kk, M12: 0.0, M21: 0.0, M22: kk, M31: bcx * (1.0 - kk), M32: bcy * (1.0 - kk) }, &m0));
                 p.draw_at(&res.badge, &txt, bcx - tw / 2.0, bcy + p.text_top(&res.badge) - 50.0, &p.brush(rgba(1.0, 1.0, 1.0, t.alpha)), None);
                 rt.SetTransform(&m0);
+                rt.PopLayer();
+                rt.SetTransform(&m_b);
             }
             // Punto de app abierta: 4 pt, gris neutro como en macOS (igual en todas las apps abiertas, también la
             // activa: macOS no la distingue y el acento de macbar se queda para los detalles mínimos de la barra).
             // No crece con la ampliación ni salta con el icono: se queda en el suelo de la placa
-            if t.dot != Dot::None && !t.lifted {
+            if t.dot_a > 0.004 && !t.lifted {
                 let dr = (sc.m.icon / 48.0 * 2.0).clamp(1.6, 2.6);
                 let dy = slab.bottom - sc.m.pad_y * 0.42;
-                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: t.dot_x, Y: dy }, radiusX: dr, radiusY: dr }, &p.brush(ink(sc.light, 0.62 * t.alpha)));
+                let a = t.alpha * t.dot_a;
+                if clear > 0.001 { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: t.dot_x, Y: dy }, radiusX: dr + 1.4, radiusY: dr + 1.4 }, &p.brush(halo(a))); }
+                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: t.dot_x, Y: dy }, radiusX: dr, radiusY: dr }, &p.brush(ink(sc.light, (0.62 + 0.2 * clear) * a)));
             }
         }
         // Nombre de la app al pasar el ratón: la cápsula de macOS, encima del icono
-        if let Some((name, cx, bottom, a)) = &sc.tip {
+        if let Some(tv) = &sc.tip {
+            let a = &tv.alpha;
             if *a > 0.01 {
-                let tw = p.width(&res.tip, name);
+                // El ancho va del nombre que se va al que entra a la vez que se funden
+                let tw_now = p.width(&res.tip, &tv.now);
+                let mixk = model::smooth(tv.mix);
+                let tw = match &tv.was { Some(w0) => { let tw0 = p.width(&res.tip, w0); tw0 + (tw_now - tw0) * mixk } None => tw_now };
                 let (th, padx) = (26.0, 13.0);
                 let bw = tw + padx * 2.0;
-                let x0 = p.snap((cx - bw / 2.0).clamp(4.0, (w - bw - 4.0).max(4.0)));
+                // Quieta, en píxeles enteros (texto nítido); moviéndose, sin redondear (iría a saltos)
+                let still = *a >= 1.0 && tv.was.is_none();
+                let x0 = (tv.cx - bw / 2.0).clamp(4.0, (w - bw - 4.0).max(4.0));
                 // (sube un poco al aparecer)
-                let y1 = p.snap(*bottom + (1.0 - a) * 4.0);
+                let y1 = tv.bottom + (1.0 - a) * 4.0;
+                let (x0, y1) = if still { (p.snap(x0), p.snap(y1)) } else { (x0, y1) };
                 let r = rect(x0, y1 - th, x0 + bw, y1);
                 let cap = th / 2.0;
                 let (bg, edge, fg) = if sc.light { (rgba(0.97, 0.97, 0.98, 0.90 * a), rgba(0.0, 0.0, 0.0, 0.08 * a), ink(true, 0.88 * a)) } else { (rgba(0.14, 0.14, 0.15, 0.86 * a), rgba(1.0, 1.0, 1.0, 0.16 * a), ink(false, 0.95 * a)) };
                 rt.FillRoundedRectangle(&rrect(rect(r.left, r.top + 1.0, r.right, r.bottom + 2.0), cap), &p.brush(rgba(0.0, 0.0, 0.0, 0.14 * a)));
                 rt.FillRoundedRectangle(&rrect(r, cap), &p.brush(bg));
                 rt.DrawRoundedRectangle(&rrect(rect(r.left + px / 2.0, r.top + px / 2.0, r.right - px / 2.0, r.bottom - px / 2.0), cap - px / 2.0), &p.vgrad(r.top, r.bottom, edge, D2D1_COLOR_F { a: edge.a * 0.4, ..edge }), px, None);
-                p.draw_at(&res.tip, name, r.left + padx, (r.top + r.bottom) / 2.0 + p.text_top(&res.tip) - 50.0, &p.brush(fg), None);
+                let ty = (r.top + r.bottom) / 2.0 + p.text_top(&res.tip) - 50.0;
+                let cxm = (r.left + r.right) / 2.0;
+                match &tv.was {
+                    Some(w0) => {
+                        // Los dos nombres centrados en la cápsula: el de antes se va y el nuevo entra
+                        let tw0 = p.width(&res.tip, w0);
+                        p.draw_at(&res.tip, w0, cxm - tw0 / 2.0, ty, &p.brush(D2D1_COLOR_F { a: fg.a * (1.0 - mixk), ..fg }), None);
+                        p.draw_at(&res.tip, &tv.now, cxm - tw_now / 2.0, ty, &p.brush(D2D1_COLOR_F { a: fg.a * mixk, ..fg }), None);
+                    }
+                    None => p.draw_at(&res.tip, &tv.now, r.left + padx, ty, &p.brush(fg), None),
+                }
             }
         }
         rt.PopLayer();

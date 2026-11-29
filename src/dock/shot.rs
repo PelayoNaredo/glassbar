@@ -28,7 +28,7 @@ const FPS: f32 = 60.0;
 struct App { target: Option<Target>, name: &'static str, dot: Dot, badge: u32, run: bool, icon: Option<ID2D1Bitmap> }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Back { Wall, Window, Animated }
+enum Back { Wall, Window, Animated, Light, Dark }
 
 /// Estado de un fotograma: ratón (x en DIP del lienzo), cuánta ampliación, saltos (elemento, altura en
 /// lados de icono), deslizamiento visible (0..1, ya con su curva), apariciones, pulsado, nombre visible
@@ -42,17 +42,31 @@ struct St {
     appear: Vec<(usize, f32)>,
     press: Option<(usize, f32)>,
     tip: Option<(usize, f32)>,
-    drag: Option<(usize, usize, usize, f32, f32)>,
+    drag: Option<(usize, Vec<f32>, f32)>,
     /// Archivos arrastrados encima de ese elemento (resaltado, y la cápsula con lo que pasará)
     target: Option<usize>,
+    /// (hoja 4) Lo que en pantalla se anima por su cuenta: cápsula con fundido entre nombres, aviso (tamaño),
+    /// punto (opacidad), latido al soltar, estilo (0 cristal, 1 transparente) y la tarjeta en movimiento
+    tipv: Option<paint::TipView>,
+    badge_k: Option<(usize, f32)>,
+    dot_a: Option<(usize, f32)>,
+    bump: Option<(usize, f32)>,
+    clear_k: Option<f32>,
+    cardv: Option<CardAnim>,
 }
+
+/// Una tarjeta de la vista previa a medio movimiento (DIP del lienzo): centro en x y borde de abajo,
+/// tamaño, opacidad y sus miniaturas (caja respecto al centro de abajo, opacidad, título, si hay imagen y
+/// qué ventana de mentira, resalte y × resaltada).
+#[derive(Clone, Default)]
+struct CardAnim { cx: f32, by: f32, w: f32, h: f32, alpha: f32, item: usize, tiles: Vec<(model::CardTile, f32, &'static str, bool, u8, f32, f32)> }
 
 /// Vista previa de las ventanas encima de un elemento: (título, ¿Windows da imagen?, qué ventana de
 /// mentira pintar en su sitio) de cada una, la que tiene el ratón (y si en su ×) y la activa.
 #[derive(Clone)]
 struct Card { item: usize, wins: Vec<(&'static str, bool, u8)>, hover: Option<(usize, bool)>, active: Option<usize> }
 
-struct Pass { file: String, light: bool, back: Back, size: u8, st: St, card: Option<Card> }
+struct Pass { file: String, light: bool, back: Back, size: u8, st: St, card: Option<Card>, clear: bool }
 
 /// Alto del lienzo con la vista previa encima del Dock (DIP).
 const CH_CARD: f32 = 440.0;
@@ -108,7 +122,7 @@ pub fn run(dir: &str) -> i32 {
     let hover = |i: usize| St { mouse: Some(cx_of(i)), amount: MAG, tip: Some((i, 1.0)), ..full.clone() };
     let mut passes = Vec::new();
     for (tema, light) in [("oscuro", false), ("claro", true)] {
-        let p = |file: &str, st: St| Pass { file: format!("dock_{tema}_{file}"), light, back: Back::Wall, size: 1, st, card: None };
+        let p = |file: &str, st: St| Pass { file: format!("dock_{tema}_{file}"), light, back: Back::Wall, size: 1, st, card: None, clear: false };
         passes.push(p("reposo", full.clone()));
         passes.push(p("ampliado_primero", hover(first)));
         passes.push(p("ampliado_centro", hover(term)));
@@ -119,10 +133,10 @@ pub fn run(dir: &str) -> i32 {
         passes.push(Pass { back: Back::Window, ..p("ventana_detras", full.clone()) });
         passes.push(Pass { back: Back::Animated, ..p("fondo_animado", full.clone()) });
     }
-    passes.push(Pass { file: "dock_oscuro_pequeno".into(), light: false, back: Back::Wall, size: 0, st: full.clone(), card: None });
+    passes.push(Pass { file: "dock_oscuro_pequeno".into(), light: false, back: Back::Wall, size: 0, st: full.clone(), card: None, clear: false });
     let centers2 = rest_centers(&apps, 2);
     let term2 = centers2.iter().find(|c| c.0 == term).map(|c| c.1).unwrap_or(CW / 2.0);
-    passes.push(Pass { file: "dock_oscuro_grande_ampliado".into(), light: false, back: Back::Wall, size: 2, st: St { mouse: Some(term2), amount: MAG, tip: Some((term, 1.0)), ..full.clone() }, card: None });
+    passes.push(Pass { file: "dock_oscuro_grande_ampliado".into(), light: false, back: Back::Wall, size: 2, st: St { mouse: Some(term2), amount: MAG, tip: Some((term, 1.0)), ..full.clone() }, card: None, clear: false });
     // Vista previa de las ventanas (con una y con tres, una minimizada sin imagen) y archivos arrastrados
     // encima de una app y de la Papelera; con su hoja aparte (`hoja_dock3.png`)
     let explorer = first;
@@ -131,10 +145,10 @@ pub fn run(dir: &str) -> i32 {
         let on = |i: usize| St { mouse: Some(cx_of(i)), amount: MAG, ..full.clone() };
         let one = Card { item: term, wins: vec![("Windows PowerShell", true, 1)], hover: None, active: Some(0) };
         let three = Card { item: explorer, wins: vec![("Documentos", true, 0), ("Descargas", true, 0), ("Imágenes", false, 0)], hover: Some((1, !light)), active: Some(0) };
-        extra.push(Pass { file: format!("vista_{tema}_una_ventana"), light, back: Back::Wall, size: 1, st: on(term), card: Some(one) });
-        extra.push(Pass { file: format!("vista_{tema}_tres_ventanas"), light, back: if light { Back::Wall } else { Back::Window }, size: 1, st: on(explorer), card: Some(three) });
-        extra.push(Pass { file: format!("soltar_{tema}_en_app"), light, back: Back::Wall, size: 1, st: St { tip: Some((notepad, 1.0)), target: Some(notepad), ..on(notepad) }, card: None });
-        extra.push(Pass { file: format!("soltar_{tema}_en_papelera"), light, back: Back::Wall, size: 1, st: St { tip: Some((trash, 1.0)), target: Some(trash), ..on(trash) }, card: None });
+        extra.push(Pass { file: format!("vista_{tema}_una_ventana"), light, back: Back::Wall, size: 1, st: on(term), card: Some(one), clear: false });
+        extra.push(Pass { file: format!("vista_{tema}_tres_ventanas"), light, back: if light { Back::Wall } else { Back::Window }, size: 1, st: on(explorer), card: Some(three), clear: false });
+        extra.push(Pass { file: format!("soltar_{tema}_en_app"), light, back: Back::Wall, size: 1, st: St { tip: Some((notepad, 1.0)), target: Some(notepad), ..on(notepad) }, card: None, clear: false });
+        extra.push(Pass { file: format!("soltar_{tema}_en_papelera"), light, back: Back::Wall, size: 1, st: St { tip: Some((trash, 1.0)), target: Some(trash), ..on(trash) }, card: None, clear: false });
     }
 
     let mut res = paint::Res::new();
@@ -197,15 +211,13 @@ pub fn run(dir: &str) -> i32 {
         }).collect();
         anims.push(("ampliacion_barrido".into(), false, v));
     }
-    // Ocultación automática: se va y vuelve (la curva de macOS, a ritmo fijo)
+    // Ocultación automática: se va y vuelve (con el muelle de pantalla: se puede dar la vuelta a medio camino)
     {
-        let mut prog = 1.0f32;
-        let n = ((model::SLIDE_TIME * 2.0 + 0.3) * FPS) as usize;
+        let mut sp = Spring::at(1.0);
+        let n = (1.3 * FPS) as usize;
         let v = frames(n).map(|t| {
-            let to = if t < model::SLIDE_TIME + 0.15 { 0.0 } else { 1.0 };
-            let step = dt / model::SLIDE_TIME;
-            prog = if to > prog { (prog + step).min(to) } else { (prog - step).max(to) };
-            (t, St { shown: model::ease_in_out(prog), ..St::default() })
+            sp.step(if t < 0.55 { 0.0 } else { 1.0 }, dt, model::springs::SLIDE.0, model::springs::SLIDE.1);
+            (t, St { shown: sp.x.clamp(0.0, 1.0), ..St::default() })
         }).collect();
         anims.push(("ocultacion".into(), false, v));
     }
@@ -220,8 +232,7 @@ pub fn run(dir: &str) -> i32 {
     }
     // Arrastrar: Explorador va del primer sitio al cuarto; el hueco va pasando de un sitio a otro
     {
-        let mut k = Spring::at(1.0);
-        let (mut to, mut from) = (0usize, 0usize);
+        let mut gaps: Vec<Spring> = Vec::new();
         let n = (1.4 * FPS) as usize;
         let (xa, xb) = (cx_of(first), cx_of(store) + 10.0);
         let v = frames(n).map(|t| {
@@ -229,10 +240,11 @@ pub fn run(dir: &str) -> i32 {
             let x = xa + (xb - xa) * f;
             // Dónde caería: cuántos centros (de los demás anclados) quedan a la izquierda
             let pinned: Vec<f32> = centers.iter().filter(|c| c.0 != first && !apps[c.0].run && apps[c.0].target.is_some()).map(|c| c.1).collect();
-            let nt = model::drop_index(&pinned, x);
-            if nt != to { k = if nt == from { Spring { x: 1.0 - k.x, v: -k.v } } else { Spring::at(0.0) }; from = to; to = nt; }
-            k.step(1.0, dt, GAP_SPRING.0, GAP_SPRING.1);
-            (t, St { drag: Some((first, to, from, k.x, x)), ..full.clone() })
+            let to = model::drop_index(&pinned, x);
+            // (cada sitio con su hueco, como en pantalla: el de ahora se abre y los demás se cierran)
+            if gaps.is_empty() { gaps = vec![Spring::at(0.0); pinned.len() + 1]; gaps[0] = Spring::at(1.0); }
+            model::step_gaps(&mut gaps, pinned.len() + 1, to, dt, false);
+            (t, St { drag: Some((first, gaps.iter().map(|g| g.x).collect(), x)), ..full.clone() })
         }).collect();
         anims.push(("arrastre".into(), false, v));
     }
@@ -240,7 +252,7 @@ pub fn run(dir: &str) -> i32 {
     for (name, light, v) in &anims {
         let mut rendered: Vec<(f32, u32, u32, Vec<u8>)> = Vec::new();
         for (t, st) in v {
-            let p = Pass { file: name.clone(), light: *light, back: Back::Wall, size: 1, st: st.clone(), card: None };
+            let p = Pass { file: name.clone(), light: *light, back: Back::Wall, size: 1, st: st.clone(), card: None, clear: false };
             match render(&dc, &rt, &mut res, &mut cres, &apps, &p, mon) {
                 Some((w, h, px)) => rendered.push((*t, w, h, px)),
                 None => { fails.push(format!("{name} t={t:.2}")); break; }
@@ -262,6 +274,8 @@ pub fn run(dir: &str) -> i32 {
         strips += 1;
     }
     sheet(&dc, &rt, &res, &shots, &format!("{dir}\\hoja_dock.png"));
+    // La hoja 4: los dos estilos y las transiciones pulidas, fotograma a fotograma
+    dock4(dir, &dc, &rt, &mut res, &mut cres, &apps, mon, &mut fails);
     log(dir, &format!("{} capturas, {} animaciones; fallos: {}; sin icono: {}", passes.len() + extra.len(), strips, if fails.is_empty() { "ninguno".into() } else { fails.join(", ") }, if missing.is_empty() { "ninguno".into() } else { missing.join(", ") }));
     if fails.is_empty() { 0 } else { 1 }
 }
@@ -274,12 +288,11 @@ fn demo_cells(apps: &[App], st: &St) -> Vec<(Slot, Of)> {
     let mut pinned: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].target.is_some() && !apps[i].run).collect();
     let run: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].run).collect();
     let trash = apps.iter().position(|a| a.target.is_none());
-    match st.drag {
-        Some((item, to, from, open, _)) => {
-            pinned.retain(|&i| i != item);
+    match &st.drag {
+        Some((item, gaps, _)) => {
+            pinned.retain(|i| i != item);
             for k in 0..=pinned.len() {
-                if k == to { cells.push((Slot::Icon(if to == from { 1.0 } else { open }), Of::Gap)); }
-                if k == from && from != to && open < 1.0 { cells.push((Slot::Icon(1.0 - open), Of::Gap)); }
+                if let Some(&o) = gaps.get(k) { if o > 0.0005 { cells.push((Slot::Icon(o.clamp(0.0, 1.0)), Of::Gap)); } }
                 if let Some(&i) = pinned.get(k) { cells.push((Slot::Icon(ap(i)), Of::Item(i))); }
             }
         }
@@ -304,7 +317,7 @@ fn rest_centers(apps: &[App], size: u8) -> Vec<(usize, f32)> {
 
 fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res, cres: &mut paint::Res, apps: &[App], p: &Pass, mon: fondo::R) -> Option<(u32, u32, Vec<u8>)> {
     // (con la vista previa, una franja más alta: la tarjeta va encima del Dock)
-    let ch = if p.card.is_some() { CH_CARD } else { CH };
+    let ch = if p.card.is_some() || p.st.cardv.is_some() { CH_CARD } else { CH };
     let (pw, ph) = ((CW * S).round() as u32, (ch * S).round() as u32);
     // La franja de abajo, centrada en el monitor principal
     let win = (mon.0 + (mon.2 - pw as i32) / 2, mon.1 + mon.3 - ph as i32, pw as i32, ph as i32);
@@ -322,30 +335,33 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
             Of::Sep => seps.push((c.left + c.width / 2.0, c.appear)),
             Of::Item(i) => {
                 let ap = &apps[i];
-                let size = m.icon * c.scale * c.appear.clamp(0.0, 1.0);
+                let bump = st.bump.filter(|b| b.0 == i).map(|b| b.1).unwrap_or(0.0);
+                let size = m.icon * c.scale * c.appear.clamp(0.0, 1.0) * (1.0 + bump);
                 let cx = c.left + c.width / 2.0;
                 let hop = st.hops.iter().find(|h| h.0 == i).map(|h| h.1).unwrap_or(0.0) * m.icon;
                 let press = st.press.filter(|q| q.0 == i).map(|q| q.1).unwrap_or(0.0);
                 // (lo que llega sin ventana todavía: sin punto; las abiertas, con el suyo)
                 let target = if st.target == Some(i) { 1.0 } else { 0.0 };
-                tiles.push(Tile { cx, bottom: base - hop, size, icon: ap.icon.clone(), letter: ap.name.chars().next().unwrap_or('?'), dot: ap.dot, dot_x: cx, badge: ap.badge, alpha: c.appear.clamp(0.0, 1.0), press, lifted: false, target });
+                tiles.push(Tile { cx, bottom: base - hop, size, icon: ap.icon.clone(), letter: ap.name.chars().next().unwrap_or('?'), dot_a: st.dot_a.filter(|d| d.0 == i).map(|d| d.1).unwrap_or(if ap.dot == Dot::None { 0.0 } else { 1.0 }), dot_x: cx, badge: ap.badge.max(st.badge_k.filter(|b| b.0 == i).map(|_| 3).unwrap_or(0)), badge_k: st.badge_k.filter(|b| b.0 == i).map(|b| b.1).unwrap_or(1.0), alpha: c.appear.clamp(0.0, 1.0), press, lifted: false, target });
                 if let Some((ti, ta)) = st.tip {
                     if ti == i {
                         let name = i18n::t(ap.name).to_string();
                         let text = match (st.target == Some(i), ap.target.is_none()) { (true, true) => i18n::t("Mover a la Papelera").to_string(), (true, false) => i18n::tf("Abrir con {}", &[&name]), _ => name };
-                        tip = Some((text, cx, base - size - hop - 9.0, ta));
+                        tip = Some(paint::TipView { now: text, was: None, mix: 1.0, cx, bottom: base - size - hop - 9.0, alpha: ta });
                     }
                 }
             }
             Of::Gap => {}
         }
     }
-    if let Some((item, _, _, _, x)) = st.drag {
+    if let Some((item, _, x)) = st.drag {
         let ap = &apps[item];
-        tiles.push(Tile { cx: x, bottom: base - 5.0, size: m.icon * 1.04, icon: ap.icon.clone(), letter: ap.name.chars().next().unwrap_or('?'), dot: Dot::None, dot_x: 0.0, badge: 0, alpha: 0.96, press: 0.0, lifted: true, target: 0.0 });
+        tiles.push(Tile { cx: x, bottom: base - 5.0, size: m.icon * 1.04, icon: ap.icon.clone(), letter: ap.name.chars().next().unwrap_or('?'), dot_a: 0.0, dot_x: 0.0, badge: 0, badge_k: 0.0, alpha: 0.96, press: 0.0, lifted: true, target: 0.0 });
     }
     let crisp = st.amount == 0.0 && st.drag.is_none() && st.hops.is_empty() && st.appear.is_empty();
-    let sc = Scene { m, slab, seps, tiles, tip, light: p.light, covered: p.back == Back::Window, alpha: 1.0, crisp };
+    if let Some(t) = &st.tipv { tip = Some(t.clone()); }
+    let clear_k = st.clear_k.unwrap_or(if p.clear { 1.0 } else { 0.0 });
+    let sc = Scene { m, slab, seps, tiles, tip, light: p.light, covered: p.back == Back::Window, alpha: 1.0, crisp, clear: clear_k, floor: ch };
     let target = bitmap(dc, pw, ph, 96.0 * S, D2D1_BITMAP_OPTIONS_TARGET)?;
     let p2 = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s: S };
     unsafe {
@@ -356,6 +372,20 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
         rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
         let wall = fondo::under_rt(rt, S, None);
         match p.back {
+            Back::Light | Back::Dark => {
+                // Un fondo claro y cargado (colores vivos, mucho contraste) o uno oscuro: para ver que todo
+                // se lee también sin la placa de cristal
+                let lt = p.back == Back::Light;
+                let (a, b) = if lt { (rgba(0.93, 0.95, 0.98, 1.0), rgba(0.99, 0.90, 0.80, 1.0)) } else { (rgba(0.05, 0.06, 0.09, 1.0), rgba(0.16, 0.10, 0.20, 1.0)) };
+                rt.FillRectangle(&rect(0.0, 0.0, CW, ch), &p2.dgrad(0.0, 0.0, CW, ch, a, b));
+                let spots: [(f32, f32, f32, D2D1_COLOR_F); 6] = if lt {
+                    [(260.0, ch - 40.0, 90.0, rgba(1.0, 0.85, 0.20, 0.9)), (520.0, ch - 10.0, 70.0, rgba(0.30, 0.75, 1.0, 0.8)), (700.0, ch - 60.0, 110.0, rgba(1.0, 1.0, 1.0, 1.0)), (880.0, ch - 20.0, 80.0, rgba(0.95, 0.40, 0.55, 0.8)), (420.0, ch - 120.0, 60.0, rgba(0.55, 0.95, 0.60, 0.8)), (1000.0, ch - 90.0, 70.0, rgba(0.98, 0.98, 0.90, 1.0))]
+                } else {
+                    [(260.0, ch - 40.0, 90.0, rgba(0.10, 0.20, 0.45, 0.8)), (520.0, ch - 10.0, 70.0, rgba(0.35, 0.10, 0.30, 0.7)), (700.0, ch - 60.0, 110.0, rgba(0.02, 0.02, 0.03, 1.0)), (880.0, ch - 20.0, 80.0, rgba(0.20, 0.30, 0.15, 0.7)), (420.0, ch - 120.0, 60.0, rgba(0.30, 0.25, 0.10, 0.7)), (1000.0, ch - 90.0, 70.0, rgba(0.12, 0.12, 0.18, 1.0))]
+                };
+                for (x, y, r, c) in spots { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r * 0.8 }, &p2.brush(c)); }
+                for k in 0..14 { let x = 120.0 + k as f32 * 72.0; rt.FillRectangle(&rect(x, ch - 150.0 + (k % 3) as f32 * 20.0, x + 6.0, ch), &p2.brush(if lt { rgba(0.15, 0.15, 0.20, 0.35) } else { rgba(1.0, 1.0, 1.0, 0.10) })); }
+            }
             Back::Animated => {
                 // Un fondo animado: Windows solo tiene una imagen negra, así que no hay nada que doblar
                 rt.FillRectangle(&rect(0.0, 0.0, CW, ch), &p2.dgrad(0.0, 0.0, CW, ch, rgba(0.10, 0.18, 0.42, 1.0), rgba(0.55, 0.16, 0.35, 1.0)));
@@ -373,9 +403,10 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
             rt.FillRoundedRectangle(&rrect(rect(wr.left, wr.top, wr.right, wr.top + 34.0), 8.0), &p2.brush(bar));
             for k in 0..5 { let y = wr.top + 54.0 + k as f32 * 22.0; rt.FillRoundedRectangle(&rrect(rect(wr.left + 24.0, y, wr.left + 24.0 + 380.0 - k as f32 * 40.0, y + 9.0), 4.5), &p2.brush(if p.light { rgba(0.0, 0.0, 0.0, 0.10) } else { rgba(1.0, 1.0, 1.0, 0.10) })); }
         }
-        let wall_for = if p.back == Back::Animated { None } else { wall.as_ref() };
+        let wall_for = if matches!(p.back, Back::Animated | Back::Light | Back::Dark) { None } else { wall.as_ref() };
         paint::draw(rt, S, res, &sc, wall_for, CW, ch);
-        if let Some(c) = &p.card { card(rt, S, cres, apps, c, &placed, &m, base, ch, p.light, p.back == Back::Window, wall_for); }
+        if let Some(c) = &p.card { card(rt, S, cres, apps, c, &placed, &m, base, ch, p.light, p.back == Back::Window, p.clear, wall_for); }
+        if let Some(c) = &st.cardv { card_anim(rt, S, cres, apps, c, ch, p.light, clear_k, wall_for); }
         if rt.EndDraw(None, None).is_err() { fondo::set_shot_window(None); return None; }
         fondo::set_shot_window(None);
         dc.SetTarget(None);
@@ -387,7 +418,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
 /// La tarjeta de la vista previa encima del icono (como `preview`, con la misma colocación) y, en el
 /// sitio de cada miniatura en vivo, una ventana de mentira (en pantalla la pone Windows).
 #[allow(clippy::too_many_arguments)]
-fn card(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App], c: &Card, placed: &[Placed], m: &Metrics, base: f32, ch: f32, light: bool, covered: bool, wall: Option<&(ID2D1Bitmap, u64)>) {
+fn card(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App], c: &Card, placed: &[Placed], m: &Metrics, base: f32, ch: f32, light: bool, covered: bool, clear: bool, wall: Option<&(ID2D1Bitmap, u64)>) {
     let Some(at) = placed.iter().find(|q| q.of == Of::Item(c.item)) else { return };
     let ax = at.left + at.width / 2.0;
     let bottom = base - m.icon * (1.0 + MAG) - preview::LIFT;
@@ -397,9 +428,10 @@ fn card(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App], c: &
     let r = rect(x as f32, y as f32, x as f32 + lay.w, y as f32 + lay.h);
     let tiles: Vec<preview::TileView> = lay.tiles.iter().zip(&c.wins).enumerate().map(|(i, (l, w))| preview::TileView {
         lay: *l, title: w.0.to_string(), icon: apps[c.item].icon.clone(), hover: if c.hover.is_some_and(|h| h.0 == i) { 1.0 } else { 0.0 },
-        close_hover: c.hover.is_some_and(|h| h.0 == i && h.1), active: c.active == Some(i), live: w.1,
+        active: c.active == Some(i), live: w.1,
+        alpha: 1.0, close_k: if c.hover.is_some_and(|h| h.0 == i && h.1) { 1.0 } else { 0.0 }, press: 0.0, still: true,
     }).collect();
-    let sc = preview::CardScene { card: r, origin: (r.left, r.top), light, covered, alpha: 1.0, content: 1.0, tiles };
+    let sc = preview::CardScene { card: r, origin: (r.left, r.top), light, covered, alpha: 1.0, clear: if clear { 1.0 } else { 0.0 }, tiles };
     let glass = res.glass.brush(rt, s, CW, ch, r, model::CARD_RADIUS, if covered { None } else { wall });
     preview::draw_card(rt, s, res, &sc, glass.as_ref());
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
@@ -562,3 +594,313 @@ fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &paint::Res, shot
     }
     if let Some(px) = read_back(dc, &target, w, h) { let _ = save_png(path, w, h, &px); }
 }
+
+// ---------------------------------------------------------------- hoja 4: estilos y transiciones
+/// La tarjeta a medio movimiento (de `CardAnim`), con una ventana de mentira en el hueco de cada imagen.
+#[allow(clippy::too_many_arguments)]
+fn card_anim(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App], c: &CardAnim, ch: f32, light: bool, clear: f32, wall: Option<&(ID2D1Bitmap, u64)>) {
+    let r = rect(c.cx - c.w / 2.0, c.by - c.h, c.cx + c.w / 2.0, c.by);
+    let tiles: Vec<preview::TileView> = c.tiles.iter().map(|t| preview::TileView {
+        lay: t.0, title: t.2.to_string(), icon: apps[c.item].icon.clone(), hover: t.5, active: false, live: t.3, alpha: t.1, close_k: t.6, press: 0.0, still: false,
+    }).collect();
+    let sc = preview::CardScene { card: r, origin: (c.cx, c.by), light, covered: false, alpha: c.alpha, clear, tiles };
+    let glass = res.glass.brush(rt, s, CW, ch, r, model::CARD_RADIUS, wall);
+    preview::draw_card(rt, s, res, &sc, glass.as_ref());
+    let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
+    for t in &c.tiles {
+        if !t.3 || t.1 * c.alpha < 0.01 { continue; }
+        // (en pantalla la imagen la pone Windows con la opacidad de su miniatura)
+        popup::push_alpha(rt, t.1 * c.alpha);
+        let th = t.0.thumb;
+        fake_window(&p, rect(c.cx + th[0], c.by + th[1], c.cx + th[2], c.by + th[3]), light, t.4);
+        unsafe { rt.PopLayer(); }
+    }
+}
+
+/// Filas de fotogramas (uno al lado de otro) con su título, a la escala `k`.
+fn montage(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &paint::Res, rows: &[(String, Vec<(String, u32, u32, Vec<u8>)>)], path: &str, k: f32) {
+    if rows.is_empty() { return; }
+    let (lbl, sub, gap) = (30.0f32, 18.0f32, 10.0f32);
+    let rw = |r: &Vec<(String, u32, u32, Vec<u8>)>| r.iter().map(|f| f.1 as f32 * k + gap).sum::<f32>();
+    let w = rows.iter().map(|r| rw(&r.1)).fold(0.0, f32::max) as u32 + 32;
+    let h = rows.iter().map(|r| lbl + sub + r.1.iter().map(|f| f.2 as f32 * k).fold(0.0, f32::max) + 18.0).sum::<f32>() as u32 + 16;
+    let Some(target) = bitmap(dc, w, h, 96.0, D2D1_BITMAP_OPTIONS_TARGET) else { return };
+    let fmt = make_format(&res.dw, FONT, 16.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    let small = make_format(&res.dw, FONT, 12.0, DWRITE_FONT_WEIGHT_NORMAL);
+    unsafe {
+        dc.SetTarget(&target);
+        dc.SetDpi(96.0, 96.0);
+        rt.BeginDraw();
+        rt.SetTransform(&popup::IDENTITY);
+        rt.Clear(Some(&rgba(0.11, 0.11, 0.12, 1.0)));
+        let white = rt.CreateSolidColorBrush(&rgba(0.92, 0.92, 0.94, 1.0), None).ok();
+        let grey = rt.CreateSolidColorBrush(&rgba(0.62, 0.62, 0.66, 1.0), None).ok();
+        let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+        let mut y = 16.0f32;
+        for (name, frames) in rows {
+            if let Some(br) = &white { let t: Vec<u16> = name.encode_utf16().collect(); rt.DrawText(&t, &fmt, &rect(16.0, y, w as f32, y + lbl), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
+            let mut x = 16.0f32;
+            let mut hh = 0.0f32;
+            for (cap, fw, fh, px) in frames {
+                if let Some(br) = &grey { let t: Vec<u16> = cap.encode_utf16().collect(); rt.DrawText(&t, &small, &rect(x, y + lbl, x + *fw as f32 * k, y + lbl + sub), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
+                if let Ok(b) = rt.CreateBitmap(D2D_SIZE_U { width: *fw, height: *fh }, Some(px.as_ptr() as _), fw * 4, &props) {
+                    rt.DrawBitmap(&b, Some(&rect(x, y + lbl + sub, x + *fw as f32 * k, y + lbl + sub + *fh as f32 * k)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                }
+                x += *fw as f32 * k + gap;
+                hh = hh.max(*fh as f32 * k);
+            }
+            y += lbl + sub + hh + 18.0;
+        }
+        if rt.EndDraw(None, None).is_err() { return; }
+        dc.SetTarget(None);
+    }
+    if let Some(px) = read_back(dc, &target, w, h) { let _ = save_png(path, w, h, &px); }
+}
+
+/// Recorte de la zona de la tarjeta y del Dock que la tiene debajo: `cw` DIP centrados en `cx`.
+fn crop_at(w: u32, h: u32, px: &[u8], cx: f32, cw: f32, top: f32) -> (u32, u32, Vec<u8>) {
+    let cwp = ((cw * S) as u32).min(w);
+    let x0 = ((cx * S) as i32 - cwp as i32 / 2).clamp(0, (w - cwp) as i32) as u32;
+    let y0 = ((top * S) as u32).min(h - 1);
+    let mut out = Vec::with_capacity((cwp * (h - y0) * 4) as usize);
+    for y in y0..h { let o = ((y * w + x0) * 4) as usize; out.extend_from_slice(&px[o..o + (cwp * 4) as usize]); }
+    (cwp, h - y0, out)
+}
+
+/// Capturas de los dos estilos (cristal y transparente, Dock y vista previa, tema claro y oscuro, sobre
+/// un fondo claro y cargado y sobre uno oscuro) y tiras de fotogramas de las transiciones con las mismas
+/// curvas y muelles que en pantalla (`model`): `dock4_*.png` y la hoja `hoja_dock4.png`.
+#[allow(clippy::too_many_arguments)]
+fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res, cres: &mut paint::Res, apps: &[App], mon: fondo::R, fails: &mut Vec<String>) {
+    let find = |n: &str, d: usize| apps.iter().position(|a| a.name == n).unwrap_or(d.min(apps.len().saturating_sub(1)));
+    let (explorer, term, store, notepad) = (0usize, find("Terminal", 2), find("Microsoft Store", 3), find("Bloc de notas", 4));
+    let trash = apps.len().saturating_sub(1);
+    let centers = rest_centers(apps, 1);
+    let cx_of = |i: usize| centers.iter().find(|c| c.0 == i).map(|c| c.1).unwrap_or(CW / 2.0);
+    let m = Metrics::of(model::SIZES[1]);
+    let full = St { shown: 1.0, ..Default::default() };
+    // Sitio del icono `i` con el ratón en `mx` (centro en x, línea de abajo y tamaño)
+    let at_in = |i: usize, mx: f32, amount: f32, ch: f32| {
+        let (_, placed, base) = place(&demo_cells(apps, &full), &m, CW / 2.0, ch, 0.0, Some(mx), amount);
+        placed.iter().find(|p| p.of == Of::Item(i)).map(|p| (p.left + p.width / 2.0, base, m.icon * p.scale)).unwrap_or((CW / 2.0, base, m.icon))
+    };
+    let at = |i: usize, mx: f32, amount: f32| at_in(i, mx, amount, CH_CARD);
+    // Una tarjeta (en reposo) con estas ventanas sobre el icono `i`
+    let aspects = |wins: &[(&'static str, bool, u8)]| wins.iter().enumerate().map(|(k, w)| if w.2 == 1 { 1.45 } else if k == 1 { 1.5 } else { 1.6 }).collect::<Vec<f32>>();
+    let wins3: Vec<(&'static str, bool, u8)> = vec![("Documentos", true, 0), ("Descargas", true, 0), ("Imágenes", false, 0)];
+    let wins2: Vec<(&'static str, bool, u8)> = vec![("Documentos", true, 0), ("Imágenes", false, 0)];
+    let wins1: Vec<(&'static str, bool, u8)> = vec![("Windows PowerShell", true, 1)];
+    let card_place = |i: usize, lay: &model::CardLayout, mx: f32| {
+        let (ax, base, _) = at(i, mx, MAG);
+        let bottom = base - m.icon * (1.0 + MAG) - preview::LIFT;
+        let (x, y) = model::place_card(ax.round() as i32, bottom.round() as i32, lay.w.round() as i32, lay.h.round() as i32, (0, 0, CW as i32, CH_CARD as i32), 8);
+        (x as f32 + lay.w / 2.0, (y as f32 + lay.h).round())
+    };
+    let rest_card = |i: usize, wins: &[(&'static str, bool, u8)], mx: f32, hover: Option<usize>| {
+        let lay = model::card_layout(&aspects(wins), CW - 16.0);
+        let (cx, by) = card_place(i, &lay, mx);
+        let tiles = lay.tiles.iter().zip(wins).enumerate().map(|(k, (t, w))| {
+            let (x, y, ww) = model::tile_anchor(t, &lay);
+            (model::tile_at(t, x, y, ww), 1.0, w.0, w.1, w.2, if hover == Some(k) { 1.0 } else { 0.0 }, 0.0)
+        }).collect();
+        CardAnim { cx, by, w: lay.w, h: lay.h, alpha: 1.0, item: i, tiles }
+    };
+    let mut rows: Vec<(String, Vec<(String, u32, u32, Vec<u8>)>)> = Vec::new();
+
+    // -------- los dos estilos
+    for (estilo, clear) in [("cristal", false), ("transparente", true)] {
+        let mut row = Vec::new();
+        for (tema, light) in [("oscuro", false), ("claro", true)] {
+            for (fondo, back) in [("fondo claro", Back::Light), ("fondo oscuro", Back::Dark)] {
+                let mx = cx_of(explorer);
+                let st = St { mouse: Some(mx), amount: MAG, cardv: Some(rest_card(explorer, &wins3, mx, Some(1))), target: None, ..full.clone() };
+                let p = Pass { file: format!("dock4_{estilo}_{tema}_{}", fondo.replace(' ', "_")), light, back, size: 1, st, card: None, clear };
+                match render(dc, rt, res, cres, apps, &p, mon) {
+                    Some((w, h, px)) => {
+                        let _ = save_png(&format!("{dir}\\{}.png", p.file), w, h, &px);
+                        let (cw, chh, c) = crop_at(w, h, &px, CW / 2.0 - 90.0, 960.0, 60.0);
+                        row.push((format!("tema {tema}, {fondo}"), cw, chh, c));
+                    }
+                    None => fails.push(p.file.clone()),
+                }
+            }
+        }
+        rows.push((format!("Estilo {estilo}: Dock con la vista previa de tres ventanas (una minimizada) y la del medio bajo el ratón"), row));
+    }
+    // Soltar archivos y el nombre, en transparente sobre los dos fondos
+    {
+        let mut row = Vec::new();
+        for (tema, light, back) in [("oscuro", false, Back::Light), ("claro", true, Back::Dark), ("oscuro", false, Back::Dark), ("claro", true, Back::Light)] {
+            let st = St { mouse: Some(cx_of(notepad)), amount: MAG, tip: Some((notepad, 1.0)), target: Some(notepad), ..full.clone() };
+            let p = Pass { file: format!("dock4_transparente_soltar_{tema}_{}", if back == Back::Light { "fondo_claro" } else { "fondo_oscuro" }), light, back, size: 1, st, card: None, clear: true };
+            if let Some((w, h, px)) = render(dc, rt, res, cres, apps, &p, mon) {
+                let _ = save_png(&format!("{dir}\\{}.png", p.file), w, h, &px);
+                let (cw, chh, c) = crop_at(w, h, &px, CW / 2.0, 860.0, 80.0);
+                row.push((format!("tema {tema}, {}", if back == Back::Light { "fondo claro" } else { "fondo oscuro" }), cw, chh, c));
+            }
+        }
+        rows.push(("Estilo transparente: archivo encima del Bloc de notas (resalte, cápsula «Abrir con…», puntos)".into(), row));
+    }
+
+    // -------- transiciones (a 120 fps, como en un monitor de 240 Hz; se enseñan unos pocos fotogramas)
+    let fps = 120.0f32;
+    let dt = 1.0 / fps;
+    let mut anim = |name: &str, label: &str, n: usize, pick: &[usize], light: bool, back: Back, clear: bool, f: &mut dyn FnMut(usize, f32) -> St, rows: &mut Vec<(String, Vec<(String, u32, u32, Vec<u8>)>)>, fails: &mut Vec<String>| {
+        let mut row = Vec::new();
+        for k in 0..n {
+            let t = k as f32 * dt;
+            let st = f(k, t);
+            if !pick.contains(&k) { continue; }
+            let cx = st.cardv.as_ref().map(|c| c.cx).unwrap_or(CW / 2.0);
+            let p = Pass { file: format!("tira4_{name}_{k:03}"), light, back, size: 1, st, card: None, clear };
+            match render(dc, rt, res, cres, apps, &p, mon) {
+                Some((w, h, px)) => { let (cw, chh, c) = crop_at(w, h, &px, cx.clamp(380.0, CW - 380.0), 760.0, if h as f32 > CH * S + 1.0 { 40.0 } else { 0.0 }); row.push((format!("{:.0} ms", t * 1000.0), cw, chh, c)); }
+                None => { fails.push(p.file.clone()); break; }
+            }
+        }
+        rows.push((label.to_string(), row));
+    };
+    let picks = |n: usize, every: usize| (0..n).step_by(every).collect::<Vec<usize>>();
+
+    // La cápsula del nombre: de Terminal a Store (se desliza y el nombre se funde, el ancho cambia a la vez)
+    {
+        let mut tip = model::Tip::default();
+        let (x0, x1) = (cx_of(term), cx_of(store));
+        let mut f = |_k: usize, t: f32| {
+            let mx = if t < 0.05 { x0 } else { x0 + (x1 - x0) * model::smooth(((t - 0.05) / 0.08).min(1.0)) };
+            let i = if (mx - x0).abs() < (mx - x1).abs() { term } else { store };
+            // (esta tira va sin tarjeta: lienzo bajo)
+            let (cx, base, size) = at_in(i, mx, MAG, CH);
+            let name = i18n::t(apps[i].name).to_string();
+            tip.update(Some((&name, cx, base - size - 9.0)), dt, false);
+            St { mouse: Some(mx), amount: MAG, tipv: Some(paint::TipView { now: tip.now.clone(), was: tip.was.clone(), mix: tip.mix, cx: tip.x.x, bottom: tip.y.x, alpha: tip.alpha }), ..full.clone() }
+        };
+        anim("nombre", "Cápsula del nombre de un icono a otro: se desliza con muelle y el nombre se funde (antes saltaba de golpe)", 40, &picks(40, 4), false, Back::Wall, false, &mut f, &mut rows, fails);
+    }
+    // El aviso: sale con un pelín de rebote; luego cambia de número y late
+    {
+        let mut b = Spring::at(0.0);
+        let mut f = |k: usize, _t: f32| {
+            if k == 36 { b.v += 2.2; }
+            b.step(1.0, dt, model::springs::BADGE_IN.0, model::springs::BADGE_IN.1);
+            St { badge_k: Some((store, b.x)), ..full.clone() }
+        };
+        anim("aviso", "Aviso rojo: aparece creciendo con un pelín de rebote y late al cambiar el número (antes salía de golpe)", 60, &[0, 3, 6, 9, 12, 18, 30, 38, 44, 59], false, Back::Wall, false, &mut f, &mut rows, fails);
+    }
+    // Abrir una app: salta y su punto se enciende fundiéndose
+    {
+        let h = model::Hops::launch(0.0);
+        let mut d = 0.0f32;
+        let mut f = |_k: usize, t: f32| {
+            model::approach(&mut d, 1.0, dt, 0.10);
+            St { hops: h.height(t).map(|y| vec![(notepad, y)]).unwrap_or_default(), dot_a: Some((notepad, d)), ..full.clone() }
+        };
+        anim("abrir", "Abrir una app: salta mientras arranca y su punto se enciende fundiéndose (antes aparecía de golpe)", 80, &picks(80, 8), false, Back::Wall, false, &mut f, &mut rows, fails);
+    }
+    // Soltar un archivo en una app: el resalte y un latido al recogerlo
+    {
+        let (mut well, mut bump) = (0.0f32, Spring::at(0.0));
+        let mut f = |k: usize, _t: f32| {
+            let over = k < 20;
+            if k == 20 { bump.v = 3.9; }
+            model::approach(&mut well, if over { 1.0 } else { 0.0 }, dt, if over { 0.04 } else { 0.08 });
+            bump.step(0.0, dt, model::springs::BUMP.0, model::springs::BUMP.1);
+            St { mouse: Some(cx_of(notepad)), amount: MAG, target: (well > 0.01).then_some(notepad), bump: Some((notepad, bump.x)), tip: over.then_some((notepad, 1.0)), ..full.clone() }
+        };
+        anim("soltar", "Soltar un archivo en una app: resalte, y al soltarlo el icono late (antes no reaccionaba)", 64, &[0, 6, 16, 20, 24, 27, 30, 36, 44, 63], false, Back::Wall, false, &mut f, &mut rows, fails);
+    }
+    // La tarjeta se abre: sube unos píxeles mientras se funde y las miniaturas entran escalonadas
+    for (name, light, back, clear) in [("vista_abre", false, Back::Wall, false), ("vista_abre_transparente", true, Back::Light, true)] {
+        let end = rest_card(explorer, &wins3, cx_of(explorer), None);
+        let lay = model::card_layout(&aspects(&wins3), CW - 16.0);
+        let mut by = Spring::at(end.by + RISE_DEMO);
+        let mut alpha = 0.0f32;
+        let mut mv: Vec<TileMoveDemo> = lay.tiles.iter().enumerate().map(|(k, t)| {
+            let aspect = (t.plate[3] - t.plate[1]) / (t.plate[2] - t.plate[0]);
+            (model::TileMove::new(model::tile_anchor(t, &lay), aspect, model::TILE_FROM, k as f32 * model::TILE_STAGGER), *t)
+        }).collect();
+        let mut f = |_k: usize, _t: f32| {
+            by.step(end.by, dt, model::springs::CARD.0, model::springs::CARD.1);
+            model::approach(&mut alpha, 1.0, dt, 0.07);
+            for (m, t) in &mut mv { m.step(model::tile_anchor(t, &lay), true, dt, false); }
+            let tiles = mv.iter().zip(&wins3).map(|((m, t), w)| { let (x, y, ww) = m.at(); (model::tile_at(t, x, y, ww), m.alpha, w.0, w.1, w.2, 0.0, 0.0) }).collect();
+            St { mouse: Some(cx_of(explorer)), amount: MAG, cardv: Some(CardAnim { by: by.x, alpha, tiles, ..end.clone() }), ..full.clone() }
+        };
+        let label = if clear { "Vista previa al abrirse, estilo transparente: sube 6 px mientras se funde y las miniaturas entran escalonadas" } else { "Vista previa al abrirse: sube 6 px mientras se funde y las miniaturas entran escalonadas (antes, todas de golpe con la tarjeta)" };
+        anim(name, label, 40, &picks(40, 4), light, back, clear, &mut f, &mut rows, fails);
+    }
+    // De una app a otra: la tarjeta viaja y cambia de tamaño; lo de antes se funde mientras entra lo nuevo
+    {
+        let a = rest_card(explorer, &wins3, cx_of(explorer), None);
+        let lay3 = model::card_layout(&aspects(&wins3), CW - 16.0);
+        let lay1 = model::card_layout(&aspects(&wins1), CW - 16.0);
+        let (bx, bb) = card_place(term, &lay1, cx_of(term));
+        let (mut cx, mut by, mut w, mut h) = (Spring::at(a.cx), Spring::at(a.by), Spring::at(a.w), Spring::at(a.h));
+        let mut old: Vec<TileMoveDemo> = lay3.tiles.iter().map(|t| { let mut m = model::TileMove::new(model::tile_anchor(t, &lay3), 1.0, 1.0, 0.0); m.alpha = 1.0; (m, *t) }).collect();
+        let t1 = lay1.tiles[0];
+        let mut new = model::TileMove::new(model::tile_anchor(&t1, &lay1), (t1.plate[3] - t1.plate[1]) / (t1.plate[2] - t1.plate[0]), model::TILE_FROM, 0.05);
+        let mut f = |_k: usize, t: f32| {
+            let mx = cx_of(explorer) + (cx_of(term) - cx_of(explorer)) * model::smooth((t / 0.1).min(1.0));
+            for (sp, to) in [(&mut cx, bx), (&mut by, bb), (&mut w, lay1.w), (&mut h, lay1.h)] { sp.step(to, dt, model::springs::CARD.0, model::springs::CARD.1); }
+            for (m, tt) in &mut old { let at = m.at(); m.step(at, false, dt, false); let _ = tt; }
+            new.step(model::tile_anchor(&t1, &lay1), true, dt, false);
+            let mut tiles: Vec<_> = old.iter().zip(&wins3).map(|((m, t), wn)| { let (x, y, ww) = m.at(); (model::tile_at(t, x, y, ww), m.alpha, wn.0, wn.1, wn.2, 0.0, 0.0) }).collect();
+            let (x, y, ww) = new.at();
+            tiles.push((model::tile_at(&t1, x, y, ww), new.alpha, wins1[0].0, true, 1, 0.0, 0.0));
+            St { mouse: Some(mx), amount: MAG, cardv: Some(CardAnim { cx: cx.x, by: by.x, w: w.x, h: h.x, alpha: 1.0, item: term, tiles }), ..full.clone() }
+        };
+        anim("vista_cambia", "Vista previa de una app a otra: la tarjeta viaja y encoge con muelle; lo de antes se funde mientras entra lo nuevo (antes desaparecía de golpe)", 48, &picks(48, 5), false, Back::Wall, false, &mut f, &mut rows, fails);
+    }
+    // Cerrar una ventana con la ×: se encoge y se va, la de la derecha se recoloca y la tarjeta encoge
+    {
+        let a = rest_card(explorer, &wins3, cx_of(explorer), None);
+        let lay3 = model::card_layout(&aspects(&wins3), CW - 16.0);
+        let lay2 = model::card_layout(&aspects(&wins2), CW - 16.0);
+        let (bx, bb) = card_place(explorer, &lay2, cx_of(explorer));
+        let (mut cx, mut by, mut w, mut h) = (Spring::at(a.cx), Spring::at(a.by), Spring::at(a.w), Spring::at(a.h));
+        let mk = |t: &model::CardTile| { let mut m = model::TileMove::new(model::tile_anchor(t, &lay3), 1.0, 1.0, 0.0); m.alpha = 1.0; m };
+        let mut keep: Vec<(model::TileMove, model::CardTile, model::CardTile, (&'static str, bool, u8))> = vec![(mk(&lay3.tiles[0]), lay3.tiles[0], lay2.tiles[0], wins3[0]), (mk(&lay3.tiles[2]), lay3.tiles[2], lay2.tiles[1], wins3[2])];
+        let mut gone = mk(&lay3.tiles[1]);
+        let g_to = { let t = lay3.tiles[1]; model::tile_scaled(gone.at(), (t.plate[3] - t.plate[1]) / (t.plate[2] - t.plate[0]), 0.9) };
+        let mut close = 1.0f32;
+        let mut f = |k: usize, _t: f32| {
+            let started = k >= 6;
+            if started {
+                for (sp, to) in [(&mut cx, bx), (&mut by, bb), (&mut w, lay2.w), (&mut h, lay2.h)] { sp.step(to, dt, model::springs::CARD.0, model::springs::CARD.1); }
+                for (m, _, to, _) in &mut keep { m.step(model::tile_anchor(to, &lay2), true, dt, false); }
+                gone.step(g_to, false, dt, false);
+                model::approach(&mut close, 0.0, dt, 0.04);
+            }
+            let mut tiles: Vec<_> = vec![{ let (x, y, ww) = gone.at(); let t = lay3.tiles[1]; (model::tile_at(&t, x, y, ww), gone.alpha, wins3[1].0, wins3[1].1, wins3[1].2, close, close) }];
+            for (m, from, _, wn) in &keep { let (x, y, ww) = m.at(); tiles.push((model::tile_at(from, x, y, ww), m.alpha, wn.0, wn.1, wn.2, 0.0, 0.0)); }
+            St { mouse: Some(cx_of(explorer)), amount: MAG, cardv: Some(CardAnim { cx: cx.x, by: by.x, w: w.x, h: h.x, alpha: 1.0, item: explorer, tiles }), ..full.clone() }
+        };
+        anim("vista_cierra", "Cerrar una ventana con la ×: su miniatura se encoge y se va, la de al lado se recoloca y la tarjeta encoge, todo con el mismo muelle (antes, de golpe)", 52, &[0, 6, 9, 12, 16, 20, 26, 32, 40, 51], false, Back::Wall, false, &mut f, &mut rows, fails);
+    }
+    // Cambiar de estilo: de cristal a transparente con un fundido
+    {
+        let mut k = 0.0f32;
+        let mx = cx_of(term);
+        let card = rest_card(term, &wins1, mx, None);
+        let mut f = |_i: usize, _t: f32| {
+            model::approach(&mut k, 1.0, dt, 0.12);
+            St { mouse: Some(mx), amount: MAG, clear_k: Some(k), cardv: Some(card.clone()), ..full.clone() }
+        };
+        anim("estilo", "Cambio de estilo en Ajustes: de Cristal a Transparente con un fundido (Dock y tarjeta a la vez)", 60, &[0, 6, 12, 18, 24, 32, 42, 59], false, Back::Wall, false, &mut f, &mut rows, fails);
+    }
+    // La ocultación automática con la vuelta a medio camino (sin frenazo)
+    {
+        let mut sp = Spring::at(1.0);
+        let mut f = |_k: usize, t: f32| {
+            sp.step(if t < 0.16 { 0.0 } else { 1.0 }, dt, model::springs::SLIDE.0, model::springs::SLIDE.1);
+            St { shown: sp.x.clamp(0.0, 1.0), ..St::default() }
+        };
+        anim("ocultar", "Ocultación automática que se da la vuelta a medio camino: con muelle, sin frenazo (antes la velocidad cambiaba de signo de golpe)", 72, &picks(72, 8), false, Back::Wall, false, &mut f, &mut rows, fails);
+    }
+    let _ = trash;
+    montage(dc, rt, res, &rows, &format!("{dir}\\hoja_dock4.png"), 0.5);
+}
+
+type TileMoveDemo = (model::TileMove, model::CardTile);
+/// Lo que sube la tarjeta al aparecer, en DIP (en pantalla, `preview::RISE`).
+const RISE_DEMO: f32 = 6.0;

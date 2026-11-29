@@ -538,6 +538,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Paletas", "Flip"),
     ("horas", "hours"),
     ("Cristal", "Glass"),
+    ("Transparente", "Transparent"),
     ("Órbita", "Orbit"),
     ("Ojo", "Eye"),
     ("Casete", "Cassette"),

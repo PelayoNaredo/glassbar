@@ -86,7 +86,7 @@ enum Row {
     // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
     WpSave, WpName, WpItem(usize),
     // ---- Dock
-    DockOn, DockTaskbar, DockMagnify, DockAuto, DockSize, DockRunning, DockTrash,
+    DockOn, DockTaskbar, DockMagnify, DockAuto, DockSize, DockStyle, DockRunning, DockTrash,
 }
 
 /// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
@@ -124,7 +124,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Dock => vec![
             (None, vec![DockOn]),
             (Some("Barra de tareas de Windows"), vec![DockTaskbar]),
-            (Some("Aspecto"), vec![DockSize, DockMagnify, DockAuto]),
+            (Some("Aspecto"), vec![DockStyle, DockSize, DockMagnify, DockAuto]),
             (Some("Contenido"), vec![DockRunning, DockTrash]),
         ],
         Sec::Tools => vec![
@@ -371,6 +371,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
         DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
+        DockStyle if st.dock.on => match pick(2) { Some(i) if (i == 1) != st.dock.clear => Act::Dock(crate::dock::Set::Clear(i == 1)), _ => Act::Nothing },
         _ => Act::Nothing,
     }
 }
@@ -493,6 +494,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         DockOn => (t("Dock"), t("Apps ancladas y ventanas abiertas abajo, como en macOS"), Ctl::Switch(st.dock.on), true),
         DockTaskbar => (t("Ocultar la barra de tareas de Windows"), t("Vuelve sola al salir de macbar o al apagar esta opción"), Ctl::Switch(st.dock.hide_taskbar && st.dock.on), st.dock.on),
         DockSize => (t("Tamaño de los iconos"), String::new(), seg(&["Pequeño", "Mediano", "Grande"], Some(st.dock.size as usize)), st.dock.on),
+        DockStyle => (t("Estilo"), String::new(), seg(&["Cristal", "Transparente"], Some(st.dock.clear as usize)), st.dock.on),
         DockMagnify => (t("Ampliación al pasar el ratón"), t("Nunca con «Reducir movimiento» de Windows"), Ctl::Switch(st.dock.magnify && st.dock.on), st.dock.on),
         DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón al borde de abajo"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
         DockRunning => (t("Mostrar las apps abiertas"), t("Las que no están ancladas, tras un separador"), Ctl::Switch(st.dock.running && st.dock.on), st.dock.on),
@@ -1248,6 +1250,9 @@ mod tests {
         assert_eq!(action(Row::DockMagnify, 0, &st), Act::Dock(crate::dock::Set::Magnify(false)));
         assert_eq!(action(Row::DockSize, 2, &st), Act::Nothing);
         assert_eq!(action(Row::DockSize, 3, &st), Act::Dock(crate::dock::Set::Size(2)));
+        // Estilo: Cristal (1) / Transparente (2); el que ya está no hace nada
+        assert_eq!(action(Row::DockStyle, 2, &st), Act::Dock(crate::dock::Set::Clear(true)));
+        assert_eq!(action(Row::DockStyle, 1, &st), Act::Nothing);
         st.dock.on = false;
         // Bluetooth: cada interruptor cambia a lo contrario de lo que hay
         assert_eq!(action(Row::BtBar, 0, &st), Act::BtBar(true));

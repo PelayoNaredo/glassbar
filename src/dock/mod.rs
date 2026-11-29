@@ -20,7 +20,9 @@
 //!   guardar nada, para probarlo). `MACBAR_DOCKSHOT=<carpeta>` pinta capturas sin ventanas (`shot`).
 //!
 //! Vive en el hilo de la interfaz (el de la barra y los widgets) y pinta con los mismos dispositivos de
-//! GPU que los widgets. No crea más hilos que el que lee los avisos (y se para al apagar el Dock).
+//! GPU que los widgets. Hilos: el que lee los avisos (se para al apagar el Dock) y el del latido de
+//! fotogramas (`frames`: espera al refresco de la pantalla solo mientras algo se mueve; quieto, duerme).
+//! Estilos: Cristal (la placa de Liquid Glass) o Transparente (sin placa, con la sombra leve de la barra).
 
 use super::*;
 pub(crate) mod model;
@@ -29,6 +31,7 @@ mod taskbar;
 mod glass;
 mod paint;
 mod preview;
+mod frames;
 pub(crate) mod shot;
 
 use model::{Ident, Metrics, Opts, Slot, Target, Win};
@@ -36,10 +39,8 @@ use paint::{Dot, Scene, Tile};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Condvar, Mutex};
 
-const TIMER_FRAME: usize = 1;
 const TIMER_REFRESH: usize = 2;
 const TIMER_PEEK: usize = 3;
-const TIMER_SOON: usize = 4;
 const TIMER_POKE: usize = 5;
 /// Con un archivo encima del icono de una app abierta: traer su ventana delante.
 const TIMER_DROP: usize = 6;
@@ -57,17 +58,16 @@ pub(super) const MAG: f32 = 0.40;
 const REACH: f32 = 2.5;
 /// Muelles (periodo en s, fracción de amortiguación): la ampliación entra y sale con un rebote apenas
 /// visible; los iconos que llegan o se van y el hueco del arrastre, sin pasarse.
-/// Amortiguación crítica: sin el rebote de antes, que hacía vibrar los iconos al estabilizarse.
-const MAG_SPRING: (f32, f32) = (0.30, 1.0);
-/// Al quitar el ratón la vuelta es más lenta y sin rebote: con el muelle de entrada el zoom-out
-/// terminaba en ~100 ms y parecía un salto.
-const MAG_OUT_SPRING: (f32, f32) = (0.70, 1.0);
-const APPEAR_SPRING: (f32, f32) = (0.38, 1.0);
-const GAP_SPRING: (f32, f32) = (0.28, 0.92);
+/// Amortiguación crítica: sin el rebote de antes, que hacía vibrar los iconos al estabilizarse. Al
+/// quitar el ratón la vuelta es más lenta (con el muelle de entrada el zoom-out terminaba en ~100 ms y
+/// parecía un salto). Todos los muelles del Dock están juntos en `model::springs`.
+use model::springs::{APPEAR as APPEAR_SPRING, MAG_IN as MAG_SPRING, MAG_OUT as MAG_OUT_SPRING};
 /// Hueco alrededor de la placa dentro de la ventana (para su sombra).
 const SIDE: f32 = 18.0;
 /// Hueco encima, mientras el ratón está en el Dock, para el nombre de la app.
 const TIP_ROOM: f32 = 42.0;
+/// Velocidad con la que late un icono al recoger archivos (con springs::BUMP: crece un 8 % y vuelve).
+const BUMP_KICK: f32 = 3.9;
 
 // ---------------------------------------------------------------- opciones
 static OPTS: Mutex<Option<Opts>> = Mutex::new(None);
@@ -87,6 +87,21 @@ fn prueba() -> bool {
 }
 fn active(o: &Opts) -> bool { o.on || forced() }
 
+/// `MACBAR_DOCK_REGISTRO=<archivo>` (con `MACBAR_DEMO=1`): una línea por fotograma pintado (del Dock y de
+/// la vista previa) con el instante, el paso de tiempo y lo que se mueve, para medir la suavidad.
+pub(super) fn registro(linea: impl FnOnce() -> String) {
+    use std::io::Write;
+    static F: std::sync::OnceLock<Option<(Mutex<std::fs::File>, Instant)>> = std::sync::OnceLock::new();
+    let f = F.get_or_init(|| {
+        let p = std::env::var("MACBAR_DOCK_REGISTRO").ok().filter(|_| sys::demo())?;
+        std::fs::File::create(p).ok().map(|f| (Mutex::new(f), Instant::now()))
+    });
+    if let Some((f, t0)) = f {
+        let l = format!("{:.3} {}\n", t0.elapsed().as_secs_f64() * 1000.0, linea());
+        let _ = f.lock().unwrap().write_all(l.as_bytes());
+    }
+}
+
 /// Guarda las opciones y, si se dan, las anclas (si no, se quedan las que había).
 fn save(o: &Opts, pins: Option<&[Target]>) {
     let keep = if pins.is_none() { load().1 } else { None };
@@ -98,7 +113,7 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 
 /// Lo que se cambia desde Configuración.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Set { On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool) }
+pub(crate) enum Set { On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool) }
 
 /// Aplica un cambio de Configuración (y lo guarda).
 pub(crate) fn set(v: Set) {
@@ -111,6 +126,7 @@ pub(crate) fn set(v: Set) {
         Set::Size(n) => o.size = n.min(model::SIZES.len() as u8 - 1),
         Set::Running(b) => o.running = b,
         Set::Trash(b) => o.trash = b,
+        Set::Clear(b) => o.clear = b,
     }
     *OPTS.lock().unwrap() = Some(o);
     save(&o, None);
@@ -119,11 +135,12 @@ pub(crate) fn set(v: Set) {
     if !active(&o) && open_now { close(); taskbar::restore(); return; }
     if !open_now { return; }
     let h = with(|d| {
-        if d.opts.size != o.size || d.opts.magnify != o.magnify { d.bmps.clear(); }
+        // (los iconos se vuelven a pedir al tamaño nuevo poco a poco; mientras, se ven los de antes)
         d.opts = o;
         d.expanded = false;
         d.show_to = !o.autohide;
-        if !o.autohide { d.shown = 1.0; }
+        if !o.autohide { d.shown = model::Spring::at(1.0); }
+        d.dirty = true;
         d.hwnd
     });
     let Some(h) = h else { return };
@@ -165,6 +182,18 @@ struct Item {
     press: f32,
     /// Resalte de destino al arrastrar archivos encima (0..1)
     well: f32,
+    an: Anim,
+}
+
+/// Lo que se anima de cada icono además de su llegada: el punto de app abierta (se funde), el aviso (sale
+/// con un pelín de rebote y se va encogiéndose; `badge_n` es el número que se ve mientras se va), el latido
+/// al soltar archivos y la vuelta a su sitio tras arrastrarlo (desplazamiento y tamaño, con muelle).
+#[derive(Clone, Copy, Default)]
+struct Anim { dot: f32, badge: model::Spring, badge_n: u32, bump: model::Spring, fx: model::Spring, fy: model::Spring, fs: model::Spring }
+
+impl Anim {
+    /// ¿Volviendo a su sitio tras soltarlo?
+    fn landing(&self) -> bool { self.fx.x != 0.0 || self.fx.v != 0.0 || self.fy.x != 0.0 || self.fy.v != 0.0 || self.fs.x != 0.0 || self.fs.v != 0.0 }
 }
 
 /// Iconos de un elemento en la GPU: al tamaño justo (en reposo se copia tal cual, nítido) y al de la
@@ -183,9 +212,10 @@ impl Icons {
 /// Archivos arrastrados por encima del Dock: sobre qué elemento, desde cuándo y si ya se trajo su ventana.
 struct DropHover { at: Option<usize>, last: POINT }
 
-/// Lo que se arrastra: el hueco se abre donde caería (`to`, lo abierto que esté en `k`) mientras se
-/// cierra el de antes (`from`), como en macOS: los vecinos se apartan sin saltos.
-struct Drag { item: usize, x: f32, off: f32, to: usize, from: usize, k: model::Spring }
+/// Lo que se arrastra: el hueco se abre donde caería (`to`) mientras se cierran los demás, cada uno desde
+/// lo abierto que esté (`gaps`, uno por sitio), como en macOS: los vecinos se apartan sin saltos. El icono
+/// se levanta poco a poco (`lift`) desde el tamaño que tenía al cogerlo (`size0`).
+struct Drag { item: usize, x: f32, off: f32, to: usize, gaps: Vec<model::Spring>, lift: model::Spring, size0: f32 }
 
 /// Casilla que se coloca: qué es (icono de un elemento, separador o el hueco de lo que se arrastra).
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -240,7 +270,8 @@ struct Dock {
     mag_x: Option<f32>,
     /// Ampliación (0..1, con muelle al entrar y salir)
     mag: model::Spring,
-    tip: f32,
+    /// La cápsula del nombre (sitio, opacidad y fundido entre nombres)
+    tip: model::Tip,
     tip_at: Option<usize>,
     pressed: Option<usize>,
     down: Option<POINT>,
@@ -249,9 +280,9 @@ struct Dock {
     drop: Option<DropHover>,
     /// Zona de la ventana que recibe el ratón ahora mismo (None: toda): ver `sync_window`
     zone: Option<Option<RECT>>,
-    /// Ocultación automática: por dónde va el deslizamiento (0..1, a ritmo fijo; se ve con
-    /// `model::ease_in_out`) y hacia dónde va
-    shown: f32,
+    /// Ocultación automática: por dónde va el deslizamiento (0..1, con muelle: se puede dar la vuelta a
+    /// medio camino sin frenazo) y hacia dónde va
+    shown: model::Spring,
     show_to: bool,
     hide_at: Option<Instant>,
     /// Ventana grande (ratón encima: sitio para la ampliación y el nombre)
@@ -262,12 +293,16 @@ struct Dock {
     /// Borde de abajo donde se apoya (píxeles de pantalla) y rectángulo actual de la ventana
     floor: i32,
     rect: RECT,
-    last: Instant,
     notes: Vec<(String, u32)>,
     /// Hay un menú abierto (no se esconde ni se encoge)
     busy: bool,
-    /// Reloj de las animaciones (los saltos se miden con él)
-    clock: Instant,
+    /// Reloj de las animaciones (s): avanza lo que dice cada fotograma (los saltos se miden con él)
+    t: f64,
+    /// Hay que pintar aunque nada se mueva (cambió algo que se ve)
+    dirty: bool,
+    /// Tema (0 oscuro, 1 claro) y estilo (0 cristal, 1 transparente) de lo que se ve: se funden al cambiar
+    light_k: f32,
+    clear_k: f32,
     /// Mensaje de los avisos del shell (ventanas que parpadean pidiendo atención)
     shell_msg: u32,
 }
@@ -288,12 +323,6 @@ fn primary() -> RECT {
         let _ = GetMonitorInfoW(hm, &mut mi);
         mi.rcMonitor
     }
-}
-
-fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
-    if (target - *x).abs() < 0.004 { *x = target; return false; }
-    *x += (target - *x) * (1.0 - (-dt / tau).exp());
-    true
 }
 
 /// Anclas de la demostración (apps que trae cualquier Windows 11, sin nada personal).
@@ -317,11 +346,11 @@ impl Item {
         let id = shell::ident(&t);
         // Un acceso directo: el icono del propio acceso; y si no, el de su ejecutable
         let src2 = id.exe.clone();
-        Item { key: t.key(), kind: Kind::Pin, id, name: shell::name_of(&t), src: t.parsing(), src2, target: Some(t), wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0 }
+        Item { key: t.key(), kind: Kind::Pin, id, name: shell::name_of(&t), src: t.parsing(), src2, target: Some(t), wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
     }
     fn trash() -> Item {
         Item { key: "papelera".into(), kind: Kind::Trash, target: None, id: Ident::default(), name: i18n::t("Papelera").into(), src: shell::TRASH.into(), src2: None,
-            wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0 }
+            wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
     }
     fn dot(&self, fg: isize) -> Dot {
         if self.wins.iter().any(|w| w.hwnd == fg) { Dot::Front }
@@ -339,7 +368,7 @@ impl Dock {
     /// Ampliación de este momento (cuánto crece el icono de debajo del ratón).
     fn amount(&self) -> f32 { if self.mag_on() { MAG * self.mag.x.max(0.0) } else { 0.0 } }
     /// Segundos del reloj de las animaciones.
-    fn now(&self) -> f32 { self.clock.elapsed().as_secs_f32() }
+    fn now(&self) -> f32 { self.t as f32 }
     /// ¿Hay algún icono saltando?
     fn bouncing(&self) -> bool { let now = self.now(); self.items.iter().any(|it| it.hops.is_some_and(|h| h.height(now).is_some())) }
 
@@ -369,12 +398,10 @@ impl Dock {
             pins.retain(|&i| i != d.item);
             let live: Vec<usize> = pins.iter().copied().filter(|&i| !self.items[i].leaving).collect();
             let pos = |to: usize| live.get(to).and_then(|x| pins.iter().position(|p| p == x)).unwrap_or(pins.len());
-            // El hueco nuevo se abre mientras el de antes se cierra
-            let (at, was) = (pos(d.to), pos(d.from));
-            let open = d.k.x.clamp(0.0, 1.0);
+            // El hueco de cada sitio, lo abierto que esté: el nuevo se abre mientras los de antes se cierran
+            let at: Vec<(usize, f32)> = d.gaps.iter().enumerate().filter(|(_, g)| g.x > 0.0005).map(|(k, g)| (pos(k), g.x.clamp(0.0, 1.0))).collect();
             let gaps = |k: usize, v: &mut Vec<(Slot, Of)>| {
-                if k == at { v.push((Slot::Icon(if at == was { 1.0 } else { open }), Of::Gap)); }
-                if k == was && was != at && open < 1.0 { v.push((Slot::Icon(1.0 - open), Of::Gap)); }
+                for &(p, a) in &at { if p == k { v.push((Slot::Icon(a), Of::Gap)); } }
             };
             for (k, &i) in pins.iter().enumerate() {
                 gaps(k, &mut v);
@@ -420,15 +447,16 @@ impl Dock {
     /// para acertar con el clic se usa la real (ver `hit`).
     fn layout(&self) -> (Metrics, D2D_RECT_F, Vec<Placed>, f32) { self.layout_with(self.mag_x) }
 
-    fn layout_with(&self, mx: Option<f32>) -> (Metrics, D2D_RECT_F, Vec<Placed>, f32) {
+    fn layout_with(&self, mx: Option<f32>) -> (Metrics, D2D_RECT_F, Vec<Placed>, f32) { self.layout_full(mx, self.amount()) }
+
+    fn layout_full(&self, mx: Option<f32>, amount: f32) -> (Metrics, D2D_RECT_F, Vec<Placed>, f32) {
         let s = self.s();
         let m = self.metrics();
         let mon = primary();
         let cx = ((mon.left + mon.right) as f32 / 2.0 - self.rect.left as f32) / s;
         let floor = (self.floor - self.rect.top) as f32 / s;
-        let k = model::ease_in_out(self.shown);
+        let k = self.shown.x.clamp(0.0, 1.0);
         let slide = (1.0 - k) * (m.h + MARGIN + 6.0);
-        let amount = self.amount();
         let (slab, placed, base) = place(&self.cells(false), &m, cx, floor, slide, mx, amount);
         (m, slab, placed, base)
     }
@@ -488,16 +516,27 @@ impl Dock {
     fn pv_info(&self, i: usize) -> Option<preview::Info> {
         let it = self.items.get(i)?;
         if it.leaving || it.kind == Kind::Trash || it.wins.is_empty() || self.drag.is_some() || self.drop.is_some() || self.pressed.is_some() || self.busy { return None; }
+        Some(preview::Info {
+            key: it.key.clone(), wins: it.wins.clone(), icon: self.bmps.get(&it.key).map(|b| b.base.clone()),
+            anchor: self.anchor_of(i)?, s: self.s(), light: self.light, fg: self.fg, clear: self.opts.clear,
+        })
+    }
+
+    /// Dónde va la tarjeta del elemento `i` (píxeles de pantalla): centrada sobre su icono tal como está
+    /// ahora y encima de él tal como queda ampliado del todo (así no sube y baja mientras la ampliación
+    /// entra o sale).
+    fn anchor_of(&self, i: usize) -> Option<(i32, i32)> {
         let (m, _, placed, base) = self.layout();
         let p = placed.iter().find(|p| p.of == Of::Item(i))?;
         let s = self.s();
-        // Encima del icono tal como queda ampliado del todo (no se mueve mientras la ampliación entra)
         let top = base - m.icon * (1.0 + if self.mag_on() { MAG } else { 0.0 }) - preview::LIFT;
-        Some(preview::Info {
-            key: it.key.clone(), wins: it.wins.clone(), icon: self.bmps.get(&it.key).map(|b| b.base.clone()),
-            anchor: (self.rect.left + ((p.left + p.width / 2.0) * s).round() as i32, self.rect.top + (top * s).round() as i32),
-            s, light: self.light, fg: self.fg,
-        })
+        Some((self.rect.left + ((p.left + p.width / 2.0) * s).round() as i32, self.rect.top + (top * s).round() as i32))
+    }
+
+    /// Lo que la tarjeta toma del Dock en cada fotograma: el sitio de su icono, el tema y el estilo.
+    fn preview_look(&self) -> preview::Look {
+        let anchor = preview::shown_key().and_then(|k| self.index(&k)).and_then(|i| self.anchor_of(i));
+        preview::Look { anchor, light_k: self.light_k, clear_k: self.clear_k, fg: self.fg }
     }
 
     // ---------------------------------------------------------------- arrastrar archivos (OLE)
@@ -552,7 +591,7 @@ impl Dock {
                 }
             };
             let it = Item { key: key.clone(), kind: Kind::Run, target: None, id: Ident { exe: (!w.exe.is_empty()).then(|| w.exe.clone()), aumid: w.aumid.clone() },
-                name, src, src2, wins: idx.iter().map(|&j| wins[j].clone()).collect(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0 };
+                name, src, src2, wins: idx.iter().map(|&j| wins[j].clone()).collect(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() };
             let at = self.items.iter().position(|x| x.kind == Kind::Trash).unwrap_or(self.items.len());
             self.items.insert(at, it);
         }
@@ -592,19 +631,23 @@ impl Dock {
         for it in &mut self.items { it.badge = if it.kind == Kind::Trash { 0 } else { model::badge(&it.id, &self.notes) }; }
     }
 
-    /// Avance de las animaciones. true mientras algo se mueve.
+    /// Avance de las animaciones (`dt`: el paso del fotograma, del reloj del refresco). true mientras algo
+    /// se mueve.
     fn step(&mut self, dt: f32) -> bool {
+        use model::springs::{BADGE_IN, BADGE_OUT, BUMP, LAND, LIFT, SLIDE};
         let mut moving = false;
         let reduced = crate::deskv3::reduced();
+        self.t += dt as f64;
         if prueba() { self.rehearse(); }
         // El ratón llega a saltos de píxel: se filtra la x con un paso bajo para que el centro de la
         // ampliación no vibre. Se conserva al salir para que el zoom baje alrededor del último punto.
-        // (hasta que alcanza al ratón hay que seguir pintando: si no, se quedaba a medio camino al pararse)
+        // (hasta que alcanza al ratón hay que seguir pintando: si no, se quedaba a medio camino al pararse;
+        // y si la ola no se ve, se pone ya donde está el ratón en vez de venir barriendo desde donde estuvo)
         if let Some(pt) = self.mouse {
             let x = (pt.x - self.rect.left) as f32 / self.s();
-            let a = 1.0 - (-dt / 0.075f32).exp();
+            let a = 1.0 - (-dt / 0.06f32).exp();
             let v = match self.mag_x {
-                Some(v) if (x - v).abs() < self.metrics().icon * 2.5 && !reduced => v + (x - v) * a,
+                Some(v) if !reduced && self.mag.x > 0.02 => v + (x - v) * a,
                 _ => x,
             };
             let v = if (x - v).abs() < 0.05 { x } else { moving = true; v };
@@ -612,7 +655,7 @@ impl Dock {
         }
         let drop_at = self.drop.as_ref().and_then(|d| d.at).filter(|&i| self.drop_at(Some(i)) != model::DropAt::Nothing);
         let pressed = if self.drag.is_none() { self.pressed } else { None };
-        let now = self.now();
+        let (now, fg) = (self.now(), self.fg);
         for (i, it) in self.items.iter_mut().enumerate() {
             // Llegar o irse: el hueco se abre (o se cierra) y el icono crece (o se encoge) a la vez
             let to = if it.leaving { 0.0 } else { 1.0 };
@@ -623,15 +666,38 @@ impl Dock {
             }
             // Al pulsar: se oscurece enseguida y se aclara algo más despacio al soltar
             let down = pressed == Some(i);
-            moving |= approach(&mut it.press, if down { 1.0 } else { 0.0 }, dt, if down { 0.025 } else { 0.09 });
+            moving |= model::approach(&mut it.press, if down { 1.0 } else { 0.0 }, dt, if down { 0.025 } else { 0.09 });
             // Destino de los archivos arrastrados: el resalte entra rápido y se va algo más despacio
             let tgt = drop_at == Some(i);
-            if reduced { it.well = if tgt { 1.0 } else { 0.0 }; } else { moving |= approach(&mut it.well, if tgt { 1.0 } else { 0.0 }, dt, if tgt { 0.04 } else { 0.08 }); }
+            if reduced { it.well = if tgt { 1.0 } else { 0.0 }; } else { moving |= model::approach(&mut it.well, if tgt { 1.0 } else { 0.0 }, dt, if tgt { 0.04 } else { 0.08 }); }
             if reduced { it.hops = None; }
             match it.hops { Some(h) if h.height(now).is_some() => moving = true, Some(_) => it.hops = None, None => {} }
+            // El punto de app abierta: se enciende al abrirse (o al arrancar) y se apaga al cerrarse
+            let dot = if it.dot(fg) != Dot::None { 1.0 } else { 0.0 };
+            if reduced { it.an.dot = dot; } else { moving |= model::approach(&mut it.an.dot, dot, dt, if dot > 0.0 { 0.10 } else { 0.14 }); }
+            // El aviso: sale creciendo con un pelín de rebote, late si cambia el número y se va encogiéndose
+            if it.badge > 0 {
+                if it.an.badge_n > 0 && it.an.badge_n != it.badge && it.an.badge.x > 0.5 && !reduced { it.an.badge.v += 2.2; }
+                it.an.badge_n = it.badge;
+            }
+            let bt = if it.badge > 0 { 1.0 } else { 0.0 };
+            if reduced { it.an.badge = model::Spring::at(bt); } else {
+                let sp = if bt > 0.0 { BADGE_IN } else { BADGE_OUT };
+                moving |= it.an.badge.step(bt, dt, sp.0, sp.1);
+            }
+            if it.badge == 0 && it.an.badge.x <= 0.0 { it.an.badge.x = 0.0; it.an.badge_n = 0; }
+            // El latido al soltar archivos y la vuelta a su sitio tras arrastrarlo
+            for (sp, p) in [(&mut it.an.bump, BUMP), (&mut it.an.fx, LAND), (&mut it.an.fy, LAND), (&mut it.an.fs, LAND)] {
+                if reduced { *sp = model::Spring::at(0.0); } else { moving |= sp.step(0.0, dt, p.0, p.1); }
+            }
         }
-        if let Some(d) = &mut self.drag {
-            if reduced { d.k = model::Spring::at(1.0); } else { moving |= d.k.step(1.0, dt, GAP_SPRING.0, GAP_SPRING.1); }
+        if self.drag.is_some() {
+            let n = self.pinned().len();
+            if let Some(d) = &mut self.drag {
+                // (sitios: entre los anclados que quedan sin el que se lleva, más el del final)
+                moving |= model::step_gaps(&mut d.gaps, n, d.to, dt, reduced);
+                if reduced { d.lift = model::Spring::at(1.0); } else { moving |= d.lift.step(1.0, dt, LIFT.0, LIFT.1); }
+            }
         }
         // Lo que ya se fue del todo, fuera (con cuidado de los índices que apuntan a la lista)
         while let Some(i) = self.items.iter().position(|it| it.leaving && it.appear <= 0.002 && it.appear_v.abs() < 0.05) {
@@ -644,23 +710,43 @@ impl Dock {
         let mag_to = if over && self.mag_on() && self.drag.is_none() && !self.busy { 1.0 } else { 0.0 };
         let (resp, damp) = if mag_to > 0.0 { MAG_SPRING } else { MAG_OUT_SPRING };
         moving |= self.mag.step(mag_to, dt, resp, damp);
-        // (con la vista previa abierta el título ya está en ella: el nombre se va)
-        let tip_to = if self.hover.is_some() && self.drag.is_none() && !self.busy && self.pressed.is_none() && !preview::showing() { 1.0 } else { 0.0 };
-        if self.hover.is_some() && self.tip_to_switch() { self.tip_at = self.hover; }
-        moving |= approach(&mut self.tip, tip_to, dt, 0.06);
-        // Ocultación automática: a ritmo fijo, y la curva de macOS se aplica al colocarlo
+        // La cápsula del nombre (con la vista previa abierta el título ya está en ella: el nombre se va)
+        let tip_on = self.hover.is_some() && self.drag.is_none() && !self.busy && self.pressed.is_none() && !preview::showing();
+        if self.hover.is_some() && self.tip_at != self.hover { self.tip_at = self.hover; }
+        let to = if tip_on { self.tip_target() } else { None };
+        moving |= self.tip.update(to.as_ref().map(|(t, x, y)| (t.as_str(), *x, *y)), dt, reduced);
+        // Ocultación automática: con muelle (darse la vuelta a medio camino no frena en seco)
         let show_to = if self.opts.autohide { if self.show_to { 1.0 } else { 0.0 } } else { 1.0 };
-        if reduced { self.shown = show_to; } else if self.shown != show_to {
-            let step = dt / model::SLIDE_TIME;
-            self.shown = if show_to > self.shown { (self.shown + step).min(show_to) } else { (self.shown - step).max(show_to) };
-            moving = true;
+        if reduced { self.shown = model::Spring::at(show_to); } else { moving |= self.shown.step(show_to, dt, SLIDE.0, SLIDE.1); }
+        // Tema y estilo: se funden al cambiar
+        let (lt, ct) = (if self.light { 1.0 } else { 0.0 }, if self.opts.clear { 1.0 } else { 0.0 });
+        if reduced { self.light_k = lt; self.clear_k = ct; } else {
+            moving |= model::approach(&mut self.light_k, lt, dt, 0.12);
+            moving |= model::approach(&mut self.clear_k, ct, dt, 0.12);
         }
-        // Fuera el ratón y quieto todo: la ventana vuelve a su tamaño justo
-        if self.expanded && self.mouse.is_none() && self.drag.is_none() && self.drop.is_none() && !self.busy && self.mag.x.abs() < 0.01 && self.tip < 0.01 && !self.bouncing() && self.items.iter().all(|it| it.well < 0.01) { self.expanded = false; }
+        // Fuera el ratón y quieto todo: la ventana vuelve a recoger el ratón solo en la placa
+        if self.expanded && self.mouse.is_none() && self.drag.is_none() && self.drop.is_none() && !self.busy && self.mag.x.abs() < 0.01 && self.tip.alpha < 0.01 && !self.bouncing()
+            && self.items.iter().all(|it| it.well < 0.01 && !it.an.landing() && it.an.bump.x.abs() < 0.002) { self.expanded = false; }
         moving
     }
 
-    fn tip_to_switch(&self) -> bool { self.tip_at != self.hover }
+    /// Lo que dice la cápsula del nombre y dónde va (centro en x y borde de abajo, DIP): encima del icono
+    /// de `tip_at`, tal como está ahora (ampliado y saltando). Con archivos encima, qué pasará al soltar.
+    fn tip_target(&self) -> Option<(String, f32, f32)> {
+        let i = self.tip_at?;
+        let it = self.items.get(i)?;
+        let (m, _, placed, base) = self.layout();
+        let p = placed.iter().find(|p| p.of == Of::Item(i))?;
+        let size = m.icon * p.appear.clamp(0.0, 1.0) * p.scale;
+        let hop = if crate::deskv3::reduced() { 0.0 } else { it.hops.and_then(|h| h.height(self.now())).unwrap_or(0.0) * m.icon };
+        let dropping = self.drop.as_ref().and_then(|d| d.at) == Some(i);
+        let text = match (dropping, self.drop_at(Some(i))) {
+            (true, model::DropAt::Open) => i18n::tf("Abrir con {}", &[&it.name]),
+            (true, model::DropAt::Trash) => i18n::t("Mover a la Papelera").to_string(),
+            _ => it.name.clone(),
+        };
+        Some((text, p.left + p.width / 2.0, base - size - hop - 9.0))
+    }
 
     /// Ensayo para medir (`MACBAR_DOCK_PRUEBA=1` con `MACBAR_DEMO=1`): un ratón de mentira barre la
     /// placa de lado a lado con la ampliación puesta y siempre hay un icono saltando, sin tocar el ratón
@@ -699,7 +785,9 @@ impl Dock {
             rt.CreateBitmap(D2D_SIZE_U { width: px, height: px }, Some(v.as_ptr() as _), px * 4, &bp).ok()
         };
         for it in &self.items {
-            if self.bmps.contains_key(&it.key) || self.missing.get(&it.key).is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { continue; }
+            // (al cambiar de escala o de tamaño se piden otra vez, poco a poco: mientras, se ven los de antes)
+            let fits = |b: &Icons| unsafe { b.base.GetPixelSize().width == px && big.map_or(b.big.is_none(), |bp| b.big.as_ref().is_some_and(|x| x.GetPixelSize().width == bp)) };
+            if self.bmps.get(&it.key).is_some_and(fits) || self.missing.get(&it.key).is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { continue; }
             if done >= 3 { left = true; break; }
             done += 1;
             let get = |px: u32| shell::icon(&it.src, px).or_else(|| it.src2.as_deref().and_then(|s| shell::icon(s, px))).and_then(|v| upload(v, px));
@@ -720,70 +808,97 @@ impl Dock {
         let s = self.s();
         let mut tiles = Vec::new();
         let mut seps = Vec::new();
-        let mut tip = None;
-        let drop_at = self.drop.as_ref().and_then(|d| d.at);
-        for p in placed {
+        // Quieto, cada icono cae en píxeles enteros (su imagen se copia 1:1, nítida); en marcha no se
+        // redondea (iría a saltos). El paso de uno a otro es gradual: el ajuste al píxel entra a medida que
+        // el movimiento se apaga, así no hay un salto de medio píxel al final de cada animación.
+        let motion = self.items.iter().map(|it| (1.0 - it.appear).abs().max(if it.an.landing() { 1.0 } else { 0.0 }).max(it.an.bump.x.abs() * 20.0))
+            .fold(self.mag.x.abs(), f32::max).max(if self.drag.is_some() { 1.0 } else { 0.0 });
+        let settle = (1.0 - motion / 0.03).clamp(0.0, 1.0);
+        let rest = if settle > 0.0 { self.layout_full(None, 0.0).2 } else { Vec::new() };
+        let snap = |v: f32| (v * s).round() / s;
+        let dy = (snap(base) - base) * settle;
+        for (k, p) in placed.iter().enumerate() {
             match p.of {
-                Of::Sep => seps.push((p.left + p.width / 2.0, p.appear)),
+                Of::Sep => {
+                    // La línea de 1 px, centrada en su píxel al pararse (poco a poco, como los iconos)
+                    let x = p.left + p.width / 2.0;
+                    let dx = rest.get(k).filter(|r| r.of == p.of).map(|r| { let c = r.left + r.width / 2.0; snap(c) + 0.5 / s - c }).unwrap_or(0.0) * settle;
+                    seps.push((x + dx, p.appear));
+                }
                 Of::Gap => {}
                 Of::Item(i) => {
                     let it = &self.items[i];
                     if self.drag.as_ref().is_some_and(|d| d.item == i) { continue; }
-                    let size = m.icon * p.appear.clamp(0.0, 1.0) * p.scale;
+                    let an = &it.an;
+                    let size = m.icon * p.appear.clamp(0.0, 1.0) * p.scale * (1.0 + an.bump.x) * (1.0 + an.fs.x);
                     let cx = p.left + p.width / 2.0;
+                    let dx = rest.get(k).filter(|r| r.of == p.of).map(|r| { let l = r.left + r.width / 2.0 - m.icon / 2.0; snap(l) - l }).unwrap_or(0.0) * settle;
                     // Saltos al abrir o pidiendo atención (sin ellos con «Reducir movimiento»)
                     let hop = if reduced { 0.0 } else { it.hops.and_then(|h| h.height(now)).unwrap_or(0.0) * m.icon };
-                    tiles.push(Tile { cx, bottom: base - hop, size, icon: self.bmps.get(&it.key).map(|b| b.pick(size * s)), letter: it.name.chars().next().unwrap_or('?'),
-                        dot: it.dot(self.fg), dot_x: cx, badge: it.badge, alpha: p.appear.min(1.0), press: it.press, lifted: false, target: it.well });
-                    if self.tip_at == Some(i) {
-                        // Con archivos encima, la cápsula dice qué pasará al soltar
-                        let text = match (drop_at == Some(i), self.drop_at(Some(i))) {
-                            (true, model::DropAt::Open) => i18n::tf("Abrir con {}", &[&it.name]),
-                            (true, model::DropAt::Trash) => i18n::t("Mover a la Papelera").to_string(),
-                            _ => it.name.clone(),
-                        };
-                        tip = Some((text, cx, base - size - hop - 9.0, self.tip));
-                    }
+                    tiles.push(Tile { cx: cx + an.fx.x + dx, bottom: base - hop + an.fy.x + dy, size, icon: self.bmps.get(&it.key).map(|b| b.pick(size * s)), letter: it.name.chars().next().unwrap_or('?'),
+                        dot_a: an.dot, dot_x: cx + dx, badge: an.badge_n, badge_k: an.badge.x, alpha: p.appear.min(1.0), press: it.press, lifted: false, target: it.well });
                 }
             }
         }
         if let Some(d) = &self.drag {
             if let Some(it) = self.items.get(d.item) {
-                tiles.push(Tile { cx: d.x - d.off, bottom: base - 5.0, size: m.icon * 1.04, icon: self.bmps.get(&it.key).map(|b| b.pick(m.icon * 1.04 * s)), letter: it.name.chars().next().unwrap_or('?'),
-                    dot: Dot::None, dot_x: 0.0, badge: 0, alpha: 0.96, press: 0.0, lifted: true, target: 0.0 });
+                // Se levanta poco a poco desde el tamaño que tenía al cogerlo
+                let k = d.lift.x.clamp(0.0, 1.2);
+                let size = d.size0 + (m.icon * 1.04 - d.size0) * k;
+                tiles.push(Tile { cx: d.x - d.off, bottom: base - 5.0 * k, size, icon: self.bmps.get(&it.key).map(|b| b.pick(size * s)), letter: it.name.chars().next().unwrap_or('?'),
+                    dot_a: 0.0, dot_x: 0.0, badge: 0, badge_k: 0.0, alpha: 0.96, press: 0.0, lifted: true, target: 0.0 });
             }
         }
-        // Nítido (a píxeles enteros) solo con todo quieto: sin ampliación, saltos, llegadas ni arrastres
-        let crisp = self.amount() * self.mag.x.abs() < 1e-4 && self.mag.v.abs() < 1e-3 && self.drag.is_none() && !self.bouncing() && self.items.iter().all(|it| it.appear >= 1.0 && it.appear_v == 0.0);
+        let t = &self.tip;
+        let tip = (t.alpha > 0.004 && !t.now.is_empty()).then(|| paint::TipView { now: t.now.clone(), was: t.was.clone(), mix: t.mix, cx: t.x.x, bottom: t.y.x, alpha: t.alpha });
         // (al esconderse solo se desliza, sin desvanecerse: como en macOS)
-        Scene { m, slab, seps, tiles, tip, light: self.light, covered: self.covered, alpha: 1.0, crisp }
+        Scene { m, slab, seps, tiles, tip, light: self.light, covered: self.covered, alpha: 1.0, crisp: false, clear: self.clear_k, floor: (self.floor - self.rect.top) as f32 / s }
     }
 
-    fn paint_frame(&mut self) -> bool {
-        // Tras un rato quieto, el primer fotograma cuenta como uno normal (no da un salto de golpe)
-        let gap = self.last.elapsed().as_secs_f32();
-        let dt = if gap > 0.1 { 1.0 / 60.0 } else { gap.min(1.0 / 20.0) };
-        self.last = Instant::now();
-        let mut moving = self.step(dt);
+    /// Un fotograma (`dt`: su paso de tiempo; 0 para pintar lo de ahora sin avanzar). true mientras algo
+    /// se mueve.
+    fn advance(&mut self, dt: f32) -> bool {
+        let moving = self.step(dt);
+        registro(|| format!("dock dt={:.3} mag={:.4} magx={:.2} tip={:.3} tipx={:.2} slide={:.3}", dt * 1000.0, self.mag.x, self.mag_x.unwrap_or(-1.0), self.tip.alpha, self.tip.x.x, self.shown.x));
+        moving
+    }
+
+    /// Pinta lo de ahora (sin avanzar nada). false si no se pudo (se reintenta en el fotograma siguiente).
+    fn paint_now(&mut self) -> bool {
         let s = self.s();
         if self.gpu.is_none() { self.gpu = desk::make_target_s(self.hwnd, s); }
         let Some(gpu) = self.gpu.as_ref() else { return false };
         let rt: ID2D1RenderTarget = { use windows::core::Interface; match gpu.dc.cast() { Ok(r) => r, Err(_) => return false } };
         let swap = gpu.swap.clone();
-        moving |= self.ensure_icons(&rt);
+        let more = self.ensure_icons(&rt);
         let (m, slab, placed, base) = self.layout();
         // Lo que hay detrás (el fondo de pantalla real), para doblarlo en el canto del cristal
         let wall = if self.covered { None } else { fondo::under_rt(&rt, s, Some(self.hwnd)) };
         let sc = self.scene(m, slab, &placed, base);
         let (w, h) = ((self.rect.right - self.rect.left) as f32 / s, (self.rect.bottom - self.rect.top) as f32 / s);
+        let lk = self.light_k;
+        let mut ok = true;
         unsafe {
             rt.BeginDraw();
             rt.SetTransform(&popup::IDENTITY);
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-            paint::draw(&rt, s, &mut self.res, &sc, wall.as_ref(), w, h);
-            if rt.EndDraw(None, None).is_err() || swap.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).is_err() { self.gpu = None; moving = true; }
+            if lk <= 0.0 || lk >= 1.0 {
+                paint::draw(&rt, s, &mut self.res, &sc, wall.as_ref(), w, h);
+            } else {
+                // Cambio de tema: los dos fundidos, el de antes saliendo y el nuevo entrando
+                let mut a = sc.clone();
+                a.light = false;
+                a.alpha = 1.0 - lk;
+                paint::draw(&rt, s, &mut self.res, &a, wall.as_ref(), w, h);
+                let mut b = sc;
+                b.light = true;
+                b.alpha = lk;
+                paint::draw(&rt, s, &mut self.res, &b, wall.as_ref(), w, h);
+            }
+            if rt.EndDraw(None, None).is_err() || swap.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).is_err() { self.gpu = None; ok = false; }
         }
-        moving
+        if more { self.dirty = true; }
+        ok
     }
 
     // ---------------------------------------------------------------- acciones
@@ -854,9 +969,29 @@ impl Dock {
         self.refresh();
     }
 
-    /// Suelta lo arrastrado en su sitio nuevo (y lo guarda).
-    fn drop_drag(&mut self) {
+    /// Suelta lo arrastrado (`reorder`: en su sitio nuevo, y lo guarda; si no, vuelve al suyo). El icono no
+    /// salta del ratón a su casilla: vuela hasta ella con muelle, desde donde y como estaba levantado.
+    fn drop_drag(&mut self, reorder: bool) {
         let Some(d) = self.drag.take() else { return };
+        let m = self.metrics();
+        let k = d.lift.x.clamp(0.0, 1.2);
+        let (lx, lsize, lb) = (d.x - d.off, d.size0 + (m.icon * 1.04 - d.size0) * k, 5.0 * k);
+        let item_key = self.items.get(d.item).map(|it| it.key.clone());
+        if reorder { self.reorder(&d); }
+        // Dónde queda su casilla ahora (sin hueco de arrastre), y desde ahí la vuelta
+        let Some(i) = item_key.and_then(|k| self.index(&k)) else { return };
+        let (m, _, placed, _) = self.layout();
+        if let Some(p) = placed.iter().find(|p| p.of == Of::Item(i)) {
+            let slot = (m.icon * p.scale * p.appear.clamp(0.0, 1.0)).max(1.0);
+            let an = &mut self.items[i].an;
+            an.fx = model::Spring::at(lx - (p.left + p.width / 2.0));
+            an.fy = model::Spring::at(-lb);
+            an.fs = model::Spring::at(lsize / slot - 1.0);
+            self.expanded = true;
+        }
+    }
+
+    fn reorder(&mut self, d: &Drag) {
         let pinned = self.pinned();
         let Some(from) = pinned.iter().position(|&i| i == d.item) else { return };
         let to = d.to.min(pinned.len().saturating_sub(1));
@@ -889,16 +1024,8 @@ impl Dock {
         let row0 = cx - (total + m.icon + m.gap) / 2.0;
         let centers: Vec<f32> = cells.iter().zip(&rest).filter(|(c, _)| matches!(c.1, Of::Item(i) if i != item && self.items[i].kind == Kind::Pin && !self.items[i].leaving)).map(|(_, r)| row0 + r.0 + r.1 / 2.0).collect();
         let to = model::drop_index(&centers, x - off);
-        if let Some(d) = &mut self.drag {
-            d.x = x;
-            if to != d.to {
-                // Vuelve al hueco que se estaba cerrando: sigue desde lo abierto que esté; si no, el de ahora
-                // pasa a cerrarse y el nuevo empieza a abrirse
-                d.k = if to == d.from { model::Spring { x: 1.0 - d.k.x, v: -d.k.v } } else { model::Spring::at(0.0) };
-                d.from = d.to;
-                d.to = to;
-            }
-        }
+        // (cada sitio tiene su hueco con su muelle: el de ahora se abre y los demás se cierran solos)
+        if let Some(d) = &mut self.drag { d.x = x; d.to = to; }
     }
 
     /// Menú del clic derecho: (texto, marcado, activo, acción).
@@ -995,10 +1122,11 @@ fn open() {
         DOCK.with(|d| *d.borrow_mut() = Some(Dock {
             hwnd: h, gpu: None, res: paint::Res::new(), opts: o, pins, items, seen: Vec::new(), wc: Default::default(), names: HashMap::new(), fg: 0,
             bmps: HashMap::new(), bmp_dev: None, missing: HashMap::new(), trash_at: Instant::now(),
-            mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: 0.0, tip_at: None, pressed: None, down: None, drag: None, drop: None, zone: None,
-            shown: if o.autohide { 0.0 } else { 1.0 }, show_to: !o.autohide, hide_at: None, expanded: false, reserved: false, covered: false,
-            light: popup::light_theme(), floor: mon.bottom, rect: RECT::default(), last: Instant::now(), notes: Vec::new(), busy: false,
-            clock: Instant::now(), shell_msg: RegisterWindowMessageW(w!("SHELLHOOK")),
+            mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: model::Tip::default(), tip_at: None, pressed: None, down: None, drag: None, drop: None, zone: None,
+            shown: model::Spring::at(if o.autohide { 0.0 } else { 1.0 }), show_to: !o.autohide, hide_at: None, expanded: false, reserved: false, covered: false,
+            light: popup::light_theme(), floor: mon.bottom, rect: RECT::default(), notes: Vec::new(), busy: false,
+            t: 0.0, dirty: true, light_k: if popup::light_theme() { 1.0 } else { 0.0 }, clear_k: if o.clear { 1.0 } else { 0.0 },
+            shell_msg: RegisterWindowMessageW(w!("SHELLHOOK")),
         }));
         // Avisos del shell: ventanas que se abren, se activan o parpadean pidiendo atención
         let _ = RegisterShellHookWindow(h);
@@ -1019,6 +1147,7 @@ fn open() {
 
 fn close() {
     stop_badges();
+    frames::sleep();
     // (la tarjeta es propiedad del Dock: se suelta antes que él)
     preview::destroy();
     let gone = DOCK.with(|d| d.borrow_mut().take());
@@ -1094,7 +1223,20 @@ fn sync_window() {
     let Some((h, want, cur)) = with(|d| (d.hwnd, d.want_rect(), d.rect)) else { return };
     sync_zone();
     if want == cur { return; }
-    with(|d| d.rect = want);
+    with(|d| {
+        // Lo que se guarda en coordenadas de la ventana sigue en el mismo sitio de la pantalla (si no, la
+        // ola y la cápsula se corrían de golpe al llegar o irse una app)
+        let s = d.s();
+        let dx = (cur.left - want.left) as f32 / s;
+        let dy = (cur.top - want.top) as f32 / s;
+        if cur.right > cur.left {
+            if let Some(x) = &mut d.mag_x { *x += dx; }
+            d.tip.x.x += dx;
+            d.tip.y.x += dy;
+            if let Some(g) = &mut d.drag { g.x += dx; }
+        }
+        d.rect = want;
+    });
     unsafe {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), want.left, want.top, want.right - want.left, want.bottom - want.top, SWP_NOACTIVATE | SWP_DEFERERASE);
         let _ = InvalidateRect(Some(h), None, false);
@@ -1111,6 +1253,9 @@ fn sync_window() {
         let ht = (rc.bottom - rc.top).max(1) as u32;
         if !gpu.resize(w, ht, sc) { d.gpu = None; }
     });
+    // Y se pinta ya, en el mismo paso: tras cambiar de tamaño la cadena no tiene nada que enseñar y
+    // Windows sacaba un fotograma con lo de antes descolocado
+    with(|d| { d.dirty = !d.paint_now(); });
 }
 
 /// Ajusta la zona que recibe el ratón (región de la ventana). La ventana mide siempre lo de la ampliación
@@ -1131,7 +1276,7 @@ fn sync_zone() {
 
 /// Muestra u oculta la ventana (pantalla completa, ocultación automática).
 fn sync_visible() {
-    let Some((h, vis)) = with(|d| (d.hwnd, !crate::fullscreen() && (!d.opts.autohide || d.show_to || d.shown > 0.002))) else { return };
+    let Some((h, vis)) = with(|d| (d.hwnd, !crate::fullscreen() && (!d.opts.autohide || d.show_to || d.shown.x > 0.002))) else { return };
     unsafe {
         let now = IsWindowVisible(h).as_bool();
         if vis && !now { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); let _ = InvalidateRect(Some(h), None, false); }
@@ -1140,18 +1285,50 @@ fn sync_visible() {
     }
 }
 
+/// WM_PAINT (y todo lo que pide repintar con InvalidateRect): no se pinta aquí, a destiempo del refresco,
+/// sino en el próximo latido (`frame`), con todo lo demás.
 fn paint(h: HWND) {
     unsafe {
         let mut ps = PAINTSTRUCT::default();
         BeginPaint(h, &mut ps);
-        let anim = with(|d| d.paint_frame()).unwrap_or(false);
         let _ = EndPaint(h, &ps);
-        if anim { SetTimer(Some(h), TIMER_FRAME, 15, None); }
     }
-    sync_window();
-    // Escondido del todo (ocultación automática): fuera la ventana
-    if with(|d| d.opts.autohide && !d.show_to && d.shown <= 0.002).unwrap_or(false) { sync_visible(); }
+    with(|d| d.dirty = true);
+    frames::wake(h);
 }
+
+/// Un latido del refresco: avanza el Dock y la tarjeta con el mismo paso, coloca la ventana si cambió de
+/// tamaño y pinta los dos en este mismo refresco. Si nada se mueve, el latido se para (0 fotogramas).
+fn frame(_h: HWND) {
+    let (t, period) = frames::took();
+    if !is_open() { return; }
+    let dt = CLOCK.with(|c| { let mut c = c.borrow_mut(); c.period = period; c.tick(t) });
+    let moving = with(|d| d.advance(dt)).unwrap_or(false);
+    // (la ventana, antes de pintar: si cambia de tamaño, el fotograma ya sale con el nuevo)
+    sync_window();
+    let moving = with(|d| {
+        let mut moving = moving;
+        if moving || d.dirty {
+            d.dirty = false;
+            if !d.paint_now() { moving = true; }
+            if d.dirty { moving = true; }
+        }
+        moving
+    }).unwrap_or(false);
+    // La tarjeta, en el mismo refresco: sigue al icono tal como ha quedado en este fotograma
+    if preview::showing() || preview::animating() {
+        if let Some(look) = with(|d| d.preview_look()) { preview::follow(look); }
+    }
+    let pv = preview::frame(dt);
+    // Escondido del todo (ocultación automática): fuera la ventana
+    if with(|d| d.opts.autohide && !d.show_to && d.shown.x <= 0.002).unwrap_or(false) { sync_visible(); }
+    if !moving && !pv {
+        frames::sleep();
+        CLOCK.with(|c| c.borrow_mut().rest());
+    }
+}
+
+thread_local! { static CLOCK: RefCell<model::FrameClock> = RefCell::new(model::FrameClock::new(1.0 / 60.0)); }
 
 /// Posición del ratón (pantalla) a partir de un mensaje de ratón.
 fn screen_pt(h: HWND, lp: LPARAM) -> POINT {
@@ -1169,7 +1346,7 @@ fn sync_preview() {
     let info = with(|d| d.index(&k).and_then(|i| d.pv_info(i).or_else(|| {
         // (con el ratón en la tarjeta, el Dock no tiene «hover»: se arma igual con su sitio de antes)
         let it = &d.items[i];
-        (!it.wins.is_empty()).then(|| preview::Info { key: k.clone(), wins: it.wins.clone(), icon: None, anchor: (0, 0), s: d.s(), light: d.light, fg: d.fg })
+        (!it.wins.is_empty()).then(|| preview::Info { key: k.clone(), wins: it.wins.clone(), icon: None, anchor: (0, 0), s: d.s(), light: d.light, fg: d.fg, clear: d.opts.clear })
     }))).flatten();
     preview::sync(info);
 }
@@ -1225,11 +1402,13 @@ pub(crate) fn drop_files(pt: POINT, allowed: u32, paths: Vec<String>) -> u32 {
         if model::drop_effect(at, allowed) == 0 || paths.is_empty() { return None; }
         let i = i?;
         match at {
-            model::DropAt::Trash => Some(Job::Trash),
+            model::DropAt::Trash => { if !crate::deskv3::reduced() { d.items[i].an.bump.v = BUMP_KICK; } Some(Job::Trash) }
             model::DropAt::Open => {
                 let (now, reduced) = (d.now(), crate::deskv3::reduced());
                 let it = d.items.get_mut(i)?;
                 let o = shell::opener(it.target.as_ref(), &it.id)?;
+                // Lo acepta: un latido del icono (como cuando macOS recoge lo que se le suelta)
+                if !reduced { it.an.bump.v = BUMP_KICK; }
                 // Si no estaba abierta, salta mientras arranca (como al hacer clic)
                 if it.wins.is_empty() { it.launch = Some(Instant::now()); if !reduced { it.hops = Some(model::Hops::launch(now)); } d.expanded = true; }
                 Some(Job::Open(o))
@@ -1274,7 +1453,7 @@ fn prueba_soltar_run() {
         (app.and_then(at), app.map(|i| d.items[i].name.clone()), trash.and_then(at))
     });
     let Some((Some(app), name, Some(trash))) = pts else { log += "sin app o sin Papelera\n"; let _ = std::fs::write(sys::config_dir() + "\\prueba_soltar.txt", log); return };
-    let tip = || with(|d| { d.step(1.0 / 60.0); let (m, slab, placed, base) = d.layout(); d.scene(m, slab, &placed, base).tip.map(|t| t.0) }).flatten();
+    let tip = || with(|d| { d.step(1.0 / 60.0); let (m, slab, placed, base) = d.layout(); d.scene(m, slab, &placed, base).tip.map(|t| t.now) }).flatten();
     let e1 = drop_over(app, 7);
     log += &format!("encima de «{}»: efecto {e1} (1 = copiar), cápsula {:?}\n", name.unwrap_or_default(), tip());
     let e2 = drop_over(POINT { x: app.x, y: app.y - 4000 }, 7);
@@ -1354,12 +1533,12 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     unsafe {
         match msg {
             WM_PAINT => { paint(h); LRESULT(0) }
+            frames::WM_DOCK_FRAME => { frame(h); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
 
             WM_TIMER => {
                 match wp.0 {
-                    TIMER_FRAME | TIMER_SOON => { let _ = KillTimer(Some(h), wp.0); let _ = InvalidateRect(Some(h), None, false); }
                     TIMER_REFRESH => tick(),
                     TIMER_POKE => {
                         // (solo se repinta si cambió algo que se ve: Windows avisa de muchas activaciones)
@@ -1401,11 +1580,16 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     if d.drag.is_none() {
                         if let (Some(i), Some(dn)) = (d.pressed, d.down) {
                             if (pt.x - dn.x).abs() + (pt.y - dn.y).abs() > (5.0 * d.s()) as i32 && d.items.get(i).is_some_and(|it| it.kind == Kind::Pin && !it.leaving) {
-                                let (_, _, placed, _) = d.layout();
-                                let cx = placed.iter().find(|p| p.of == Of::Item(i)).map(|p| p.left + p.width / 2.0).unwrap_or(0.0);
+                                let (m, _, placed, _) = d.layout();
+                                let at = placed.iter().find(|p| p.of == Of::Item(i));
+                                let cx = at.map(|p| p.left + p.width / 2.0).unwrap_or(0.0);
+                                let size0 = at.map(|p| m.icon * p.scale).unwrap_or(m.icon);
                                 let x = d.mouse_dip().map(|m| m.0).unwrap_or(cx);
                                 let to = d.pinned().iter().position(|&p| p == i).unwrap_or(0);
-                                d.drag = Some(Drag { item: i, x, off: x - cx, to, from: to, k: model::Spring::at(1.0) });
+                                // Su hueco empieza abierto del todo (es el suyo) y él se levanta desde como estaba
+                                let mut gaps = vec![model::Spring::at(0.0); d.pinned().len()];
+                                if let Some(g) = gaps.get_mut(to) { *g = model::Spring::at(1.0); }
+                                d.drag = Some(Drag { item: i, x, off: x - cx, to, gaps, lift: model::Spring::at(0.0), size0 });
                             }
                         }
                     }
@@ -1468,7 +1652,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     d.mouse = Some(pt);
                     let pressed = d.pressed.take();
                     d.down = None;
-                    if d.drag.is_some() { d.drop_drag(); d.hover = d.hit(); return None; }
+                    if d.drag.is_some() { d.drop_drag(true); d.hover = d.hit(); return None; }
                     let at = d.hit();
                     d.hover = at;
                     match (pressed, at) { (Some(a), Some(b)) if a == b => d.click(a), _ => None }
@@ -1481,7 +1665,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_CAPTURECHANGED => {
                 // Se perdió el ratón a medio arrastre (Alt+Tab…): se deja como estaba
-                with(|d| if GetCapture() != h { d.drag = None; d.pressed = None; d.down = None; });
+                with(|d| if GetCapture() != h { d.drop_drag(false); d.pressed = None; d.down = None; });
                 let _ = InvalidateRect(Some(h), None, false);
                 LRESULT(0)
             }
@@ -1502,7 +1686,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     let x = i.and_then(|i| placed.iter().find(|p| p.of == Of::Item(i))).map(|p| p.left + p.width / 2.0).unwrap_or((pt.x - d.rect.left) as f32 / s);
                     let top = i.map(|i| base - d.metrics().icon * placed.iter().find(|p| p.of == Of::Item(i)).map(|p| p.scale).unwrap_or(1.0)).unwrap_or(slab.top);
                     d.busy = true;
-                    d.tip = 0.0;
                     (d.menu(i), POINT { x: d.rect.left + (x * s) as i32, y: d.rect.top + ((top - 8.0) * s) as i32 })
                 }) else { return LRESULT(0) };
                 let fg = GetForegroundWindow();
@@ -1547,15 +1730,17 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
                 preview::hide(true);
-                with(|d| { d.gpu = None; d.bmps.clear(); d.zone = None; });
+                // (los iconos se piden otra vez a la escala nueva poco a poco; mientras, los de antes: sin
+                // fotogramas con letras en vez de iconos)
+                with(|d| { d.gpu = None; d.zone = None; d.dirty = true; });
                 place_appbar();
                 let _ = InvalidateRect(Some(h), None, false);
                 DefWindowProcW(h, msg, wp, lp)
             }
             WM_SETTINGCHANGE => {
                 // Tema claro u oscuro, área de trabajo…
+                // (si cambió el tema, el Dock y la tarjeta se funden al nuevo: ver step)
                 with(|d| d.light = popup::light_theme());
-                preview::hide(true);
                 let _ = InvalidateRect(Some(h), None, false);
                 DefWindowProcW(h, msg, wp, lp)
             }

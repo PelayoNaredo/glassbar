@@ -55,10 +55,12 @@ pub(crate) struct Opts {
     pub running: bool,
     /// Papelera al final
     pub trash: bool,
+    /// Estilo transparente: sin placa de cristal, los iconos sobre el escritorio con una sombra leve
+    pub clear: bool,
 }
 
 impl Default for Opts {
-    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true } }
+    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false } }
 }
 
 impl Opts {
@@ -87,6 +89,7 @@ pub(crate) fn parse(txt: &str) -> (Opts, Option<Vec<Target>>) {
             "ocultar_solo" => if let Some(b) = yes(v) { o.autohide = b },
             "abiertas" => if let Some(b) = yes(v) { o.running = b },
             "papelera" => if let Some(b) = yes(v) { o.trash = b },
+            "estilo" => match v.to_lowercase().as_str() { "cristal" => o.clear = false, "transparente" => o.clear = true, _ => {} },
             "tamano" => if let Some(i) = SIZE_KEYS.iter().position(|s| *s == v.to_lowercase()) { o.size = i as u8 },
             "anclas" => saved = yes(v).unwrap_or(false) || saved,
             "anclada" => if let Some(t) = Target::from_ini(v) {
@@ -103,7 +106,7 @@ pub(crate) fn write(o: &Opts, pins: Option<&[Target]>) -> String {
     let b = |v: bool| if v { "1" } else { "0" };
     let mut s = String::from("; Dock de macbar (se cambia desde Configuración > Dock)\n");
     s += &format!("activado = {}\nocultar_barra_windows = {}\nampliacion = {}\nocultar_solo = {}\n", b(o.on), b(o.hide_taskbar), b(o.magnify), b(o.autohide));
-    s += &format!("tamano = {}\nabiertas = {}\npapelera = {}\n", SIZE_KEYS[(o.size as usize).min(2)], b(o.running), b(o.trash));
+    s += &format!("tamano = {}\nabiertas = {}\npapelera = {}\nestilo = {}\n", SIZE_KEYS[(o.size as usize).min(2)], b(o.running), b(o.trash), if o.clear { "transparente" } else { "cristal" });
     if let Some(p) = pins {
         s += "anclas = 1\n";
         for t in p { s += &format!("anclada = {}\n", t.to_ini()); }
@@ -238,21 +241,232 @@ pub(crate) struct Spring { pub x: f32, pub v: f32 }
 impl Spring {
     pub fn at(x: f32) -> Self { Spring { x, v: 0.0 } }
     /// Avanza `dt` segundos hacia `target`. false cuando ya está quieto en él (y entonces lo deja justo).
+    ///
+    /// Se resuelve con la solución exacta del oscilador amortiguado (no por pasos): el resultado es el
+    /// mismo a 60, 120 o 144 Hz, y cambiar de destino a medio camino conserva posición y velocidad.
     pub fn step(&mut self, target: f32, dt: f32, response: f32, damping: f32) -> bool {
         if dt <= 0.0 { return self.x != target || self.v != 0.0; }
-        let w = std::f32::consts::TAU / response.max(0.01);
-        let (k, c) = (w * w, 2.0 * damping * w);
-        // Pasos de 4 ms como mucho: estable aunque un fotograma llegue tarde
-        let n = (dt / 0.004).ceil().clamp(1.0, 64.0) as usize;
-        let h = dt / n as f32;
-        for _ in 0..n {
-            let a = k * (target - self.x) - c * self.v;
-            self.v += a * h;
-            self.x += self.v * h;
-        }
+        let w = std::f64::consts::TAU / response.max(0.01) as f64;
+        let z = damping.max(0.0) as f64;
+        let (d0, v0, t) = ((self.x - target) as f64, self.v as f64, dt as f64);
+        let (d, v) = if (z - 1.0).abs() < 1e-4 {
+            // Crítico: (A + B·t)·e^(−ω·t)
+            let (a, b) = (d0, v0 + w * d0);
+            let e = (-w * t).exp();
+            ((a + b * t) * e, (b - w * (a + b * t)) * e)
+        } else if z < 1.0 {
+            // Por debajo del crítico: oscila un poco alrededor del destino
+            let wd = w * (1.0 - z * z).sqrt();
+            let (a, b) = (d0, (v0 + z * w * d0) / wd);
+            let e = (-z * w * t).exp();
+            let (c, s) = ((wd * t).cos(), (wd * t).sin());
+            ((a * c + b * s) * e, ((-z * w) * (a * c + b * s) + (-a * wd * s + b * wd * c)) * e)
+        } else {
+            // Por encima: dos caídas exponenciales
+            let q = (z * z - 1.0).sqrt();
+            let (r1, r2) = (-w * (z - q), -w * (z + q));
+            let c2 = (v0 - r1 * d0) / (r2 - r1);
+            let c1 = d0 - c2;
+            let (e1, e2) = ((r1 * t).exp(), (r2 * t).exp());
+            (c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
+        };
+        self.x = target + d as f32;
+        self.v = v as f32;
+        if !self.x.is_finite() || !self.v.is_finite() { self.x = target; self.v = 0.0; return false; }
         if (target - self.x).abs() < 0.002 && self.v.abs() < 0.02 { self.x = target; self.v = 0.0; return false; }
         true
     }
+}
+
+/// Acercamiento de primer orden (para opacidades y resaltes): sin escalón de valor al cambiar de destino
+/// y con el mismo resultado sea cual sea el ritmo de fotogramas (`tau`, la constante de tiempo, en s).
+pub(crate) fn approach(x: &mut f32, to: f32, dt: f32, tau: f32) -> bool {
+    if (to - *x).abs() < 0.004 { *x = to; return false; }
+    *x += (to - *x) * (1.0 - (-dt.max(0.0) / tau.max(1e-4)).exp());
+    true
+}
+
+// ---------------------------------------------------------------- muelles del Dock (todos en un sitio)
+/// (periodo en s, fracción de amortiguación). Casi todos críticos: llegan sin pasarse. Los que se mueven
+/// juntos usan el mismo (la tarjeta y sus miniaturas, para que vayan pegadas).
+pub(crate) mod springs {
+    /// La ampliación al entrar el ratón y, más lenta, al salir
+    pub const MAG_IN: (f32, f32) = (0.30, 1.0);
+    pub const MAG_OUT: (f32, f32) = (0.70, 1.0);
+    /// Un icono que llega o se va (su hueco y su tamaño a la vez)
+    pub const APPEAR: (f32, f32) = (0.38, 1.0);
+    /// Los huecos al arrastrar para ordenar, el icono que se levanta y el que vuelve a su sitio
+    pub const GAP: (f32, f32) = (0.28, 1.0);
+    pub const LIFT: (f32, f32) = (0.22, 1.0);
+    pub const LAND: (f32, f32) = (0.32, 1.0);
+    /// La cápsula del nombre al pasar de un icono a otro
+    pub const TIP: (f32, f32) = (0.20, 1.0);
+    /// El aviso rojo al aparecer (un pelín de rebote, como en iOS) y al irse (sin él)
+    pub const BADGE_IN: (f32, f32) = (0.34, 0.72);
+    pub const BADGE_OUT: (f32, f32) = (0.22, 1.0);
+    /// Al soltar archivos en un icono: un latido
+    pub const BUMP: (f32, f32) = (0.34, 1.0);
+    /// La ocultación automática (sale y entra; se puede dar la vuelta a medio camino)
+    pub const SLIDE: (f32, f32) = (0.42, 1.0);
+    /// La tarjeta de la vista previa (sitio y tamaño) y sus miniaturas: el mismo, para que vayan juntas
+    pub const CARD: (f32, f32) = (0.34, 0.90);
+}
+
+// ---------------------------------------------------------------- reloj de fotogramas
+/// Paso de tiempo de cada fotograma a partir del instante en que se verá (el del refresco de pantalla):
+/// múltiplos exactos del periodo (sin el temblor del temporizador), como mucho `MAX_DT` (si un fotograma
+/// llega muy tarde, la animación va más despacio en vez de dar un salto) y, al arrancar tras estar quieto,
+/// un periodo justo (no el rato que estuvo parado).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FrameClock { last: Option<f64>, pub period: f64 }
+
+pub(crate) const MAX_DT: f64 = 0.05;
+const IDLE_GAP: f64 = 0.25;
+
+impl FrameClock {
+    pub fn new(period: f64) -> Self { FrameClock { last: None, period } }
+    /// `now`: instante (s) en el que se mostrará el fotograma.
+    pub fn tick(&mut self, now: f64) -> f32 {
+        let p = self.period.clamp(1.0 / 500.0, 0.1);
+        let dt = match self.last {
+            Some(l) if now > l && now - l < IDLE_GAP => (((now - l) / p).round().max(1.0) * p).min(MAX_DT),
+            Some(l) if now <= l => p,
+            _ => p,
+        };
+        self.last = Some(now);
+        dt as f32
+    }
+    /// Se paró (nada se mueve): el próximo fotograma vuelve a empezar con un periodo.
+    pub fn rest(&mut self) { self.last = None; }
+}
+
+/// Cada cuántos refrescos se pinta: hasta ~120 fotogramas por segundo (a 240 Hz, uno de cada dos: cada
+/// fotograma dura lo mismo en pantalla, sin dientes de sierra, y gasta la mitad).
+pub(crate) fn frame_divisor(hz: f64) -> u32 { ((hz / 100.0).floor() as u32).max(1) }
+
+// ---------------------------------------------------------------- la cápsula del nombre
+/// La cápsula con el nombre de la app: aparece en su sitio, de un icono a otro se desliza (y el nombre
+/// se funde con el nuevo, con el ancho cambiando a la vez) y se va desvaneciéndose donde estaba.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Tip {
+    pub x: Spring,
+    pub y: Spring,
+    pub alpha: f32,
+    /// El nombre que entra y el que se va (con lo que va de uno a otro, 0..1)
+    pub now: String,
+    pub was: Option<String>,
+    pub mix: f32,
+}
+
+impl Tip {
+    /// `to`: nombre y sitio (centro en x, borde de abajo) del icono de debajo, si se debe ver. true
+    /// mientras se mueve.
+    pub fn update(&mut self, to: Option<(&str, f32, f32)>, dt: f32, reduced: bool) -> bool {
+        let mut moving = false;
+        match to {
+            Some((text, x, y)) => {
+                if self.alpha < 0.05 || reduced {
+                    // Sale de nada: aparece ya en su sitio, sin venir de donde estuvo la última vez
+                    self.x = Spring::at(x); self.y = Spring::at(y);
+                    if self.now != text { self.now = text.to_string(); }
+                    self.was = None; self.mix = 1.0;
+                } else {
+                    if self.now != text {
+                        // El que se ve más pasa a ser el que se va
+                        if self.mix >= 0.5 || self.was.is_none() { self.was = Some(std::mem::take(&mut self.now)); self.mix = 0.0; }
+                        self.now = text.to_string();
+                        if self.was.as_deref() == Some(text) { self.was = None; self.mix = 1.0; }
+                    }
+                    moving |= self.x.step(x, dt, springs::TIP.0, springs::TIP.1);
+                    moving |= self.y.step(y, dt, springs::TIP.0, springs::TIP.1);
+                }
+                moving |= approach(&mut self.alpha, 1.0, dt, 0.06);
+            }
+            None => { moving |= approach(&mut self.alpha, 0.0, dt, 0.08); }
+        }
+        if self.was.is_some() {
+            if reduced { self.mix = 1.0; }
+            moving |= approach(&mut self.mix, 1.0, dt, 0.045);
+            if self.mix >= 1.0 { self.was = None; }
+        }
+        moving
+    }
+}
+
+/// Paso suave entre dos valores (0..1 → 0..1, con pendiente nula en los extremos).
+pub(crate) fn smooth(t: f32) -> f32 { let t = t.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+
+// ---------------------------------------------------------------- miniaturas de la vista previa en movimiento
+/// La caja de una miniatura (izquierda, arriba, ancho) respecto al centro del borde de abajo de la tarjeta
+/// (DIP). Se mide desde ahí porque la tarjeta crece hacia arriba y hacia los lados desde su icono: con el
+/// mismo muelle que la tarjeta, una miniatura que se queda en su sitio va pegada a su borde.
+pub(crate) fn tile_anchor(t: &CardTile, l: &CardLayout) -> (f32, f32, f32) { (t.plate[0] - l.w / 2.0, t.plate[1] - l.h, t.plate[2] - t.plate[0]) }
+
+/// La miniatura `t` llevada a la caja (x, y, w): todas sus partes se mueven y escalan con ella.
+pub(crate) fn tile_at(t: &CardTile, x: f32, y: f32, w: f32) -> CardTile {
+    let k = w / (t.plate[2] - t.plate[0]).max(1.0);
+    let f = |r: [f32; 4]| [x + (r[0] - t.plate[0]) * k, y + (r[1] - t.plate[1]) * k, x + (r[2] - t.plate[0]) * k, y + (r[3] - t.plate[1]) * k];
+    CardTile { plate: f(t.plate), title: f(t.title), close: f(t.close), thumb: f(t.thumb) }
+}
+
+/// La misma caja encogida a `k` alrededor de su centro (`aspect`: alto / ancho de la caja).
+pub(crate) fn tile_scaled(at: (f32, f32, f32), aspect: f32, k: f32) -> (f32, f32, f32) {
+    let (x, y, w) = at;
+    let w2 = w * k;
+    (x + (w - w2) / 2.0, y + w * aspect * (1.0 - k) / 2.0, w2)
+}
+
+/// Movimiento de una miniatura: su caja con muelles (los de la tarjeta), su opacidad y lo que le queda
+/// de espera antes de entrar (el escalonado al abrirse).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TileMove { pub x: Spring, pub y: Spring, pub w: Spring, pub alpha: f32, pub wait: f32 }
+
+/// Al entrar, cada miniatura llega de un pelín más pequeña.
+pub(crate) const TILE_FROM: f32 = 0.94;
+/// Escalonado entre miniaturas al entrar (s) y espera extra si la tarjeta viene de otra app.
+pub(crate) const TILE_STAGGER: f32 = 0.022;
+
+impl TileMove {
+    /// Nace en `at` (encogida a `from`), invisible, y entra tras `wait` segundos.
+    pub fn new(at: (f32, f32, f32), aspect: f32, from: f32, wait: f32) -> Self {
+        let (x, y, w) = tile_scaled(at, aspect, from);
+        TileMove { x: Spring::at(x), y: Spring::at(y), w: Spring::at(w), alpha: 0.0, wait }
+    }
+    pub fn at(&self) -> (f32, f32, f32) { (self.x.x, self.y.x, self.w.x) }
+    /// Hacia la caja `to`, apareciendo (`show`) o desvaneciéndose. true mientras se mueve.
+    pub fn step(&mut self, to: (f32, f32, f32), show: bool, dt: f32, reduced: bool) -> bool {
+        let mut moving = false;
+        if reduced {
+            (self.x, self.y, self.w) = (Spring::at(to.0), Spring::at(to.1), Spring::at(to.2));
+            self.wait = 0.0;
+        } else {
+            moving |= self.x.step(to.0, dt, springs::CARD.0, springs::CARD.1);
+            moving |= self.y.step(to.1, dt, springs::CARD.0, springs::CARD.1);
+            moving |= self.w.step(to.2, dt, springs::CARD.0, springs::CARD.1);
+        }
+        if show && self.wait > 0.0 {
+            // (lo que sobra del fotograma en que acaba la espera ya cuenta para entrar)
+            let left = dt - self.wait;
+            self.wait = (self.wait - dt).max(0.0);
+            if left > 0.0 { approach(&mut self.alpha, 1.0, left, 0.055); }
+            return true;
+        }
+        moving |= approach(&mut self.alpha, if show { 1.0 } else { 0.0 }, dt, if show { 0.055 } else { 0.05 });
+        moving
+    }
+}
+
+// ---------------------------------------------------------------- huecos al arrastrar para ordenar
+/// Huecos de cada sitio donde puede caer lo arrastrado (0..1 cada uno): se abre el de `to` y se cierran
+/// los demás, cada uno desde lo abierto que esté (pasar rápido por varios sitios no hace saltar nada).
+pub(crate) fn step_gaps(gaps: &mut Vec<Spring>, n: usize, to: usize, dt: f32, reduced: bool) -> bool {
+    gaps.resize(n, Spring::at(0.0));
+    let mut moving = false;
+    for (k, g) in gaps.iter_mut().enumerate() {
+        let t = if k == to { 1.0 } else { 0.0 };
+        if reduced { *g = Spring::at(t); } else { moving |= g.step(t, dt, springs::GAP.0, springs::GAP.1); }
+    }
+    moving
 }
 
 /// Saltos de un icono: al abrir una app (bajos y seguidos, mientras arranca) o cuando pide atención
@@ -297,8 +511,6 @@ pub(crate) fn ease_in_out(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
-/// Lo que tarda en entrar o salir (s).
-pub(crate) const SLIDE_TIME: f32 = 0.42;
 
 /// Ampliación: cada icono crece según lo cerca que tenga el ratón (`amount` = cuánto más grande en el
 /// centro, 0.5 = un 50 %; `reach` = hasta dónde llega, en DIP) y los vecinos se apartan. El punto bajo
@@ -560,7 +772,7 @@ mod tests {
         assert!(!o.on && !o.hide_taskbar);
         assert!(p.is_none());
         let pins = vec![Target::Path("C:\\Windows\\explorer.exe".into()), Target::App("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into())];
-        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false };
+        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true };
         let txt = write(&o2, Some(&pins));
         let (o3, p3) = parse(&txt);
         assert_eq!(o3, o2);
@@ -776,11 +988,232 @@ mod tests {
         let mut peak = 0.0f32;
         for _ in 0..240 { s.step(1.0, 1.0 / 60.0, 0.3, 0.75); peak = peak.max(s.x); }
         assert!(peak > 1.005 && peak < 1.1, "pico {peak}");
+        // (el resto de comprobaciones de los muelles: `muelles_iguales_a_cualquier_ritmo` y siguientes)
         assert!((s.x - 1.0).abs() < 0.003);
         // Un fotograma que llega tarde no lo desboca
         let mut s = Spring::at(0.0);
         s.step(1.0, 0.5, 0.2, 0.9);
         assert!(s.x.is_finite() && s.x < 1.2);
+    }
+
+    /// Avanza un muelle `secs` segundos a `hz` fotogramas por segundo, cambiando de destino a `t_switch`.
+    fn run_spring(hz: f32, secs: f32, t_switch: f32, sp: (f32, f32)) -> (Spring, f32) {
+        let mut s = Spring::at(0.0);
+        let dt = 1.0 / hz;
+        let n = (secs * hz).round() as usize;
+        let mut max_jump = 0.0f32;
+        for k in 0..n {
+            let t = k as f32 * dt;
+            let before = s.x;
+            s.step(if t < t_switch { 1.0 } else { -0.5 }, dt, sp.0, sp.1);
+            max_jump = max_jump.max((s.x - before).abs() * hz);
+        }
+        (s, max_jump)
+    }
+
+    #[test]
+    fn muelles_iguales_a_cualquier_ritmo() {
+        // El mismo muelle a 60, 120 y 144 Hz (y cambiando de destino a mitad): el mismo sitio y la misma
+        // velocidad. Con el paso fijo de antes, a 60 Hz se quedaba atrás del de 144.
+        for sp in [springs::MAG_IN, springs::MAG_OUT, springs::APPEAR, springs::CARD, springs::BADGE_IN, springs::SLIDE] {
+            let (a, _) = run_spring(60.0, 0.5, 0.25, sp);
+            let (b, _) = run_spring(120.0, 0.5, 0.25, sp);
+            let (c, _) = run_spring(144.0, 0.5, 0.25, sp);
+            assert!((a.x - b.x).abs() < 1e-4 && (a.x - c.x).abs() < 1e-4, "{sp:?}: {} {} {}", a.x, b.x, c.x);
+            assert!((a.v - c.v).abs() < 2e-3, "{sp:?}: v {} {}", a.v, c.v);
+        }
+        // Un fotograma largo da lo mismo que muchos cortos
+        let mut s1 = Spring::at(0.0);
+        s1.step(1.0, 0.1, 0.3, 1.0);
+        let mut s2 = Spring::at(0.0);
+        for _ in 0..10 { s2.step(1.0, 0.01, 0.3, 1.0); }
+        assert!((s1.x - s2.x).abs() < 1e-5 && (s1.v - s2.v).abs() < 1e-4);
+    }
+
+    #[test]
+    fn muelles_sin_saltos_al_cambiar_de_destino() {
+        // Cambiar de destino no toca ni la posición ni la velocidad: la curva sigue sin escalones
+        let mut s = Spring::at(0.0);
+        for _ in 0..9 { s.step(1.0, 1.0 / 120.0, 0.3, 1.0); }
+        let (x0, v0) = (s.x, s.v);
+        let mut a = s;
+        let mut b = s;
+        a.step(1.0, 1e-4, 0.3, 1.0);
+        b.step(-1.0, 1e-4, 0.3, 1.0);
+        assert!((a.x - x0).abs() < 1e-3 && (b.x - x0).abs() < 1e-3);
+        assert!((a.v - v0).abs() < 0.2 && (b.v - v0).abs() < 0.2);
+        // Velocidad por fotograma acotada a cualquier ritmo (sin saltos de un fotograma)
+        let (_, j60) = run_spring(60.0, 1.0, 0.4, springs::MAG_IN);
+        let (_, j144) = run_spring(144.0, 1.0, 0.4, springs::MAG_IN);
+        assert!(j60 < 12.0 && j144 < 12.0, "{j60} {j144}");
+        // Por encima del crítico también va bien
+        let mut s = Spring::at(0.0);
+        for _ in 0..240 { s.step(1.0, 1.0 / 60.0, 0.3, 1.6); }
+        assert!((s.x - 1.0).abs() < 0.003);
+        // Críticos: nunca se pasan del destino
+        for sp in [springs::MAG_IN, springs::APPEAR, springs::GAP, springs::TIP, springs::SLIDE, springs::LAND] {
+            let mut s = Spring::at(0.0);
+            for _ in 0..400 { s.step(1.0, 1.0 / 144.0, sp.0, sp.1); assert!(s.x <= 1.0 + 1e-4, "{sp:?} {}", s.x); }
+        }
+        // La tarjeta: se pasa poco (un 2-4 %)
+        let mut s = Spring::at(0.0);
+        let mut peak = 0.0f32;
+        for _ in 0..400 { s.step(1.0, 1.0 / 144.0, springs::CARD.0, springs::CARD.1); peak = peak.max(s.x); }
+        assert!(peak > 1.0 && peak < 1.04, "{peak}");
+    }
+
+    #[test]
+    fn acercamiento_igual_a_cualquier_ritmo() {
+        let run = |hz: f32| { let mut x = 0.0; for _ in 0..(0.12 * hz) as usize { approach(&mut x, 1.0, 1.0 / hz, 0.06); } x };
+        assert!((run(60.0) - run(144.0)).abs() < 0.02 && (run(60.0) - run(120.0)).abs() < 0.01);
+        let mut x = 0.5;
+        assert!(!approach(&mut x, 0.502, 0.016, 0.06) && x == 0.502);
+    }
+
+    #[test]
+    fn reloj_de_fotogramas() {
+        let p = 1.0 / 120.0;
+        let mut c = FrameClock::new(p);
+        // El primero, tras estar quieto: un periodo (no lo que llevaba parado)
+        assert!((c.tick(100.0) as f64 - p).abs() < 1e-6);
+        // Con temblor de ±1 ms al despertar, el paso sigue siendo el periodo justo
+        let mut t = 100.0;
+        for k in 0..50 {
+            t += p;
+            let jitter = if k % 2 == 0 { 0.001 } else { -0.001 };
+            assert!((c.tick(t + jitter) as f64 - p).abs() < 1e-6);
+        }
+        // Un fotograma perdido: dos periodos; muy tarde: como mucho 50 ms
+        t += 2.0 * p;
+        assert!((c.tick(t) as f64 - 2.0 * p).abs() < 1e-6);
+        t += 0.2;
+        assert!((c.tick(t) as f64 - MAX_DT).abs() < 1e-6);
+        // Tras un rato parado (o al volver del reposo): un periodo
+        t += 30.0;
+        assert!((c.tick(t) as f64 - p).abs() < 1e-6);
+        c.rest();
+        assert!((c.tick(t + 0.01) as f64 - p).abs() < 1e-6);
+        // Hasta ~120 fotogramas por segundo, siempre en refrescos enteros
+        assert_eq!((frame_divisor(60.0), frame_divisor(120.0), frame_divisor(144.0), frame_divisor(165.0), frame_divisor(240.0), frame_divisor(360.0)), (1, 1, 1, 1, 2, 3));
+    }
+
+    #[test]
+    fn capsula_del_nombre() {
+        let mut t = Tip::default();
+        // Aparece en su sitio (no viene de donde estuvo)
+        t.update(Some(("Edge", 300.0, 50.0)), 1.0 / 120.0, false);
+        assert_eq!((t.x.x, t.now.as_str(), t.was.is_none()), (300.0, "Edge", true));
+        for _ in 0..30 { t.update(Some(("Edge", 300.0, 50.0)), 1.0 / 120.0, false); }
+        assert!(t.alpha > 0.9);
+        // A otro icono: se desliza (sin saltos) y el nombre se funde
+        let mut prev = t.x.x;
+        let mut max_step = 0.0f32;
+        let mut saw_mix = false;
+        for _ in 0..60 {
+            t.update(Some(("Terminal", 360.0, 50.0)), 1.0 / 120.0, false);
+            max_step = max_step.max((t.x.x - prev).abs());
+            prev = t.x.x;
+            if t.was.as_deref() == Some("Edge") && t.mix > 0.2 && t.mix < 0.8 { saw_mix = true; }
+        }
+        assert!(saw_mix && max_step < 8.0 && (t.x.x - 360.0).abs() < 0.5, "{max_step}");
+        assert!(t.was.is_none() && t.mix == 1.0 && t.now == "Terminal");
+        // Ida y vuelta rápida: el que vuelve no se cruza consigo mismo
+        t.update(Some(("Edge", 300.0, 50.0)), 1.0 / 120.0, false);
+        t.update(Some(("Terminal", 360.0, 50.0)), 1.0 / 120.0, false);
+        assert_eq!(t.now, "Terminal");
+        assert!(t.was.as_deref() != Some("Terminal"));
+        // Se va donde estaba
+        let x = t.x.x;
+        for _ in 0..120 { t.update(None, 1.0 / 120.0, false); }
+        assert!(t.alpha == 0.0 && t.x.x == x);
+        // Igual a 60 y a 144 Hz
+        let run = |hz: f32| {
+            let mut t = Tip::default();
+            for k in 0..(0.5 * hz) as usize { let x = if (k as f32 / hz) < 0.2 { 100.0 } else { 220.0 }; t.update(Some((if x < 150.0 { "a" } else { "b" }, x, 40.0)), 1.0 / hz, false); }
+            t.x.x
+        };
+        assert!((run(60.0) - run(144.0)).abs() < 0.6, "{} {}", run(60.0), run(144.0));
+    }
+
+    #[test]
+    fn miniaturas_que_se_mueven_con_la_tarjeta() {
+        let one = card_layout(&[1.6], 1900.0);
+        let two = card_layout(&[1.6, 1.6], 1900.0);
+        // La caja llevada a su propio sitio no cambia
+        let t = one.tiles[0];
+        let (x, y, w) = tile_anchor(&t, &one);
+        let back = tile_at(&t, x + one.w / 2.0, y + one.h, w);
+        assert!(back.plate.iter().zip(t.plate.iter()).all(|(a, b)| (a - b).abs() < 1e-3));
+        // Se abre otra ventana: la tarjeta crece y la que estaba se va a la izquierda con el mismo muelle:
+        // va pegada al borde izquierdo de la tarjeta durante todo el camino
+        let mut card_w = Spring::at(one.w);
+        let mut m = TileMove::new(tile_anchor(&one.tiles[0], &one), 1.0, 1.0, 0.0);
+        m.alpha = 1.0;
+        let to = tile_anchor(&two.tiles[0], &two);
+        for _ in 0..80 {
+            card_w.step(two.w, 1.0 / 144.0, springs::CARD.0, springs::CARD.1);
+            m.step(to, true, 1.0 / 144.0, false);
+            let gap = m.x.x - (-card_w.x / 2.0);
+            assert!((gap - CARD_PAD).abs() < 0.05, "{gap}");
+        }
+        // La nueva entra tras su espera, desde algo más pequeña, sin saltos de opacidad
+        let mut n = TileMove::new(tile_anchor(&two.tiles[1], &two), 0.7, TILE_FROM, 0.05);
+        let mut prev = 0.0;
+        for k in 0..60 {
+            n.step(tile_anchor(&two.tiles[1], &two), true, 1.0 / 120.0, false);
+            if k < 5 { assert_eq!(n.alpha, 0.0); }
+            assert!(n.alpha - prev < 0.2);
+            prev = n.alpha;
+        }
+        assert!(n.alpha > 0.95 && (n.w.x - two.tiles[1].plate[2] + two.tiles[1].plate[0]).abs() < 0.5);
+        // Encoger alrededor del centro
+        let s = tile_scaled((0.0, 0.0, 100.0), 0.5, 0.9);
+        assert!((s.0 - 5.0).abs() < 1e-4 && (s.1 - 2.5).abs() < 1e-4 && (s.2 - 90.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn huecos_al_arrastrar() {
+        // Pasar por tres sitios seguidos: cada hueco se abre o se cierra desde lo que tenía
+        let mut g = Vec::new();
+        g.resize(4, Spring::at(0.0));
+        g[0] = Spring::at(1.0);
+        let mut prev: Vec<f32> = g.iter().map(|s| s.x).collect();
+        for (k, to) in [(0, 1), (8, 2), (16, 3)].iter().flat_map(|&(t0, to)| (t0..t0 + 8).map(move |k| (k, to))) {
+            let _ = k;
+            step_gaps(&mut g, 4, to, 1.0 / 120.0, false);
+            for (a, b) in g.iter().zip(&prev) { assert!((a.x - b).abs() < 0.2, "salto {} → {}", b, a.x); }
+            prev = g.iter().map(|s| s.x).collect();
+        }
+        for _ in 0..200 { step_gaps(&mut g, 4, 3, 1.0 / 120.0, false); }
+        assert_eq!(g.iter().map(|s| s.x).collect::<Vec<_>>(), vec![0.0, 0.0, 0.0, 1.0]);
+        // Con «Reducir movimiento», al momento
+        step_gaps(&mut g, 4, 1, 1.0 / 120.0, true);
+        assert_eq!(g[1].x, 1.0);
+    }
+
+    #[test]
+    fn ampliacion_igual_a_cualquier_ritmo() {
+        // La ola entera (muelle de entrada, ancho de cada icono) a 60 y a 144 Hz
+        let m = Metrics::of(48.0);
+        let (r, _) = rest(&vec![Slot::Icon(1.0); 7], &m);
+        let icons = vec![true; 7];
+        let run = |hz: f32| {
+            let mut s = Spring::at(0.0);
+            // (0,25 s: un número entero de fotogramas a los dos ritmos)
+            for _ in 0..(0.25 * hz).round() as usize { s.step(1.0, 1.0 / hz, springs::MAG_IN.0, springs::MAG_IN.1); }
+            magnify(&r, &icons, Some(r[3].0 + 10.0), 0.4 * s.x, 120.0)
+        };
+        let (a, b) = (run(60.0), run(144.0));
+        for (p, q) in a.iter().zip(&b) { assert!((p.0 - q.0).abs() < 0.01 && (p.1 - q.1).abs() < 0.01); }
+    }
+
+    #[test]
+    fn estilo_transparente_se_guarda() {
+        let o = Opts { clear: true, ..Opts::default() };
+        assert!(parse(&write(&o, None)).0.clear);
+        assert!(!parse(&write(&Opts::default(), None)).0.clear);
+        assert!(parse("estilo = Transparente").0.clear);
+        assert!(!parse("estilo = cristal").0.clear);
     }
 
     #[test]
