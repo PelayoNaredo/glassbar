@@ -340,9 +340,9 @@ impl FrameClock {
     pub fn rest(&mut self) { self.last = None; }
 }
 
-/// Cada cuántos refrescos se pinta: hasta ~120 fotogramas por segundo (a 240 Hz, uno de cada dos: cada
-/// fotograma dura lo mismo en pantalla, sin dientes de sierra, y gasta la mitad).
-pub(crate) fn frame_divisor(hz: f64) -> u32 { ((hz / 100.0).floor() as u32).max(1) }
+/// Cada cuántos refrescos se pinta: hasta ~60 fotogramas por segundo (a 240 Hz, uno de cada cuatro: cada
+/// fotograma dura lo mismo en pantalla, sin dientes de sierra; +1 Hz para que 59,94/119,88 cuenten enteros).
+pub(crate) fn frame_divisor(hz: f64) -> u32 { (((hz + 1.0) / 60.0).floor() as u32).max(1) }
 
 // ---------------------------------------------------------------- la cápsula del nombre
 /// La cápsula con el nombre de la app: aparece en su sitio, de un icono a otro se desliza (y el nombre
@@ -1094,7 +1094,7 @@ mod tests {
         c.rest();
         assert!((c.tick(t + 0.01) as f64 - p).abs() < 1e-6);
         // Hasta ~120 fotogramas por segundo, siempre en refrescos enteros
-        assert_eq!((frame_divisor(60.0), frame_divisor(120.0), frame_divisor(144.0), frame_divisor(165.0), frame_divisor(240.0), frame_divisor(360.0)), (1, 1, 1, 1, 2, 3));
+        assert_eq!((frame_divisor(60.0), frame_divisor(120.0), frame_divisor(144.0), frame_divisor(165.0), frame_divisor(240.0), frame_divisor(360.0), frame_divisor(119.88), frame_divisor(75.0)), (1, 2, 2, 2, 4, 6, 2, 1));
     }
 
     #[test]
