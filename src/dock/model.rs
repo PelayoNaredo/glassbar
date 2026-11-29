@@ -387,6 +387,165 @@ pub(crate) fn badge(a: &Ident, notes: &[(String, u32)]) -> u32 {
 /// Texto del aviso: hasta 99 y luego «99+».
 pub(crate) fn badge_text(n: u32) -> String { if n > 99 { "99+".into() } else { n.to_string() } }
 
+// ---------------------------------------------------------------- vista previa de las ventanas
+/// Espera con el ratón quieto sobre un icono antes de enseñar sus ventanas (ms), y margen al salir del
+/// icono hacia la tarjeta (o de la tarjeta al Dock) antes de cerrarla.
+pub(crate) const PREVIEW_DELAY: u32 = 450;
+pub(crate) const PREVIEW_GRACE: u32 = 350;
+
+/// Qué hacer con la vista previa según lo que hay bajo el ratón.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PvStep {
+    /// Nada (y, si estaba abierta, se cancela el margen de cierre)
+    Keep,
+    /// Empezar a esperar por el icono de debajo
+    Arm,
+    /// Dejar de esperar
+    Disarm,
+    /// Abierta y el ratón pasó a otra app con ventanas: la tarjeta se va hacia ella sin cerrarse
+    Switch,
+    /// Abierta y el ratón no está en su icono ni en la tarjeta: se cierra si no vuelve a tiempo
+    Grace,
+}
+
+/// `shown`: la app cuya tarjeta se ve (None si no hay o se está yendo); `armed`: la que se espera;
+/// `hovered`: la app con ventanas bajo el ratón en el Dock; `in_card`: el ratón está en la tarjeta.
+pub(crate) fn preview_step(shown: Option<&str>, armed: Option<&str>, hovered: Option<&str>, in_card: bool) -> PvStep {
+    match shown {
+        None => match hovered {
+            Some(h) if armed == Some(h) => PvStep::Keep,
+            Some(_) => PvStep::Arm,
+            None if armed.is_some() => PvStep::Disarm,
+            None => PvStep::Keep,
+        },
+        Some(_) if in_card => PvStep::Keep,
+        Some(k) => match hovered {
+            Some(h) if h == k => PvStep::Keep,
+            Some(_) => PvStep::Switch,
+            None => PvStep::Grace,
+        },
+    }
+}
+
+/// Medidas de la tarjeta (DIP): margen interior, hueco entre miniaturas, ancho de cada una, alto de la
+/// imagen y de la fila del título, radio (concéntrico: el de cada miniatura es este menos el margen).
+pub(crate) const CARD_PAD: f32 = 8.0;
+pub(crate) const CARD_GAP: f32 = 6.0;
+pub(crate) const CARD_TILE_W: f32 = 212.0;
+pub(crate) const CARD_THUMB_H: f32 = 124.0;
+pub(crate) const CARD_TITLE_H: f32 = 30.0;
+pub(crate) const CARD_RADIUS: f32 = 18.0;
+/// Lo que más se encoge una miniatura para que quepan todas en una fila (por debajo, otra fila).
+const CARD_MIN_K: f32 = 0.62;
+
+/// Una miniatura colocada (DIP, desde la esquina de la tarjeta): la caja entera (lo que se resalta), la
+/// fila del título, el botón de cerrar y la imagen ya ajustada a la forma de la ventana.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CardTile { pub plate: [f32; 4], pub title: [f32; 4], pub close: [f32; 4], pub thumb: [f32; 4] }
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub(crate) struct CardLayout { pub w: f32, pub h: f32, pub tiles: Vec<CardTile> }
+
+/// Coloca las miniaturas de `aspects` (ancho / alto de cada ventana) en filas que no pasen de `max_w`.
+pub(crate) fn card_layout(aspects: &[f32], max_w: f32) -> CardLayout {
+    let n = aspects.len();
+    if n == 0 { return CardLayout { w: 2.0 * CARD_PAD, h: 2.0 * CARD_PAD, tiles: Vec::new() }; }
+    let room = (max_w - 2.0 * CARD_PAD + CARD_GAP).max(CARD_TILE_W * CARD_MIN_K + CARD_GAP);
+    // (el hueco no se encoge: solo las miniaturas)
+    let k = ((room / n as f32 - CARD_GAP) / CARD_TILE_W).clamp(CARD_MIN_K, 1.0);
+    let (tw, th) = ((CARD_TILE_W * k).floor(), (CARD_THUMB_H * k).round());
+    let cols = ((room / (tw + CARD_GAP)).floor() as usize).clamp(1, n);
+    let rows = n.div_ceil(cols);
+    let tile_h = CARD_TITLE_H + th + CARD_PAD;
+    let mut tiles = Vec::with_capacity(n);
+    for (i, &a) in aspects.iter().enumerate() {
+        let (c, r) = (i % cols, i / cols);
+        let x = CARD_PAD + c as f32 * (tw + CARD_GAP);
+        let y = CARD_PAD + r as f32 * (tile_h + CARD_GAP);
+        let plate = [x, y, x + tw, y + tile_h];
+        let title = [x + 8.0, y, x + tw - 6.0, y + CARD_TITLE_H];
+        let cs = 18.0;
+        let close = [x + tw - 6.0 - cs, y + (CARD_TITLE_H - cs) / 2.0, x + tw - 6.0, y + (CARD_TITLE_H + cs) / 2.0];
+        // La imagen entra entera en su caja (margen de 6 a los lados), centrada
+        let (bw, bh) = (tw - 12.0, th);
+        let a = if a.is_finite() && a > 0.0 { a.clamp(0.35, 3.5) } else { 16.0 / 10.0 };
+        let (iw, ih) = if a > bw / bh { (bw, bw / a) } else { (bh * a, bh) };
+        let (ix, iy) = (x + 6.0 + (bw - iw) / 2.0, y + CARD_TITLE_H + (bh - ih) / 2.0);
+        tiles.push(CardTile { plate, title, close, thumb: [ix.round(), iy.round(), (ix + iw).round(), (iy + ih).round()] });
+    }
+    let w = 2.0 * CARD_PAD + cols as f32 * tw + (cols - 1) as f32 * CARD_GAP;
+    let h = 2.0 * CARD_PAD + rows as f32 * tile_h + (rows - 1) as f32 * CARD_GAP;
+    CardLayout { w, h, tiles }
+}
+
+/// Esquina de la tarjeta (píxeles de pantalla): centrada sobre `anchor_x`, con su borde de abajo en
+/// `bottom`, sin salirse de `work` (izquierda, arriba, derecha, abajo) por `margin`.
+pub(crate) fn place_card(anchor_x: i32, bottom: i32, w: i32, h: i32, work: (i32, i32, i32, i32), margin: i32) -> (i32, i32) {
+    let (l, t, r, _) = work;
+    let x = anchor_x - w / 2;
+    let x = if w + 2 * margin >= r - l { l + ((r - l) - w) / 2 } else { x.clamp(l + margin, r - margin - w) };
+    let y = (bottom - h).max(t + margin);
+    (x, y)
+}
+
+// ---------------------------------------------------------------- soltar archivos en el Dock
+/// Qué pasa al soltar sobre lo que hay debajo.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DropAt { Nothing, Open, Trash }
+
+/// Mantener un archivo encima del icono de una app abierta trae su ventana al frente (ms), como en la
+/// barra de Windows, para poder soltarlo dentro.
+pub(crate) const DROP_RAISE: u32 = 800;
+
+/// Efecto que se anuncia (DROPEFFECT: copiar 1, mover 2, vínculo 4) con lo que permite el origen. Abrir
+/// con una app no toca el archivo: copiar o, si no se deja, vínculo (nunca mover: el origen borraría el
+/// suyo). La Papelera solo con mover.
+pub(crate) fn drop_effect(at: DropAt, allowed: u32) -> u32 {
+    match at {
+        DropAt::Nothing => 0,
+        DropAt::Open if allowed & 1 != 0 => 1,
+        DropAt::Open if allowed & 4 != 0 => 4,
+        DropAt::Open => 0,
+        DropAt::Trash if allowed & 2 != 0 => 2,
+        DropAt::Trash => 0,
+    }
+}
+
+/// Una ruta entre comillas para una línea de órdenes (las barras del final se doblan: si no, `\"`
+/// escaparía las comillas de cierre).
+pub(crate) fn quote_arg(p: &str) -> String {
+    let tail = p.len() - p.trim_end_matches('\\').len();
+    format!("\"{}{}\"", p, "\\".repeat(tail))
+}
+
+/// Rutas entre comillas, separadas por espacios, sin pasar de `limit` caracteres (las que no caben se
+/// quedan fuera).
+pub(crate) fn quote_args(paths: &[String], limit: usize) -> String {
+    let mut out = String::new();
+    for p in paths {
+        let q = quote_arg(p);
+        if out.len() + q.len() + 1 > limit { break; }
+        if !out.is_empty() { out.push(' '); }
+        out.push_str(&q);
+    }
+    out
+}
+
+/// ¿Se puede mandar esta ruta a la Papelera? Solo rutas completas de archivos o carpetas (nunca la raíz
+/// de una unidad ni algo con comodines).
+pub(crate) fn recyclable(p: &str) -> bool {
+    let b = p.as_bytes();
+    let drive = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    let unc = p.starts_with("\\\\") && p[2..].trim_end_matches('\\').matches('\\').count() >= 2;
+    (drive || unc) && !p.contains(['*', '?', '"', '<', '>', '|']) && !p.trim_end_matches('\\').ends_with(':')
+}
+
+/// Lo que se le pasa al Explorador al soltar en su icono: una carpeta se abre; un archivo, su carpeta
+/// con él seleccionado.
+pub(crate) fn explorer_args(p: &str, dir: bool) -> String {
+    if dir { quote_arg(p) } else { format!("/select,{}", quote_arg(p)) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -661,5 +820,100 @@ mod tests {
         assert!(ease_in_out(0.1) < 0.01 && ease_in_out(0.9) > 0.99);
         let mut prev = 0.0;
         for i in 1..=50 { let v = ease_in_out(i as f32 / 50.0); assert!(v >= prev); prev = v; }
+    }
+
+    #[test]
+    fn vista_previa_cuando_abrir_y_cerrar() {
+        use PvStep::*;
+        // Cerrada: pasar por un icono con ventanas empieza la espera, y seguir encima no la reinicia
+        assert_eq!(preview_step(None, None, Some("edge"), false), Arm);
+        assert_eq!(preview_step(None, Some("edge"), Some("edge"), false), Keep);
+        // Pasar a otro icono antes de que se abra: se espera por el nuevo
+        assert_eq!(preview_step(None, Some("edge"), Some("terminal"), false), Arm);
+        // Salir antes de tiempo: no se abre
+        assert_eq!(preview_step(None, Some("edge"), None, false), Disarm);
+        assert_eq!(preview_step(None, None, None, false), Keep);
+        // Abierta: en su icono o en la tarjeta se queda; en otra app se va hacia ella; fuera, margen
+        assert_eq!(preview_step(Some("edge"), None, Some("edge"), false), Keep);
+        assert_eq!(preview_step(Some("edge"), None, None, true), Keep);
+        assert_eq!(preview_step(Some("edge"), None, Some("terminal"), true), Keep);
+        assert_eq!(preview_step(Some("edge"), None, Some("terminal"), false), Switch);
+        assert_eq!(preview_step(Some("edge"), None, None, false), Grace);
+        assert!(PREVIEW_DELAY >= 400 && PREVIEW_DELAY <= 500 && PREVIEW_GRACE < PREVIEW_DELAY);
+    }
+
+    #[test]
+    fn vista_previa_colocacion_de_miniaturas() {
+        // Una ventana apaisada: ocupa el ancho de la caja y queda centrada en alto
+        let l = card_layout(&[16.0 / 9.0], 1900.0);
+        assert_eq!(l.tiles.len(), 1);
+        let t = l.tiles[0];
+        assert_eq!(l.w, 2.0 * CARD_PAD + CARD_TILE_W);
+        assert_eq!(l.h, 2.0 * CARD_PAD + CARD_TITLE_H + CARD_THUMB_H + CARD_PAD);
+        assert!((t.thumb[2] - t.thumb[0]) - (CARD_TILE_W - 12.0) <= 1.0);
+        assert!(t.thumb[1] >= t.title[3] && t.thumb[3] <= t.plate[3]);
+        // Una alta y estrecha: ocupa el alto y se centra en ancho
+        let l = card_layout(&[0.5], 1900.0);
+        let t = l.tiles[0];
+        assert!(((t.thumb[3] - t.thumb[1]) - CARD_THUMB_H).abs() <= 1.0);
+        assert!(((t.thumb[0] + t.thumb[2]) / 2.0 - (t.plate[0] + t.plate[2]) / 2.0).abs() <= 1.0);
+        // Tres en fila, sin solaparse, con el mismo hueco; el botón de cerrar dentro de su título
+        let l = card_layout(&[1.6, 1.0, 2.0], 1900.0);
+        assert_eq!(l.tiles.len(), 3);
+        for w in l.tiles.windows(2) { assert!((w[1].plate[0] - w[0].plate[2] - CARD_GAP).abs() < 1e-3); assert_eq!(w[0].plate[1], w[1].plate[1]); }
+        for t in &l.tiles { assert!(t.close[2] <= t.plate[2] && t.close[0] > t.title[0] && t.close[1] >= t.plate[1]); }
+        assert!((l.w - (2.0 * CARD_PAD + 3.0 * CARD_TILE_W + 2.0 * CARD_GAP)).abs() < 1e-3);
+        // Muchas en una pantalla estrecha: se encogen hasta un tope y luego pasan a otra fila
+        let l = card_layout(&[1.6; 5], 800.0);
+        assert!(l.w <= 800.0);
+        assert!(l.tiles.iter().all(|t| t.plate[1] == l.tiles[0].plate[1]));
+        let l = card_layout(&[1.6; 12], 800.0);
+        assert!(l.w <= 800.0 && l.tiles.last().unwrap().plate[1] > l.tiles[0].plate[1]);
+        // Aspectos raros (0, infinito) no rompen nada
+        let l = card_layout(&[0.0, f32::INFINITY, f32::NAN], 1900.0);
+        assert!(l.tiles.iter().all(|t| t.thumb.iter().all(|v| v.is_finite()) && t.thumb[2] > t.thumb[0]));
+        assert!(card_layout(&[], 1900.0).tiles.is_empty());
+    }
+
+    #[test]
+    fn vista_previa_dentro_de_la_pantalla() {
+        let work = (0, 0, 1920, 1040);
+        // Centrada sobre el icono
+        assert_eq!(place_card(960, 900, 400, 200, work, 12), (760, 700));
+        // Pegada a los bordes sin salirse
+        assert_eq!(place_card(30, 900, 400, 200, work, 12), (12, 700));
+        assert_eq!(place_card(1910, 900, 400, 200, work, 12), (1920 - 12 - 400, 700));
+        // Más ancha que la pantalla: centrada en ella; más alta: arriba del todo
+        assert_eq!(place_card(100, 900, 2000, 200, work, 12).0, -40);
+        assert_eq!(place_card(960, 300, 400, 600, work, 12).1, 12);
+        // Un segundo monitor a la izquierda (coordenadas negativas)
+        assert_eq!(place_card(-1900, 900, 400, 200, (-1920, 0, 0, 1040), 12), (-1908, 700));
+    }
+
+    #[test]
+    fn soltar_archivos() {
+        // Abrir con una app: copiar, o vínculo si el origen no deja copiar; nunca mover
+        assert_eq!(drop_effect(DropAt::Open, 1 | 2 | 4), 1);
+        assert_eq!(drop_effect(DropAt::Open, 4), 4);
+        assert_eq!(drop_effect(DropAt::Open, 2), 0);
+        // La Papelera, solo moviendo; en zona vacía, nada
+        assert_eq!(drop_effect(DropAt::Trash, 1 | 2 | 4), 2);
+        assert_eq!(drop_effect(DropAt::Trash, 1), 0);
+        assert_eq!(drop_effect(DropAt::Nothing, 7), 0);
+        assert!(DROP_RAISE >= 700 && DROP_RAISE <= 1000);
+        // Comillas para la línea de órdenes
+        assert_eq!(quote_arg("C:\\a b\\c.txt"), "\"C:\\a b\\c.txt\"");
+        assert_eq!(quote_arg("C:\\carpeta\\"), "\"C:\\carpeta\\\\\"");
+        assert_eq!(quote_arg("D:\\"), "\"D:\\\\\"");
+        let v = vec!["C:\\uno.txt".to_string(), "C:\\dos y tres.txt".to_string(), "C:\\cuatro.txt".to_string()];
+        assert_eq!(quote_args(&v, 1000), "\"C:\\uno.txt\" \"C:\\dos y tres.txt\" \"C:\\cuatro.txt\"");
+        assert_eq!(quote_args(&v, 35), "\"C:\\uno.txt\" \"C:\\dos y tres.txt\"");
+        assert_eq!(quote_args(&[], 100), "");
+        // A la Papelera solo rutas completas, nunca una unidad entera
+        assert!(recyclable("C:\\Users\\x\\a.txt") && recyclable("C:\\Users\\x\\carpeta\\") && recyclable("\\\\srv\\recurso\\a.txt"));
+        assert!(!recyclable("C:\\") && !recyclable("C:") && !recyclable("a.txt") && !recyclable("C:\\*.txt") && !recyclable("\\\\srv\\recurso") && !recyclable(""));
+        // El Explorador: abre la carpeta o señala el archivo
+        assert_eq!(explorer_args("C:\\x", true), "\"C:\\x\"");
+        assert_eq!(explorer_args("C:\\x\\a.txt", false), "/select,\"C:\\x\\a.txt\"");
     }
 }

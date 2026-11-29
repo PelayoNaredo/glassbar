@@ -1208,7 +1208,7 @@ use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION};
 use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_SAMPLE_DESC};
-use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT};
+use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT};
 
 /// Dispositivos compartidos por todos los widgets (Direct3D, Direct2D y la composición de Windows).
 struct Shared { d3d: ID3D11Device, factory: IDXGIFactory2, d2d: ID2D1Device, dcomp: IDCompositionDevice }
@@ -1234,7 +1234,36 @@ fn shared() -> Option<()> {
 
 /// Lienzo de un widget en la GPU: una cadena de imágenes que Windows compone directamente sobre el
 /// escritorio (sin copiar nada por la CPU, como hacen sus propias animaciones).
+#[derive(Clone)]
 pub(crate) struct Gpu { pub(crate) dc: ID2D1DeviceContext, pub(crate) swap: IDXGISwapChain1, _target: IDCompositionTarget, _visual: IDCompositionVisual }
+
+impl Gpu {
+    /// Cambia el tamaño de la cadena en el sitio, sin soltar el visual de DirectComposition. Al recrear
+    /// la cadena entera se veía un fotograma con el contenido viejo estirado (el parpadeo al entrar o
+    /// salir el ratón del Dock, que cambia el tamaño de la ventana).
+    pub(crate) fn resize(&mut self, w: u32, h: u32, sc: f32) -> bool {
+        unsafe {
+            // (antes hay que soltar el búfer de ahora, que el contexto tiene como destino: con él enganchado,
+            // ResizeBuffers falla siempre y el lienzo acababa rehaciéndose entero)
+            self.dc.SetTarget(None);
+            if self.swap.ResizeBuffers(2, w.max(1), h.max(1), DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SWAP_CHAIN_FLAG(0)).is_err() { return false; }
+            let Ok(surf) = self.swap.GetBuffer::<IDXGISurface>(0) else { return false; };
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                dpiX: 96.0 * sc, dpiY: 96.0 * sc,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                colorContext: std::mem::ManuallyDrop::new(None),
+            };
+            // ResizeBuffers invalida el bitmap que enganchaba el buffer anterior: hay que volver a
+            // crear el destino del contexto (el visual sigue apuntando a la misma cadena).
+            let Ok(bmp) = self.dc.CreateBitmapFromDxgiSurface(&surf, Some(&props)) else { return false; };
+            self.dc.SetTarget(&bmp);
+            self.dc.SetDpi(96.0 * sc, 96.0 * sc);
+            self.dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            true
+        }
+    }
+}
 
 fn make_target(hwnd: HWND) -> Option<Gpu> { make_target_s(hwnd, scale(hwnd)) }
 

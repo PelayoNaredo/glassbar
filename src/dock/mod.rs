@@ -28,6 +28,7 @@ mod shell;
 mod taskbar;
 mod glass;
 mod paint;
+mod preview;
 pub(crate) mod shot;
 
 use model::{Ident, Metrics, Opts, Slot, Target, Win};
@@ -40,6 +41,10 @@ const TIMER_REFRESH: usize = 2;
 const TIMER_PEEK: usize = 3;
 const TIMER_SOON: usize = 4;
 const TIMER_POKE: usize = 5;
+/// Con un archivo encima del icono de una app abierta: traer su ventana delante.
+const TIMER_DROP: usize = 6;
+/// Pruebas de la vista previa (`MACBAR_DOCK_PRUEBA=vista`): abrir y cerrar sin parar.
+const TIMER_PRUEBA: usize = 7;
 const WM_DOCK_APPBAR: u32 = WM_USER + 60;
 const WM_DOCK_BADGES: u32 = WM_USER + 61;
 
@@ -52,7 +57,11 @@ pub(super) const MAG: f32 = 0.40;
 const REACH: f32 = 2.5;
 /// Muelles (periodo en s, fracción de amortiguación): la ampliación entra y sale con un rebote apenas
 /// visible; los iconos que llegan o se van y el hueco del arrastre, sin pasarse.
-const MAG_SPRING: (f32, f32) = (0.30, 0.82);
+/// Amortiguación crítica: sin el rebote de antes, que hacía vibrar los iconos al estabilizarse.
+const MAG_SPRING: (f32, f32) = (0.30, 1.0);
+/// Al quitar el ratón la vuelta es más lenta y sin rebote: con el muelle de entrada el zoom-out
+/// terminaba en ~100 ms y parecía un salto.
+const MAG_OUT_SPRING: (f32, f32) = (0.70, 1.0);
 const APPEAR_SPRING: (f32, f32) = (0.38, 1.0);
 const GAP_SPRING: (f32, f32) = (0.28, 0.92);
 /// Hueco alrededor de la placa dentro de la ventana (para su sombra).
@@ -118,6 +127,7 @@ pub(crate) fn set(v: Set) {
         d.hwnd
     });
     let Some(h) = h else { return };
+    cancel_preview();
     place_appbar();
     with(|d| d.refresh());
     if o.hide_taskbar { taskbar::hide(); } else { taskbar::restore(); }
@@ -153,7 +163,25 @@ struct Item {
     hops: Option<model::Hops>,
     badge: u32,
     press: f32,
+    /// Resalte de destino al arrastrar archivos encima (0..1)
+    well: f32,
 }
+
+/// Iconos de un elemento en la GPU: al tamaño justo (en reposo se copia tal cual, nítido) y al de la
+/// ampliación (se reduce desde él mientras crece).
+#[derive(Clone)]
+struct Icons { base: ID2D1Bitmap, big: Option<ID2D1Bitmap> }
+
+impl Icons {
+    /// El que toca para pintarlo a `px` píxeles.
+    fn pick(&self, px: f32) -> ID2D1Bitmap {
+        let base = unsafe { self.base.GetPixelSize().width } as f32;
+        match &self.big { Some(b) if px > base + 0.5 => b.clone(), _ => self.base.clone() }
+    }
+}
+
+/// Archivos arrastrados por encima del Dock: sobre qué elemento, desde cuándo y si ya se trajo su ventana.
+struct DropHover { at: Option<usize>, last: POINT }
 
 /// Lo que se arrastra: el hueco se abre donde caería (`to`, lo abierto que esté en `k`) mientras se
 /// cierra el de antes (`from`), como en macOS: los vecinos se apartan sin saltos.
@@ -198,8 +226,8 @@ struct Dock {
     wc: shell::WinCache,
     names: HashMap<String, String>,
     fg: isize,
-    /// Iconos subidos a la GPU (por clave), el dispositivo donde están y su lado en píxeles
-    bmps: HashMap<String, ID2D1Bitmap>,
+    /// Iconos subidos a la GPU (por clave) y el dispositivo donde están
+    bmps: HashMap<String, Icons>,
     bmp_dev: Option<windows::core::IUnknown>,
     /// Iconos que no se pudieron sacar (se reintenta al rato)
     missing: HashMap<String, Instant>,
@@ -207,6 +235,9 @@ struct Dock {
     /// Ratón (pantalla, píxeles) y lo que tiene debajo
     mouse: Option<POINT>,
     hover: Option<usize>,
+    /// Última x (DIP de la ventana) donde estaba el ratón: se conserva al salir para que los iconos
+    /// vuelvan a su tamaño por el muelle, en vez de saltar de golpe al quedarse sin posición.
+    mag_x: Option<f32>,
     /// Ampliación (0..1, con muelle al entrar y salir)
     mag: model::Spring,
     tip: f32,
@@ -214,6 +245,10 @@ struct Dock {
     pressed: Option<usize>,
     down: Option<POINT>,
     drag: Option<Drag>,
+    /// Archivos que se arrastran por encima (OLE)
+    drop: Option<DropHover>,
+    /// Zona de la ventana que recibe el ratón ahora mismo (None: toda): ver `sync_window`
+    zone: Option<Option<RECT>>,
     /// Ocultación automática: por dónde va el deslizamiento (0..1, a ritmo fijo; se ve con
     /// `model::ease_in_out`) y hacia dónde va
     shown: f32,
@@ -238,6 +273,8 @@ struct Dock {
 }
 
 thread_local! { static DOCK: RefCell<Option<Dock>> = const { RefCell::new(None) }; }
+
+
 
 /// Con el Dock (si no está ya en uso: Windows a veces vuelve a llamar a la ventana mientras se trabaja).
 fn with<R>(f: impl FnOnce(&mut Dock) -> R) -> Option<R> {
@@ -280,11 +317,11 @@ impl Item {
         let id = shell::ident(&t);
         // Un acceso directo: el icono del propio acceso; y si no, el de su ejecutable
         let src2 = id.exe.clone();
-        Item { key: t.key(), kind: Kind::Pin, id, name: shell::name_of(&t), src: t.parsing(), src2, target: Some(t), wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0 }
+        Item { key: t.key(), kind: Kind::Pin, id, name: shell::name_of(&t), src: t.parsing(), src2, target: Some(t), wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0 }
     }
     fn trash() -> Item {
         Item { key: "papelera".into(), kind: Kind::Trash, target: None, id: Ident::default(), name: i18n::t("Papelera").into(), src: shell::TRASH.into(), src2: None,
-            wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0 }
+            wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0 }
     }
     fn dot(&self, fg: isize) -> Dot {
         if self.wins.iter().any(|w| w.hwnd == fg) { Dot::Front }
@@ -360,17 +397,18 @@ impl Dock {
         v
     }
 
-    /// Rectángulo de la ventana (píxeles de pantalla): justo la placa y su sombra; con el ratón encima,
-    /// además sitio para la ampliación y el nombre.
+    /// Rectángulo de la ventana (píxeles de pantalla): la placa y su sombra con sitio para la ampliación,
+    /// el nombre y los saltos. Es siempre el mismo (solo cambia si cambian los elementos): si creciera y
+    /// encogiera con el ratón, cada cambio de tamaño se veía como un parpadeo. Lo que sobra no estorba:
+    /// en reposo la ventana solo recibe el ratón en la placa (`zone`).
     fn want_rect(&self) -> RECT {
         let s = self.s();
         let m = self.metrics();
         let slots: Vec<Slot> = self.cells(true).iter().map(|c| c.0).collect();
         let (_, total) = model::rest(&slots, &m);
         let mag = if self.mag_on() { m.icon * MAG } else { 0.0 };
-        let (ex, mut up) = if self.expanded { (mag * 1.7 + 70.0, mag + TIP_ROOM) } else { (0.0, 0.0) };
-        // Mientras algo salta, sitio encima para el salto (el de atención sube un icono entero)
-        if self.bouncing() { up = up.max(m.icon * model::ATTENTION_HOP.1 + 8.0); }
+        let ex = mag * 1.7 + 70.0;
+        let up = (mag + TIP_ROOM).max(m.icon * model::ATTENTION_HOP.1 + 8.0);
         let half = total / 2.0 + m.pad + SIDE + ex;
         let mon = primary();
         let cx = (mon.left + mon.right) / 2;
@@ -378,8 +416,11 @@ impl Dock {
         RECT { left: (cx - hw).max(mon.left), right: (cx + hw).min(mon.right), top: self.floor - ((m.h + MARGIN + SIDE + up) * s).ceil() as i32, bottom: self.floor }
     }
 
-    /// Colocación de este momento (DIP de la ventana).
-    fn layout(&self) -> (Metrics, D2D_RECT_F, Vec<Placed>, f32) {
+    /// Colocación de este momento (DIP de la ventana). Para pintar se usa la x suavizada del ratón;
+    /// para acertar con el clic se usa la real (ver `hit`).
+    fn layout(&self) -> (Metrics, D2D_RECT_F, Vec<Placed>, f32) { self.layout_with(self.mag_x) }
+
+    fn layout_with(&self, mx: Option<f32>) -> (Metrics, D2D_RECT_F, Vec<Placed>, f32) {
         let s = self.s();
         let m = self.metrics();
         let mon = primary();
@@ -387,7 +428,6 @@ impl Dock {
         let floor = (self.floor - self.rect.top) as f32 / s;
         let k = model::ease_in_out(self.shown);
         let slide = (1.0 - k) * (m.h + MARGIN + 6.0);
-        let mx = self.mouse.map(|p| (p.x - self.rect.left) as f32 / s);
         let amount = self.amount();
         let (slab, placed, base) = place(&self.cells(false), &m, cx, floor, slide, mx, amount);
         (m, slab, placed, base)
@@ -399,23 +439,77 @@ impl Dock {
         self.mouse.map(|p| ((p.x - self.rect.left) as f32 / s, (p.y - self.rect.top) as f32 / s))
     }
 
-    /// ¿Está el ratón sobre el Dock (la placa o los iconos ampliados)?
-    fn over(&self) -> bool {
-        let Some((x, y)) = self.mouse_dip() else { return false };
+    /// ¿Está ese punto de pantalla sobre el Dock (la placa o los iconos ampliados)?
+    fn over_pt(&self, pt: POINT) -> bool {
+        let s = self.s();
+        let x = (pt.x - self.rect.left) as f32 / s;
+        let y = (pt.y - self.rect.top) as f32 / s;
         let (m, slab, _, _) = self.layout();
         let top = slab.top - m.icon * self.amount() - 6.0;
-        x >= slab.left - 2.0 && x <= slab.right + 2.0 && y >= top && y <= slab.bottom + MARGIN + 1.0
+        x >= slab.left - 3.0 && x <= slab.right + 3.0 && y >= top && y <= slab.bottom + MARGIN + 1.0
     }
 
-    /// Elemento bajo el ratón.
-    fn hit(&self) -> Option<usize> {
-        let (x, y) = self.mouse_dip()?;
-        let (m, slab, placed, base) = self.layout();
+    /// ¿Está el ratón sobre el Dock (la placa o los iconos ampliados)?
+    fn over(&self) -> bool { self.mouse.map(|p| self.over_pt(p)).unwrap_or(false) }
+
+    /// Elemento bajo un punto de pantalla (lo usa también el arrastre OLE).
+    fn hit_pt(&self, pt: POINT) -> Option<usize> {
+        let s = self.s();
+        let x = (pt.x - self.rect.left) as f32 / s;
+        let y = (pt.y - self.rect.top) as f32 / s;
+        let (m, slab, placed, base) = self.layout_with(Some(x));
         if y > slab.bottom + MARGIN + 1.0 { return None; }
         placed.iter().find_map(|p| match p.of {
             Of::Item(i) if x >= p.left && x < p.left + p.width && y >= base - m.icon * p.scale - m.pad_y => Some(i),
             _ => None,
         })
+    }
+
+    /// Elemento bajo el ratón.
+    fn hit(&self) -> Option<usize> { self.mouse.and_then(|p| self.hit_pt(p)) }
+
+    /// Zona de la ventana que recibe el ratón (píxeles de su área): en reposo, la placa con su sombra
+    /// (lo mismo que medía la ventana antes); con el ratón encima, ampliando, saltando o con la vista
+    /// previa abierta, toda.
+    fn hit_zone(&self) -> Option<RECT> {
+        if self.expanded || self.drag.is_some() || self.drop.is_some() || self.busy || preview::showing() { return None; }
+        let s = self.s();
+        let m = self.metrics();
+        let mon = primary();
+        let cx = ((mon.left + mon.right) as f32 / 2.0 - self.rect.left as f32) / s;
+        let floor = (self.floor - self.rect.top) as f32 / s;
+        let (slab, _, _) = place(&self.cells(true), &m, cx, floor, 0.0, None, 0.0);
+        let px = |v: f32| (v * s).round() as i32;
+        let (w, h) = (self.rect.right - self.rect.left, self.rect.bottom - self.rect.top);
+        Some(RECT { left: px(slab.left - SIDE).max(0), top: px(slab.top - SIDE).max(0), right: px(slab.right + SIDE).min(w), bottom: h })
+    }
+
+    /// La vista previa de las ventanas del elemento `i` (si es una app con ventanas): dónde va y qué lleva.
+    fn pv_info(&self, i: usize) -> Option<preview::Info> {
+        let it = self.items.get(i)?;
+        if it.leaving || it.kind == Kind::Trash || it.wins.is_empty() || self.drag.is_some() || self.drop.is_some() || self.pressed.is_some() || self.busy { return None; }
+        let (m, _, placed, base) = self.layout();
+        let p = placed.iter().find(|p| p.of == Of::Item(i))?;
+        let s = self.s();
+        // Encima del icono tal como queda ampliado del todo (no se mueve mientras la ampliación entra)
+        let top = base - m.icon * (1.0 + if self.mag_on() { MAG } else { 0.0 }) - preview::LIFT;
+        Some(preview::Info {
+            key: it.key.clone(), wins: it.wins.clone(), icon: self.bmps.get(&it.key).map(|b| b.base.clone()),
+            anchor: (self.rect.left + ((p.left + p.width / 2.0) * s).round() as i32, self.rect.top + (top * s).round() as i32),
+            s, light: self.light, fg: self.fg,
+        })
+    }
+
+    // ---------------------------------------------------------------- arrastrar archivos (OLE)
+    /// Qué pasaría al soltar sobre el elemento `i`.
+    fn drop_at(&self, i: Option<usize>) -> model::DropAt {
+        let Some(it) = i.and_then(|i| self.items.get(i)) else { return model::DropAt::Nothing };
+        if it.leaving { return model::DropAt::Nothing; }
+        match it.kind {
+            Kind::Trash => model::DropAt::Trash,
+            _ if it.target.is_some() || it.id.exe.is_some() || it.id.aumid.is_some() => model::DropAt::Open,
+            _ => model::DropAt::Nothing,
+        }
     }
 
     // ---------------------------------------------------------------- ventanas y apps
@@ -458,7 +552,7 @@ impl Dock {
                 }
             };
             let it = Item { key: key.clone(), kind: Kind::Run, target: None, id: Ident { exe: (!w.exe.is_empty()).then(|| w.exe.clone()), aumid: w.aumid.clone() },
-                name, src, src2, wins: idx.iter().map(|&j| wins[j].clone()).collect(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0 };
+                name, src, src2, wins: idx.iter().map(|&j| wins[j].clone()).collect(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0 };
             let at = self.items.iter().position(|x| x.kind == Kind::Trash).unwrap_or(self.items.len());
             self.items.insert(at, it);
         }
@@ -503,6 +597,20 @@ impl Dock {
         let mut moving = false;
         let reduced = crate::deskv3::reduced();
         if prueba() { self.rehearse(); }
+        // El ratón llega a saltos de píxel: se filtra la x con un paso bajo para que el centro de la
+        // ampliación no vibre. Se conserva al salir para que el zoom baje alrededor del último punto.
+        // (hasta que alcanza al ratón hay que seguir pintando: si no, se quedaba a medio camino al pararse)
+        if let Some(pt) = self.mouse {
+            let x = (pt.x - self.rect.left) as f32 / self.s();
+            let a = 1.0 - (-dt / 0.075f32).exp();
+            let v = match self.mag_x {
+                Some(v) if (x - v).abs() < self.metrics().icon * 2.5 && !reduced => v + (x - v) * a,
+                _ => x,
+            };
+            let v = if (x - v).abs() < 0.05 { x } else { moving = true; v };
+            self.mag_x = Some(v);
+        }
+        let drop_at = self.drop.as_ref().and_then(|d| d.at).filter(|&i| self.drop_at(Some(i)) != model::DropAt::Nothing);
         let pressed = if self.drag.is_none() { self.pressed } else { None };
         let now = self.now();
         for (i, it) in self.items.iter_mut().enumerate() {
@@ -516,6 +624,9 @@ impl Dock {
             // Al pulsar: se oscurece enseguida y se aclara algo más despacio al soltar
             let down = pressed == Some(i);
             moving |= approach(&mut it.press, if down { 1.0 } else { 0.0 }, dt, if down { 0.025 } else { 0.09 });
+            // Destino de los archivos arrastrados: el resalte entra rápido y se va algo más despacio
+            let tgt = drop_at == Some(i);
+            if reduced { it.well = if tgt { 1.0 } else { 0.0 }; } else { moving |= approach(&mut it.well, if tgt { 1.0 } else { 0.0 }, dt, if tgt { 0.04 } else { 0.08 }); }
             if reduced { it.hops = None; }
             match it.hops { Some(h) if h.height(now).is_some() => moving = true, Some(_) => it.hops = None, None => {} }
         }
@@ -531,8 +642,10 @@ impl Dock {
         }
         let over = self.over();
         let mag_to = if over && self.mag_on() && self.drag.is_none() && !self.busy { 1.0 } else { 0.0 };
-        moving |= self.mag.step(mag_to, dt, MAG_SPRING.0, MAG_SPRING.1);
-        let tip_to = if self.hover.is_some() && self.drag.is_none() && !self.busy && self.pressed.is_none() { 1.0 } else { 0.0 };
+        let (resp, damp) = if mag_to > 0.0 { MAG_SPRING } else { MAG_OUT_SPRING };
+        moving |= self.mag.step(mag_to, dt, resp, damp);
+        // (con la vista previa abierta el título ya está en ella: el nombre se va)
+        let tip_to = if self.hover.is_some() && self.drag.is_none() && !self.busy && self.pressed.is_none() && !preview::showing() { 1.0 } else { 0.0 };
         if self.hover.is_some() && self.tip_to_switch() { self.tip_at = self.hover; }
         moving |= approach(&mut self.tip, tip_to, dt, 0.06);
         // Ocultación automática: a ritmo fijo, y la curva de macOS se aplica al colocarlo
@@ -543,7 +656,7 @@ impl Dock {
             moving = true;
         }
         // Fuera el ratón y quieto todo: la ventana vuelve a su tamaño justo
-        if self.expanded && self.mouse.is_none() && self.drag.is_none() && !self.busy && self.mag.x.abs() < 0.01 && self.tip < 0.01 && !self.bouncing() { self.expanded = false; }
+        if self.expanded && self.mouse.is_none() && self.drag.is_none() && self.drop.is_none() && !self.busy && self.mag.x.abs() < 0.01 && self.tip < 0.01 && !self.bouncing() && self.items.iter().all(|it| it.well < 0.01) { self.expanded = false; }
         moving
     }
 
@@ -574,19 +687,26 @@ impl Dock {
         if dev != self.bmp_dev { self.bmps.clear(); self.bmp_dev = dev; }
         // La Papelera cambia de icono al llenarse o vaciarse
         if self.trash_at.elapsed() > Duration::from_secs(20) { self.bmps.remove("papelera"); self.trash_at = Instant::now(); }
-        let px = ((self.opts.icon() * if self.mag_on() { 1.0 + MAG } else { 1.0 }) * self.s()).ceil().clamp(16.0, 256.0) as u32;
+        // Dos tamaños: el justo (en reposo se copia 1:1, nítido) y, con la ampliación, el de la ampliación
+        // (al crecer se reduce desde él; agrandar el pequeño lo emborronaba)
+        let s = self.s();
+        let px = (self.opts.icon() * s).round().clamp(16.0, 256.0) as u32;
+        let big = self.mag_on().then(|| (self.opts.icon() * (1.0 + MAG) * s).ceil().clamp(16.0, 256.0) as u32);
         let mut done = 0;
         let mut left = false;
+        let upload = |v: Vec<u8>, px: u32| unsafe {
+            let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+            rt.CreateBitmap(D2D_SIZE_U { width: px, height: px }, Some(v.as_ptr() as _), px * 4, &bp).ok()
+        };
         for it in &self.items {
             if self.bmps.contains_key(&it.key) || self.missing.get(&it.key).is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { continue; }
             if done >= 3 { left = true; break; }
             done += 1;
-            let pxs = shell::icon(&it.src, px).or_else(|| it.src2.as_deref().and_then(|s| shell::icon(s, px)));
-            let bmp = pxs.and_then(|v| unsafe {
-                let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
-                rt.CreateBitmap(D2D_SIZE_U { width: px, height: px }, Some(v.as_ptr() as _), px * 4, &bp).ok()
-            });
-            match bmp { Some(b) => { self.bmps.insert(it.key.clone(), b); self.missing.remove(&it.key); } None => { self.missing.insert(it.key.clone(), Instant::now()); } }
+            let get = |px: u32| shell::icon(&it.src, px).or_else(|| it.src2.as_deref().and_then(|s| shell::icon(s, px))).and_then(|v| upload(v, px));
+            match get(px) {
+                Some(b) => { let big = big.and_then(get); self.bmps.insert(it.key.clone(), Icons { base: b, big }); self.missing.remove(&it.key); }
+                None => { self.missing.insert(it.key.clone(), Instant::now()); }
+            }
         }
         // Iconos de lo que ya no está, fuera (la memoria justa)
         let keys: Vec<String> = self.items.iter().map(|i| i.key.clone()).collect();
@@ -597,9 +717,11 @@ impl Dock {
     fn scene(&self, m: Metrics, slab: D2D_RECT_F, placed: &[Placed], base: f32) -> Scene {
         let reduced = crate::deskv3::reduced();
         let now = self.now();
+        let s = self.s();
         let mut tiles = Vec::new();
         let mut seps = Vec::new();
         let mut tip = None;
+        let drop_at = self.drop.as_ref().and_then(|d| d.at);
         for p in placed {
             match p.of {
                 Of::Sep => seps.push((p.left + p.width / 2.0, p.appear)),
@@ -611,20 +733,30 @@ impl Dock {
                     let cx = p.left + p.width / 2.0;
                     // Saltos al abrir o pidiendo atención (sin ellos con «Reducir movimiento»)
                     let hop = if reduced { 0.0 } else { it.hops.and_then(|h| h.height(now)).unwrap_or(0.0) * m.icon };
-                    tiles.push(Tile { cx, bottom: base - hop, size, icon: self.bmps.get(&it.key).cloned(), letter: it.name.chars().next().unwrap_or('?'),
-                        dot: it.dot(self.fg), dot_x: cx, badge: it.badge, alpha: p.appear.min(1.0), press: it.press, lifted: false });
-                    if self.tip_at == Some(i) { tip = Some((it.name.clone(), cx, base - size - hop - 9.0, self.tip)); }
+                    tiles.push(Tile { cx, bottom: base - hop, size, icon: self.bmps.get(&it.key).map(|b| b.pick(size * s)), letter: it.name.chars().next().unwrap_or('?'),
+                        dot: it.dot(self.fg), dot_x: cx, badge: it.badge, alpha: p.appear.min(1.0), press: it.press, lifted: false, target: it.well });
+                    if self.tip_at == Some(i) {
+                        // Con archivos encima, la cápsula dice qué pasará al soltar
+                        let text = match (drop_at == Some(i), self.drop_at(Some(i))) {
+                            (true, model::DropAt::Open) => i18n::tf("Abrir con {}", &[&it.name]),
+                            (true, model::DropAt::Trash) => i18n::t("Mover a la Papelera").to_string(),
+                            _ => it.name.clone(),
+                        };
+                        tip = Some((text, cx, base - size - hop - 9.0, self.tip));
+                    }
                 }
             }
         }
         if let Some(d) = &self.drag {
             if let Some(it) = self.items.get(d.item) {
-                tiles.push(Tile { cx: d.x - d.off, bottom: base - 5.0, size: m.icon * 1.04, icon: self.bmps.get(&it.key).cloned(), letter: it.name.chars().next().unwrap_or('?'),
-                    dot: Dot::None, dot_x: 0.0, badge: 0, alpha: 0.96, press: 0.0, lifted: true });
+                tiles.push(Tile { cx: d.x - d.off, bottom: base - 5.0, size: m.icon * 1.04, icon: self.bmps.get(&it.key).map(|b| b.pick(m.icon * 1.04 * s)), letter: it.name.chars().next().unwrap_or('?'),
+                    dot: Dot::None, dot_x: 0.0, badge: 0, alpha: 0.96, press: 0.0, lifted: true, target: 0.0 });
             }
         }
+        // Nítido (a píxeles enteros) solo con todo quieto: sin ampliación, saltos, llegadas ni arrastres
+        let crisp = self.amount() * self.mag.x.abs() < 1e-4 && self.mag.v.abs() < 1e-3 && self.drag.is_none() && !self.bouncing() && self.items.iter().all(|it| it.appear >= 1.0 && it.appear_v == 0.0);
         // (al esconderse solo se desliza, sin desvanecerse: como en macOS)
-        Scene { m, slab, seps, tiles, tip, light: self.light, covered: self.covered, alpha: 1.0 }
+        Scene { m, slab, seps, tiles, tip, light: self.light, covered: self.covered, alpha: 1.0, crisp }
     }
 
     fn paint_frame(&mut self) -> bool {
@@ -640,6 +772,7 @@ impl Dock {
         let swap = gpu.swap.clone();
         moving |= self.ensure_icons(&rt);
         let (m, slab, placed, base) = self.layout();
+        // Lo que hay detrás (el fondo de pantalla real), para doblarlo en el canto del cristal
         let wall = if self.covered { None } else { fondo::under_rt(&rt, s, Some(self.hwnd)) };
         let sc = self.scene(m, slab, &placed, base);
         let (w, h) = ((self.rect.right - self.rect.left) as f32 / s, (self.rect.bottom - self.rect.top) as f32 / s);
@@ -862,19 +995,23 @@ fn open() {
         DOCK.with(|d| *d.borrow_mut() = Some(Dock {
             hwnd: h, gpu: None, res: paint::Res::new(), opts: o, pins, items, seen: Vec::new(), wc: Default::default(), names: HashMap::new(), fg: 0,
             bmps: HashMap::new(), bmp_dev: None, missing: HashMap::new(), trash_at: Instant::now(),
-            mouse: None, hover: None, mag: model::Spring::at(0.0), tip: 0.0, tip_at: None, pressed: None, down: None, drag: None,
+            mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: 0.0, tip_at: None, pressed: None, down: None, drag: None, drop: None, zone: None,
             shown: if o.autohide { 0.0 } else { 1.0 }, show_to: !o.autohide, hide_at: None, expanded: false, reserved: false, covered: false,
             light: popup::light_theme(), floor: mon.bottom, rect: RECT::default(), last: Instant::now(), notes: Vec::new(), busy: false,
             clock: Instant::now(), shell_msg: RegisterWindowMessageW(w!("SHELLHOOK")),
         }));
         // Avisos del shell: ventanas que se abren, se activan o parpadean pidiendo atención
         let _ = RegisterShellHookWindow(h);
+        // Soltar archivos en un icono (abrirlos con esa app) o en la Papelera, como en la barra de Windows
+        crate::dnd::register_dock(h);
         place_appbar();
         with(|d| d.refresh());
         sync_window();
         if o.hide_taskbar { taskbar::hide(); }
         SetTimer(Some(h), TIMER_REFRESH, 1000, None);
         if o.autohide { SetTimer(Some(h), TIMER_PEEK, 120, None); }
+        if prueba_vista() { SetTimer(Some(h), TIMER_PRUEBA, 700, None); }
+        if prueba_soltar().is_some() { SetTimer(Some(h), TIMER_PRUEBA, 2500, None); }
         sync_visible();
         start_badges(h);
     }
@@ -882,6 +1019,8 @@ fn open() {
 
 fn close() {
     stop_badges();
+    // (la tarjeta es propiedad del Dock: se suelta antes que él)
+    preview::destroy();
     let gone = DOCK.with(|d| d.borrow_mut().take());
     if let Some(d) = gone {
         let h = d.hwnd;
@@ -889,6 +1028,7 @@ fn close() {
         drop(d);
         unsafe {
             let _ = DeregisterShellHookWindow(h);
+            crate::dnd::revoke_dock(h);
             if reserved {
                 let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h, ..Default::default() };
                 crate::appbar(ABM_REMOVE, &mut abd);
@@ -952,11 +1092,40 @@ fn place_appbar() {
 /// Ajusta la ventana a lo que toca (fuera del préstamo: mover la ventana avisa al momento).
 fn sync_window() {
     let Some((h, want, cur)) = with(|d| (d.hwnd, d.want_rect(), d.rect)) else { return };
+    sync_zone();
     if want == cur { return; }
-    with(|d| { d.rect = want; d.gpu = None; });
+    with(|d| d.rect = want);
     unsafe {
-        let _ = SetWindowPos(h, Some(HWND_TOPMOST), want.left, want.top, want.right - want.left, want.bottom - want.top, SWP_NOACTIVATE);
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), want.left, want.top, want.right - want.left, want.bottom - want.top, SWP_NOACTIVATE | SWP_DEFERERASE);
         let _ = InvalidateRect(Some(h), None, false);
+    }
+    sync_zone();
+    // Si cambia de tamaño (llegan o se van apps), la cadena se redimensiona en el sitio: tirarla y crearla
+    // otra vez dejaba ver un fotograma con el contenido viejo descolocado (un parpadeo).
+    with(|d| {
+        let sc = d.s();
+        let Some(gpu) = d.gpu.as_mut() else { return };
+        let mut rc = RECT::default();
+        unsafe { let _ = GetClientRect(h, &mut rc); }
+        let w = (rc.right - rc.left).max(1) as u32;
+        let ht = (rc.bottom - rc.top).max(1) as u32;
+        if !gpu.resize(w, ht, sc) { d.gpu = None; }
+    });
+}
+
+/// Ajusta la zona que recibe el ratón (región de la ventana). La ventana mide siempre lo de la ampliación
+/// (así no cambia de tamaño con el ratón, que parpadeaba), pero en reposo solo la placa debe recoger los
+/// clics: lo de encima, transparente, tiene que dejarlos pasar a las ventanas de detrás. Devolver
+/// HTTRANSPARENT no sirve para eso (solo pasa el ratón a ventanas del mismo hilo); la región sí.
+fn sync_zone() {
+    let Some((h, z, cur)) = with(|d| (d.hwnd, d.hit_zone(), d.zone)) else { return };
+    if cur == Some(z) { return; }
+    with(|d| d.zone = Some(z));
+    unsafe {
+        match z {
+            Some(r) => { let rg = CreateRectRgn(r.left, r.top, r.right, r.bottom); if !rg.is_invalid() { let _ = SetWindowRgn(h, Some(rg), false); } }
+            None => { let _ = SetWindowRgn(h, None, false); }
+        }
     }
 }
 
@@ -991,6 +1160,148 @@ fn screen_pt(h: HWND, lp: LPARAM) -> POINT {
     p
 }
 
+/// Cierra la vista previa (al pulsar, abrir un menú, arrastrar…).
+fn cancel_preview() { preview::hide(false); }
+
+/// La app de la vista previa cambió (tras mirar las ventanas): la tarjeta se pone al día.
+fn sync_preview() {
+    let Some(k) = preview::shown_key() else { return };
+    let info = with(|d| d.index(&k).and_then(|i| d.pv_info(i).or_else(|| {
+        // (con el ratón en la tarjeta, el Dock no tiene «hover»: se arma igual con su sitio de antes)
+        let it = &d.items[i];
+        (!it.wins.is_empty()).then(|| preview::Info { key: k.clone(), wins: it.wins.clone(), icon: None, anchor: (0, 0), s: d.s(), light: d.light, fg: d.fg })
+    }))).flatten();
+    preview::sync(info);
+}
+
+// ---------------------------------------------------------------- soltar archivos (desde `dnd`)
+/// Archivos arrastrados por encima del Dock: se amplía y se resalta lo de debajo, y su cápsula dice qué
+/// pasará. Devuelve el efecto (DROPEFFECT) para el cursor.
+pub(crate) fn drop_over(pt: POINT, allowed: u32) -> u32 {
+    let Some((eff, changed, raise_in)) = with(|d| {
+        let first = d.drop.is_none();
+        let i = d.hit_pt(pt);
+        let st = d.drop.get_or_insert(DropHover { at: None, last: POINT { x: i32::MIN, y: 0 } });
+        let moved = st.last.x != pt.x || st.last.y != pt.y;
+        st.last = pt;
+        let switched = st.at != i || first;
+        st.at = i;
+        d.mouse = Some(pt);
+        d.hover = i;
+        d.expanded = true;
+        let at = d.drop_at(i);
+        // Una app abierta con el archivo encima un rato: su ventana viene delante (como en Windows)
+        let raise = switched && at == model::DropAt::Open && i.and_then(|i| d.items.get(i)).is_some_and(|it| !it.wins.is_empty());
+        (model::drop_effect(at, allowed), moved || switched, if switched { Some(raise) } else { None })
+    }) else { return 0 };
+    if let (Some(h), Some(r)) = (hwnd(), raise_in) {
+        unsafe { if r { SetTimer(Some(h), TIMER_DROP, model::DROP_RAISE, None); } else { let _ = KillTimer(Some(h), TIMER_DROP); } }
+    }
+    if changed {
+        cancel_preview();
+        sync_window();
+        if let Some(h) = hwnd() { unsafe { let _ = InvalidateRect(Some(h), None, false); } }
+    }
+    eff
+}
+
+/// Los archivos salieron del Dock sin soltarse.
+pub(crate) fn drop_leave() {
+    with(|d| { d.drop = None; d.mouse = None; d.hover = None; });
+    if let Some(h) = hwnd() { unsafe { let _ = KillTimer(Some(h), TIMER_DROP); let _ = InvalidateRect(Some(h), None, false); } }
+}
+
+/// Se soltaron archivos: se abren con la app de debajo o van a la Papelera (en otro hilo). Devuelve el
+/// efecto final. En la Papelera es «ninguno» aunque el cursor dijera «mover»: un origen que viera
+/// «mover» podría borrar él su copia (y eso sería un borrado de verdad, sin Papelera).
+pub(crate) fn drop_files(pt: POINT, allowed: u32, paths: Vec<String>) -> u32 {
+    enum Job { Open(shell::Opener), Trash }
+    let job = with(|d| {
+        let i = d.hit_pt(pt);
+        d.drop = None;
+        d.mouse = None;
+        d.hover = None;
+        let at = d.drop_at(i);
+        if model::drop_effect(at, allowed) == 0 || paths.is_empty() { return None; }
+        let i = i?;
+        match at {
+            model::DropAt::Trash => Some(Job::Trash),
+            model::DropAt::Open => {
+                let (now, reduced) = (d.now(), crate::deskv3::reduced());
+                let it = d.items.get_mut(i)?;
+                let o = shell::opener(it.target.as_ref(), &it.id)?;
+                // Si no estaba abierta, salta mientras arranca (como al hacer clic)
+                if it.wins.is_empty() { it.launch = Some(Instant::now()); if !reduced { it.hops = Some(model::Hops::launch(now)); } d.expanded = true; }
+                Some(Job::Open(o))
+            }
+            model::DropAt::Nothing => None,
+        }
+    }).flatten();
+    if let Some(h) = hwnd() { unsafe { let _ = KillTimer(Some(h), TIMER_DROP); let _ = InvalidateRect(Some(h), None, false); } }
+    match job {
+        Some(Job::Open(o)) => { shell::open_with(o, paths); poke(); model::drop_effect(model::DropAt::Open, allowed) }
+        Some(Job::Trash) => { shell::recycle(paths); 0 }
+        None => 0,
+    }
+}
+
+/// `MACBAR_DOCK_PRUEBA=vista` (con `MACBAR_DEMO=1`): la vista previa se abre y se cierra sola sin parar,
+/// pasando por las apps con ventanas (para medir que no se pierde memoria ni identificadores). Con
+/// `MACBAR_DOCK_PRUEBA_EXE=<ejecutable>`, solo las de ese ejecutable.
+fn prueba_vista() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| sys::demo() && std::env::var("MACBAR_DOCK_PRUEBA").is_ok_and(|v| v == "vista"))
+}
+
+/// `MACBAR_DOCK_PRUEBA=soltar` (con `MACBAR_DEMO=1`) y `MACBAR_DOCK_PRUEBA_ARCHIVO=<ruta>`: a los 2,5 s
+/// hace lo que haría el destino OLE con ese archivo, sin ratón: lo pasa por encima de una app y de la
+/// Papelera, lo suelta en la Papelera y apunta en `%APPDATA%\macbar\prueba_soltar.txt` el efecto, el
+/// texto de la cápsula y con qué se abriría cada elemento (no abre nada).
+fn prueba_soltar() -> Option<String> {
+    (sys::demo() && std::env::var("MACBAR_DOCK_PRUEBA").is_ok_and(|v| v == "soltar")).then(|| std::env::var("MACBAR_DOCK_PRUEBA_ARCHIVO").unwrap_or_default())
+}
+
+fn prueba_soltar_run() {
+    let Some(file) = prueba_soltar() else { return };
+    let mut log = String::new();
+    let pts = with(|d| {
+        let (_, _, placed, base) = d.layout();
+        let s = d.s();
+        let at = |i: usize| placed.iter().find(|p| p.of == Of::Item(i)).map(|p| POINT { x: d.rect.left + ((p.left + p.width / 2.0) * s) as i32, y: d.rect.top + ((base - 10.0) * s) as i32 });
+        let app = (0..d.items.len()).find(|&i| d.items[i].kind == Kind::Pin && !d.items[i].wins.is_empty()).or_else(|| (0..d.items.len()).find(|&i| d.items[i].kind == Kind::Pin));
+        let trash = (0..d.items.len()).find(|&i| d.items[i].kind == Kind::Trash);
+        for it in &d.items { log += &format!("abrir con «{}»: {:?}\n", it.name, if it.kind == Kind::Trash { None } else { shell::opener(it.target.as_ref(), &it.id) }); }
+        (app.and_then(at), app.map(|i| d.items[i].name.clone()), trash.and_then(at))
+    });
+    let Some((Some(app), name, Some(trash))) = pts else { log += "sin app o sin Papelera\n"; let _ = std::fs::write(sys::config_dir() + "\\prueba_soltar.txt", log); return };
+    let tip = || with(|d| { d.step(1.0 / 60.0); let (m, slab, placed, base) = d.layout(); d.scene(m, slab, &placed, base).tip.map(|t| t.0) }).flatten();
+    let e1 = drop_over(app, 7);
+    log += &format!("encima de «{}»: efecto {e1} (1 = copiar), cápsula {:?}\n", name.unwrap_or_default(), tip());
+    let e2 = drop_over(POINT { x: app.x, y: app.y - 4000 }, 7);
+    log += &format!("fuera del Dock: efecto {e2}\n");
+    let e3 = drop_over(trash, 7);
+    log += &format!("encima de la Papelera: efecto {e3} (2 = mover), cápsula {:?}\n", tip());
+    let e4 = drop_over(trash, 1);
+    log += &format!("encima de la Papelera si el origen solo deja copiar: efecto {e4}\n");
+    let e5 = drop_files(trash, 7, vec![file.clone()]);
+    log += &format!("soltado en la Papelera: efecto devuelto {e5} (0: el origen no borra nada); archivo {file}\n");
+    drop_leave();
+    let _ = std::fs::write(sys::config_dir() + "\\prueba_soltar.txt", log);
+}
+
+fn prueba_tick(h: HWND) {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    if n % 2 == 1 || preview::showing() { preview::hide(n % 4 == 3); return; }
+    let only = std::env::var("MACBAR_DOCK_PRUEBA_EXE").ok().map(|e| e.to_lowercase());
+    let info = with(|d| {
+        let c: Vec<usize> = (0..d.items.len()).filter(|&i| d.items[i].wins.iter().any(|w| only.as_ref().is_none_or(|e| w.exe.ends_with(e.as_str())))).collect();
+        let i = *c.get((n / 2) % c.len().max(1))?;
+        d.pv_info(i)
+    }).flatten();
+    if let Some(i) = info { preview::open_now(h, i); }
+}
+
 /// Vigilancia de la ocultación automática: el ratón en el borde de abajo lo saca; fuera un rato, se va.
 fn peek() {
     let mut pt = POINT::default();
@@ -1004,8 +1315,10 @@ fn peek() {
             if pt.y >= mon.bottom - 2 && in_x && !crate::fullscreen() { d.show_to = true; d.hide_at = None; return Some(true); }
             return None;
         }
-        let inside = pt.x >= d.rect.left && pt.x < d.rect.right && pt.y >= d.rect.top && pt.y < d.rect.bottom;
-        if inside || d.busy || d.drag.is_some() { d.hide_at = None; return None; }
+        // (dentro de lo que recibe el ratón: la ventana ya no encoge, en reposo cuenta solo la placa)
+        let z = d.hit_zone().unwrap_or(RECT { left: 0, top: 0, right: d.rect.right - d.rect.left, bottom: d.rect.bottom - d.rect.top });
+        let inside = pt.x >= d.rect.left + z.left && pt.x < d.rect.left + z.right && pt.y >= d.rect.top + z.top && pt.y < d.rect.top + z.bottom;
+        if inside || d.busy || d.drag.is_some() || d.drop.is_some() || preview::showing() { d.hide_at = None; return None; }
         let at = *d.hide_at.get_or_insert_with(|| Instant::now() + Duration::from_millis(650));
         if Instant::now() >= at { d.show_to = false; d.hide_at = None; return Some(false); }
         None
@@ -1034,6 +1347,7 @@ fn tick() {
     if lost { with(|d| d.reserved = false); place_appbar(); }
     sync_window();
     if changed { if let Some(h) = hwnd() { unsafe { let _ = InvalidateRect(Some(h), None, false); } } }
+    sync_preview();
 }
 
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -1042,18 +1356,44 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_PAINT => { paint(h); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+
             WM_TIMER => {
                 match wp.0 {
                     TIMER_FRAME | TIMER_SOON => { let _ = KillTimer(Some(h), wp.0); let _ = InvalidateRect(Some(h), None, false); }
                     TIMER_REFRESH => tick(),
-                    TIMER_POKE => { let _ = KillTimer(Some(h), TIMER_POKE); with(|d| d.refresh()); sync_visible(); let _ = InvalidateRect(Some(h), None, false); }
+                    TIMER_POKE => {
+                        // (solo se repinta si cambió algo que se ve: Windows avisa de muchas activaciones)
+                        let _ = KillTimer(Some(h), TIMER_POKE);
+                        let before = with(|d| d.look());
+                        with(|d| d.refresh());
+                        let after = with(|d| d.look());
+                        sync_visible();
+                        sync_preview();
+                        if before != after { let _ = InvalidateRect(Some(h), None, false); }
+                    }
                     TIMER_PEEK => peek(),
+                    TIMER_DROP => {
+                        // El archivo sigue encima de la misma app abierta: su ventana de arriba, delante
+                        let _ = KillTimer(Some(h), TIMER_DROP);
+                        if let Some(w) = with(|d| d.drop.as_ref().and_then(|x| x.at).and_then(|i| d.items.get(i)).and_then(|it| it.wins.first().map(|w| w.hwnd))).flatten() { shell::raise(w); }
+                    }
+                    TIMER_PRUEBA => { if prueba_soltar().is_some() { let _ = KillTimer(Some(h), TIMER_PRUEBA); prueba_soltar_run(); } else { prueba_tick(h); } }
                     _ => {}
                 }
                 LRESULT(0)
             }
             WM_MOUSEMOVE => {
                 let pt = screen_pt(h, lp);
+                // Con la vista previa abierta y el ratón yendo hacia ella (fuera de la placa), el Dock se
+                // queda como estaba: así no se encoge ni mueve la tarjeta de sitio por el camino
+                let showing = preview::showing();
+                let frozen = with(|d| showing && d.drag.is_none() && d.pressed.is_none() && !d.over_pt(pt)).unwrap_or(false);
+                if frozen {
+                    preview::on_dock(h, None);
+                    let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                    let _ = TrackMouseEvent(&mut tme);
+                    return LRESULT(0);
+                }
                 with(|d| {
                     d.mouse = Some(pt);
                     if !d.expanded { d.expanded = true; }
@@ -1071,6 +1411,9 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     }
                     if d.drag.is_some() { d.drag_update(); d.hover = None; } else { d.hover = d.hit(); }
                 });
+                // La vista previa: espera sobre una app con ventanas, la sigue de icono en icono o se va
+                let (info, dragging) = with(|d| (d.hover.and_then(|i| d.pv_info(i)), d.drag.is_some())).unwrap_or((None, false));
+                if dragging { cancel_preview(); } else { preview::on_dock(h, info); }
                 let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut tme);
                 sync_window();
@@ -1078,13 +1421,43 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 LRESULT(0)
             }
             WM_MOUSELEAVE => {
+                // Hacia la vista previa: el Dock se queda como estaba hasta que la tarjeta se vaya
+                // (WM_DOCK_PVGONE); si no, el ratón se fue
+                if preview::showing() { preview::on_dock(h, None); return LRESULT(0); }
                 with(|d| if d.drag.is_none() { d.mouse = None; d.hover = None; d.pressed = None; });
+                preview::on_dock(h, None);
+                let _ = InvalidateRect(Some(h), None, false);
+                LRESULT(0)
+            }
+            preview::WM_DOCK_PVOPEN => {
+                // Acabó la espera: si sigue encima de la misma app, se abre donde está ahora su icono
+                let info = with(|d| d.hover.and_then(|i| d.pv_info(i))).flatten();
+                match (info, preview::armed_key()) {
+                    (Some(i), Some(k)) if i.key == k => preview::open_now(h, i),
+                    _ => preview::on_dock(h, None),
+                }
+                LRESULT(0)
+            }
+            preview::WM_DOCK_PVGONE => {
+                // Se fue la tarjeta: si el ratón ya no está en el Dock, deja de estar ampliado
+                let mut pt = POINT::default();
+                let _ = GetCursorPos(&mut pt);
+                let under = WindowFromPoint(pt) == h;
+                with(|d| if d.drag.is_none() {
+                    if under && d.over_pt(pt) { d.mouse = Some(pt); d.hover = d.hit(); } else { d.mouse = None; d.hover = None; d.pressed = None; }
+                });
+                if under {
+                    let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                    let _ = TrackMouseEvent(&mut tme);
+                }
+                sync_window();
                 let _ = InvalidateRect(Some(h), None, false);
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
                 let pt = screen_pt(h, lp);
                 with(|d| { d.mouse = Some(pt); d.pressed = d.hit(); d.down = Some(pt); });
+                cancel_preview();
                 SetCapture(h);
                 let _ = InvalidateRect(Some(h), None, false);
                 LRESULT(0)
@@ -1119,6 +1492,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
+                cancel_preview();
                 let pt = screen_pt(h, lp);
                 let Some((items, at)) = with(|d| {
                     d.mouse = Some(pt);
@@ -1172,7 +1546,8 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 DefWindowProcW(h, msg, wp, lp)
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
-                with(|d| { d.gpu = None; d.bmps.clear(); });
+                preview::hide(true);
+                with(|d| { d.gpu = None; d.bmps.clear(); d.zone = None; });
                 place_appbar();
                 let _ = InvalidateRect(Some(h), None, false);
                 DefWindowProcW(h, msg, wp, lp)
@@ -1180,6 +1555,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_SETTINGCHANGE => {
                 // Tema claro u oscuro, área de trabajo…
                 with(|d| d.light = popup::light_theme());
+                preview::hide(true);
                 let _ = InvalidateRect(Some(h), None, false);
                 DefWindowProcW(h, msg, wp, lp)
             }

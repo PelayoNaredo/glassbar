@@ -93,6 +93,62 @@ pub fn register(hwnd: HWND, card: bool) {
     }
 }
 
+/// Destino del Dock, como el de la barra de tareas de Windows: el icono de debajo se resalta y dice qué
+/// pasará; mantener el archivo sobre una app abierta trae su ventana delante (para soltar dentro);
+/// soltar en una app abre los archivos con ella; en la Papelera, a la Papelera. La imagen del arrastre
+/// la sigue pintando Windows (IDropTargetHelper). Lo que hace cada cosa vive en el Dock (`dock::drop_*`);
+/// aquí solo se traduce OLE.
+#[implement(IDropTarget)]
+struct DockTarget { hwnd: HWND, files: Cell<bool>, helper: Option<IDropTargetHelper> }
+
+impl IDropTarget_Impl for DockTarget_Impl {
+    fn DragEnter(&self, data: Ref<IDataObject>, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
+        let files = data.as_ref().is_some_and(has_files);
+        self.files.set(files);
+        unsafe {
+            let e = if files { crate::dock::drop_over(POINT { x: pt.x, y: pt.y }, (*effect).0) } else { 0 };
+            *effect = DROPEFFECT(e);
+            if let (Some(h), Some(d)) = (&self.helper, data.as_ref()) { let _ = h.DragEnter(self.hwnd, d, &POINT { x: pt.x, y: pt.y }, *effect); }
+        }
+        Ok(())
+    }
+    fn DragOver(&self, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
+        unsafe {
+            let e = if self.files.get() { crate::dock::drop_over(POINT { x: pt.x, y: pt.y }, (*effect).0) } else { 0 };
+            *effect = DROPEFFECT(e);
+            if let Some(h) = &self.helper { let _ = h.DragOver(&POINT { x: pt.x, y: pt.y }, *effect); }
+        }
+        Ok(())
+    }
+    fn DragLeave(&self) -> windows::core::Result<()> {
+        crate::dock::drop_leave();
+        if let Some(h) = &self.helper { unsafe { let _ = h.DragLeave(); } }
+        Ok(())
+    }
+    fn Drop(&self, data: Ref<IDataObject>, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
+        // Las rutas se leen ya (el objeto solo vale durante la llamada); el trabajo va en otro hilo
+        let paths = if self.files.get() { data.as_ref().map(paths_of).unwrap_or_default() } else { Vec::new() };
+        unsafe {
+            let allowed = (*effect).0;
+            let e = crate::dock::drop_files(POINT { x: pt.x, y: pt.y }, allowed, paths);
+            *effect = DROPEFFECT(e);
+            if let (Some(h), Some(d)) = (&self.helper, data.as_ref()) { let _ = h.Drop(d, &POINT { x: pt.x, y: pt.y }, *effect); }
+        }
+        Ok(())
+    }
+}
+
+/// Registra la ventana del Dock como destino de soltar archivos.
+pub fn register_dock(hwnd: HWND) {
+    unsafe {
+        let _ = OleInitialize(None);
+        let helper: Option<IDropTargetHelper> = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok();
+        let t: IDropTarget = DockTarget { hwnd, files: Cell::new(false), helper }.into();
+        let _ = RegisterDragDrop(hwnd, &t);
+    }
+}
+
+pub fn revoke_dock(hwnd: HWND) { unsafe { let _ = RevokeDragDrop(hwnd); } }
 // ---------------------------------------------------------------- arrastrar hacia fuera
 #[implement(IDropSource)]
 struct Source;

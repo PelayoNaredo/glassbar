@@ -170,17 +170,47 @@ pub(super) fn name_of(t: &Target) -> String {
 }
 
 /// Icono del shell a `px` × `px` (BGRA premultiplicado): el de Inicio y el Explorador, a buena resolución.
+///
+/// El mapa de bits que da el shell trae casi siempre el alfa SIN premultiplicar (en el borde, RGB vivo
+/// con alfa bajo: probado con el Explorador, el Bloc de notas, Terminal y la Papelera). Tomarlo como
+/// premultiplicado era lo que dejaba un filo claro alrededor de cada icono. Se mira: si algún píxel
+/// tiene más color que alfa, no puede estar premultiplicado y se lee como alfa normal; si no, tal cual.
+/// Se premultiplica ANTES de reducirlo (reducir con el alfa sin premultiplicar mezcla el color de los
+/// píxeles transparentes y deja halos).
 pub(super) fn icon(parsing: &str, px: u32) -> Option<Vec<u8>> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(parsing), None).ok()?;
         let hb = f.GetImage(SIZE { cx: px as i32, cy: px as i32 }, SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0)).ok()?;
-        let b = wic.CreateBitmapFromHBITMAP(hb, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok();
+        let out = (|| {
+            let raw = wic.CreateBitmapFromHBITMAP(hb, HPALETTE::default(), WICBitmapUseAlpha).ok()?;
+            let (mut w, mut h) = (0u32, 0u32);
+            raw.GetSize(&mut w, &mut h).ok()?;
+            if w == 0 || h == 0 || w > 1024 || h > 1024 { return None; }
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            raw.CopyPixels(std::ptr::null(), w * 4, &mut buf).ok()?;
+            let straight = model_straight(&buf);
+            let src: IWICBitmapSource = if straight { raw.into() } else { wic.CreateBitmapFromHBITMAP(hb, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok()?.into() };
+            let cv = wic.CreateFormatConverter().ok()?;
+            cv.Initialize(&src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+            let side = w.min(h);
+            let clip = wic.CreateBitmapClipper().ok()?;
+            clip.Initialize(&cv, &WICRect { X: ((w - side) / 2) as i32, Y: ((h - side) / 2) as i32, Width: side as i32, Height: side as i32 }).ok()?;
+            let sc = wic.CreateBitmapScaler().ok()?;
+            sc.Initialize(&clip, px, px, if side == px { WICBitmapInterpolationModeNearestNeighbor } else { WICBitmapInterpolationModeFant }).ok()?;
+            let mut v = vec![0u8; (px * px * 4) as usize];
+            sc.CopyPixels(std::ptr::null(), px * 4, &mut v).ok()?;
+            // (premultiplicado de verdad: el color nunca pasa del alfa)
+            for p in v.chunks_exact_mut(4) { let a = p[3]; for c in &mut p[..3] { *c = (*c).min(a); } }
+            Some(v)
+        })();
         let _ = DeleteObject(HGDIOBJ(hb.0));
-        crate::wic_square_n(&wic, &b?.into(), px)
+        out
     }
 }
 
+/// ¿Viene el alfa sin premultiplicar? (algún píxel con más color que alfa)
+fn model_straight(bgra: &[u8]) -> bool { bgra.chunks_exact(4).any(|p| p[0].max(p[1]).max(p[2]) > p[3]) }
 // ---------------------------------------------------------------- abrir y manejar ventanas
 pub(super) fn launch(t: &Target) { sys::open(&t.parsing()); }
 
@@ -195,6 +225,156 @@ pub(super) fn new_window(t: &Target, exe: Option<&str>) {
 pub(super) fn activate(h: isize) { sys::activate(HWND(h as _)); }
 pub(super) fn minimize(h: isize) { sys::minimize(HWND(h as _)); }
 pub(super) fn close(h: isize) { sys::close(HWND(h as _)); }
+
+/// Sube una ventana por encima de las demás sin activarla (mientras se arrastra un archivo: así se puede
+/// soltar dentro). Activarla no vale: Windows no deja a otro proceso quitar el primer plano durante un
+/// arrastre, la ventana parpadearía en la barra y el truco de pulsar Alt cambiaría el efecto del arrastre.
+pub(super) fn raise(h: isize) {
+    let h = HWND(h as _);
+    unsafe {
+        if !IsWindow(Some(h)).as_bool() { return; }
+        if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); }
+        let _ = SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    }
+}
+
+/// Con qué se abren los archivos soltados en un icono: una app empaquetada (AUMID, por su registro de
+/// tipos de archivo), un ejecutable con sus argumentos (de un acceso directo, los suyos delante) o el
+/// Explorador.
+#[derive(Clone, Debug)]
+pub(super) enum Opener { Aumid { id: String, exe: Option<String> }, Exe { exe: String, args: String, dir: Option<String> }, Explorer }
+
+/// Averigua con qué abrir para un elemento del Dock (lo anclado, o el ejecutable y AUMID de una abierta).
+pub(super) fn opener(target: Option<&Target>, id: &Ident) -> Option<Opener> {
+    let is_explorer = |p: &str| p.to_lowercase().ends_with("\\explorer.exe");
+    if id.exe.as_deref().is_some_and(is_explorer) || matches!(target, Some(Target::Path(p)) if is_explorer(p)) { return Some(Opener::Explorer); }
+    match target {
+        Some(Target::Path(p)) if p.to_lowercase().ends_with(".lnk") => {
+            let l = lnk_full(p)?;
+            if let Some(a) = l.3.filter(|a| model::is_package_aumid(a)) { return Some(Opener::Aumid { id: a, exe: (!l.0.is_empty()).then_some(l.0) }); }
+            if l.0.is_empty() { return None; }
+            if is_explorer(&l.0) { return Some(Opener::Explorer); }
+            Some(Opener::Exe { exe: l.0, args: l.1, dir: l.2 })
+        }
+        Some(Target::Path(p)) => Some(Opener::Exe { exe: p.clone(), args: String::new(), dir: None }),
+        Some(Target::App(a)) if model::is_package_aumid(a) => Some(Opener::Aumid { id: a.clone(), exe: None }),
+        // Apps de escritorio en «Todas las aplicaciones»: su ejecutable
+        Some(Target::App(a)) => app_exe(a).map(|exe| if is_explorer(&exe) { Opener::Explorer } else { Opener::Exe { exe, args: String::new(), dir: None } }),
+        None => match (&id.aumid, &id.exe) {
+            (Some(a), exe) if model::is_package_aumid(a) => Some(Opener::Aumid { id: a.clone(), exe: exe.clone() }),
+            // Una app empaquetada cuya ventana no da el AUMID de su paquete: su ejecutable no se puede lanzar
+            // a mano (WindowsApps), pero el shell sí sabe abrirla por su AUMID de «Todas las aplicaciones»
+            (Some(a), Some(e)) if e.contains("\\windowsapps\\") => Some(Opener::Aumid { id: a.clone(), exe: None }),
+            (_, Some(e)) => Some(Opener::Exe { exe: e.clone(), args: String::new(), dir: None }),
+            _ => None,
+        },
+    }
+}
+
+/// Destino, argumentos, carpeta de trabajo y AUMID de un acceso directo.
+fn lnk_full(p: &str) -> Option<(String, String, Option<String>, Option<String>)> {
+    unsafe {
+        let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let pf: IPersistFile = sl.cast().ok()?;
+        pf.Load(&HSTRING::from(p), STGM_READ).ok()?;
+        let s = |buf: &[u16]| { let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len()); String::from_utf16_lossy(&buf[..n]).trim().to_string() };
+        let mut exe = [0u16; 1024];
+        let _ = sl.GetPath(&mut exe, std::ptr::null_mut(), 0);
+        let mut args = [0u16; 2048];
+        let _ = sl.GetArguments(&mut args);
+        let mut dir = [0u16; 1024];
+        let _ = sl.GetWorkingDirectory(&mut dir);
+        let aumid = sl.cast::<IPropertyStore>().ok().and_then(|ps| store_string(&ps, &PKEY_AUMID));
+        let d = s(&dir);
+        Some((s(&exe), s(&args), (!d.is_empty()).then_some(d), aumid))
+    }
+}
+
+/// Ejecutable de una app de escritorio de «Todas las aplicaciones» (System.Link.TargetParsingPath).
+fn app_exe(aumid: &str) -> Option<String> {
+    const PKEY_TARGET: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xB9B4B3FC_2B51_4A42_B5D8_324146AFCF25), pid: 2 };
+    unsafe {
+        let it: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{aumid}")), None).ok()?;
+        let p = it.GetString(&PKEY_TARGET).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        s.filter(|s| s.to_lowercase().ends_with(".exe") && std::path::Path::new(s).exists())
+    }
+}
+
+/// Abre los archivos con esa app, en un hilo aparte (abrir puede tardar: red, un disco dormido, una app
+/// que arranca) para no frenar el Dock ni el arrastre del que vienen.
+pub(super) fn open_with(o: Opener, paths: Vec<String>) {
+    if paths.is_empty() { return; }
+    let _ = std::thread::Builder::new().name("dock-abrir".into()).stack_size(512 * 1024).spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let run = |exe: &str, args: &str, dir: Option<&str>| {
+            let (f, a) = (HSTRING::from(exe), HSTRING::from(args));
+            let d = dir.map(HSTRING::from);
+            let mut ei = SHELLEXECUTEINFOW {
+                cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI, lpVerb: w!("open"), lpFile: PCWSTR(f.as_ptr()),
+                lpParameters: if args.is_empty() { PCWSTR::null() } else { PCWSTR(a.as_ptr()) }, lpDirectory: d.as_ref().map(|d| PCWSTR(d.as_ptr())).unwrap_or(PCWSTR::null()),
+                nShow: SW_SHOWNORMAL.0, ..Default::default()
+            };
+            ShellExecuteExW(&mut ei).is_ok()
+        };
+        // (la línea de órdenes de Windows llega a 32767 caracteres: se deja sitio para lo demás)
+        let quoted = |extra: &str| { let q = model::quote_args(&paths, 30000 - extra.len()); if extra.is_empty() { q } else { format!("{extra} {q}") } };
+        match &o {
+            Opener::Explorer => {
+                // Cada carpeta en una ventana; los archivos, su carpeta con el primero señalado
+                let mut files_done = false;
+                for p in paths.iter().take(8) {
+                    let dir = std::path::Path::new(p).is_dir();
+                    if !dir && files_done { continue; }
+                    files_done |= !dir;
+                    run("explorer.exe", &model::explorer_args(p, dir), None);
+                }
+            }
+            Opener::Exe { exe, args, dir } => { run(exe, &quoted(args), dir.as_deref()); }
+            Opener::Aumid { id, exe } => {
+                let ok = (|| -> Option<()> {
+                    let am: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER).ok()?;
+                    let pidls: Vec<*mut windows::Win32::UI::Shell::Common::ITEMIDLIST> = paths.iter().filter_map(|p| { let mut pl = std::ptr::null_mut(); SHParseDisplayName(&HSTRING::from(p.as_str()), None, &mut pl, 0, None).ok().map(|_| pl) }).collect();
+                    if pidls.is_empty() { return None; }
+                    let consts: Vec<*const windows::Win32::UI::Shell::Common::ITEMIDLIST> = pidls.iter().map(|p| *p as *const _).collect();
+                    let arr = SHCreateShellItemArrayFromIDLists(&consts);
+                    for p in pidls { ILFree(Some(p)); }
+                    am.ActivateForFile(&HSTRING::from(id.as_str()), &arr.ok()?, w!("open")).ok().map(|_| ())
+                })();
+                // La app no se registró para esos tipos: se abre pasándole las rutas como argumentos (las
+                // de escritorio empaquetadas las reciben así) y, si ni eso, con su ejecutable
+                let ok = ok.or_else(|| {
+                    let am: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER).ok()?;
+                    am.ActivateApplication(&HSTRING::from(id.as_str()), &HSTRING::from(quoted("")), AO_NONE).ok().map(|_| ())
+                });
+                if ok.is_none() { if let Some(e) = exe { run(e, &quoted(""), None); } }
+            }
+        }
+        CoUninitialize();
+    });
+}
+
+/// Manda los archivos a la Papelera (nunca los borra del todo: si alguno no cabe en ella o está en una
+/// unidad sin Papelera, Windows avisa antes), en un hilo aparte con la ventana de progreso de Windows.
+pub(super) fn recycle(paths: Vec<String>) {
+    let paths: Vec<String> = paths.into_iter().filter(|p| model::recyclable(p)).collect();
+    if paths.is_empty() { return; }
+    let _ = std::thread::Builder::new().name("dock-papelera".into()).stack_size(512 * 1024).spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _ = (|| -> Option<()> {
+            let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL).ok()?;
+            op.SetOperationFlags(FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 as u32 | FOF_NOCONFIRMATION.0 as u32 | FOF_WANTNUKEWARNING.0 as u32 | FOFX_RECYCLEONDELETE.0 | FOFX_ADDUNDORECORD.0)).ok()?;
+            let mut any = false;
+            for p in &paths {
+                if let Ok(it) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(p.as_str()), None) { any |= op.DeleteItem(&it, None).is_ok(); }
+            }
+            if !any { return None; }
+            op.PerformOperations().ok()
+        })();
+        CoUninitialize();
+    });
+}
 
 /// Vacía la Papelera (Windows pregunta antes con su propio diálogo).
 pub(super) fn empty_trash() {
