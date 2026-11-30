@@ -69,10 +69,10 @@ cargo build --release</code></pre>
   .dl-steps h2, .dl-build h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); margin-bottom: 22px; }
   .dl-steps ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   .dl-steps li { padding: 22px; border-radius: 22px; border: 1px solid var(--line); background: color-mix(in oklab, var(--bg-elev) 60%, transparent); }
-  .dl-steps li span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); font-weight: 700; margin-bottom: 14px; }
+  .dl-steps li span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: color-mix(in oklab, var(--fg) 10%, transparent); color: var(--fg); font-weight: 700; margin-bottom: 14px; }
   .dl-steps li p { color: var(--fg-muted); font-size: 15px; }
   .dl-note { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; font-size: 14px; color: var(--fg-muted); max-width: 80ch; }
-  .dl-note :global(svg) { flex: none; margin-top: 3px; color: var(--accent-text); }
+  .dl-note :global(svg) { flex: none; margin-top: 3px; color: var(--fg-muted); }
   .dl-build { padding: 28px; }
   .dl-build p { color: var(--fg-muted); }
   .dl-build pre { margin: 16px 0 0; padding: 16px 18px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); overflow-x: auto; font-size: 14px; }

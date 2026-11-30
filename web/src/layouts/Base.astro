@@ -99,7 +99,9 @@ const searchData = {
       (function () {
         var d = document.documentElement, theme = null, accent = null;
         try { theme = localStorage.getItem('glassbar-theme'); accent = localStorage.getItem('glassbar-accent'); } catch (e) {}
+        // A choice made on the page wins; otherwise follow the system, like Glassbar follows Windows.
         if (theme === 'light' || theme === 'dark') d.dataset.theme = theme;
+        else if (matchMedia('(prefers-color-scheme: light)').matches) d.dataset.theme = 'light';
         d.classList.add('js');
         if (!matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('motion');
         var a = accents.find(function (x) { return x.id === accent; });

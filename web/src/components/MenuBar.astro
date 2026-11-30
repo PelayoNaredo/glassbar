@@ -125,7 +125,7 @@ const multiLang = ENABLED_LOCALES.length > 1;
       <a class="mp-wide" href={L(PAGES.guide)}><Icon name="circle-help" size={17} />{t.nav.menuGuide}</a>
       <a class="mp-wide" href={L(PAGES.changelog)}><Icon name="scroll-text" size={17} />{t.nav.menuChangelog}</a>
       <a class="mp-wide" href={REPO_URL} rel="noopener"><GitHubMark size={16} />{t.nav.menuGitHub}</a>
-      <button class="mp-wide" type="button" data-open-search><Icon name="search" size={17} />{t.nav.search}</button>
+      <button class="mp-wide" type="button" data-open-search><Icon name="search" size={17} />{t.nav.searchSite}</button>
     </div>
     <div class="mp-appearance">
       <span class="mp-label">{t.nav.appearance}</span>
@@ -209,8 +209,8 @@ const multiLang = ENABLED_LOCALES.length > 1;
   }
   .mb-dl {
     display: inline-flex; align-items: center; height: var(--mb-sub-h); padding: 0 11px; border-radius: calc(var(--mb-sub-h) / 2); margin-left: 12px;
-    background: var(--accent-fill); color: var(--accent-ink); font-size: var(--mb-fs-bold); font-weight: var(--mb-fw-bold);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    background: var(--fg); color: var(--bg); font-size: var(--mb-fs-bold); font-weight: var(--mb-fw-bold);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
     transition: transform 0.35s var(--ease-spring);
   }
   .mb-dl:hover { transform: translateY(-1px); }
@@ -241,19 +241,19 @@ const multiLang = ENABLED_LOCALES.length > 1;
     outline-offset: -2px;
   }
   .mb-item > span:not(.mb-ico):not(.mb-count) { flex: 1; }
-  .mb-item:hover, .mb-item:focus-visible { background: var(--accent-fill); color: var(--accent-ink); }
-  .mb-item:hover small, .mb-item:focus-visible small { color: inherit; opacity: 0.85; }
+  /* Hover like the app's native dark menus: a neutral highlight, not the accent */
+  .mb-item:hover, .mb-item:focus-visible { background: color-mix(in oklab, currentColor 12%, transparent); }
   .mb-item--rich b { display: block; font-weight: 600; font-size: var(--panel-fs-lbl); }
   .mb-item small { display: block; font-size: var(--panel-fs-sub); color: var(--panel-ink-dim); line-height: 1.35; }
   .mb-ico { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; flex: none; background: var(--panel-off); }
   .mb-item:not(.mb-item--rich) .mb-ico { width: 20px; height: 20px; background: none; }
-  .mb-ico--accent { background: var(--panel-on); color: #fff; }
+  .mb-ico--accent { background: color-mix(in oklab, currentColor 16%, transparent); }
   .mb-count { font-size: var(--panel-fs-small); color: var(--panel-ink-dim); }
 
   /* Mobile panel, like a Control Center */
   .mpanel {
     position: absolute; top: calc(var(--bar-h) + 8px); right: 8px; left: 8px; max-width: 420px; margin-left: auto;
-    padding: 12px; border-radius: 26px; --glass-bg: var(--glass-bg-strong);
+    padding: 12px; border-radius: 26px; --glass-bg: color-mix(in oklab, var(--bg-elev) 94%, transparent);
     transform-origin: top right; animation: pop-in 0.4s var(--ease-spring);
     max-height: calc(100dvh - var(--bar-h) - 24px); overflow: auto;
   }
@@ -262,13 +262,14 @@ const multiLang = ENABLED_LOCALES.length > 1;
     display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 18px; font-size: 13px; font-weight: 550;
     background: color-mix(in oklab, var(--fg) 7%, transparent); min-height: 84px;
   }
-  .mp-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); }
+  .mp-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in oklab, var(--fg) 10%, transparent); color: var(--fg); }
+  .mp-appearance .swatches { gap: 6px; justify-content: space-between; }
   .mp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
   .mp-wide { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-radius: 16px; font-size: 14px; font-weight: 550; background: color-mix(in oklab, var(--fg) 7%, transparent); }
   .mp-appearance { margin-top: 8px; padding: 14px; border-radius: 18px; background: color-mix(in oklab, var(--fg) 7%, transparent); display: grid; gap: 10px; }
   .mp-label { font-size: 12px; color: var(--fg-muted); font-weight: 550; }
   .mp-langs { display: flex; gap: 12px; font-size: 14px; }
-  .mp-langs [aria-current] { color: var(--accent-text); font-weight: 600; }
+  .mp-langs [aria-current] { color: var(--fg); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 
   @media (max-width: 1180px) { .mb-status, .mb-kbd, .mb-chip { display: none; } }
   @media (max-width: 1060px) { .mb-clock { display: none; } }
