@@ -371,8 +371,8 @@ const en = {
     before: 'Windows 11',
     after: 'With Glassbar',
     slider: 'Comparison divider',
-    illustration: 'Right: a real screenshot (demo data). Left: an illustration on the same wallpaper.',
-    shotAlt: 'Windows 11 desktop with Glassbar: the menu bar with the island at the top and desktop widgets for system, music, phone, calendar, projects, weather and storage',
+    illustration: 'Right: the widgets as Glassbar renders them (demo data), with its bar drawn on top by this page. Left: an illustration on the same wallpaper.',
+    shotAlt: 'Windows 11 desktop with Glassbar widgets rendered by the app: system, music, phone, calendar, projects, weather and storage',
   },
 
   faq: {

@@ -6,40 +6,60 @@ import { useT, type Locale } from '../../i18n';
 interface Props { lang: Locale }
 const { lang } = Astro.props;
 const t = useT(lang);
-const desk = shot('glassbar-desktop-widgets.png');
+// Offscreen render of the widgets by the app itself (MACBAR_WIDGETSHOT_ESCRITORIO, English, demo data).
+// The bar is not drawn offscreen, so the page lays it over the capture at the app's own sizes.
+const desk = shot('glassbar-desktop-widgets-en.png');
 ---
 <figure class="ba" data-island="compare" style="--x:50%">
-  <!-- After: a real capture of the app (demo data). Before: the same picture blurred down to its wallpaper,
-       with a stock Windows 11 desktop drawn on top. -->
-  <div class="ba-scene ba-before" aria-hidden="true">
-    <Picture src={desk} formats={['avif', 'webp']} widths={[480]} sizes="480px" alt="" class="ba-wall" loading="lazy" />
-    <div class="ba-icons">{[0, 1, 2, 3].map(() => <span><i></i><b></b></span>)}</div>
-    <div class="ba-win">
-      <div class="ba-win-bar"><span></span><span></span><span></span></div>
-      <div class="ba-win-body"><i></i><i></i><i></i></div>
+  <div class="ba-frame">
+    <!-- Before: the same picture blurred down to its wallpaper, with a stock Windows 11 desktop drawn on top. -->
+    <div class="ba-scene ba-before" aria-hidden="true">
+      <Picture src={desk} formats={['avif', 'webp']} widths={[480]} sizes="480px" alt="" class="ba-wall" loading="lazy" />
+      <div class="ba-icons">{[0, 1, 2, 3].map(() => <span><i></i><b></b></span>)}</div>
+      <div class="ba-win">
+        <div class="ba-win-bar"><span></span><span></span><span></span></div>
+        <div class="ba-win-body"><i></i><i></i><i></i></div>
+      </div>
+      <div class="ba-taskbar">
+        <span class="ba-tb-center">{[0, 1, 2, 3, 4, 5].map((i) => <i style={`--h:${i * 52}`}></i>)}</span>
+        <span class="ba-tb-tray"><Icon name="wifi" size={12} /><Icon name="volume-2" size={12} /><span>9:41</span></span>
+      </div>
     </div>
-    <div class="ba-taskbar">
-      <span class="ba-tb-center">{[0, 1, 2, 3, 4, 5].map((i) => <i style={`--h:${i * 52}`}></i>)}</span>
-      <span class="ba-tb-tray"><Icon name="wifi" size={12} /><Icon name="volume-2" size={12} /><span>18:42</span></span>
+    <div class="ba-scene ba-after">
+      <div class="ba-desk">
+        <Picture src={desk} formats={['avif', 'webp']} widths={[800, 1600]} sizes="(min-width: 1240px) 1200px, 140vw" alt={t.compare.shotAlt} class="ba-shot" loading="lazy" />
+        <!-- The bar at the app's own measures (app-tokens.css), in DIP of the captured 150 % monitor -->
+        <div class="ba-bar" aria-hidden="true">
+          <span class="ba-bar-l"><span class="ba-win-logo"><i></i><i></i><i></i><i></i></span><b>File Explorer</b></span>
+          <span class="ba-isl"><i class="ba-isl-art"></i><span class="ba-isl-eq"><i></i><i></i><i></i><i></i><i></i></span></span>
+          <span class="ba-bar-r">
+            <Icon name="search" size={16} stroke={1.5} /><Icon name="wifi" size={16} stroke={1.5} /><Icon name="volume-2" size={16} stroke={1.5} />
+            <span class="ba-chip"><Icon name="moon" size={13} stroke={1.6} />18°C</span>
+            <span class="ba-user"><i>A</i>alex</span>
+            <span class="ba-clock">Mon, Nov 30  9:41</span>
+          </span>
+        </div>
+      </div>
     </div>
+    <span class="ba-label ba-label--l">{t.compare.before}</span>
+    <span class="ba-label ba-label--r">{t.compare.after}</span>
+    <span class="ba-handle" aria-hidden="true"><Icon name="grip-vertical" size={16} /></span>
+    <input class="ba-range" type="range" min="0" max="100" value="50" aria-label={t.compare.slider} />
   </div>
-  <div class="ba-scene ba-after">
-    <Picture src={desk} formats={['avif', 'webp']} widths={[800, 1600]} sizes="(min-width: 1240px) 1200px, 96vw" alt={t.compare.shotAlt} class="ba-shot" loading="lazy" />
-  </div>
-  <span class="ba-label ba-label--l">{t.compare.before}</span>
-  <span class="ba-label ba-label--r">{t.compare.after}</span>
-  <span class="ba-handle" aria-hidden="true"><Icon name="grip-vertical" size={16} /></span>
-  <input class="ba-range" type="range" min="0" max="100" value="50" aria-label={t.compare.slider} />
   <figcaption class="ba-cap">{t.compare.illustration}</figcaption>
 </figure>
 
 <style>
-  .ba { position: relative; margin: 0; aspect-ratio: 1600 / 812; border-radius: 24px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); user-select: none; background: #0b1020; }
+  .ba { margin: 0; }
+  .ba-frame { position: relative; aspect-ratio: 1600 / 812; border-radius: 24px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); user-select: none; background: #0b1020; }
   .ba-scene { position: absolute; inset: 0; }
-  .ba-scene :global(img) { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
-  .ba-after { clip-path: inset(0 0 0 var(--x)); }
+  .ba-before :global(img) { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+  .ba-after { clip-path: inset(0 0 0 var(--x)); overflow: hidden; }
+  /* The capture at its own aspect, covering the frame (narrow frames crop it at the sides) */
+  .ba-desk { position: absolute; top: 0; left: 50%; height: 100%; min-width: 100%; aspect-ratio: 1600 / 812; translate: -50% 0; container-type: inline-size; }
+  .ba-desk :global(img) { width: 100%; height: 100%; object-fit: cover; }
   .ba-before :global(.ba-wall) { position: absolute; inset: 0; filter: blur(28px) saturate(1.1); transform: scale(1.15); }
-  .ba-icons { position: absolute; left: 2%; top: 4%; display: grid; gap: 4%; width: 5%; height: 56%; }
+  .ba-icons { position: absolute; left: 2%; top: 8%; display: grid; gap: 4%; width: 5%; height: 56%; }
   .ba-icons span { display: grid; justify-items: center; gap: 6px; }
   .ba-icons i { width: 60%; aspect-ratio: 1; border-radius: 6px; background: rgba(255, 255, 255, 0.55); }
   .ba-icons b { width: 80%; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.4); }
@@ -55,14 +75,51 @@ const desk = shot('glassbar-desktop-widgets.png');
   .ba-tb-center i:first-child { background: rgba(255, 255, 255, 0.75); }
   .ba-tb-tray { position: absolute; right: 1.5%; display: flex; align-items: center; gap: 8px; color: #fff; font-size: 10px; font-family: var(--app-font); }
 
-  .ba-label { position: absolute; bottom: 10%; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); pointer-events: none; }
+  /* --u = 1 DIP: the capture is a 2600 px monitor at 150 % (1733 DIP) scaled to the frame */
+  .ba-bar {
+    --u: calc(100cqw / 1733);
+    position: absolute; inset: 0 0 auto; height: calc(40 * var(--u)); padding: 0 calc(11 * var(--u)) 0 calc(14 * var(--u));
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    font-family: var(--app-font); font-size: calc(12.5 * var(--u)); font-weight: 600; line-height: 1; color: var(--mb-ink);
+    text-shadow: 0 calc(1 * var(--u)) 0 var(--mb-shadow); white-space: nowrap;
+  }
+  .ba-bar :global(svg) { width: calc(16 * var(--u)); height: calc(16 * var(--u)); filter: drop-shadow(0 calc(1 * var(--u)) 0 var(--mb-shadow)); }
+  .ba-bar-l { display: flex; align-items: center; gap: calc(26 * var(--u)); }
+  .ba-bar-l b { font-size: calc(13.5 * var(--u)); font-weight: 700; }
+  .ba-win-logo { display: grid; grid-template-columns: repeat(2, calc(6.3 * var(--u))); gap: calc(1.4 * var(--u)); margin-left: calc(6 * var(--u)); }
+  .ba-win-logo i { aspect-ratio: 1; border-radius: calc(0.8 * var(--u)); background: currentColor; }
+  .ba-isl { display: flex; align-items: center; justify-content: space-between; width: calc(73 * var(--u)); height: calc(30 * var(--u)); padding: 0 calc(13 * var(--u)) 0 calc(4 * var(--u));
+    border-radius: calc(15 * var(--u)); background: var(--isl-bg); box-shadow: inset 0 calc(1 * var(--u)) 0 var(--isl-edge-top); }
+  .ba-isl-art { width: calc(22 * var(--u)); height: calc(22 * var(--u)); border-radius: 50%; background: radial-gradient(circle at 50% 45%, #ffd2a6 0 20%, #f2709c 58%, #a542d6); }
+  .ba-isl-eq { display: flex; align-items: center; gap: calc(1.8 * var(--u)); height: calc(16 * var(--u)); }
+  .ba-isl-eq i { width: calc(3 * var(--u)); height: calc(var(--h) * var(--u)); border-radius: calc(1.5 * var(--u)); background: #f2709c; }
+  .ba-isl-eq i:nth-child(1) { --h: 7; } .ba-isl-eq i:nth-child(2) { --h: 13; } .ba-isl-eq i:nth-child(3) { --h: 9; } .ba-isl-eq i:nth-child(4) { --h: 15; } .ba-isl-eq i:nth-child(5) { --h: 6; }
+  .ba-bar-r { display: flex; align-items: center; justify-content: flex-end; }
+  .ba-bar-r > :global(svg) { box-sizing: content-box; padding: 0 calc(9 * var(--u)); }
+  .ba-chip { display: inline-flex; align-items: center; gap: calc(5 * var(--u)); height: calc(24 * var(--u)); padding: 0 calc(10 * var(--u)) 0 calc(9 * var(--u)); margin: 0 calc(8 * var(--u)) 0 calc(4 * var(--u));
+    border-radius: calc(12 * var(--u)); background: linear-gradient(var(--mb-chip-top), var(--mb-chip-bottom)); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--mb-chip-edge-top); }
+  .ba-chip :global(svg) { width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
+  .ba-user { display: inline-flex; align-items: center; gap: calc(7 * var(--u)); margin-left: calc(6 * var(--u)); font-weight: 500; }
+  .ba-user i { display: grid; place-items: center; width: calc(22 * var(--u)); height: calc(22 * var(--u)); border-radius: 50%; font-style: normal; font-size: calc(11 * var(--u)); font-weight: 600; text-shadow: none;
+    background: linear-gradient(135deg, var(--mb-avatar-a), var(--mb-avatar-b)); }
+  .ba-clock { margin-left: calc(26 * var(--u)); font-variant-numeric: tabular-nums; white-space: pre; }
+
+  .ba-label { position: absolute; bottom: 4.5%; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.5);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); pointer-events: none; }
   .ba-label--l { left: 2.5%; } .ba-label--r { right: 2.5%; }
   .ba-handle { position: absolute; top: 0; bottom: 0; left: var(--x); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 12px rgba(0, 0, 0, 0.5); pointer-events: none; }
-  .ba-handle :global(svg) { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 34px; height: 34px; padding: 8px; border-radius: 50%; background: #fff; color: #111; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); }
+  .ba-handle :global(svg) { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 36px; height: 36px; max-width: none; padding: 9px; border-radius: 50%; background: #fff; color: #111;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); transition: scale var(--dur-3) var(--ease-spring); }
+  .ba-frame:hover .ba-handle :global(svg) { scale: 1.08; }
+  .ba-frame:active .ba-handle :global(svg) { scale: 0.96; }
   .ba-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; -webkit-appearance: none; appearance: none; }
   .ba-range:focus-visible { opacity: 1; background: transparent; outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 24px; }
   .ba-range::-webkit-slider-thumb { opacity: 0; }
   .ba-range::-moz-range-thumb { opacity: 0; }
-  .ba-cap { position: absolute; bottom: 3%; left: 50%; translate: -50% 0; max-width: 90%; padding: 4px 10px; border-radius: 999px; font-size: 11px; color: #fff; background: rgba(0, 0, 0, 0.55); text-align: center; pointer-events: none; }
-  @media (max-width: 640px) { .ba { aspect-ratio: 4 / 3; } .ba-icons { width: 9%; } .ba-tb-center { width: 70%; } }
+  .ba-cap { margin: 14px auto 0; max-width: 64ch; font-size: 13px; color: var(--fg-subtle); text-align: center; text-wrap: balance; }
+  @media (max-width: 640px) {
+    .ba-frame { aspect-ratio: 4 / 3; border-radius: 20px; }
+    .ba-icons { width: 9%; } .ba-tb-center { width: 70%; }
+    .ba-label { font-size: 11.5px; padding: 5px 10px; }
+  }
 </style>

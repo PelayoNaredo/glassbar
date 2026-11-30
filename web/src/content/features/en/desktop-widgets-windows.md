@@ -10,9 +10,9 @@ lead: Big, animated widgets that live on the desktop under your windows. They si
 demo: widgets
 demoCaption: Drag a widget onto another to swap them, change a size, then press Arrange.
 shots:
-  - file: glassbar-desktop-widgets.png
-    alt: Glassbar desktop widgets on Windows 11 with system graphs, music queue, phone, calendar, projects, weather curve and storage
-    caption: A full desktop of widgets (demo data).
+  - file: glassbar-desktop-widgets-en.png
+    alt: Glassbar desktop widgets on Windows 11 with system rings, music, phone, calendar, projects, weather curve and storage
+    caption: A full desktop of widgets, rendered by the app (demo data).
   - file: glassbar-widget-weather.png
     alt: Glassbar weather widget, medium size, with the temperature and the next hours
     caption: Weather.
