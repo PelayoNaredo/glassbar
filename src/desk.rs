@@ -201,6 +201,15 @@ pub fn shot() -> bool { SHOT.load(Ordering::Relaxed) }
 /// En el render fuera de pantalla, pasada de estados vacíos (`MACBAR_WIDGETSHOT_VACIO=1`): nada sonando,
 /// sin fechas, sin proyectos, sin previsión y sin red en Bolsa y Noticias.
 pub fn shot_empty() -> bool { shot() && std::env::var_os("MACBAR_WIDGETSHOT_VACIO").is_some() }
+/// En el escritorio limpio (`MACBAR_WIDGETSHOT_ESCRITORIO`), la hora va fija a las 9:41.
+static SHOT_941: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) fn set_shot_941(on: bool) { SHOT_941.store(on, Ordering::Relaxed); }
+/// Hora local; en el escritorio limpio de las capturas, las 9:41 de hoy (no la del momento de hacerlas).
+pub fn local_now() -> windows::Win32::Foundation::SYSTEMTIME {
+    let mut t = unsafe { GetLocalTime() };
+    if shot() && SHOT_941.load(Ordering::Relaxed) { t.wHour = 9; t.wMinute = 41; t.wSecond = 0; t.wMilliseconds = 0; }
+    t
+}
 
 fn ini() -> String { if shot() { return String::new(); } std::fs::read_to_string(ini_path()).unwrap_or_default() }
 

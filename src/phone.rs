@@ -46,7 +46,7 @@ pub fn start() {
         let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
         let mut battery: Option<(u8, u64)> = None;
         let mut wall: (String, Option<Arc<Vec<u8>>>) = (String::new(), None);
-        let name = if sys::demo() { "Mi móvil".to_string() } else { device_name() };
+        let name = if sys::demo() { (if shot_en() { "My phone" } else { "Mi móvil" }).to_string() } else { device_name() };
         loop {
             let mut st = if sys::demo() { demo() } else { read() };
             st.name = name.clone();
@@ -480,9 +480,22 @@ fn demo_photos() -> Vec<PPhoto> {
     vec![mk([0.98, 0.72, 0.45], [0.55, 0.25, 0.35], false), mk([0.45, 0.80, 0.75], [0.10, 0.30, 0.35], true), mk([0.70, 0.75, 0.95], [0.25, 0.25, 0.45], false)]
 }
 
+/// Render fuera de pantalla en inglés (`MACBAR_WIDGETSHOT` con `MACBAR_WIDGETSHOT_IDIOMA=en`): la demo
+/// también va en inglés (fuera de las capturas, la demo no cambia).
+fn shot_en() -> bool { desk::shot() && i18n::en() }
+
 fn demo() -> PhoneState {
     let now = deskdata::now_unix();
-    let n = |id, t: &str, b: &str, m: u64| PNotif { id, title: t.into(), body: b.into(), when: now - m * 60, app: ["WhatsApp", "WhatsApp", "Gmail", "Calendario"][(id as usize - 1) % 4].into() };
+    let en = shot_en();
+    let n = |id, t: &str, b: &str, m: u64| PNotif { id, title: t.into(), body: b.into(), when: now - m * 60, app: ["WhatsApp", "WhatsApp", "Gmail", if en { "Calendar" } else { "Calendario" }][(id as usize - 1) % 4].into() };
+    if en {
+        return PhoneState { ready: true, access: true, running: true, photos: Vec::new(), name: "Demo phone".into(), battery: Some((72, now)), wall: None, unread: 0, notifs: vec![
+            n(1, "Lucy", "Dinner at eight at the usual place?", 2),
+            n(2, "Family", "Mum: yesterday's photos are in the album", 18),
+            n(3, "Parcels", "Your parcel arrives today between 10:00 and 14:00", 64),
+            n(4, "Calendar", "Team review · 16:30", 130),
+        ] };
+    }
     PhoneState { ready: true, access: true, running: true, photos: Vec::new(), name: "Móvil de demostración".into(), battery: Some((72, now)), wall: None, unread: 0, notifs: vec![
         n(1, "Lucía", "¿Quedamos a las ocho en el sitio de siempre?", 2),
         n(2, "Grupo Familia", "Mamá: Las fotos de ayer ya están en el álbum", 18),

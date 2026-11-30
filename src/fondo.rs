@@ -244,8 +244,9 @@ pub(crate) fn under_rt(rt: &ID2D1RenderTarget, s: f32, hwnd: Option<HWND>) -> Op
     let (cfg, stamp) = current();
     let span = || unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
     let (win, area, k): (R, R, isize) = if let Some((win, mon)) = SHOT_WIN.with(|c| c.get()) {
-        // Render fuera de pantalla: una ventana imaginaria en ese sitio del monitor
-        (win, if cfg.fit == Fit::Span { span() } else { mon }, -1)
+        // Render fuera de pantalla: una ventana imaginaria en ese sitio del monitor (que es imaginario
+        // también: con «extender», el fondo se extiende sobre él y no sobre el escritorio real)
+        (win, mon, -1)
     } else {
         let hwnd = hwnd?;
         let mut wr = RECT::default();

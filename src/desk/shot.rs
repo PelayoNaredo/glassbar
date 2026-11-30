@@ -23,6 +23,14 @@
 //!   con el imán en la rejilla (`muestra_…`); `<nombre>_<etiqueta>_<escala>.png` y las medidas en
 //!   `rejilla_<etiqueta>.txt`. Estilo tarjeta salvo `MACBAR_WIDGETSHOT_ESTILO=flotante`.
 //!
+//! - `MACBAR_WIDGETSHOT_ESCRITORIO=1`: un escritorio limpio para la web: Sistema y Proyectos, Música y
+//!   Tiempo, Móvil, Calendario y Almacenamiento en su sitio sobre el fondo de pantalla real de un monitor
+//!   de 2600×1320 a 150 %, sin guías ni rótulos y con la franja de la barra (30 DIP) libre arriba (la
+//!   barra no se pinta). Guarda `escritorio.png` (a tamaño real) y `escritorio_1600.png` (1600×812).
+//!   Flotante salvo `MACBAR_WIDGETSHOT_ESTILO=tarjeta`; con `MACBAR_WIDGETSHOT_IDIOMA=en`, en inglés.
+//!   La hora va fija a las 9:41 (`desk::local_now`) y, como en todas las capturas, Proyectos no enseña su pista
+//!   («Clic derecho: más opciones»).
+//!
 //! Nunca escribe widgets.ini (ni lo lee: cada widget sale con lo de por defecto), no crea ventanas y es
 //! un proceso aparte del Glassbar que esté abierto (se atiende antes del candado de instancia única).
 
@@ -65,6 +73,8 @@ pub fn run(dir: &str) -> i32 {
     // Tamaños y diseños solo en memoria (nunca desde ni hacia widgets.ini)
     *SZ.lock().unwrap() = Some(HashMap::new());
     *VARIANT.lock().unwrap() = Some(HashMap::new());
+    // El escritorio limpio va a las 9:41 (antes de `seed`: la previsión por horas empieza en la hora de ahora)
+    set_shot_941(std::env::var_os("MACBAR_WIDGETSHOT_ESCRITORIO").is_some());
     seed();
 
     let Some((dc, _dev)) = device() else { log(dir, "sin dispositivo de Direct2D"); return 2 };
@@ -75,6 +85,7 @@ pub fn run(dir: &str) -> i32 {
     let mon = primary_monitor();
     let kinds: Vec<Kind> = ALL.iter().copied().filter(|k| solo.is_empty() || solo.iter().any(|s| s == k.key())).collect();
     if let Ok(tag) = std::env::var("MACBAR_WIDGETSHOT_REJILLA") { return rejilla(&dc, &rt, &dw, &f, &d, dir, &tag, ink); }
+    if std::env::var_os("MACBAR_WIDGETSHOT_ESCRITORIO").is_some() { return escritorio(&dc, &rt, &dw, &f, &d, dir, fl, ink); }
 
     // Primera vuelta: cada widget se crea y se pinta una vez, así arrancan sus datos (fotos, móvil, bolsa,
     // noticias, cola…) y les da tiempo a llegar antes de las capturas de verdad
@@ -124,8 +135,10 @@ fn seed() {
         deskdata::QUEUE.lock().unwrap().clear();
         return;
     }
-    let now = unsafe { GetLocalTime() };
+    let now = local_now();
     let h0 = now.wHour as u32;
+    // A las 9:41 (escritorio limpio) es de día: sol en vez de luna en el tiempo de ahora
+    if now.wHour == 9 && now.wMinute == 41 { if let Some(w) = crate::WEATHER.lock().unwrap().as_mut() { w.is_day = true; } }
     let hours: Vec<(u32, f32, i32, bool)> = (0..25).map(|i| {
         let h = (h0 + i) % 24;
         let temp = 13.0 + 6.0 * (((h as f32 - 9.0) / 24.0) * std::f32::consts::TAU).sin();
@@ -525,4 +538,76 @@ fn lienzo(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
         }
     }
     summary
+}
+
+// ---------------------------------------------------------------- escritorio (`MACBAR_WIDGETSHOT_ESCRITORIO`)
+/// Monitor (píxeles) del escritorio limpio: a 150 % y con la proporción de la captura de la web (1600:812).
+const ESC_MON: (i32, i32) = (2600, 1320);
+/// Tamaño final, reducido, del escritorio limpio.
+const ESC_OUT: (u32, u32) = (1600, 812);
+/// Reparto (widget, tamaño, columna, fila): Sistema y Proyectos a la izquierda, Música y Tiempo en el
+/// centro, Móvil y, a la derecha, Calendario y Almacenamiento.
+const ESCRITORIO: [(Kind, Sz, i32, i32); 7] = [
+    (Kind::System, Sz::Grande, 0, 0), (Kind::Projects, Sz::Grande, 0, 2),
+    (Kind::Music, Sz::Extragrande, 2, 0), (Kind::Weather, Sz::Extragrande, 2, 2),
+    (Kind::Phone, Sz::Columna, 6, 0),
+    (Kind::Calendar, Sz::Grande, 8, 0), (Kind::Storage, Sz::Grande, 8, 2),
+];
+
+#[allow(clippy::too_many_arguments)]
+fn escritorio(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, fl: bool, ink: f32) -> i32 {
+    let (mw, mh) = ESC_MON;
+    let mon: fondo::R = (0, 0, mw, mh);
+    let s = DPI_SCALE * ZOOM;
+    let bar = (30.0 * DPI_SCALE).round() as i32;
+    // La rejilla (10 columnas × 4 filas) centrada bajo la franja de la barra
+    let pitch = grid::pitch_px(s);
+    let (gw, gh) = (grid::span_px(10, s), grid::span_px(4, s));
+    let (ox, oy) = ((mw - gw) / 2, bar + (mh - bar - gh) / 2);
+    let mut rs = Vec::new();
+    for (k, z, c, r) in ESCRITORIO {
+        SZ.lock().unwrap().as_mut().unwrap().insert(k.key(), z);
+        let (w, h) = win_px(z, s);
+        let (x, y) = (ox + c * pitch, oy + r * pitch);
+        rs.push(RECT { left: x, top: y, right: x + w, bottom: y + h });
+    }
+    // Una primera vuelta para que arranquen sus datos (fotos y notificaciones del móvil, carátula, cola…)
+    for ((k, z, _, _), r) in ESCRITORIO.iter().zip(&rs) { let _ = render(dc, rt, dw, f, d, *k, 0, *z, s, mon, fl, ink, 0.2, Some(*r)); }
+    std::thread::sleep(Duration::from_millis(3000));
+    let shots: Vec<(RECT, Shot)> = ESCRITORIO.iter().zip(&rs).filter_map(|((k, z, _, _), r)| render(dc, rt, dw, f, d, *k, 0, *z, s, mon, fl, ink, T_END, Some(*r)).map(|sh| (*r, sh))).collect();
+    if shots.len() != ESCRITORIO.len() { log(dir, &format!("solo {} de {} widgets", shots.len(), ESCRITORIO.len())); }
+    let (Some(full), Some(small)) = (bitmap(dc, mw as u32, mh as u32, 96.0, D2D1_BITMAP_OPTIONS_TARGET), bitmap(dc, ESC_OUT.0, ESC_OUT.1, 96.0, D2D1_BITMAP_OPTIONS_TARGET)) else { log(dir, "sin lienzo"); return 2 };
+    unsafe {
+        dc.SetTarget(&full);
+        dc.SetDpi(96.0, 96.0);
+        rt.BeginDraw();
+        rt.SetTransform(&popup::IDENTITY);
+        rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
+        // El fondo de pantalla entero (el mismo recorte que cada widget lleva debajo, así no se notan costuras)
+        fondo::set_shot_window(Some(((0, 0, mw, mh), mon)));
+        if let Some((b, _)) = fondo::under_rt(rt, 1.0, None) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, mw as f32, mh as f32)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None); }
+        fondo::set_shot_window(None);
+        let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+        for (r, sh) in &shots {
+            let Ok(bm) = rt.CreateBitmap(D2D_SIZE_U { width: sh.w, height: sh.h }, Some(sh.px.as_ptr() as _), sh.w * 4, &props) else { continue };
+            rt.DrawBitmap(&bm, Some(&rect(r.left as f32, r.top as f32, (r.left + sh.w as i32) as f32, (r.top + sh.h as i32) as f32)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
+        }
+        if rt.EndDraw(None, None).is_err() { log(dir, "EndDraw del escritorio"); return 2; }
+        // Reducido a 1600×812 de una vez (cúbico de calidad)
+        dc.SetTarget(&small);
+        rt.BeginDraw();
+        rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
+        let k = ESC_OUT.0 as f32 / mw as f32;
+        let ky = ESC_OUT.1 as f32 / mh as f32;
+        rt.SetTransform(&windows_numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: ky, M31: 0.0, M32: 0.0 });
+        dc.DrawImage(&full, None, None, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+        rt.SetTransform(&popup::IDENTITY);
+        if rt.EndDraw(None, None).is_err() { log(dir, "EndDraw del reducido"); return 2; }
+        dc.SetTarget(None);
+        let a = read_back(dc, &full, mw as u32, mh as u32).and_then(|px| save_png(&format!("{dir}\\escritorio.png"), mw as u32, mh as u32, &px));
+        let b = read_back(dc, &small, ESC_OUT.0, ESC_OUT.1).and_then(|px| save_png(&format!("{dir}\\escritorio_1600.png"), ESC_OUT.0, ESC_OUT.1, &px));
+        let rects: Vec<String> = ESCRITORIO.iter().zip(&rs).map(|((k, z, _, _), r)| format!("{} {} {},{} {}×{}", k.key(), z.key(), r.left, r.top, r.right - r.left, r.bottom - r.top)).collect();
+        log(dir, &format!("escritorio {mw}×{mh} a 150 %: {}\n{}", if a.is_some() && b.is_some() { "ok" } else { "FALLO al guardar" }, rects.join("\n")));
+        if a.is_some() && b.is_some() && shots.len() == ESCRITORIO.len() { 0 } else { 1 }
+    }
 }

@@ -315,11 +315,18 @@ fn sys_thread() {
         let down = net.0.saturating_sub(last_net.0) as f32 / secs;
         let up = net.1.saturating_sub(last_net.1) as f32 / secs;
         last_net = net;
+        // En las capturas (`desk::shot`) sigue la historia inventada: el equipo que las hace está ocupado
+        // (compilando, renderizando) y sus cifras reales no son las de un escritorio de muestra
+        let fake = sys::demo() && desk::shot();
+        let x = (HIST as u32 + n) as f32;
+        let (cpu, ram, down, up) = if fake {
+            (14.0 + 9.0 * (x * 0.31).sin() + 6.0 * (x * 0.83).sin().max(0.0), 82.0 + 1.5 * (x * 0.12).sin(), 180_000.0 * ((x * 0.4).sin() + 1.2).max(0.0), 40_000.0 * ((x * 0.55 + 1.0).sin() + 1.1).max(0.0))
+        } else { (cpu, m.dwMemoryLoad as f32, down, up) };
         push(&mut d.cpu, cpu);
-        push(&mut d.ram, m.dwMemoryLoad as f32);
+        push(&mut d.ram, ram);
         push(&mut d.down, down);
         push(&mut d.up, up);
-        d.ram_used = m.ullTotalPhys - m.ullAvailPhys;
+        d.ram_used = if fake { (m.ullTotalPhys as f64 * ram as f64 / 100.0) as u64 } else { m.ullTotalPhys - m.ullAvailPhys };
         d.ram_total = m.ullTotalPhys;
         d.uptime = unsafe { GetTickCount64() } / 1000;
         // Las apps que más gastan, cada 3 s (abrir cada proceso cuesta algo)
@@ -345,7 +352,8 @@ fn sys_thread() {
             procs_cpu = c2;
         }
         d.at = Some(Instant::now());
-        if sys::demo() { d.top = vec![("Navegador".into(), 6.2), ("Visual Studio Code".into(), 3.1), ("Spotify".into(), 1.4)]; }
+        // (en las capturas en inglés, `desk::shot`, «Browser»)
+        if sys::demo() { d.top = vec![((if desk::shot() && i18n::en() { "Browser" } else { "Navegador" }).into(), 6.2), ("Visual Studio Code".into(), 3.1), ("Spotify".into(), 1.4)]; }
         *SYS.lock().unwrap() = Some(d.clone());
     }
 }
@@ -401,11 +409,17 @@ fn bin_biggest(drives: &[Drive]) -> Vec<(String, u64)> {
     v
 }
 
+/// Render fuera de pantalla en inglés (`MACBAR_WIDGETSHOT` con `MACBAR_WIDGETSHOT_IDIOMA=en`): los datos
+/// de la demo también en inglés (fuera de las capturas, la demo no cambia).
+fn shot_en() -> bool { desk::shot() && i18n::en() }
+
 pub fn read_store() -> StoreData {
     if sys::demo() {
         let gb = 1u64 << 30;
-        return StoreData { drives: vec![Drive { root: "C:\\".into(), label: "Windows".into(), total: 952 * gb, free: 318 * gb }, Drive { root: "D:\\".into(), label: "Datos".into(), total: 1863 * gb, free: 1204 * gb }],
-            bin_size: 2 * gb + 380 * (1 << 20), bin_items: 14, bin_big: vec![("vacaciones-2025.mp4".into(), 1_400 << 20), ("instalador-antiguo.exe".into(), 640 << 20), ("borrador-final.psd".into(), 212 << 20)] };
+        let en = shot_en();
+        let big = if en { ["vacation-2025.mp4", "old-installer.exe", "final-draft.psd"] } else { ["vacaciones-2025.mp4", "instalador-antiguo.exe", "borrador-final.psd"] };
+        return StoreData { drives: vec![Drive { root: "C:\\".into(), label: "Windows".into(), total: 952 * gb, free: 318 * gb }, Drive { root: "D:\\".into(), label: (if en { "Data" } else { "Datos" }).into(), total: 1863 * gb, free: 1204 * gb }],
+            bin_size: 2 * gb + 380 * (1 << 20), bin_items: 14, bin_big: vec![(big[0].into(), 1_400 << 20), (big[1].into(), 640 << 20), (big[2].into(), 212 << 20)] };
     }
     let drives = drives();
     let mut q = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
@@ -671,8 +685,11 @@ fn proj_thread() {
     let mut n = 0u32;
     if sys::demo() {
         let now = now_unix();
-        let r = |name: &str, br: &str, dirty, lang, color, h: u64| Repo { name: name.into(), path: format!("C:\\Proyectos\\{name}"), branch: br.into(), dirty, lang, color, modified: now - h * 3600, remote: None };
-        let g = |name: &str, private, stars, h: u64, lang: &str, color| GhRepo { name: name.into(), private, stars, pushed: now - h * 3600, url: format!("https://github.com/alex/{name}"), lang: lang.into(), color };
+        // En las capturas en inglés, los nombres en español pasan a inglés
+        let en = shot_en();
+        let tr = |name: &str| -> String { (if !en { name } else { match name { "api-tareas" => "tasks-api", "juego-plataformas" => "platformer", "notas" => "notes", n => n } }).to_string() };
+        let r = |name: &str, br: &str, dirty, lang, color, h: u64| Repo { name: tr(name), path: format!("C:\\Proyectos\\{}", tr(name)), branch: br.into(), dirty, lang, color, modified: now - h * 3600, remote: None };
+        let g = |name: &str, private, stars, h: u64, lang: &str, color| GhRepo { name: tr(name), private, stars, pushed: now - h * 3600, url: format!("https://github.com/alex/{}", tr(name)), lang: lang.into(), color };
         let mut p = PROJ.lock().unwrap();
         // Render de estados vacíos: sin proyectos en local y GitHub sin configurar
         if desk::shot_empty() { p.gh_ok = Some(false); p.scanned = true; return; }

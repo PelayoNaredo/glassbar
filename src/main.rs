@@ -3272,7 +3272,12 @@ fn main() {
     }
     // Render fuera de pantalla de cada widget × diseño × tamaño a PNG (sin ventanas; ver desk/shot.rs).
     // Antes del aviso de fallos (no relanza nada) y del candado de instancia única: corre aparte del Glassbar que esté abierto
-    if let Ok(dir) = std::env::var("MACBAR_WIDGETSHOT") { std::process::exit(desk::shot::run(&dir)); }
+    // (sale con TerminateProcess: con `exit`, algo al descargar las DLL dejaba 2170 como código de salida)
+    if let Ok(dir) = std::env::var("MACBAR_WIDGETSHOT") {
+        let code = desk::shot::run(&dir);
+        unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
+        std::process::exit(code);
+    }
     // Lo mismo para el Dock (ver dock/shot.rs)
     if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
     // Y para los paneles de la barra y el centro de control (ver panelshot.rs)

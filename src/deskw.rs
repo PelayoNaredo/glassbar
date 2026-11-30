@@ -382,7 +382,7 @@ impl CalendarW {
     /// una fecha llevan un punto.
     fn grid(&self, ui: &mut Ui, y: i32, m: u32, dx: f32, a: f32, t: f32, x0: f32, gw: f32, hy: f32, ch: f32, small: bool) {
         if a <= 0.01 { return; }
-        let now = unsafe { GetLocalTime() };
+        let now = desk::local_now();
         let (ty, tm, td) = (now.wYear as i32, now.wMonth as u32, now.wDay as u32);
         let cw = gw / 7.0;
         let first = (calendar::weekday(y, m, 1) + 6) % 7; // 0 = lunes
@@ -426,7 +426,7 @@ impl CalendarW {
     /// Mes que se ve (con flechas o rueda): título, letras de los días y la rejilla, que se desliza al
     /// cambiar de mes. `gy`: fila del título; `ch`: alto de cada semana.
     fn month(&mut self, ui: &mut Ui, t: f32, x0: f32, x1: f32, gy: f32, ch: f32, small: bool, arrows: bool) {
-        let now = unsafe { GetLocalTime() };
+        let now = desk::local_now();
         let (ty, tm) = (now.wYear as i32, now.wMonth as u32);
         let (y, m) = month_add(ty, tm, self.month_off);
         let mn = i18n::month((m - 1) as usize);
@@ -459,7 +459,7 @@ impl CalendarW {
 
     /// Cabecera de los tamaños grandes: día de la semana y fecha a la izquierda, semana y hora a la derecha.
     fn header(&mut self, ui: &mut Ui, d: &DFonts, x0: f32, x1: f32) {
-        let now = unsafe { GetLocalTime() };
+        let now = desk::local_now();
         let (ty, tm, td) = (now.wYear as i32, now.wMonth as u32, now.wDay as u32);
         let red = ui.brush(rgba(1.0, 0.42, 0.40, 1.0));
         ui.text(&ui.f.lbl, &i18n::weekday(now.wDayOfWeek as usize).to_uppercase(), x0, PAD - 4.0, 18.0, &red);
@@ -475,7 +475,7 @@ impl CalendarW {
 
     /// Día grande (tamaños pequeños): día de la semana en rojo, el número y el mes.
     fn day_block(&self, ui: &Ui, d: &DFonts, x: f32, y: f32, t: f32) {
-        let now = unsafe { GetLocalTime() };
+        let now = desk::local_now();
         let red = ui.brush(rgba(1.0, 0.42, 0.40, 1.0));
         ui.text(&ui.f.lbl, &i18n::weekday(now.wDayOfWeek as usize).to_uppercase(), x, y - 4.0, 18.0, &red);
         let k = ez(t, 0.05, 0.45);
@@ -490,7 +490,7 @@ impl CalendarW {
     /// el nombre de la fecha que caiga ese día (si no, un punto).
     fn week(&self, ui: &mut Ui, x0: f32, x1: f32, y: f32, names: bool, t: f32) {
         let today = crate::deskw3::today();
-        let now = unsafe { GetLocalTime() };
+        let now = desk::local_now();
         let wd = (now.wDayOfWeek as i64 + 6) % 7; // 0 = lunes
         let cw = (x1 - x0) / 7.0;
         for i in 0..7i64 {
@@ -602,7 +602,7 @@ impl Widget for CalendarW {
         let (W, H) = (l.w, l.h);
         approach(&mut self.slide, 0.0, dt, 0.13);
         self.refresh_events();
-        let now = unsafe { GetLocalTime() };
+        let now = desk::local_now();
         let week_no = i18n::tf("Semana {}", &[&iso_week(now.wYear as i32, now.wMonth as u32, now.wDay as u32)]);
         let today = crate::deskw3::today();
         match l.sz {
@@ -724,7 +724,7 @@ impl Widget for CalendarW {
             i @ 40..=49 => {
                 let (_, day) = self.events.get((i - 40) as usize)?.clone();
                 let (y, m, _) = crate::deskw3::civil_from_days(day);
-                let now = unsafe { GetLocalTime() };
+                let now = desk::local_now();
                 let off = (y - now.wYear as i32) * 12 + m as i32 - now.wMonth as i32;
                 if off != self.month_off { let d = off - self.month_off; self.month_off = off; self.slide = (d as f32).clamp(-1.0, 1.0); self.dir = d.signum() as f32; }
                 None
@@ -2501,12 +2501,13 @@ impl Widget for ProjectsW {
                 if rows.len() > ROWS {
                     ui.text(&ui.f.small, &i18n::tf("{}–{} de {}", &[&(self.scroll + 1), &(self.scroll + ROWS).min(rows.len()), &rows.len()]), PAD, H - PAD - 14.0, 16.0, &ui.faint);
                 }
-                ui.text_r(&ui.f.small, i18n::t("Clic derecho: más opciones"), W - PAD, H - PAD - 14.0, 16.0, &ui.faint);
+                // (sin la pista en las capturas, `desk::shot`)
+                if !desk::shot() { ui.text_r(&ui.f.small, i18n::t("Clic derecho: más opciones"), W - PAD, H - PAD - 14.0, 16.0, &ui.faint); }
             }
             // Las dos listas a la vez: en local arriba y GitHub abajo (Columna) o una al lado de otra (Extragrande)
             Sz::Columna | Sz::Extragrande => {
                 ui.text(&d.title, i18n::t("Proyectos"), PAD, PAD - 2.0, 22.0, &ui.white);
-                ui.text_r(&ui.f.small, i18n::t("Clic derecho: más opciones"), W - PAD, PAD, 18.0, &ui.faint);
+                if !desk::shot() { ui.text_r(&ui.f.small, i18n::t("Clic derecho: más opciones"), W - PAD, PAD, 18.0, &ui.faint); }
                 let sections: [(f32, f32, f32, f32, bool); 2] = if l.sz == Sz::Columna {
                     [(PAD, W - PAD, PAD + 36.0, 300.0, false), (PAD, W - PAD, 312.0, H - PAD, true)]
                 } else {
