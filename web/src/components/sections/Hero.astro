@@ -56,7 +56,7 @@ const titleLines = cut > 0 ? [t.hero.title.slice(0, cut), t.hero.title.slice(cut
   .hero-title { font-size: clamp(2.6rem, 7.2vw, 6.6rem); font-weight: 680; letter-spacing: -0.055em; line-height: 0.95; }
   .hero-title span { display: block; }
   @media (max-width: 560px) { .hero-title span { display: inline; } }
-  .hero-lead { margin-top: 28px; max-width: 46ch; font-size: clamp(1.05rem, 1.7vw, 1.3rem); color: var(--fg-muted); line-height: 1.5; }
+  .hero-lead { margin-top: 28px; max-width: 52ch; text-wrap: balance; font-size: clamp(1.05rem, 1.7vw, 1.3rem); color: var(--fg-muted); line-height: 1.5; }
   .hero-ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 36px; }
   .hero-meta { margin-top: 16px; font-size: 12.5px; color: var(--fg-subtle); }
   .hero-chips { list-style: none; padding: 0; margin: 28px 0 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
@@ -88,6 +88,9 @@ const titleLines = cut > 0 ? [t.hero.title.slice(0, cut), t.hero.title.slice(cut
     .hero { padding-top: calc(var(--bar-h) + 90px); }
   }
   @media (max-width: 560px) {
+    .hero-chips { gap: 6px; }
+    .hero-chips .chip { height: 28px; padding: 0 10px; gap: 6px; font-size: 11px; letter-spacing: -0.02em; }
+    .hero-chips .chip :global(svg) { display: none; }
     .hero-ctas .btn { width: 100%; }
     .hero-ctas { width: 100%; }
   }

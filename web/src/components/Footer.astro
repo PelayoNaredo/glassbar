@@ -58,11 +58,12 @@ const year = new Date().getFullYear();
   .f-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
   .f-brand p { margin-top: 12px; color: var(--fg-muted); max-width: 32ch; font-size: 15px; }
   .f-gh { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; font-size: 14px; color: var(--fg-muted); }
+  .f-gh { transition: color var(--dur-1) linear; }
   .f-gh:hover { color: var(--fg); }
   .f-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
   .f-cols h2 { font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--fg); margin-bottom: 14px; }
   .f-cols ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-  .f-cols a { font-size: 14.5px; color: var(--fg-muted); transition: color 0.15s; }
+  .f-cols a { font-size: 14.5px; color: var(--fg-muted); transition: color var(--dur-1) linear; }
   .f-cols a:hover { color: var(--fg); }
   .f-bottom { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: 13px; color: var(--fg-subtle); }
   .f-disc { max-width: 90ch; }

@@ -214,6 +214,8 @@ const multiLang = ENABLED_LOCALES.length > 1;
     transition: transform 0.35s var(--ease-spring);
   }
   .mb-dl:hover { transform: translateY(-1px); }
+  /* The solid bar is always dark (BAR_SOLID): on the light page the button keeps white ink on it */
+  .menubar.is-solid .mb-dl { background: #f2f2f4; color: #0c0c10; }
   .mb-panel-btn { display: none; }
 
   /* Drop-down menus: the app's popup glass (popup.rs: radius 8, tint, 1 px light edge) */

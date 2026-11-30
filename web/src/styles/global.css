@@ -5,7 +5,8 @@
 :root {
   color-scheme: dark;
   --font-sans: 'Inter Variable', 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, 'Segoe UI Variable', 'Segoe UI', sans-serif;
-  --font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', 'SF Mono', Consolas, monospace;
+  /* Fallbacks before ui-monospace: on Windows, Chrome maps ui-monospace to Courier New. */
+  --font-mono: 'Geist Mono Variable', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;
 
   --accent: #3b82f5;
   --accent-fill: #3270d0;
@@ -41,6 +42,10 @@
   /* Springs approximated with linear(): a barely visible overshoot, like the app. */
   --ease-spring: linear(0, 0.034 1.6%, 0.137 3.4%, 0.468 8.6%, 0.638 11.6%, 0.773 14.8%, 0.882 18.5%, 0.958 22.6%, 1.01 27.3%, 1.036 32.6%, 1.043 37.7%, 1.035 45.6%, 1.007 62%, 0.999 73.6%, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* One family of durations for every hover, press and state change */
+  --dur-1: 0.16s;  /* colour and background on hover */
+  --dur-2: 0.32s;  /* small moves: lift, chevrons, toggles */
+  --dur-3: 0.55s;  /* springs: knobs, swatches, presses */
   --dim: 0;
 }
 
@@ -137,6 +142,11 @@ code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
   content: ''; position: absolute; inset: 0;
   background: linear-gradient(to bottom, transparent 0, var(--bg) 115vh);
 }
+/* A whisper of grain over the glows: dithers the 8-bit steps of the big radial gradients (no banding). */
+.wallpaper::before {
+  content: ''; position: absolute; inset: 0; z-index: 1; opacity: 0.06; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
 @keyframes drift1 { to { transform: translate3d(12vmax, 8vmax, 0) scale(1.1); } }
 @keyframes drift2 { to { transform: translate3d(-10vmax, 6vmax, 0) scale(0.92); } }
 @keyframes drift3 { to { transform: translate3d(8vmax, -10vmax, 0) scale(1.08); } }
@@ -149,7 +159,7 @@ code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
 /* ---------- Layout ---------- */
 .container { width: min(1200px, 100% - 32px); margin-inline: auto; }
 .container-narrow { width: min(760px, 100% - 32px); margin-inline: auto; }
-.section { padding-block: clamp(88px, 12vw, 168px); position: relative; }
+.section { padding-block: clamp(80px, 10vw, 140px); position: relative; }
 /* Off-screen sections skip style, layout and paint until they get close (big win for main-thread time). */
 main > .section:not(.story) { content-visibility: auto; contain-intrinsic-size: auto 1100px; }
 .cta, .footer, .fbody, .frel, .ffaq, .cl, .guide-faq { content-visibility: auto; contain-intrinsic-size: auto 900px; }
@@ -161,7 +171,8 @@ main > .section:not(.story) { content-visibility: auto; contain-intrinsic-size: 
 }
 .eyebrow::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .h-section { font-size: clamp(2.3rem, 5.4vw, 4.4rem); letter-spacing: -0.045em; line-height: 1; }
-.lead { margin-top: 20px; font-size: clamp(1.05rem, 1.6vw, 1.25rem); color: var(--fg-muted); line-height: 1.55; max-width: 62ch; }
+.lead { margin-top: 20px; font-size: clamp(1.05rem, 1.6vw, 1.25rem); color: var(--fg-muted); line-height: 1.55; max-width: 60ch; }
+.section-head.center .lead { text-wrap: balance; }
 .section-head.center .lead { margin-inline: auto; }
 
 /* ---------- Surfaces ---------- */
@@ -184,21 +195,22 @@ main > .section:not(.story) { content-visibility: auto; contain-intrinsic-size: 
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   height: 48px; padding: 0 22px; border-radius: 999px; font-weight: 600; font-size: 15px;
   letter-spacing: -0.01em; white-space: nowrap;
-  transition: transform 0.35s var(--ease-spring), background-color 0.2s, box-shadow 0.2s;
+  transition: transform var(--dur-3) var(--ease-spring), background-color var(--dur-1) linear, border-color var(--dur-1) linear, box-shadow var(--dur-2) var(--ease-out);
 }
-.btn:active { transform: scale(0.97); }
+.btn:active { transform: scale(0.97); transition-duration: var(--dur-1); }
 /* Primary: neutral ink on the page (white on dark, near-black on light). The accent stays for tiny details. */
 .btn-primary {
   background: var(--fg); color: var(--bg);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 30px -14px rgba(0, 0, 0, 0.6);
 }
-.btn-primary:hover { transform: translateY(-1px); background: color-mix(in oklab, var(--fg) 88%, var(--bg)); }
+.btn-primary:hover { transform: translateY(-1px); background: color-mix(in oklab, var(--fg) 90%, var(--bg)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 14px 34px -14px rgba(0, 0, 0, 0.65); }
+.btn-primary:active { transform: scale(0.97); }
 .btn-ghost { border: 1px solid var(--line-strong); color: var(--fg); background: color-mix(in oklab, var(--bg-elev) 40%, transparent); }
-.btn-ghost:hover { background: color-mix(in oklab, var(--bg-elev) 80%, transparent); }
+.btn-ghost:hover { background: color-mix(in oklab, var(--bg-elev) 80%, transparent); border-color: color-mix(in oklab, var(--fg) 24%, transparent); }
 .btn-lg { height: 60px; padding: 0 30px; font-size: 17px; }
 .btn svg { width: 18px; height: 18px; }
 
-.link { color: var(--fg); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--fg) 35%, transparent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.link { color: var(--fg); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--fg) 35%, transparent); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: text-decoration-color var(--dur-1) linear; }
 .link:hover { text-decoration-color: currentColor; }
 
 .chip {
@@ -217,11 +229,11 @@ main > .section:not(.story) { content-visibility: auto; contain-intrinsic-size: 
 /* Switch (role=switch buttons) */
 .switch {
   position: relative; width: 42px; height: 26px; border-radius: 999px; flex: none;
-  background: var(--line-strong); transition: background-color 0.25s;
+  background: var(--line-strong); transition: background-color var(--dur-2) var(--ease-out);
 }
 .switch::after {
   content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
-  background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); transition: transform 0.45s var(--ease-spring);
+  background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); transition: transform var(--dur-3) var(--ease-spring);
 }
 .switch[aria-checked='true'] { background: var(--accent-fill); }
 .switch[aria-checked='true']::after { transform: translateX(16px); }
@@ -241,7 +253,7 @@ main > .section:not(.story) { content-visibility: auto; contain-intrinsic-size: 
 .prose h2 { color: var(--fg); font-size: clamp(1.6rem, 3vw, 2.2rem); margin-top: 2.2em; }
 .prose h3 { color: var(--fg); font-size: 1.25rem; margin-top: 1.8em; letter-spacing: -0.02em; }
 .prose strong { color: var(--fg); font-weight: 600; }
-.prose a { color: var(--fg); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--fg) 35%, transparent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.prose a { transition: text-decoration-color var(--dur-1) linear; color: var(--fg); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--fg) 35%, transparent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .prose a:hover { text-decoration-color: currentColor; }
 .prose ul, .prose ol { padding-left: 1.2em; }
 .prose li + li { margin-top: 0.45em; }
@@ -271,14 +283,16 @@ html.js.motion [data-reveal].is-in { opacity: 1; transform: none; transition: op
 
 /* ---------- Shared controls ---------- */
 .seg { display: inline-flex; padding: 3px; border-radius: 12px; background: color-mix(in oklab, var(--fg) 8%, transparent); gap: 2px; }
-.seg button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13.5px; font-weight: 550; color: var(--fg-muted); transition: background-color 0.2s, color 0.2s; }
+.seg button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13.5px; font-weight: 550; color: var(--fg-muted); transition: background-color var(--dur-1) linear, color var(--dur-1) linear; }
+.seg button:hover:not([aria-pressed='true']) { color: var(--fg); }
 .seg button[aria-pressed='true'] { background: var(--bg-elev); color: var(--fg); box-shadow: var(--shadow-sm), inset 0 1px 0 var(--glass-spec); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .swatch {
   width: 30px; height: 30px; border-radius: 50%; background: var(--c);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25), 0 2px 8px -2px var(--c);
-  transition: transform 0.35s var(--ease-spring);
+  transition: transform var(--dur-3) var(--ease-spring), box-shadow var(--dur-2) var(--ease-out);
 }
+.swatch:active { transform: scale(0.94); }
 .swatch[data-set-accent='windows'] { background: conic-gradient(#0078d4 0 25%, #00b7c3 0 50%, #0078d4 0 75%, #5c2d91 0); }
 .swatch:hover { transform: scale(1.08); }
 .swatch[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--c); }

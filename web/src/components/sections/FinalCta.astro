@@ -22,7 +22,7 @@ const t = useT(lang);
 </section>
 
 <style>
-  .cta { position: relative; overflow: hidden; padding: clamp(120px, 16vw, 220px) 0; text-align: center; border-top: 1px solid var(--line); }
+  .cta { position: relative; overflow: hidden; padding: clamp(104px, 13vw, 184px) 0; text-align: center; border-top: 1px solid var(--line); }
   .cta-bg { position: absolute; inset: 0; z-index: -1; }
   .cta-bg i { position: absolute; width: 60vmax; height: 60vmax; left: 50%; top: 50%; border-radius: 50%; opacity: 0.45; }
   .cta-bg i:nth-child(1) { background: radial-gradient(circle, #2b4cb8, transparent 60%); translate: -70% -50%; animation: cta1 18s ease-in-out infinite alternate; }
@@ -34,7 +34,8 @@ const t = useT(lang);
   .cta-logo { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 24px; background: #0b0b0f; color: #fff; border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 20px 50px -16px rgba(0, 0, 0, 0.7); margin-bottom: 30px; }
   .cta-title { font-size: clamp(3.4rem, 10vw, 8rem); letter-spacing: -0.06em; line-height: 0.9; }
   .cta-btn { margin-top: 40px; height: 72px; padding: 0 38px; font-size: 19px; }
-  .cta-meta { margin-top: 18px; font-size: 13px; color: var(--fg-muted); }
+  .cta-meta { margin-top: 18px; font-size: 13px; color: var(--fg-muted); text-wrap: balance; }
   .cta-src { display: inline-flex; align-items: center; gap: 8px; margin-top: 22px; font-size: 14.5px; color: var(--fg-muted); }
+  .cta-src { transition: color var(--dur-1) linear; }
   .cta-src:hover { color: var(--fg); }
 </style>
