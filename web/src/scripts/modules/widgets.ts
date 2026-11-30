@@ -25,6 +25,7 @@ export default function init(wrap: HTMLElement) {
   let cols = 8;
   let cell = 118;
   let gap = 14;
+  let touched = false;
 
   const spanOf = (w: { size: Size }) => SPAN[w.size];
   const overlaps = (a: { c: number; r: number; size: Size }, b: { c: number; r: number; size: Size }) => {
@@ -118,6 +119,7 @@ export default function init(wrap: HTMLElement) {
   wrap.addEventListener('touchstart', () => { if (!reduce) loadFlip(); }, { once: true, passive: true });
   wrap.addEventListener('focusin', () => { if (!reduce) loadFlip(); }, { once: true });
   board.addEventListener('pointerdown', (e) => {
+    touched = true;
     const el = (e.target as Element).closest<HTMLElement>('.widget');
     if (!el || e.button !== 0) return;
     if ((e.target as Element).closest('button,input,a')) return;
@@ -254,4 +256,22 @@ export default function init(wrap: HTMLElement) {
   wrap.classList.add('is-live');
   measure();
   new ResizeObserver(() => measure()).observe(board);
+  wrap.querySelector('.wtools')!.addEventListener('pointerdown', () => { touched = true; });
+
+  // The desktop starts with a few holes; once it is well in view, Arrange runs by itself once, so the
+  // headline ("snap into place") happens in front of you. Reset brings the holes back. Not with reduced
+  // motion, not on the narrow (already packed) board and never after the visitor has touched anything.
+  // It fires with the top of the board mid-screen: the board is taller than the window, so what sits under
+  // it (the only thing that moves when it shrinks) is still off-screen and nothing visible shifts.
+  if (!reduce && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      setTimeout(() => {
+        if (touched || cols < 8) return;
+        flip(pack, { stagger: 0.035 });
+      }, 700);
+    }, { rootMargin: '0px 0px -50% 0px' });
+    io.observe(board);
+  }
 }

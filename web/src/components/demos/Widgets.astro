@@ -93,7 +93,7 @@ const names: Record<string, string> = {
               <p class="cal-day" data-cal-day>26</p>
               <p class="cal-month" data-cal-month>November 2026</p>
               <div class="cal-grid m-up" data-cal-grid aria-hidden="true"></div>
-              <p class="cal-next s-only"><span></span>{t.widgetsMini.eventA} · 16:30</p>
+              <p class="cal-next s-only"><span></span><b>{t.widgetsMini.eventA} · 16:30</b></p>
             </div>
           )}
           {w.id === 'clocks' && (
@@ -237,6 +237,7 @@ const names: Record<string, string> = {
   .cal-grid :global(.is-today) { background: var(--panel-on); color: #fff; font-weight: 700; }
   .cal-grid :global(.is-head) { color: var(--dim); font-weight: 600; }
   .cal-next { margin-top: auto; font-size: calc(var(--u) * 10.75); font-weight: 600; white-space: nowrap; overflow: hidden; display: flex; gap: calc(var(--u) * 7); align-items: center; }
+  .cal-next b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
   .cal-next span { width: calc(var(--u) * 6); height: calc(var(--u) * 6); border-radius: 50%; background: var(--panel-on); flex: none; }
 
   /* World clocks */
