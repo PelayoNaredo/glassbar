@@ -185,7 +185,7 @@ const jsonLd = [
   :global([data-theme='light']) .pz-mini-wrap { background: radial-gradient(90% 90% at 15% 0%, #c9d6ff, transparent 65%), radial-gradient(80% 80% at 100% 100%, #f1d2ec, transparent 60%), #eceef6; }
   .pz-mini { display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr); gap: 4px;
     aspect-ratio: var(--ratio); width: min(100%, calc(108px * var(--ratio))); max-height: 100%; }
-  .pz-mini i { position: relative; display: grid; align-items: end; padding: 4px 5px; border-radius: 6px; overflow: hidden; min-width: 0;
+  .pz-mini i { position: relative; font-style: normal; display: grid; align-items: end; padding: 4px 5px; border-radius: 6px; overflow: hidden; min-width: 0;
     background: rgba(255, 255, 255, 0.13); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
   :global([data-theme='light']) .pz-mini i { background: rgba(255, 255, 255, 0.72); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.05); }
   .pz-mini b { font-size: 8.5px; font-weight: 600; line-height: 1.1; color: rgba(255, 255, 255, 0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -195,5 +195,15 @@ const jsonLd = [
   .pz-note { margin-top: 22px; font-size: 13.5px; color: var(--fg-subtle); max-width: 76ch; }
   .faq-more { margin-top: 22px; }
   @media (max-width: 900px) { .pz-layouts { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 560px) { .pz-layouts { grid-template-columns: 1fr; } .pz-mini-wrap { height: 120px; } }
+  @media (max-width: 560px) {
+    .pz-layouts { gap: 8px; }
+    .pz-lay { padding: 8px 8px 12px; border-radius: 18px; }
+    .pz-mini-wrap { height: 84px; padding: 10px; }
+    .pz-mini { gap: 3px; }
+    .pz-mini b { display: none; }
+    .pz-name { font-size: 14.5px; padding: 0 4px; }
+    .pz-body { font-size: 12.5px; padding: 0 4px; }
+    .pz-swatches { gap: 8px; }
+    .pz-swatches .swatch { width: 30px; height: 30px; }
+  }
 </style>

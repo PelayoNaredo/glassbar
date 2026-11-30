@@ -350,7 +350,7 @@ const en = {
       { id: 'dashboard', name: 'Full dashboard', body: 'Thirteen widgets across the screen.' },
       { id: 'minimal', name: 'Minimal', body: 'A clock and the weather.' },
     ],
-    layoutsNote: 'Each layout fills the grid without gaps. Settings also keeps three general profiles, Work, Leisure and Personal, each with its own settings and widgets, and themes export as .glassbartema files.',
+    layoutsNote: 'Each layout is a compact block, with at most one empty cell in a corner. Settings also keeps three general profiles, Work, Leisure and Personal, each with its own settings and widgets, and themes export as .glassbartema files.',
   },
 
   accents: {

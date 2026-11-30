@@ -100,7 +100,7 @@ const strings = {
   .dprev[hidden] { display: none; }
   .dprev.is-entering { opacity: 0; transform: translateY(6px); }
   /* While the card is up, the name capsule steps aside (it would sit under the card) */
-  .dstage-wrap.has-preview :global(.dock-tip) { opacity: 0 !important; }
+  .dstage-wrap.has-preview :global(.dock-tip) { opacity: 0 !important; visibility: hidden; transition: none; }
   .dprev[data-style='clear'] { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
   :global(.dpv-tile) { position: relative; display: grid; gap: 6px; width: 156px; padding: 6px; border-radius: 12px; text-align: left; color: var(--panel-ink); }
   :global(.dpv-tile:hover), :global(.dpv-tile:focus-visible) { background: color-mix(in oklab, currentColor 12%, transparent); }
