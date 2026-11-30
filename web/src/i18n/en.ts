@@ -9,14 +9,14 @@ const en = {
 
   meta: {
     home: {
-      title: 'Glassbar: a macOS-style menu bar, Dynamic Island and Dock for Windows 11',
+      title: 'Glassbar: a macOS-style menu bar, dynamic island and Dock for Windows 11',
       description:
-        'Free, open-source macOS-style menu bar for Windows 11 with a Dynamic Island, Control Center, GPU desktop widgets, a Dock and Spotlight-like search. Native Rust, one .exe, ~0% CPU idle.',
+        'Free, open-source macOS-style menu bar for Windows 11 with a dynamic island, a Control Center, GPU desktop widgets, a Dock with live window previews and keyboard search. Native Rust, one .exe.',
     },
     features: {
-      title: 'Features: menu bar, Dynamic Island, widgets and Dock for Windows 11 · Glassbar',
+      title: 'Features: menu bar, dynamic island, widgets and Dock for Windows 11 · Glassbar',
       description:
-        'Everything Glassbar adds to Windows 11: a global menu bar, a Dynamic Island, Control Center, desktop widgets, a glass Dock and keyboard-first search.',
+        'Everything Glassbar adds to Windows 11: a macOS-style menu bar, a dynamic island, a Control Center, desktop widgets on a grid, a Dock with live previews and keyboard search.',
     },
     download: {
       title: 'Download Glassbar for Windows 11 (free, open source)',
@@ -30,11 +30,11 @@ const en = {
     },
     changelog: {
       title: 'Glassbar changelog: every release and what changed',
-      description: 'Release notes for Glassbar, the native macOS-style menu bar for Windows 11, from v0.1.0 to today.',
+      description: 'Release notes for Glassbar, the native macOS-style menu bar for Windows 11: what changed in every version, from v0.1.0 to today.',
     },
     privacy: {
       title: 'Privacy · Glassbar',
-      description: 'Glassbar and this website collect no data. No analytics, no cookies, no accounts.',
+      description: 'Glassbar and this website collect no data: no analytics, no cookies, no accounts. What the app connects to, and why.',
     },
     notFound: {
       title: 'Page not found · Glassbar',
@@ -50,11 +50,11 @@ const en = {
     menuChangelog: 'Changelog',
     menuGitHub: 'GitHub',
     features: {
-      menubar: { label: 'Menu bar', hint: 'Global menus that follow your app' },
-      island: { label: 'Dynamic Island', hint: 'Music, timers and notices' },
+      menubar: { label: 'Menu bar', hint: 'Your app, status and panels' },
+      island: { label: 'Island', hint: 'Music, timers and notices' },
       control: { label: 'Control Center', hint: 'Wi‑Fi, Bluetooth, brightness, volume' },
       widgets: { label: 'Widgets', hint: 'GPU widgets on your desktop' },
-      dock: { label: 'Dock', hint: 'Glass, magnification, bounce' },
+      dock: { label: 'Dock', hint: 'Live previews, drop files, magnify' },
       search: { label: 'Search', hint: 'Apps, files, math, commands' },
       all: 'All features',
     },
@@ -77,6 +77,7 @@ const en = {
     },
     stars: '{count} stars',
     search: 'Search',
+    searchSite: 'Search the site',
     searchShortcut: 'Ctrl K',
     download: 'Download',
     openPanel: 'Open menu',
@@ -91,7 +92,7 @@ const en = {
   },
 
   island: {
-    label: 'Dynamic Island demo, now playing',
+    label: 'Island demo, now playing',
     open: 'Open the island card',
     close: 'Close card',
     song: 'Night Drive',
@@ -112,8 +113,8 @@ const en = {
 
   hero: {
     eyebrow: 'Free and open source · Windows 11',
-    title: 'Windows 11, with a Mac soul.',
-    lead: 'Glassbar adds a macOS-style menu bar, a Dynamic Island, a Control Center, desktop widgets and a Dock to Windows. Native Rust, drawn by your GPU, one small .exe.',
+    title: 'The menu bar Windows 11 never had.',
+    lead: 'Glassbar puts a macOS-style bar across the top of Windows 11, with an island for music and timers, a Control Center, desktop widgets and a Dock. Native Rust, drawn on the GPU, one small .exe.',
     download: 'Download for Windows',
     secondary: 'Try it on this page',
     meta: '{version} · {size} · no installer',
@@ -121,6 +122,7 @@ const en = {
     chipCpu: '~0% CPU idle',
     chipNative: 'No Electron',
     hint: 'Everything here works. Click the island, hover the Dock.',
+    hintTouch: 'Everything here works. Tap the island or a Dock icon.',
   },
 
   widgetsMini: {
@@ -136,15 +138,14 @@ const en = {
 
   menubarDemo: {
     label: 'Menu bar demo',
-    app: 'Notes',
+    app: 'Notepad',
     clock: 'Fri, Nov 27  18:42',
-    menus: [
-      { id: 'file', label: 'File', items: ['New note', 'Open…', 'Close window'] },
-      { id: 'edit', label: 'Edit', items: ['Undo', 'Cut', 'Copy', 'Paste'] },
-      { id: 'view', label: 'View', items: ['Zoom in', 'Zoom out', 'Full screen'] },
-      { id: 'window', label: 'Window', items: ['Minimize', 'Snap left', 'Snap right'] },
-      { id: 'help', label: 'Help', items: ['Notes help'] },
-    ],
+    logo: 'Control Center',
+    battery: 'Battery',
+    user: 'Alex',
+    appMenu: [['Show Notepad in File Explorer', 'Open another Notepad window'], ['Hide Notepad', 'Hide others', 'Show all'], ['Quit Notepad']],
+    batteryMenu: { info: ['Battery: 82%', '3 h 12 min remaining'], items: ['Battery saver…', 'Power & sleep…'] },
+    userMenu: { items: [['Your account…', 'Sign-in options…'], ['Lock', 'Sign out…']], keys: ['', '', 'Win+L', ''] },
   },
 
   dockApps: {
@@ -158,16 +159,25 @@ const en = {
     photos: 'Photos',
     terminal: 'Terminal',
     settings: 'Settings',
-    trash: 'Bin',
-    windowBody: 'This is a pretend window. In Glassbar, clicking a Dock icon opens or focuses the real app.',
+    trash: 'Recycle Bin',
+    windowBody: 'A pretend window. In Glassbar a click opens the app, brings it to the front or minimises it, and each click moves to its next window.',
+    minimized: 'Minimized',
+    openWith: 'Open with {app}',
+    moveToTrash: 'Move to Trash',
+    file: 'report.pdf',
+    fileHint: 'Drag this file onto an icon',
+    opened: '{file} opened with {app}',
+    trashed: '{file} moved to the Recycle Bin',
+    previews: 'Windows of {app}',
+    closeIn: 'Close {name}',
     closeWindow: 'Close window',
     minimize: 'Minimize',
   },
 
   stats: {
-    eyebrow: 'Built native',
+    eyebrow: 'Native',
     title: 'Small enough to forget it is running.',
-    lead: 'No browser engine, no runtime, no background updater. Glassbar is Win32 and Direct2D, and it only redraws while something moves.',
+    lead: 'No browser engine, no runtime, no background updater. Glassbar is Win32 and Direct2D, and it only draws while something moves. The Dock times its frames to your display’s refresh.',
     items: {
       exe: { value: '1', label: 'single Rust .exe', note: '{size} download' },
       ram: { value: '{ram}', unit: 'MB', label: 'private memory', note: 'measured, bar + island + widgets' },
@@ -184,13 +194,13 @@ const en = {
   },
 
   story: {
-    eyebrow: 'Dynamic Island',
+    eyebrow: 'The island',
     title: 'One pill that knows what is going on.',
     lead: 'The island sits in the middle of the bar and changes shape for whatever matters right now.',
     steps: [
       { title: 'Now playing', body: 'Spotify, YouTube Music or any app that uses Windows media sessions. Album-art colours and a live equalizer.' },
       { title: 'Timer and Pomodoro', body: 'Type “25 min” in search and the countdown lives in the island, with focus blocks and Repeat.' },
-      { title: 'Volume and brightness', body: 'Quiet notices replace the Windows flyouts: volume, brightness, Wi‑Fi, Bluetooth, low battery, camera in use.' },
+      { title: 'Notices', body: 'Volume and brightness as a slim bar, plus Wi‑Fi, Bluetooth, calls, downloads, low battery and the camera in use.' },
       { title: 'The card', body: 'Click it and the island grows into a card: big artwork, a progress bar you can drag, ±15 s, keyboard controls.' },
       { title: 'The shelf', body: 'Drop files on the island to park them. Open, share, ZIP, convert to PNG or JPG, or copy text from an image.' },
     ],
@@ -204,7 +214,7 @@ const en = {
   cc: {
     eyebrow: 'Control Center',
     title: 'Everything you toggle, in one panel.',
-    lead: 'Go ahead, play with it. The brightness slider dims this page. Press A to see automatic brightness follow the sun.',
+    lead: 'Play with it: the brightness slider dims this page. Turn on the A next to it to watch automatic brightness follow the sun through a day.',
     wifi: 'Wi‑Fi',
     wifiOn: 'Home',
     bluetooth: 'Bluetooth',
@@ -227,7 +237,7 @@ const en = {
     ram: 'RAM',
     disk: 'Disk',
     sunTitle: 'Automatic brightness',
-    sunBody: 'Glassbar sets brightness from the sun’s height at your location, then learns from every manual change, like adaptive brightness on Android.',
+    sunBody: 'On laptop screens, Glassbar sets brightness from the height of the sun where you are. Change it by hand and it learns: that part of the day keeps your adjustment from then on.',
     sunLearned: 'Learned: +12% in the evening',
     sunNow: 'Now',
     sunrise: 'Sunrise',
@@ -238,7 +248,7 @@ const en = {
   widgets: {
     eyebrow: 'Desktop widgets',
     title: 'Widgets that snap into place.',
-    lead: 'Rendered on the GPU, under your windows. Drag them, they snap to the grid. Change a size. Press Arrange and they sort themselves out.',
+    lead: 'Drawn on the GPU, under your windows, on a grid with equal gaps. Drag one and it snaps to the grid, drop it on another and they swap, or press Arrange to tidy everything up.',
     arrange: 'Arrange',
     reset: 'Reset',
     size: 'Change size',
@@ -257,6 +267,9 @@ const en = {
     disk: 'Storage',
     diskFree: '{free} GB free of {total} GB',
     stocks: 'Stocks',
+    projects: 'Projects',
+    photos: 'Photos',
+    visualizer: 'Visualizer',
     stockName: 'DEMO · Sample Corp',
     news: 'News',
     newsItems: [
@@ -272,11 +285,14 @@ const en = {
 
   dock: {
     eyebrow: 'Dock',
-    title: 'A Dock that feels right.',
-    lead: 'Refractive glass, magnification that follows the pointer, a bounce when an app opens and auto-hide. It can replace the taskbar or sit alongside it.',
+    title: 'A Dock that shows your windows.',
+    lead: 'Rest the pointer on an open app to see live previews of its windows. Drop a file on an icon to open it with that app, or on the Recycle Bin. Glass or transparent, with magnification and auto-hide.',
     autohide: 'Auto-hide',
-    lightDock: 'Light glass',
-    hoverHint: 'Move the pointer along the Dock. Click an icon.',
+    style: 'Style',
+    glass: 'Glass',
+    clear: 'Transparent',
+    hoverHint: 'Rest the pointer on an app with a dot. Drag the file onto an icon.',
+    touchHint: 'Tap an icon. Drag the file onto an icon.',
     revealHint: 'Hover the bottom edge to reveal the Dock',
   },
 
@@ -284,9 +300,9 @@ const en = {
     eyebrow: 'Search',
     title: 'Type. Hit Enter. Done.',
     lead: 'Apps, files, settings, a calculator, unit conversion, timers, window snapping and system commands from one box. Try it here.',
-    placeholder: 'Try “calc 2+2”, “wifi” or “settings”',
+    placeholder: 'Try “2*(3+4)”, “10 km to mi” or “settings”',
     label: 'Search',
-    suggestions: ['calc 2+2', 'wifi', 'settings', '10 km to mi', 'timer 5 min', 'dark'],
+    suggestions: ['2*(3+4)', '10 km to mi', 'timer 5 min', 'settings', 'wifi', 'dark'],
     empty: 'No results for “{q}”',
     groups: { top: 'Top hit', commands: 'Commands', pages: 'This site', web: 'Web' },
     results: {
@@ -295,12 +311,12 @@ const en = {
       copied: 'Copied',
       convert: 'Unit conversion',
       wifi: 'Wi‑Fi',
-      wifiHint: 'Toggle Wi‑Fi · {state}',
+      wifiHint: 'In the app: Wi‑Fi settings · here: {state}',
       on: 'On',
       off: 'Off',
       bluetooth: 'Bluetooth',
       settings: 'Glassbar Settings',
-      settingsHint: 'Bar, island, widgets, profiles and themes',
+      settingsHint: 'General, island, widgets, Dock, profiles and themes',
       settingsGo: 'Opens the guide to Settings',
       dark: 'Dark appearance',
       light: 'Light appearance',
@@ -321,17 +337,20 @@ const en = {
 
   personalize: {
     eyebrow: 'Make it yours',
-    title: 'Eight accents. Light or dark. Profiles.',
-    lead: 'Pick an accent and the whole page follows, like Glassbar does on your desktop. Profiles bundle accent, widgets and island options, and export as a .glassbartema file.',
+    title: 'Eight accents. Six layouts to start from.',
+    lead: 'Pick an accent and this page follows, the way Glassbar recolours your desktop. Light or dark comes from Windows. Widget layouts set up a whole desktop in one go, with a preview first, and you can save your own.',
     accentLabel: 'Accent colour',
-    themeLabel: 'Appearance',
-    profilesLabel: 'Profiles',
-    profiles: [
-      { id: 'work', name: 'Work', body: 'Calendar, to-do and focus timer. Blue.', accent: 'blue', theme: 'dark' },
-      { id: 'leisure', name: 'Leisure', body: 'Music, weather and news. Pink.', accent: 'pink', theme: 'dark' },
-      { id: 'personal', name: 'Personal', body: 'Clocks, photos and storage. Green, light.', accent: 'green', theme: 'light' },
+    themeLabel: 'This page',
+    layoutsLabel: 'Widget layouts',
+    layouts: [
+      { id: 'essentials', name: 'Essentials', body: 'Weather, today, music and system.' },
+      { id: 'productivity', name: 'Productivity', body: 'Month, to-do, projects, clocks and a countdown.' },
+      { id: 'music', name: 'Music', body: 'Vinyl, a visualiser, photos and weather.' },
+      { id: 'information', name: 'Information', body: 'News and stocks side by side, weather and calendar.' },
+      { id: 'dashboard', name: 'Full dashboard', body: 'Thirteen widgets across the screen.' },
+      { id: 'minimal', name: 'Minimal', body: 'A clock and the weather.' },
     ],
-    apply: 'Apply {name}',
+    layoutsNote: 'Each layout fills the grid without gaps. Settings also keeps three general profiles, Work, Leisure and Personal, each with its own settings and widgets, and themes export as .glassbartema files.',
   },
 
   accents: {
@@ -353,7 +372,7 @@ const en = {
     after: 'With Glassbar',
     slider: 'Comparison divider',
     illustration: 'Right: a real screenshot (demo data). Left: an illustration on the same wallpaper.',
-    shotAlt: 'Windows 11 desktop with Glassbar: the menu bar with the Dynamic Island at the top and desktop widgets for system, music, phone, calendar, projects, weather and storage',
+    shotAlt: 'Windows 11 desktop with Glassbar: the menu bar with the island at the top and desktop widgets for system, music, phone, calendar, projects, weather and storage',
   },
 
   faq: {
@@ -364,7 +383,7 @@ const en = {
 
   cta: {
     title: 'Get Glassbar.',
-    lead: 'Free, open source and MIT licensed. Download, run, done.',
+    lead: 'Free, open source and MIT licensed. One .exe, no installer, no account.',
     button: 'Download Glassbar {version}',
     meta: '{size} · Windows 11 x64 · released {date}',
     source: 'Read the source on GitHub',
@@ -400,7 +419,7 @@ const en = {
     related: 'More features',
     cta: 'Download Glassbar',
     allTitle: 'Everything Glassbar adds to Windows 11',
-    allLead: 'A native menu bar with a Dynamic Island in the middle, a Control Center, panels for Wi‑Fi, weather and calendar, search, GPU desktop widgets and a Dock.',
+    allLead: 'A native menu bar with an island in the middle, a Control Center, panels for Wi‑Fi, Bluetooth, weather and calendar, search, GPU desktop widgets and a Dock with live window previews.',
     read: 'Read more',
     onHome: 'Try it on the home page',
   },

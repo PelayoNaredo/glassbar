@@ -1,6 +1,6 @@
 ---
 title: Privacy
-updated: 2026-11-26
+updated: 2026-11-30
 ---
 
 **Short version: neither Glassbar nor this website collects any data about you.**
@@ -17,7 +17,7 @@ updated: 2026-11-26
 
 - No telemetry, no crash reports, no account and no sign-in.
 - Settings are stored locally in `%APPDATA%\glassbar`.
-- The app only connects to the internet for features you can see: weather from Open‑Meteo, news feeds and stock prices you add, album art, and GitHub when you use the Projects widget.
+- The app only connects to the internet for features you can see: weather from Open‑Meteo, the news feeds and stock prices you add (plus the outlets’ pictures if you leave Show images on), and GitHub when you use the Projects widget.
 - The clipboard history is kept in memory only and skips anything that looks like a password or that a password manager marks as private.
 - The source code is public, so you can check all of this yourself.
 

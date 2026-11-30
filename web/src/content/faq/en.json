@@ -8,7 +8,7 @@
     {
       "id": "battery",
       "q": "Does it drain the battery?",
-      "a": "No. Glassbar is plain Win32 and Direct2D and only redraws while something is animating, so its CPU use is about 0% when nothing changes. Widgets pause while windows cover the desktop, and the bar hides itself with fullscreen apps and games."
+      "a": "No. Glassbar is plain Win32 and Direct2D and only draws while something is animating, so its CPU use is about 0% when nothing changes. Widgets pause while windows cover the desktop, the Dock draws only while it moves, and the bar hides itself with fullscreen apps and games."
     },
     {
       "id": "monitors",
@@ -28,7 +28,7 @@
     {
       "id": "taskbar",
       "q": "Does it replace the Windows taskbar?",
-      "a": "It works alongside it. The bar sits at the top; the optional Dock can sit at the bottom and replace the taskbar if you auto-hide it. Win+S, the Start menu and everything else in Windows keep working."
+      "a": "It works alongside it. The bar sits at the top, and the optional Dock sits at the bottom. If you want only the Dock, turn on Hide the Windows taskbar in the Dock settings; the taskbar comes back when you turn that off or quit Glassbar. Win+S, the Start menu and everything else in Windows keep working."
     }
   ]
 }

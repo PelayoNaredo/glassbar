@@ -23,7 +23,22 @@ const t = useT(lang);
 const release = await getRelease();
 const faq = await getFaq(lang);
 const L = (p: string) => localizePath(p, lang);
-const accentHex = Object.fromEntries(ACCENTS.map((a) => [a.id, a.hex]));
+// The six built-in widget layouts (src/desk/arrange/perfiles.rs::builtins), in grid cells: [widget, x, y, w, h].
+// Sizes from Sz::cells(): Small 1×1, Medium 2×1, Strip 4×1, Tall 1×2, Large 2×2, Column 2×3, Extra large 4×2.
+type Cell = [string, number, number, number, number];
+const LAYOUTS: Record<string, { w: number; h: number; items: Cell[] }> = {
+  essentials: { w: 3, h: 2, items: [['weather', 0, 0, 2, 1], ['calendar', 2, 0, 1, 1], ['music', 0, 1, 2, 1], ['system', 2, 1, 1, 1]] },
+  productivity: { w: 5, h: 3, items: [['calendar', 0, 0, 2, 2], ['todo', 2, 0, 1, 2], ['projects', 3, 0, 2, 2], ['clocks', 0, 2, 2, 1], ['countdown', 2, 2, 1, 1], ['system', 3, 2, 2, 1]] },
+  music: { w: 5, h: 3, items: [['music', 0, 0, 4, 2], ['photos', 4, 0, 1, 1], ['weather', 4, 1, 1, 1], ['visualizer', 0, 2, 4, 1]] },
+  information: { w: 6, h: 3, items: [['news', 0, 0, 2, 3], ['stocks', 2, 0, 2, 3], ['weather', 4, 0, 2, 2], ['calendar', 4, 2, 2, 1]] },
+  dashboard: { w: 8, h: 4, items: [['calendar', 0, 0, 2, 2], ['music', 2, 0, 2, 2], ['projects', 4, 0, 2, 2], ['todo', 6, 0, 1, 2], ['stocks', 7, 0, 1, 2], ['weather', 0, 2, 2, 1], ['storage', 0, 3, 2, 1], ['system', 2, 2, 2, 1], ['visualizer', 2, 3, 2, 1], ['clocks', 4, 2, 2, 1], ['countdown', 4, 3, 1, 1], ['photos', 5, 3, 1, 1], ['news', 6, 2, 2, 2]] },
+  minimal: { w: 3, h: 1, items: [['clocks', 0, 0, 1, 1], ['weather', 1, 0, 2, 1]] },
+};
+const WNAME: Record<string, string> = {
+  weather: t.widgets.weather, calendar: t.widgets.calendar, music: t.widgets.music, system: t.widgets.cpu, todo: t.widgets.todo,
+  projects: t.widgets.projects, clocks: t.widgets.clocks, countdown: t.widgets.countdown, photos: t.widgets.photos, visualizer: t.widgets.visualizer,
+  news: t.widgets.news, stocks: t.widgets.stocks, storage: t.widgets.disk,
+};
 const jsonLd = [
   website('Glassbar', t.meta.home.description),
   softwareApplication(release, t.meta.home.description, '/og/en-home.png'),
@@ -106,23 +121,27 @@ const jsonLd = [
             </div>
           </div>
         </div>
-        <p class="pz-label pz-profiles-label">{t.personalize.profilesLabel}</p>
-        <ul class="pz-profiles">
-          {t.personalize.profiles.map((p) => (
-            <li>
-              <button type="button" class="pz-prof" data-set-accent={p.accent} data-set-theme={p.theme} aria-label={fmt(t.personalize.apply, { name: p.name })}
-                style={`--c:${accentHex[p.accent]}`} data-tone={p.theme}>
-                <span class="pz-prev" aria-hidden="true">
-                  <span class="pz-bar"><i></i><b></b><i></i></span>
-                  <span class="pz-ws"><i></i><i></i><i></i></span>
-                  <span class="pz-dock"><i></i><i></i><i></i><i></i></span>
+        <p class="pz-label pz-layouts-label" id="pz-layouts">{t.personalize.layoutsLabel}</p>
+        <ul class="pz-layouts" aria-labelledby="pz-layouts">
+          {t.personalize.layouts.map((p) => {
+            const L = LAYOUTS[p.id];
+            const ratio = (L.w * 170 + (L.w - 1) * 20) / (L.h * 170 + (L.h - 1) * 20);
+            return (
+              <li class="pz-lay">
+                <span class="pz-mini-wrap" aria-hidden="true">
+                  <span class="pz-mini" style={`--cols:${L.w};--rows:${L.h};--ratio:${ratio.toFixed(3)}`}>
+                    {L.items.map(([k, x, y, w, h]) => (
+                      <i style={`grid-area:${y + 1} / ${x + 1} / span ${h} / span ${w}`} title={WNAME[k]}>{w >= 2 && <b>{WNAME[k]}</b>}</i>
+                    ))}
+                  </span>
                 </span>
                 <span class="pz-name">{p.name}</span>
                 <span class="pz-body">{p.body}</span>
-              </button>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
+        <p class="pz-note">{t.personalize.layoutsNote}</p>
       </div>
     </div>
   </section>
@@ -156,29 +175,25 @@ const jsonLd = [
   .pz { padding: clamp(20px, 4vw, 40px); }
   .pz-controls { display: flex; flex-wrap: wrap; gap: 32px 56px; justify-content: space-between; }
   .pz-label { font-size: 13px; font-weight: 600; color: var(--fg-muted); margin-bottom: 12px; }
-  .pz-swatches .swatch { width: 38px; height: 38px; }
-  .pz-profiles-label { margin-top: 36px; }
-  .pz-profiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-  .pz-prof { display: grid; gap: 4px; width: 100%; text-align: left; padding: 10px 10px 16px; border-radius: 22px; border: 1px solid var(--line); background: color-mix(in oklab, var(--bg) 60%, transparent); transition: transform 0.4s var(--ease-spring), border-color 0.2s; }
-  .pz-prof:hover { transform: translateY(-3px); border-color: color-mix(in oklab, var(--c) 60%, transparent); }
-  .pz-prev { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; margin-bottom: 10px;
-    background: radial-gradient(80% 80% at 20% 10%, color-mix(in oklab, var(--c) 70%, #000), transparent 60%), radial-gradient(70% 70% at 100% 100%, #3b0764, transparent 60%), #0b0b12; }
-  .pz-prof[data-tone='light'] .pz-prev { background: radial-gradient(80% 80% at 20% 10%, color-mix(in oklab, var(--c) 45%, #fff), transparent 60%), radial-gradient(70% 70% at 100% 100%, #dbeafe, transparent 60%), #f4f4f6; }
-  .pz-bar { position: absolute; inset: 0 0 auto; height: 12%; display: flex; align-items: center; justify-content: space-between; padding: 0 5%; background: rgba(0, 0, 0, 0.3); }
-  .pz-prof[data-tone='light'] .pz-bar { background: rgba(255, 255, 255, 0.6); }
-  .pz-bar i { width: 18%; height: 30%; border-radius: 3px; background: rgba(255, 255, 255, 0.55); }
-  .pz-prof[data-tone='light'] .pz-bar i { background: rgba(0, 0, 0, 0.35); }
-  .pz-bar b { width: 16%; height: 60%; border-radius: 99px; background: #000; }
-  .pz-ws { position: absolute; left: 7%; right: 7%; top: 22%; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6%; }
-  .pz-ws i { aspect-ratio: 1; border-radius: 18%; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.18); }
-  .pz-ws i:first-child { background: var(--c); opacity: 0.9; }
-  .pz-prof[data-tone='light'] .pz-ws i { background: rgba(255, 255, 255, 0.7); border-color: rgba(0, 0, 0, 0.06); }
-  .pz-prof[data-tone='light'] .pz-ws i:first-child { background: var(--c); }
-  .pz-dock { position: absolute; left: 50%; bottom: 6%; translate: -50% 0; display: flex; gap: 4px; padding: 3px; border-radius: 8px; background: rgba(255, 255, 255, 0.22); }
-  .pz-dock i { width: 14px; height: 14px; border-radius: 4px; background: rgba(255, 255, 255, 0.7); }
-  .pz-dock i:first-child { background: var(--c); }
-  .pz-name { font-weight: 650; font-size: 16px; padding: 0 6px; }
+  .pz-swatches .swatch { width: 34px; height: 34px; }
+  .pz-layouts-label { margin-top: 40px; }
+  .pz-layouts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .pz-lay { display: grid; gap: 3px; padding: 10px 10px 16px; border-radius: 22px; border: 1px solid var(--line); background: color-mix(in oklab, var(--bg) 55%, transparent); }
+  /* A slice of wallpaper with the layout's block on it, cells in the app's proportions (170 + 20 DIP) */
+  .pz-mini-wrap { display: grid; place-items: center; height: 136px; padding: 14px; margin-bottom: 10px; border-radius: 14px;
+    background: radial-gradient(90% 90% at 15% 0%, #23366f, transparent 65%), radial-gradient(80% 80% at 100% 100%, #4a2152, transparent 60%), #0d1020; }
+  :global([data-theme='light']) .pz-mini-wrap { background: radial-gradient(90% 90% at 15% 0%, #c9d6ff, transparent 65%), radial-gradient(80% 80% at 100% 100%, #f1d2ec, transparent 60%), #eceef6; }
+  .pz-mini { display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr); gap: 4px;
+    aspect-ratio: var(--ratio); width: min(100%, calc(108px * var(--ratio))); max-height: 100%; }
+  .pz-mini i { position: relative; display: grid; align-items: end; padding: 4px 5px; border-radius: 6px; overflow: hidden; min-width: 0;
+    background: rgba(255, 255, 255, 0.13); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+  :global([data-theme='light']) .pz-mini i { background: rgba(255, 255, 255, 0.72); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.05); }
+  .pz-mini b { font-size: 8.5px; font-weight: 600; line-height: 1.1; color: rgba(255, 255, 255, 0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  :global([data-theme='light']) .pz-mini b { color: rgba(0, 0, 0, 0.55); }
+  .pz-name { font-weight: 650; font-size: 15.5px; padding: 0 6px; }
   .pz-body { font-size: 13.5px; color: var(--fg-muted); padding: 0 6px; }
+  .pz-note { margin-top: 22px; font-size: 13.5px; color: var(--fg-subtle); max-width: 76ch; }
   .faq-more { margin-top: 22px; }
-  @media (max-width: 760px) { .pz-profiles { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .pz-layouts { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 560px) { .pz-layouts { grid-template-columns: 1fr; } .pz-mini-wrap { height: 120px; } }
 </style>

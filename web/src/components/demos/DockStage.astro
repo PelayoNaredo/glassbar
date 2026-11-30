@@ -1,12 +1,25 @@
 ---
 import Dock from './Dock.astro';
 import Icon from '../Icon.astro';
-import { useT, type Locale } from '../../i18n';
+import { useT, fmt, type Locale } from '../../i18n';
 interface Props { lang: Locale; id?: string }
 const { lang, id = 'dock-demo' } = Astro.props;
 const t = useT(lang);
+const strings = {
+  minimized: t.dockApps.minimized,
+  openWith: t.dockApps.openWith,
+  moveToTrash: t.dockApps.moveToTrash,
+  opened: t.dockApps.opened,
+  trashed: t.dockApps.trashed,
+  file: t.dockApps.file,
+  previews: t.dockApps.previews,
+  closeIn: t.dockApps.closeIn,
+};
 ---
-<div class="dstage-wrap" data-dock-scope>
+<!-- A slice of desktop with the Dock at the bottom. Previews follow dock/preview.rs (a glass card 10 DIP above the
+     icon with one live thumbnail per window, title on top, × on hover, "Minimized" when Windows gives no image);
+     dropping files follows dock/shell.rs (capsule "Open with …" / "Move to Trash", a glass well behind the icon). -->
+<div class="dstage-wrap" data-dock-scope data-strings={JSON.stringify(strings)}>
   <div class="dstage">
     <div class="dwin glass" data-dock-window hidden role="dialog" aria-labelledby={`${id}-title`}>
       <div class="dwin-bar">
@@ -18,50 +31,121 @@ const t = useT(lang);
       <p class="dwin-body">{t.dockApps.windowBody}</p>
       <div class="dwin-skel" aria-hidden="true"><i></i><i></i><i></i></div>
     </div>
-    <p class="dstage-hint">{t.dock.hoverHint}</p>
+    <p class="dstage-hint"><span class="hint-fine">{t.dock.hoverHint}</span><span class="hint-touch">{t.dock.touchHint}</span></p>
+    <div class="dfile" data-dock-file aria-hidden="true">
+      <span class="dfile-ico"><Icon name="file-text" size={26} stroke={1.5} /></span>
+      <span class="dfile-name">{t.dockApps.file}</span>
+    </div>
+    <div class="dprev" data-dock-preview hidden role="group"></div>
     <div class="dstage-edge" aria-hidden="true"></div>
     <div class="dstage-dock"><Dock lang={lang} size="lg" id={id} /></div>
   </div>
   <div class="dtoggles">
     <label class="dtog"><button type="button" class="switch" role="switch" aria-checked="false" data-dock-toggle="autohide" aria-labelledby={`${id}-ah`}></button><span id={`${id}-ah`}>{t.dock.autohide}</span></label>
-    <label class="dtog"><button type="button" class="switch" role="switch" aria-checked="false" data-dock-toggle="tone" aria-labelledby={`${id}-tone`}></button><span id={`${id}-tone`}>{t.dock.lightDock}</span></label>
+    <div class="dtog">
+      <span id={`${id}-style`}>{t.dock.style}</span>
+      <div class="seg" role="group" aria-labelledby={`${id}-style`}>
+        <button type="button" data-dock-style="glass" aria-pressed="true">{t.dock.glass}</button>
+        <button type="button" data-dock-style="clear" aria-pressed="false">{t.dock.clear}</button>
+      </div>
+    </div>
   </div>
+  <p class="sr-only" aria-live="polite" data-dock-live></p>
 </div>
 
 <style>
   .dstage {
-    position: relative; height: clamp(380px, 46vw, 560px); border-radius: 36px; overflow: hidden; border: 1px solid var(--line);
+    position: relative; height: clamp(400px, 46vw, 560px); border-radius: 36px; overflow: hidden; border: 1px solid var(--line);
     background:
       radial-gradient(80% 70% at 15% 20%, #2b4cb8 0, transparent 60%),
       radial-gradient(70% 70% at 90% 30%, #8a2d7c 0, transparent 60%),
       radial-gradient(90% 80% at 50% 110%, #0f766e 0, transparent 60%), #0c0f1c;
     box-shadow: inset 0 1px 0 var(--glass-spec), var(--shadow);
+    touch-action: pan-y;
   }
-  [data-tone="light"] .dstage { background: radial-gradient(80% 70% at 15% 20%, #9ab6ff 0, transparent 60%), radial-gradient(70% 70% at 90% 30%, #f5b5e4 0, transparent 60%), radial-gradient(90% 80% at 50% 110%, #8fe3d6 0, transparent 60%), #e9ecf6; }
-  .dstage-hint { position: absolute; top: 22px; left: 0; right: 0; text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.7); }
-  [data-tone="light"] .dstage .dstage-hint { color: rgba(0, 0, 0, 0.6); }
-  .dstage-dock { position: absolute; left: 0; right: 0; bottom: 16px; transition: transform 0.6s cubic-bezier(0.65, 0, 0.35, 1); }
+  :global([data-theme='light']) .dstage { background: radial-gradient(80% 70% at 15% 20%, #9ab6ff 0, transparent 60%), radial-gradient(70% 70% at 90% 30%, #f5b5e4 0, transparent 60%), radial-gradient(90% 80% at 50% 110%, #8fe3d6 0, transparent 60%), #e9ecf6; }
+  .dstage-hint { position: absolute; top: 22px; left: 0; right: 0; padding: 0 16px; text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.72); }
+  :global([data-theme='light']) .dstage-hint { color: rgba(0, 0, 0, 0.62); }
+  .hint-touch { display: none; }
+  @media (hover: none) { .hint-fine { display: none; } .hint-touch { display: inline; } }
+  .dstage-dock { position: absolute; left: 0; right: 0; bottom: 16px; z-index: 2; transition: transform 0.6s cubic-bezier(0.65, 0, 0.35, 1); }
   [data-autohide] .dstage .dstage-dock { transform: translateY(calc(100% + 20px)); }
-  [data-autohide] .dstage .dstage-edge:hover ~ .dstage-dock, [data-autohide] .dstage .dstage-dock:hover, [data-autohide] .dstage .dstage-dock:focus-within { transform: none; }
+  [data-autohide] .dstage .dstage-edge:hover ~ .dstage-dock, [data-autohide] .dstage .dstage-dock:hover, [data-autohide] .dstage .dstage-dock:focus-within, [data-autohide].is-dragging .dstage .dstage-dock { transform: none; }
   .dstage-edge { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; z-index: 1; }
-  .dstage-dock { z-index: 2; }
   [data-autohide] .dstage::after { content: ''; position: absolute; left: 50%; bottom: 6px; width: 120px; height: 4px; margin-left: -60px; border-radius: 2px; background: rgba(255, 255, 255, 0.35); }
+
+  /* The file to drag: a desktop icon with its name, like Explorer draws it */
+  .dfile { position: absolute; left: clamp(20px, 6%, 64px); top: 70px; z-index: 3; display: grid; justify-items: center; gap: 6px; width: 88px; padding: 8px 4px; border-radius: 10px;
+    color: #fff; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .dfile:hover { background: rgba(255, 255, 255, 0.1); }
+  .dfile-ico { display: grid; place-items: center; width: 46px; height: 56px; border-radius: 6px 14px 6px 6px; color: #5a6270;
+    background: linear-gradient(160deg, #ffffff, #e7e9ee); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
+  .dfile-name { font-family: var(--app-font); font-size: 12px; font-weight: 500; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+  :global([data-theme='light']) .dfile { color: #111; }
+  :global([data-theme='light']) .dfile-name { text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7); }
+  .dfile.is-lifted { visibility: hidden; }
+  .dfile.is-gone { opacity: 0; transform: scale(0.6); transition: opacity 0.3s, transform 0.3s var(--ease-out); pointer-events: none; }
+  .dfile.is-back { transition: opacity 0.4s 0.1s, transform 0.5s var(--ease-spring); }
+  /* The ghost that follows the pointer (created by dock.ts, position: fixed) */
+  :global(.dfile-ghost) { position: fixed; z-index: 9500; pointer-events: none; translate: -50% -60%; opacity: 0.92; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.35)); }
+
+  /* Live previews: a glass card above the icon, one thumbnail per window */
+  .dprev {
+    position: absolute; z-index: 4; top: 0; left: 0; display: flex; gap: 8px; padding: 10px; border-radius: 18px; font-family: var(--app-font);
+    background: linear-gradient(var(--dk-light-top), transparent 60%), var(--dk-veil);
+    -webkit-backdrop-filter: blur(1.5px) saturate(150%); backdrop-filter: blur(1.5px) saturate(150%);
+    box-shadow: inset 0 1px 0 var(--dk-edge-top), inset 0 0 0 1px var(--dk-edge-bottom), 0 1.5px 4px rgba(0, 0, 0, 0.14), 0 8px 24px rgba(0, 0, 0, 0.18);
+    transition: translate 0.32s var(--dk-spring), opacity 0.2s, transform 0.2s var(--ease-out);
+  }
+  .dprev[hidden] { display: none; }
+  .dprev.is-entering { opacity: 0; transform: translateY(6px); }
+  /* While the card is up, the name capsule steps aside (it would sit under the card) */
+  .dstage-wrap.has-preview :global(.dock-tip) { opacity: 0 !important; }
+  .dprev[data-style='clear'] { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+  :global(.dpv-tile) { position: relative; display: grid; gap: 6px; width: 156px; padding: 6px; border-radius: 12px; text-align: left; color: var(--panel-ink); }
+  :global(.dpv-tile:hover), :global(.dpv-tile:focus-visible) { background: color-mix(in oklab, currentColor 12%, transparent); }
+  :global(.dpv-title) { display: flex; align-items: center; gap: 6px; padding-right: 18px; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25); }
+  :global([data-theme='light'] .dpv-title) { text-shadow: none; }
+  :global(.dpv-title i) { flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--bg); }
+  :global(.dpv-title span) { overflow: hidden; text-overflow: ellipsis; }
+  :global(.dpv-shot) { position: relative; height: 92px; border-radius: 6px; overflow: hidden; background: #1d1f24; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
+  :global(.dpv-shot::before) { content: ''; position: absolute; inset: 0 0 auto; height: 12px; background: #2a2d33; }
+  :global(.dpv-shot b) { position: absolute; left: 10px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); }
+  :global(.dpv-shot b:nth-child(1)) { top: 22px; width: 52%; background: var(--bg); opacity: 0.9; height: 8px; }
+  :global(.dpv-shot b:nth-child(2)) { top: 40px; width: 74%; }
+  :global(.dpv-shot b:nth-child(3)) { top: 52px; width: 64%; }
+  :global(.dpv-shot b:nth-child(4)) { top: 64px; width: 48%; }
+  :global(.dpv-shot.is-min) { display: grid; place-items: center; align-content: center; gap: 4px; background: rgba(255, 255, 255, 0.08); box-shadow: none; font-size: 11.5px; color: var(--panel-ink-dim); }
+  :global(.dpv-shot.is-min::before) { display: none; }
+  :global(.dpv-shot.is-min i) { width: 26px; height: 26px; border-radius: 7px; background: var(--bg); }
+  :global(.dpv-x) { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; opacity: 0;
+    background: rgba(255, 255, 255, 0.22); color: #fff; transition: opacity 0.15s, background-color 0.15s; }
+  :global(.dpv-x:hover) { background: #e5484d; }
+  :global(.dpv-tile:hover .dpv-x), :global(.dpv-tile:focus-within .dpv-x), :global(.dpv-x:focus-visible) { opacity: 1; }
+  @media (hover: none) { :global(.dpv-x) { opacity: 1; } }
+  :global(.dpv-tile.is-leaving) { opacity: 0; transform: scale(0.85); transition: opacity 0.2s, transform 0.2s; }
+
   .dwin {
-    position: absolute; left: 50%; top: 18%; width: min(440px, 86%); translate: -50% 0; border-radius: 20px; padding: 0 0 18px; z-index: 1;
+    position: absolute; left: 50%; top: 16%; width: min(440px, 80%); translate: -50% 0; border-radius: 20px; padding: 0 0 18px; z-index: 1;
     --glass-bg: var(--glass-bg-strong); color: var(--fg);
   }
   .dwin.is-in { animation: win-in 0.55s var(--ease-spring); }
   @keyframes win-in { from { opacity: 0; transform: translateY(60%) scale(0.4); } }
   .dwin-bar { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--line); }
-  .dwin-bar b { flex: 1; font-size: 14px; }
+  .dwin-bar b { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dwin-bar button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--fg-muted); }
   .dwin-bar button:hover { background: color-mix(in oklab, var(--fg) 10%, transparent); color: var(--fg); }
-  .dwin-ico { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--bg); color: var(--fg); }
+  .dwin-ico { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--bg); color: var(--fg); flex: none; }
   .dwin-ico :global(svg) { width: 14px; height: 14px; }
   .dwin-body { padding: 16px 18px 0; font-size: 14px; color: var(--fg-muted); }
   .dwin-skel { display: grid; gap: 8px; padding: 16px 18px 0; }
   .dwin-skel i { height: 10px; border-radius: 5px; background: color-mix(in oklab, var(--fg) 8%, transparent); }
   .dwin-skel i:nth-child(2) { width: 80%; } .dwin-skel i:nth-child(3) { width: 55%; }
-  .dtoggles { display: flex; gap: 28px; justify-content: center; margin-top: 22px; flex-wrap: wrap; }
+  .dtoggles { display: flex; gap: 16px 32px; justify-content: center; align-items: center; margin-top: 22px; flex-wrap: wrap; }
   .dtog { display: inline-flex; align-items: center; gap: 12px; font-size: 14.5px; font-weight: 550; cursor: pointer; }
+  @media (max-width: 640px) {
+    .dfile { top: 64px; }
+    :global(.dpv-tile) { width: 120px; }
+    :global(.dpv-shot) { height: 72px; }
+  }
 </style>

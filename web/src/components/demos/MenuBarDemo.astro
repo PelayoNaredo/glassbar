@@ -1,26 +1,53 @@
 ---
 import Icon from '../Icon.astro';
-import Logo from '../Logo.astro';
 import { useT, type Locale } from '../../i18n';
 interface Props { lang: Locale }
 const { lang } = Astro.props;
 const t = useT(lang);
-const menus = t.menubarDemo.menus;
+const d = t.menubarDemo;
 ---
-<div class="mbd" data-menubar role="group" aria-label={t.menubarDemo.label}>
+<!-- The left of the bar as main.rs draws it: the Windows logo (opens the Control Center) and the bold name of
+     the active app, whose menu (menus.rs::app_menu) acts on that app. On the right, the battery and user menus.
+     Open one and move the pointer across the others: they hop, like macOS menus. -->
+<div class="mbd" data-menubar role="group" aria-label={d.label}>
   <div class="mbd-bar">
-    <span class="mbd-logo"><Logo size={15} /></span>
-    <b class="mbd-app">{t.menubarDemo.app}</b>
-    {menus.map((m) => (
-      <div class="mbd-menu">
-        <button type="button" class="mbd-btn" data-menu-btn aria-expanded="false" aria-haspopup="true" aria-controls={`mbd-${m.id}`}>{m.label}</button>
-        <div class="mbd-pop" id={`mbd-${m.id}`} hidden>
-          {m.items.map((it) => <button type="button" class="mbd-item">{it}</button>)}
-        </div>
+    <span class="mbd-logo" aria-hidden="true" title={d.logo}><i></i><i></i><i></i><i></i></span>
+    <div class="mbd-menu">
+      <button type="button" class="mbd-btn mbd-app" data-menu-btn aria-expanded="false" aria-haspopup="true" aria-controls="mbd-app">{d.app}</button>
+      <div class="mbd-pop" id="mbd-app" hidden>
+        {d.appMenu.map((group, gi) => (
+          <>
+            {gi > 0 && <span class="mbd-sep" role="separator"></span>}
+            {group.map((it) => <button type="button" class="mbd-item">{it}</button>)}
+          </>
+        ))}
       </div>
-    ))}
+    </div>
     <span class="mbd-isl" aria-hidden="true"><span></span><em><i></i><i></i><i></i><i></i><i></i></em></span>
-    <span class="mbd-right" aria-hidden="true"><Icon name="search" size={16} stroke={1.5} /><Icon name="bluetooth" size={15} stroke={1.5} /><Icon name="wifi" size={16} stroke={1.5} /><span class="mbd-chip"><Icon name="moon" size={13} stroke={1.5} />18°C</span><span class="mbd-clock">{t.menubarDemo.clock}</span></span>
+    <span class="mbd-right">
+      <span class="mbd-icons" aria-hidden="true"><Icon name="search" size={16} stroke={1.5} /><Icon name="wifi" size={16} stroke={1.5} /><span class="mbd-chip"><Icon name="moon" size={13} stroke={1.5} />18°C</span></span>
+      <span class="mbd-menu">
+        <button type="button" class="mbd-btn mbd-bat" data-menu-btn aria-expanded="false" aria-haspopup="true" aria-controls="mbd-bat" aria-label={d.battery}><span class="mbd-batglyph" aria-hidden="true"><i></i></span></button>
+        <span class="mbd-pop mbd-pop--r" id="mbd-bat" hidden>
+          {d.batteryMenu.info.map((it) => <span class="mbd-info">{it}</span>)}
+          <span class="mbd-sep" role="separator"></span>
+          {d.batteryMenu.items.map((it) => <button type="button" class="mbd-item">{it}</button>)}
+        </span>
+      </span>
+      <span class="mbd-clock" aria-hidden="true">{d.clock}</span>
+      <span class="mbd-menu">
+        <button type="button" class="mbd-btn mbd-user" data-menu-btn aria-expanded="false" aria-haspopup="true" aria-controls="mbd-user"><span class="mbd-avatar" aria-hidden="true"></span>{d.user}</button>
+        <span class="mbd-pop mbd-pop--r" id="mbd-user" hidden>
+          <span class="mbd-info">{d.user}</span>
+          {d.userMenu.items.map((group) => (
+            <>
+              <span class="mbd-sep" role="separator"></span>
+              {group.map((it) => <button type="button" class="mbd-item">{it}</button>)}
+            </>
+          ))}
+        </span>
+      </span>
+    </span>
   </div>
   <div class="mbd-desk" aria-hidden="true"><div class="mbd-win"><i></i><i></i><i></i></div></div>
 </div>
@@ -30,18 +57,29 @@ const menus = t.menubarDemo.menus;
   .mbd { border-radius: 20px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); font-family: var(--app-font);
     background: radial-gradient(80% 80% at 10% 0%, #2c4bb3 0, transparent 60%), radial-gradient(80% 80% at 100% 100%, #8b2c7f 0, transparent 60%), #0d1020; }
   .mbd-bar { position: relative; display: flex; align-items: center; height: var(--mb-h); padding: 0 var(--mb-right) 0 var(--mb-left); color: var(--mb-ink); font-size: var(--mb-fs-bold); text-shadow: 0 1px 0 var(--mb-shadow); }
-  .mbd-logo { display: grid; place-items: center; width: 26px; margin-right: 8px; }
-  .mbd-app { font-size: var(--mb-fs-app); font-weight: var(--mb-fw-app); padding: 0 9px 0 0; }
-  .mbd-menu { position: relative; }
-  .mbd-btn { height: var(--mb-pill-h); padding: 0 9px; border-radius: calc(var(--mb-pill-h) / 2); color: var(--mb-ink); font-size: var(--mb-fs-bold); font-weight: var(--mb-fw-mid); font-family: inherit; }
+  /* Windows logo: four 6.3 DIP squares with a 1.4 DIP gap, drawn at x + 6 */
+  .mbd-logo { display: grid; grid-template-columns: repeat(2, var(--mb-logo-sq)); gap: var(--mb-logo-gap); margin: 0 calc(var(--mb-app-gap) - 15px) 0 6px; filter: drop-shadow(0 1px 0 var(--mb-shadow)); }
+  .mbd-logo i { width: var(--mb-logo-sq); height: var(--mb-logo-sq); border-radius: 0.8px; background: var(--mb-ink); }
+  .mbd-menu { position: relative; display: inline-flex; }
+  .mbd-btn { display: inline-flex; align-items: center; gap: 7px; height: var(--mb-pill-h); padding: 0 9px; border-radius: calc(var(--mb-pill-h) / 2); color: var(--mb-ink); font-size: var(--mb-fs-mid); font-weight: var(--mb-fw-mid); font-family: inherit; text-shadow: inherit; }
+  .mbd-app { font-size: var(--mb-fs-app); font-weight: var(--mb-fw-app); }
   .mbd-btn:hover, .mbd-btn[aria-expanded='true'] { background: var(--mb-hover); }
-  .mbd-pop { position: absolute; top: calc(100% + 6px); left: 0; min-width: 180px; padding: 6px; border-radius: var(--panel-r); z-index: 3; text-shadow: none;
-    color: var(--panel-ink); background: linear-gradient(var(--panel-sheen), transparent 45%), linear-gradient(var(--panel-tint), var(--panel-tint)), rgba(30, 31, 35, 0.72);
+  .mbd-batglyph { position: relative; width: 22px; height: 11px; border-radius: 3px; box-shadow: inset 0 0 0 1.2px var(--mb-ink-soft); }
+  .mbd-batglyph::after { content: ''; position: absolute; right: -3px; top: 3.5px; width: 1.6px; height: 4px; border-radius: 0 1px 1px 0; background: var(--mb-ink-soft); }
+  .mbd-batglyph i { position: absolute; left: 2.2px; top: 2.2px; bottom: 2.2px; width: calc((22px - 4.4px) * 0.82); border-radius: 1.5px; background: var(--mb-ink); }
+  .mbd-avatar { width: var(--mb-avatar); height: var(--mb-avatar); border-radius: 50%; background: linear-gradient(135deg, var(--mb-avatar-a), var(--mb-avatar-b)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
+  .mbd-pop { position: absolute; top: calc(100% + 6px); left: 0; min-width: 220px; padding: 5px; border-radius: var(--panel-r); z-index: 3; text-shadow: none; display: grid;
+    color: var(--panel-ink); background: linear-gradient(var(--panel-sheen), transparent 45%), linear-gradient(var(--panel-tint), var(--panel-tint)), rgba(30, 31, 35, 0.86);
     -webkit-backdrop-filter: blur(var(--panel-blur)); backdrop-filter: blur(var(--panel-blur)); box-shadow: inset 0 0 0 1px var(--panel-edge-bottom), inset 0 1px 0 var(--panel-edge-top), var(--panel-shadow);
-    animation: mbd-in var(--panel-reveal) var(--ease-out); }
-  @keyframes mbd-in { from { opacity: 0; transform: scale(0.94); } }
-  .mbd-item { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 6px; color: var(--panel-ink); font-size: var(--panel-fs-lbl); font-weight: 500; font-family: inherit; }
-  .mbd-item:hover, .mbd-item:focus-visible { background: var(--accent-fill); color: var(--accent-ink); }
+    animation: mbd-in var(--panel-reveal) var(--ease-out); transform-origin: top left; }
+  .mbd-pop[hidden] { display: none; }
+  .mbd-pop--r { left: auto; right: 0; transform-origin: top right; }
+  @keyframes mbd-in { from { opacity: 0; transform: scale(0.96); } }
+  .mbd-item, .mbd-info { display: block; width: 100%; text-align: left; padding: 5px 10px; border-radius: 5px; font-size: var(--panel-fs-lbl); font-weight: 500; font-family: inherit; white-space: nowrap; }
+  .mbd-item { color: var(--panel-ink); }
+  .mbd-info { color: var(--panel-ink-dim); }
+  .mbd-item:hover, .mbd-item:focus-visible { background: var(--accent-fill); color: var(--accent-ink); outline: none; }
+  .mbd-sep { display: block; height: 1px; margin: 4px 8px; background: var(--panel-sep); }
   /* The island while music plays: 73 × 30, black, round cover at x 4, equaliser 13 DIP from the right */
   .mbd-isl { position: absolute; left: 50%; translate: -50% 0; width: var(--isl-music-w); height: var(--isl-h); border-radius: calc(var(--isl-h) / 2); background: #000;
     box-shadow: inset 0 1px 0 rgba(236, 112, 150, 0.42), inset 0 0 0 1px rgba(236, 112, 150, 0.12); }
@@ -50,14 +88,19 @@ const menus = t.menubarDemo.menus;
   .mbd-isl em { position: absolute; right: 13px; top: 7px; display: flex; align-items: center; gap: 1.8px; height: 16px; }
   .mbd-isl i { width: 3px; border-radius: 1.5px; background: rgb(236, 112, 150); }
   .mbd-isl i:nth-child(1) { height: 7px; } .mbd-isl i:nth-child(2) { height: 13px; } .mbd-isl i:nth-child(3) { height: 16px; } .mbd-isl i:nth-child(4) { height: 10px; } .mbd-isl i:nth-child(5) { height: 5px; }
-  .mbd-right { margin-left: auto; display: flex; gap: 18px; align-items: center; }
-  .mbd-right :global(svg) { filter: drop-shadow(0 1px 0 var(--mb-shadow)); }
+  .mbd-right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .mbd-icons { display: flex; gap: 18px; align-items: center; margin-right: 10px; }
+  .mbd-icons :global(svg) { filter: drop-shadow(0 1px 0 var(--mb-shadow)); }
   .mbd-chip { display: inline-flex; align-items: center; gap: 5px; height: var(--mb-sub-h); padding: 0 10px 0 9px; border-radius: 12px; font-weight: 600;
     background: linear-gradient(var(--mb-chip-top), var(--mb-chip-bottom)); box-shadow: inset 0 0 0 1px var(--mb-chip-edge-bottom), inset 0 1px 0 var(--mb-chip-edge-top); }
-  .mbd-clock { font-weight: var(--mb-fw-bold); white-space: pre; font-variant-numeric: tabular-nums; }
+  .mbd-clock { font-weight: var(--mb-fw-bold); white-space: pre; font-variant-numeric: tabular-nums; margin: 0 8px; }
   .mbd-desk { height: 300px; display: grid; place-items: center; }
   .mbd-win { width: 60%; height: 64%; border-radius: 8px; background: rgba(250, 250, 252, 0.92); padding: 24px; display: grid; gap: 12px; align-content: start; box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6); }
   .mbd-win i { height: 10px; border-radius: 5px; background: #d4d4d8; }
   .mbd-win i:nth-child(1) { width: 40%; height: 14px; background: #a1a1aa; } .mbd-win i:nth-child(3) { width: 70%; }
-  @media (max-width: 760px) { .mbd-isl, .mbd-right, .mbd-menu:nth-child(n + 6) { display: none; } .mbd-desk { height: 220px; } }
+  @media (max-width: 760px) {
+    .mbd-isl, .mbd-icons, .mbd-clock { display: none; }
+    .mbd-desk { height: 240px; }
+    .mbd-pop { min-width: 0; width: max-content; max-width: calc(100vw - 48px); }
+  }
 </style>

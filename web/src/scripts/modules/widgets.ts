@@ -1,6 +1,7 @@
 /**
  * Widgets demo: a grid with a magnet. Drag a widget (mouse: anywhere, touch: the grip), it snaps to the
- * nearest cell and neighbours move out of the way. "Arrange" packs everything (first-fit by size), animated with GSAP Flip.
+ * nearest whole cell (two half cells here, as in desk/grid.rs) and neighbours move out of the way; drop it on a
+ * widget of the same size and they swap. "Arrange" packs everything (first-fit by size), animated with GSAP Flip.
  */
 // GSAP + Flip load on first interaction, so showing the demo costs no main-thread time.
 type FlipT = typeof import('gsap/Flip').Flip;
@@ -56,11 +57,11 @@ export default function init(wrap: HTMLElement) {
     Flip.from(state, { duration: 0.7, ease: 'elastic.out(1, 0.85)', absolute: false, nested: false, ...opts });
   };
 
-  /** First free spot closest to (c, r). */
+  /** First free spot closest to (c, r), on whole cells only (even half cells). */
   const nearest = (w: W, c: number, r: number, others: W[]) => {
     let best: [number, number] | null = null, bestD = Infinity;
-    for (let rr = 0; rr < 40; rr++) {
-      for (let cc = 0; cc <= cols - spanOf(w)[0]; cc++) {
+    for (let rr = 0; rr < 40; rr += 2) {
+      for (let cc = 0; cc <= cols - spanOf(w)[0]; cc += 2) {
         if (!fits(w, cc, rr, others)) continue;
         const d = (cc - c) ** 2 + ((rr - r) * 1.4) ** 2;
         if (d < bestD) { bestD = d; best = [cc, rr]; }
@@ -87,8 +88,8 @@ export default function init(wrap: HTMLElement) {
     const order = [...items].sort((a, b) => spanOf(b)[0] * spanOf(b)[1] - spanOf(a)[0] * spanOf(a)[1] || a.r - b.r || a.c - b.c);
     const placed: W[] = [];
     for (const w of order) {
-      outer: for (let r = 0; r < 60; r++) {
-        for (let c = 0; c <= cols - spanOf(w)[0]; c++) {
+      outer: for (let r = 0; r < 60; r += 2) {
+        for (let c = 0; c <= cols - spanOf(w)[0]; c += 2) {
           if (fits(w, c, r, placed)) { w.c = c; w.r = r; break outer; }
         }
       }
@@ -136,8 +137,8 @@ export default function init(wrap: HTMLElement) {
     const step = cell + gap;
     const left = drag.elRect.left - drag.boardRect.left + drag.dx;
     const top = drag.elRect.top - drag.boardRect.top + drag.dy;
-    const c = Math.max(0, Math.min(cols - spanOf(drag.w)[0], Math.round(left / step)));
-    const r = Math.max(0, Math.round(top / step));
+    const c = Math.max(0, Math.min(cols - spanOf(drag.w)[0], Math.round(left / (2 * step)) * 2));
+    const r = Math.max(0, Math.round(top / (2 * step)) * 2);
     drag.target = [c, r];
     ghost.hidden = false;
     ghost.style.setProperty('--c', String(c + 1));
@@ -156,6 +157,12 @@ export default function init(wrap: HTMLElement) {
     const Flip = FlipP ? await FlipP : null;
     const state = reduce || !Flip ? null : Flip.getState(items.map((x) => x.el));
     w.el.style.transform = '';
+    // Dropped on a widget of the same size: they swap places (desk/arrange: intercambiar al arrastrar encima)
+    const hit = items.filter((o) => o !== w && overlaps({ c: target[0], r: target[1], size: w.size }, o));
+    if (hit.length === 1 && hit[0].size === w.size && hit[0].c === target[0] && hit[0].r === target[1]) {
+      hit[0].c = w.c;
+      hit[0].r = w.r;
+    }
     w.c = target[0];
     w.r = target[1];
     resolve(w);

@@ -58,7 +58,7 @@ function setup(bar: HTMLElement) {
       }
       if (e.key === 'Tab') close();
     });
-    p.addEventListener('click', (e) => { if ((e.target as Element).closest('a')) close(); });
+    p.addEventListener('click', (e) => { if ((e.target as Element).closest('a, .mbd-item')) close(true); });
   });
 
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) close(true); });

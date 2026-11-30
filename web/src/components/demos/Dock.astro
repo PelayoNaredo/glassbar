@@ -18,7 +18,7 @@ const apps = [
   { key: 'photos', icon: 'image', bg: 'linear-gradient(160deg,#5cc8ff,#2563eb)', running: true },
 ] as const;
 ---
-<!-- The Dock as dock/paint.rs draws it at 48 DIP icons: a 66 DIP Liquid Glass slab with radius 20, 6 DIP
+<!-- The Dock as dock/paint.rs draws it at 48 DIP icons: a 66 DIP glass slab with radius 20, 6 DIP
      between icons, 13 DIP separators, a grey 4 DIP dot under open apps and the name in a capsule -->
 <div class:list={['dock', `dock--${size}`]} data-island="dock" id={id} role="toolbar" aria-label={t.dockApps.label}>
   <div class="dock-plate">
@@ -48,8 +48,8 @@ const apps = [
     --tipfg: var(--panel-ink); --ring: rgba(0, 0, 0, 0.16);
     display: flex; justify-content: center; pointer-events: none; font-family: var(--app-font);
   }
-  /* Light glass (theme or the stage's tone switch): milky veil, bright rim, a faint grey hairline outside */
-  :global([data-tone='light']) .dock {
+  /* Light glass (Windows in light mode, here the page theme): milky veil, bright rim, a faint grey hairline outside */
+  :global([data-theme='light']) .dock, :global([data-tone='light']) .dock {
     --veil: rgba(255, 255, 255, 0.40); --light: rgba(255, 255, 255, 0.16); --e0: rgba(255, 255, 255, 0.95); --e1: rgba(255, 255, 255, 0.55); --e2: rgba(255, 255, 255, 0.40);
     --dot: rgba(18, 18, 18, 0.74); --sepc: rgba(18, 18, 18, 0.43); --tipbg: rgba(247, 247, 250, 0.90); --tipedge: rgba(0, 0, 0, 0.08); --tipfg: rgba(18, 18, 18, 0.92); --ring: rgba(0, 0, 0, 0.07);
   }
@@ -62,14 +62,30 @@ const apps = [
     /* Shadow: 7 faint rings just outside the slab, a little heavier below */
     box-shadow: 0 0 0 1px var(--ring), 0 1.5px 4px rgba(0, 0, 0, 0.14), 0 4px 14px rgba(0, 0, 0, 0.12);
     max-width: calc(100vw - 16px);
+    transition: box-shadow 0.25s linear, -webkit-backdrop-filter 0.25s linear, backdrop-filter 0.25s linear;
   }
   /* Specular rim: 1 px, bright on top (0.42 → 0.12 → 0.06) and in the side curves */
   .dock-plate::before, .dock-plate::after {
     content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
   }
-  .dock-plate::before { background: linear-gradient(var(--e0), var(--e1) 35%, var(--e2)); }
-  .dock-plate::after { background: linear-gradient(90deg, rgba(255, 255, 255, 0.38), transparent 10% 90%, rgba(255, 255, 255, 0.26)); }
+  .dock-plate::before { background: linear-gradient(var(--e0), var(--e1) 35%, var(--e2)); transition: opacity 0.25s linear; }
+  .dock-plate::after { background: linear-gradient(90deg, rgba(255, 255, 255, 0.38), transparent 10% 90%, rgba(255, 255, 255, 0.26)); transition: opacity 0.25s linear; }
+  /* Transparent style (paint.rs, clear = 1): no slab and no shadow behind it; a faint contact shadow under each
+     icon, and a halo in the shadow colour around dots and separators so they read on any wallpaper */
+  :global([data-style='clear']) .dock-plate { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+  :global([data-style='clear']) .dock-plate::before, :global([data-style='clear']) .dock-plate::after { opacity: 0; }
+  :global([data-style='clear']) .dock-icon { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 calc(var(--size) * 0.05) calc(var(--size) * 0.08) -2px rgba(0, 0, 0, 0.4); }
+  :global([data-style='clear']) .dock-dot { box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.28); }
+  :global([data-theme='light'] [data-style='clear']) .dock-dot { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.5); }
+  :global([data-style='clear']) .dock-sep::before { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2); }
+  /* Drop target: a glass well behind the icon (corners concentric with it) and the icon a touch brighter */
+  .dock-item::before { content: ''; position: absolute; left: 50%; bottom: calc(var(--size) * var(--s) * -0.1); width: calc(var(--size) * var(--s) * 1.2); height: calc(var(--size) * var(--s) * 1.2);
+    translate: -50% 0; border-radius: calc(var(--size) * var(--s) * 0.325); opacity: 0; transition: opacity 0.18s linear; pointer-events: none;
+    background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 2px 8px rgba(0, 0, 0, 0.18); }
+  .dock-item.is-target::before { opacity: 1; }
+  .dock-item.is-target .dock-icon { filter: brightness(1.08); }
+  .dock-item.is-drop .dock-tip { opacity: 1; translate: -50% 0; }
   .dock-item {
     position: relative; width: calc((var(--size) + var(--gap)) * var(--s)); height: calc(var(--size) * var(--s)); flex: none;
     display: grid; place-items: end center;
@@ -77,7 +93,7 @@ const apps = [
   }
   .dock.is-hover .dock-item { transition: --s 0.09s linear; }
   .dock-icon {
-    display: grid; place-items: center; width: calc(var(--size) * var(--s)); height: calc(var(--size) * var(--s)); border-radius: 22.5%; background: var(--bg); color: var(--fg);
+    position: relative; display: grid; place-items: center; width: calc(var(--size) * var(--s)); height: calc(var(--size) * var(--s)); border-radius: 22.5%; background: var(--bg); color: var(--fg);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.3);
     transition: filter 0.15s;
   }

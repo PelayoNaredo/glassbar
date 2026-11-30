@@ -8,6 +8,9 @@ import type { ReleaseInfo } from '../../lib/release';
 interface Props { lang: Locale; release: ReleaseInfo }
 const { lang, release } = Astro.props;
 const t = useT(lang);
+// Two lines on wide screens: break before "Windows 11" and keep that pair together.
+const cut = t.hero.title.indexOf(' Windows 11');
+const titleLines = cut > 0 ? [t.hero.title.slice(0, cut), t.hero.title.slice(cut + 1).replace('Windows 11', 'Windows 11')] : [t.hero.title];
 ---
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero-mobile-island"><Island lang={lang} variant="stage" /></div>
@@ -26,7 +29,7 @@ const t = useT(lang);
 
   <div class="hero-inner container">
     <p class="chip hero-eyebrow"><span class="dot"></span>{t.hero.eyebrow}</p>
-    <h1 id="hero-title" class="hero-title">{t.hero.title}</h1>
+    <h1 id="hero-title" class="hero-title">{titleLines.map((l, i) => <>{i > 0 && ' '}<span>{l}</span></>)}</h1>
     <p class="hero-lead">{t.hero.lead}</p>
     <div class="hero-ctas">
       <a class="btn btn-primary btn-lg" href={localizePath('/download', lang)}><Icon name="download" size={18} />{t.hero.download}</a>
@@ -41,7 +44,7 @@ const t = useT(lang);
   </div>
 
   <div class="hero-dock">
-    <p class="hero-hint">{t.hero.hint}</p>
+    <p class="hero-hint"><span class="hint-fine">{t.hero.hint}</span><span class="hint-touch">{t.hero.hintTouch}</span></p>
     <Dock lang={lang} id="hero-dock" />
   </div>
 </section>
@@ -50,7 +53,9 @@ const t = useT(lang);
   .hero { position: relative; min-height: max(720px, 100svh); display: grid; place-items: center; padding: calc(var(--bar-h) + 48px) 0 150px; overflow: hidden; }
   .hero-inner { text-align: center; display: grid; justify-items: center; }
   .hero-eyebrow { margin-bottom: 28px; }
-  .hero-title { font-size: clamp(3rem, 9.2vw, 8.4rem); font-weight: 680; letter-spacing: -0.055em; line-height: 0.92; max-width: 11ch; }
+  .hero-title { font-size: clamp(2.6rem, 7.2vw, 6.6rem); font-weight: 680; letter-spacing: -0.055em; line-height: 0.95; }
+  .hero-title span { display: block; }
+  @media (max-width: 560px) { .hero-title span { display: inline; } }
   .hero-lead { margin-top: 28px; max-width: 46ch; font-size: clamp(1.05rem, 1.7vw, 1.3rem); color: var(--fg-muted); line-height: 1.5; }
   .hero-ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 36px; }
   .hero-meta { margin-top: 16px; font-size: 12.5px; color: var(--fg-subtle); }
@@ -59,6 +64,8 @@ const t = useT(lang);
   .hero-dock { position: absolute; left: 0; right: 0; bottom: 18px; display: grid; justify-items: center; gap: 12px; animation: dock-in 1s 0.2s var(--ease-spring) backwards; }
   @keyframes dock-in { from { transform: translateY(140%); } }
   .hero-hint { font-size: 12.5px; color: var(--fg-subtle); }
+  .hint-touch { display: none; }
+  @media (hover: none) { .hint-fine { display: none; } .hint-touch { display: inline; } }
   .hero-mobile-island { display: none; position: absolute; top: calc(var(--bar-h) + 14px); left: 0; right: 0; z-index: 5; }
 
   .hw { position: absolute; width: 210px; padding: 16px; border-radius: 26px; display: none; }
@@ -67,7 +74,7 @@ const t = useT(lang);
   .hw-k { font-size: 12px; color: var(--fg-muted); font-weight: 600; }
   .hw-big { font-size: 46px; font-weight: 600; letter-spacing: -0.05em; line-height: 1.05; }
   .hw-ev { display: flex; gap: 8px; margin-top: 10px; font-size: 13px; font-weight: 550; }
-  .hw-ev span { width: 3px; border-radius: 2px; background: var(--accent); }
+  .hw-ev span { width: 3px; border-radius: 2px; background: #ff9f0a; }
   .hw-ev--b span { background: #22c55e; }
   .hw-ev small { display: block; font-size: 11.5px; color: var(--fg-muted); font-weight: 400; }
   .hw-wx { display: flex; align-items: center; gap: 10px; color: #fbbf24; }

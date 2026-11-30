@@ -4,11 +4,11 @@ order: 4
 navKey: widgets
 h1: Desktop widgets for Windows 11, drawn on the GPU
 metaTitle: Desktop widgets for Windows 11 · calendar, weather, stocks, news · Glassbar
-description: Large animated desktop widgets for Windows 11 rendered with Direct2D on the GPU. Calendar, weather, music, system, storage, world clock, to-do, countdown, stocks and news, on a snapping grid.
+description: Animated desktop widgets for Windows 11 drawn with Direct2D on the GPU. Calendar, weather, music, system, storage, clocks, to-do, stocks and news on a symmetrical grid, with Arrange and ready-made widget layouts.
 kicker: Widgets
-lead: Big, animated widgets that live on the desktop under your windows. They snap to a grid, come in seven sizes and pause when nothing can see them.
+lead: Big, animated widgets that live on the desktop under your windows. They sit on a grid with equal gaps, come in seven sizes and pause when nothing can see them.
 demo: widgets
-demoCaption: Drag a widget, change its size, then press Arrange.
+demoCaption: Drag a widget onto another to swap them, change a size, then press Arrange.
 shots:
   - file: glassbar-desktop-widgets.png
     alt: Glassbar desktop widgets on Windows 11 with system graphs, music queue, phone, calendar, projects, weather curve and storage
@@ -43,11 +43,17 @@ There is also a **World clock**, a **To-do** list and a **Countdown** you edit i
 
 ## Sizes and designs
 
-Every widget comes in up to seven sizes: Small, Medium, Strip, Tall, Large, Column and Extra large. The content rearranges for each size instead of just scaling. Drag the corner handle and it snaps to the nearest one. Many widgets also have alternative designs, such as Weather *Sky*, Music *Vinyl* or *Cassette*, and Storage *Tubes*, and each can float without a background or sit on a glass card.
+Every widget comes in up to seven sizes: Small, Medium, Strip, Tall, Large, Column and Extra large, from one cell to four by two. Most widgets lay their content out again for each size. Drag the corner handle and it snaps to the nearest size. Many widgets also have alternative designs, such as Weather *Sky*, Music *Vinyl* or *Cassette*, and Storage *Tubes*. All widgets either float without a background or sit on glass cards, one setting for the whole desktop.
 
-## A grid with a magnet
+## A symmetrical grid
 
-Widgets sit on a symmetrical grid with equal gaps. Drag one and it snaps into place; drop it on another and they swap. **Arrange** sorts everything into a tidy layout with a preview before it commits, lets you pin widgets that should not move and can be undone. When you plug in another screen or change resolution, widgets find a new place on their own. Save a layout as a widget profile and switch between them.
+Widgets sit on one grid with the same gap everywhere, horizontally and vertically, worked out in whole pixels for your display scale. Sizes add up: a Large widget is exactly two Small ones stacked with their gap, and a Strip is four in a row. Drag a widget and the magnet drops it on the grid; drop it on another and they swap places.
+
+**Arrange** sorts everything into a tidy block, shows a preview with alternatives before anything moves, leaves pinned widgets where they are and can be undone. When you plug in another screen or change resolution, widgets find a new place on their own.
+
+## Widget layouts
+
+A widget layout is a whole desktop of widgets: which ones, their size, design and place. Glassbar comes with six, each filling its block without gaps: **Essentials**, **Productivity**, **Music**, **Information**, **Full dashboard** and **Minimal**. Pick one in Settings, from the bar’s menu or by searching its name, check the preview and apply it; widgets that stay glide to their new place, new ones fade in, and one click undoes it. Save your current desktop as a layout of your own and it joins the list.
 
 ## Built to stay out of the way
 

@@ -7,7 +7,7 @@ title: Guide
 1. Download `glassbar.exe` from the [download page](/download/) or the latest GitHub release.
 2. Move it somewhere permanent, for example `Documents\glassbar\glassbar.exe`. It is a single file with no installer and no dependencies.
 3. Run it. The bar appears at the top of your main monitor and reserves its space, so maximised windows stop below it.
-4. To start it with Windows, open Settings and turn on **Start with Windows** (*Iniciar con Windows*). This adds one entry under `HKCU\…\CurrentVersion\Run` and nothing else.
+4. To start it with Windows, open Settings and turn on **Start with Windows** under General. This adds one entry under `HKCU\…\CurrentVersion\Run` and nothing else.
 
 Windows SmartScreen may show a warning the first time because the .exe is not code-signed yet. Choose **More info → Run anyway**. The source is public and each release is built from it.
 
@@ -23,20 +23,21 @@ Up to v0.7.0 the app was called macbar. The first time Glassbar starts it copies
 
 ## Settings
 
-Open Settings in any of three ways: click Glassbar’s icon among the hidden tray icons, right-click an empty part of the bar and choose *Configuración…*, or search for `settings`.
+Open Settings in any of three ways: click Glassbar’s icon among the hidden tray icons, right-click an empty part of the bar and choose **Settings…**, or search for `settings`.
 
 | Section | What you can change |
 |---|---|
-| Bar | Top or bottom, solid bar, which icons appear (Bluetooth, weather…) |
-| Island and card | Open on click or on hover, glance on an empty island, which notices to show |
-| Desktop and widgets | Turn each widget on or off, size, design, floating or glass card, Arrange |
-| Dock | On or off, auto-hide, pinned apps, light or dark glass |
-| News and Stocks | Topics, country, language, your own feeds, muted words; tickers, chart period, refresh rate |
+| General | Start with Windows, language, bar position (top or bottom), solid bar over maximised windows, the Bluetooth icon, accent colour, presentation mode, automatic brightness |
+| Island and card | Open the card on click or on hover, the glance on an empty island, the high-CPU and Bluetooth notices |
+| Desktop and widgets | Widgets on or off, widget layouts, Arrange, each widget with its size and design, floating or glass cards, text colour, the widgets and icons faces |
+| Dock | On or off, Hide the Windows taskbar, style (Glass or Transparent), icon size, magnification, auto-hide, open apps, Recycle Bin |
+| News | Topics, country, language, your own RSS and Atom feeds, muted words, hidden outlets |
+| Stocks | Symbols, chart period, refresh rate, price alerts |
+| Tools | Caffeine, Pomodoro, colour picker, quick note |
+| Profiles and themes | Work, Leisure and Personal profiles; export or import a theme as a `.glassbartema` file |
 | Weather | City or exact coordinates (otherwise detected automatically) |
-| Profiles and themes | Work, Leisure, Personal, accent colour, export or import a `.glassbartema` file |
-| Start with Windows | Launch Glassbar when you sign in |
 
-The interface follows your Windows language: Spanish or English.
+The interface follows your Windows language, Spanish or English, or you can pick one under General. Light or dark follows Windows.
 
 ### Config file
 
@@ -54,11 +55,13 @@ ciudad = Madrid
 ; tarjeta_hover = si
 ```
 
-Widget positions are saved in `widgets.ini` and Dock options in `dock.ini`, in the same folder.
+Widget positions are saved in `widgets.ini`, your widget layouts in `widgets_perfiles.ini` and Dock options in `dock.ini`, all in the same folder.
 
-### Profiles and accents
+### Profiles, themes and accents
 
-Pick one of eight accents: Blue, Violet, Pink, Orange, Green, Red, Graphite or your Windows accent colour. Profiles bundle accent, widgets and island options; export one as `.glassbartema` to share it or move it to another PC.
+Pick one of eight accents: Blue, Violet, Pink, Orange, Green, Red, Graphite or Windows color. A **profile** (Work, Leisure or Personal) keeps its own copy of your settings and widgets, so you can switch between setups. A **theme** holds the look (accent, text colour and style); export it as a `.glassbartema` file to share it or move it to another PC.
+
+**Widget layouts** are separate: they only change the widgets. Six come built in (Essentials, Productivity, Music, Information, Full dashboard and Minimal) and *Save current layout as a profile…* adds your own.
 
 ## Shortcuts
 

@@ -29,17 +29,19 @@ const dayName = (i: number) => new Date(Date.UTC(2024, 0, 4 + i)).toLocaleDateSt
 const hours = ([[t.widgetsMini.now, 21, 'sun'], ['15', 22, 'sun'], ['16', 22, 'cloud-sun'], ['17', 20, 'cloud-sun']] as const);
 const days = ([[23, 'sun'], [21, 'cloud-sun'], [19, 'cloud-sun'], [22, 'sun'], [24, 'sun']] as const).map(([v, i], n) => [dayName(n), v, i] as const);
 
+// Positions in half cells, always even: every widget sits on a whole cell of the app's grid (desk/grid.rs), so
+// the gaps are equal everywhere. It starts with a few holes, the way a desktop looks before Arrange.
 const widgets = [
   { id: 'weather', size: 'm', c: 0, r: 0 },
-  { id: 'music', size: 'm', c: 4, r: 0 },
-  { id: 'calendar', size: 's', c: 0, r: 2 },
-  { id: 'clocks', size: 's', c: 2, r: 2 },
-  { id: 'stocks', size: 'm', c: 4, r: 3 },
-  { id: 'todo', size: 's', c: 0, r: 5 },
-  { id: 'countdown', size: 's', c: 2, r: 4 },
-  { id: 'cpu', size: 's', c: 6, r: 5 },
-  { id: 'news', size: 'm', c: 2, r: 6 },
-  { id: 'disk', size: 's', c: 6, r: 7 },
+  { id: 'calendar', size: 's', c: 6, r: 0 },
+  { id: 'clocks', size: 's', c: 0, r: 2 },
+  { id: 'music', size: 'm', c: 4, r: 2 },
+  { id: 'stocks', size: 'm', c: 2, r: 4 },
+  { id: 'cpu', size: 's', c: 6, r: 4 },
+  { id: 'todo', size: 's', c: 0, r: 6 },
+  { id: 'countdown', size: 's', c: 2, r: 6 },
+  { id: 'disk', size: 's', c: 6, r: 6 },
+  { id: 'news', size: 'm', c: 2, r: 8 },
 ] as const;
 const list = compact ? widgets.filter((w) => ['weather', 'calendar', 'clocks', 'todo', 'music'].includes(w.id)) : widgets;
 const names: Record<string, string> = {
@@ -49,7 +51,7 @@ const names: Record<string, string> = {
 ---
 <div class="wboard-wrap" data-island="widgets" data-moved={t.widgets.moved} data-sizes={JSON.stringify(t.widgets.sizeNames)}>
   <div class="wtools">
-    <button type="button" class="btn btn-primary wbtn" data-arrange><Icon name="layout-grid" size={16} />{t.widgets.arrange}</button>
+    <button type="button" class="btn btn-ghost wbtn" data-arrange><Icon name="layout-grid" size={16} />{t.widgets.arrange}</button>
     <button type="button" class="btn btn-ghost wbtn" data-reset><Icon name="rotate-ccw" size={16} />{t.widgets.reset}</button>
   </div>
   <div class="wboard" data-board>
@@ -153,9 +155,9 @@ const names: Record<string, string> = {
   .wbtn { height: 42px; font-size: 14px; }
   .wboard {
     position: relative; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: var(--cell);
-    gap: var(--gap); min-height: calc(var(--cell) * 8 + var(--gap) * 7);
+    gap: var(--gap); min-height: calc(var(--cell) * 10 + var(--gap) * 9);
   }
-  .wghost { grid-column: var(--c) / span var(--sc); grid-row: var(--r) / span var(--sr); border-radius: calc((var(--cell) * 2 + var(--gap)) / 146.2 * 16); border: 1.5px dashed color-mix(in oklab, var(--accent) 70%, transparent); background: var(--accent-soft); z-index: 0; }
+  .wghost { grid-column: var(--c) / span var(--sc); grid-row: var(--r) / span var(--sr); border-radius: calc((var(--cell) * 2 + var(--gap)) / 146.2 * 16); border: 1.5px dashed color-mix(in oklab, var(--fg) 45%, transparent); background: color-mix(in oklab, var(--fg) 7%, transparent); z-index: 0; }
   .widget {
     --u: calc((var(--cell) * 2 + var(--gap)) / 146.2);
     --ink: rgba(255, 255, 255, 0.95); --dim: rgba(255, 255, 255, 0.55); --faint: rgba(255, 255, 255, 0.30); --line: rgba(255, 255, 255, 0.14);
@@ -218,6 +220,7 @@ const names: Record<string, string> = {
   .mu-ctl { display: flex; justify-content: space-around; align-items: center; margin-top: auto; }
   .mu-ctl :global(svg) { width: calc(var(--u) * 18); height: calc(var(--u) * 18); }
   .mu-ctl :global(svg:nth-child(2)) { box-sizing: content-box; padding: calc(var(--u) * 7); border-radius: 50%; background: var(--ink); color: rgba(20, 20, 24, 0.9); }
+  :global([data-theme='light']) .mu-ctl :global(svg:nth-child(2)) { color: rgba(255, 255, 255, 0.95); }
   .isl-eq-mini { display: flex; gap: 3px; height: 16px; align-items: flex-end; }
   .isl-eq-mini i { width: 3px; height: 100%; background: #fff; border-radius: 2px; transform-origin: bottom; animation: eqm 0.8s ease-in-out infinite alternate; }
   .isl-eq-mini i:nth-child(2) { animation-delay: -0.3s; } .isl-eq-mini i:nth-child(3) { animation-delay: -0.55s; } .isl-eq-mini i:nth-child(4) { animation-delay: -0.15s; }
