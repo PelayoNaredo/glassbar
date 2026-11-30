@@ -234,9 +234,8 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
     let halo = |a: f32| { let c = veil_color(sc.light, 1.0); D2D1_COLOR_F { a: (c.a * 1.6).min(0.5) * a * clear, ..c } };
     unsafe {
         popup::push_alpha(rt, sc.alpha);
-        // Transparente: sin placa, una sombra leve que sube desde el borde de la pantalla (la de la barra
-        // de arriba); cristal: la placa. Entre los dos, fundido.
-        if clear > 0.001 { soft(rt, res, s, rect(slab.left, slab.top, slab.right, sc.floor.max(slab.bottom)), sc.m.radius, 26.0, sc.light, clear, Some(0.25)); }
+        // Transparente: sin placa ni sombra de fondo, los iconos sobre el escritorio; cristal: la placa.
+        // Entre los dos, fundido.
         if clear < 0.999 {
             popup::push_alpha(rt, 1.0 - clear);
             plate(rt, res, s, slab, sc.m.radius, sc.light, sc.covered, glass.as_ref());

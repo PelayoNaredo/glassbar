@@ -571,11 +571,7 @@ pub(super) fn draw_card(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &C
         let (ox, oy) = sc.origin;
         let off = |r: [f32; 4]| rect(ox + r[0], oy + r[1], ox + r[2], oy + r[3]);
         let inner_r = model::CARD_RADIUS - model::CARD_PAD;
-        // Transparente: la sombra leve detrás de cada miniatura (para que título, × e imagen se lean sobre
-        // cualquier fondo), todas antes que nada para que no tapen a la de al lado
-        if clear > 0.001 {
-            for t in &sc.tiles { if t.alpha > 0.004 { paint::soft(rt, res, s, off(t.lay.plate), inner_r, 10.0, sc.light, 0.8 * clear * t.alpha, None); } }
-        }
+        // (Transparente: sin sombra de fondo detrás de las miniaturas; el título lleva la suya)
         for t in &sc.tiles {
             if t.alpha < 0.004 { continue; }
             let layer = t.alpha < 0.999;

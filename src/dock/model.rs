@@ -478,11 +478,10 @@ pub(crate) struct Hops { pub attention: bool, pub t0: f32, pub until: f32 }
 /// cada 0,62 s, hasta que sale su ventana o como mucho 10 s.
 pub(crate) const LAUNCH_HOP: (f32, f32) = (0.62, 0.5);
 const LAUNCH_MAX: f32 = 10.0;
-/// Pedir atención: más alto (el icono entero) y algo más lento; como mucho 10 saltos (~8 s): macOS
-/// salta hasta que se le hace caso, pero aquí la barra de Windows ya deja la app marcada y animar sin fin
-/// gastaría CPU.
-pub(crate) const ATTENTION_HOP: (f32, f32) = (0.78, 1.0);
-const ATTENTION_MAX: u32 = 10;
+/// Pedir atención: un salto discreto (un tercio de icono, más bajo que al abrir) y como mucho 3 (~2 s);
+/// luego el punto de la app ya la deja marcada. El de macOS (el icono entero, sin fin) resultaba exagerado.
+pub(crate) const ATTENTION_HOP: (f32, f32) = (0.70, 0.30);
+pub(crate) const ATTENTION_MAX: u32 = 3;
 
 impl Hops {
     pub fn launch(now: f32) -> Self { Hops { attention: false, t0: now, until: now + (LAUNCH_MAX / LAUNCH_HOP.0).ceil() * LAUNCH_HOP.0 } }
@@ -1234,10 +1233,11 @@ mod tests {
         h2.land(p * 1.3);
         assert!(h2.height(p * 1.9).is_some());
         assert!(h2.height(p * 2.0 + 0.01).is_none());
-        // Atención: más alta que al abrir y con tope de saltos
+        // Atención: discreta (más baja que al abrir) y con tope de saltos
         let at = Hops::attention(0.0);
-        assert!(at.height(ATTENTION_HOP.0 / 2.0).unwrap() > hgt);
-        assert!(at.height(ATTENTION_HOP.0 * 10.0 + 0.01).is_none());
+        assert!(at.height(ATTENTION_HOP.0 / 2.0).unwrap() < hgt);
+        assert!(at.height(ATTENTION_HOP.0 * ATTENTION_MAX as f32 - 0.01).is_some());
+        assert!(at.height(ATTENTION_HOP.0 * ATTENTION_MAX as f32 + 0.01).is_none());
         // Aterrizar al principio no deja saltos
         let mut h3 = Hops::attention(5.0);
         h3.land(5.0);
