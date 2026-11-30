@@ -1,6 +1,6 @@
 # Glassbar website
 
-The official site for [Glassbar](https://github.com/PelayoNaredo/glassbar). It is a static [Astro](https://astro.build) site. The page is itself a desktop running Glassbar: the menu bar, the Dynamic Island, the Dock, the Control Center, the widgets and the search all work in the browser.
+The official site for [Glassbar](https://github.com/PelayoNaredo/glassbar). It is a static [Astro](https://astro.build) site. The page is itself a desktop running Glassbar: the menu bar, the island, the Dock, the Control Center, the widgets and the search all work in the browser.
 
 ## Commands
 
