@@ -373,6 +373,8 @@ impl Dock {
     fn now(&self) -> f32 { self.t as f32 }
     /// ¿Hay algún icono saltando?
     fn bouncing(&self) -> bool { let now = self.now(); self.items.iter().any(|it| it.hops.is_some_and(|h| h.height(now).is_some())) }
+    /// ¿Hay algún icono saltando porque su app pide atención?
+    fn calling(&self) -> bool { let now = self.now(); self.items.iter().any(|it| it.hops.is_some_and(|h| h.attention && h.height(now).is_some())) }
 
     /// Una ventana parpadea pidiendo atención (FlashWindow): su icono salta hasta que se le hace caso.
     fn attention(&mut self, hwnd: isize) {
@@ -386,6 +388,9 @@ impl Dock {
         if it.hops.is_some_and(|h| h.attention && h.height(now).is_some()) { return; }
         it.hops = Some(model::Hops::attention(now));
         self.expanded = true;
+        // Escondido (ocultación automática): sale mientras salta, como la barra de tareas de Windows cuando
+        // un botón parpadea; si no, el aviso se perdía debajo del borde. Se vuelve a ir solo (`peek`).
+        if self.opts.autohide && !self.show_to && !crate::fullscreen() { self.show_to = true; self.hide_at = None; }
     }
     /// Lo anclado (en su orden), sin lo que se está yendo.
     fn pinned(&self) -> Vec<usize> { (0..self.items.len()).filter(|&i| self.items[i].kind == Kind::Pin && !self.items[i].leaving).collect() }
@@ -1501,7 +1506,8 @@ fn peek() {
         // (dentro de lo que recibe el ratón: la ventana ya no encoge, en reposo cuenta solo la placa)
         let z = d.hit_zone().unwrap_or(RECT { left: 0, top: 0, right: d.rect.right - d.rect.left, bottom: d.rect.bottom - d.rect.top });
         let inside = pt.x >= d.rect.left + z.left && pt.x < d.rect.left + z.right && pt.y >= d.rect.top + z.top && pt.y < d.rect.top + z.bottom;
-        if inside || d.busy || d.drag.is_some() || d.drop.is_some() || preview::showing() { d.hide_at = None; return None; }
+        // (un icono que salta pidiendo atención tampoco se esconde a medio salto)
+        if inside || d.busy || d.drag.is_some() || d.drop.is_some() || preview::showing() || d.calling() { d.hide_at = None; return None; }
         let at = *d.hide_at.get_or_insert_with(|| Instant::now() + Duration::from_millis(650));
         if Instant::now() >= at { d.show_to = false; d.hide_at = None; return Some(false); }
         None
@@ -1797,7 +1803,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 // que se abren, se cierran o se activan: se mira enseguida (el salto de abrir para antes)
                 const HSHELL_FLASH: usize = 0x8006;
                 match wp.0 {
-                    HSHELL_FLASH => { with(|d| d.attention(lp.0)); let _ = InvalidateRect(Some(h), None, false); }
+                    HSHELL_FLASH => { with(|d| d.attention(lp.0)); sync_visible(); let _ = InvalidateRect(Some(h), None, false); }
                     1 | 2 | 4 | 0x8004 => poke(),
                     _ => {}
                 }
