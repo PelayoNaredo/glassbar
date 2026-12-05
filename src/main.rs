@@ -798,6 +798,14 @@ fn app_name_of(fg: HWND) -> Option<String> {
 fn weather_desc(code: i32) -> &'static str {
     i18n::t(match code {
         0 => "Despejado", 1 => "Casi despejado", 2 => "Parcialmente nuboso", 3 => "Nublado",
+/// Milisegundos hasta el siguiente repaso lento de la barra: como mucho 10 s, pero nunca después del
+/// cambio de minuto (con un tick fijo de 10 s el reloj iba hasta 10 s por detrás del de Windows).
+fn next_tick_ms(sec: u16, ms: u16) -> u32 {
+    let to_minute = (60 - sec.min(59) as u32) * 1000 - ms.min(999) as u32;
+    // Un pelín después del cambio, para leer ya el minuto nuevo
+    (to_minute + 40).min(10_000)
+}
+
         45 | 48 => "Niebla", 51..=57 => "Llovizna", 61..=67 => "Lluvia", 71..=77 => "Nieve",
         80..=82 => "Chubascos", 85 | 86 => "Chubascos de nieve", 95..=99 => "Tormenta", _ => "—",
     })
@@ -1327,6 +1335,11 @@ fn give_back_focus(bar: HWND, fg: HWND) {
             // La app ya no está (cerrada o minimizada): la siguiente ventana, como hace Windows; si no hay, el escritorio
             sys::app_windows().into_iter().find(|h| *h != bar && *h != fg && usable(*h))
                 .unwrap_or_else(|| FindWindowW(w!("Progman"), None).unwrap_or_default())
+        // El punto llega en coordenadas de pantalla: se pasa a las de la barra. Antes se daba por hecho que
+        // la barra empieza en (0, 0) y, con la barra abajo, pasar el ratón a otro título no saltaba de menú
+        let mut wr = RECT::default();
+        unsafe { let _ = GetWindowRect(hwnd, &mut wr); }
+        let (ox, oy) = (wr.left, wr.top);
         };
         if !target.0.is_null() { let _ = SetForegroundWindow(target); }
     }
@@ -1335,11 +1348,6 @@ fn give_back_focus(bar: HWND, fg: HWND) {
     unsafe { SetTimer(Some(bar), TIMER_FOCUS, 400, None); }
 }
 
-        // El punto llega en coordenadas de pantalla: se pasa a las de la barra. Antes se daba por hecho que
-        // la barra empieza en (0, 0) y, con la barra abajo, pasar el ratón a otro título no saltaba de menú
-        let mut wr = RECT::default();
-        unsafe { let _ = GetWindowRect(hwnd, &mut wr); }
-        let (ox, oy) = (wr.left, wr.top);
 /// Borde derecho (px de pantalla) del botón de una acción, más un margen.
 fn anchor_right(hwnd: HWND, a: Act, extra: f32) -> i32 {
     let r = GFX.with(|g| g.borrow().as_ref().and_then(|g| g.hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r)));
@@ -2953,6 +2961,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let n = DragQueryFileW(hd, u32::MAX, None);
                 let mut paths = Vec::new();
                 for i in 0..n {
+                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                     let mut buf = [0u16; 1024];
                     let l = DragQueryFileW(hd, i, Some(&mut buf));
                     paths.push(String::from_utf16_lossy(&buf[..l as usize]));
@@ -3610,7 +3619,7 @@ fn main() {
             });
         }
         // Reloj, batería e idioma: un timer lento
-        SetTimer(Some(hwnd), TIMER_TICK, 10_000, None);
+        { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
         SetTimer(Some(hwnd), TIMER_GUARD, 2_000, None);
 
         let mut msg = MSG::default();
