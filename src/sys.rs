@@ -59,6 +59,24 @@ pub fn process_path(pid: u32) -> Option<String> {
     }
 }
 
+/// AUMID del paquete con el que corre un proceso (apps de la Store y MSIX: «Claude_pzs8sxrjxfjjc!Claude»).
+/// None si el proceso no es de un paquete. Hay apps empaquetadas cuyas ventanas no dicen su AUMID: con
+/// esto se reconocen igual que las reconoce la barra de tareas.
+pub fn process_aumid(pid: u32) -> Option<String> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" { fn GetApplicationUserModelId(process: HANDLE, len: *mut u32, id: PWSTR) -> i32; }
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        let r = GetApplicationUserModelId(p, &mut len, PWSTR(buf.as_mut_ptr()));
+        let _ = CloseHandle(p);
+        if r != 0 { return None; }
+        let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..n])).filter(|s| !s.trim().is_empty())
+    }
+}
+
 pub fn window_pid(h: HWND) -> u32 {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid)); }

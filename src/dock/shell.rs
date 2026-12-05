@@ -40,6 +40,8 @@ fn window_aumid(h: HWND) -> Option<String> {
 #[derive(Default)]
 pub(super) struct WinCache {
     exe: HashMap<u32, String>,
+    /// proceso → AUMID de su paquete (None: no es de un paquete)
+    pkg: HashMap<u32, Option<String>>,
     /// ventana → (proceso, ejecutable, AUMID, cuándo se miró el AUMID)
     win: HashMap<isize, (u32, String, Option<String>, Instant)>,
 }
@@ -57,7 +59,10 @@ pub(super) fn snapshot(c: &mut WinCache) -> Vec<Win> {
         if !fresh {
             let pid = sys::real_pid(h);
             let exe = c.exe.entry(pid).or_insert_with(|| sys::process_path(pid).map(|p| norm(&p)).unwrap_or_default()).clone();
-            c.win.insert(key, (pid0, exe, window_aumid(h).map(|a| norm(&a)), Instant::now()));
+            // Sin AUMID en la ventana, el del paquete de su proceso (apps MSIX como Claude: si no, no se
+            // juntaban con su icono anclado y salía otro)
+            let aumid = window_aumid(h).or_else(|| c.pkg.entry(pid).or_insert_with(|| sys::process_aumid(pid)).clone());
+            c.win.insert(key, (pid0, exe, aumid.map(|a| norm(&a)), Instant::now()));
         }
         let Some(e) = c.win.get(&key) else { continue };
         let mut buf = [0u16; 256];
@@ -68,6 +73,7 @@ pub(super) fn snapshot(c: &mut WinCache) -> Vec<Win> {
     // Lo de ventanas que ya no existen se olvida
     c.win.retain(|k, _| out.iter().any(|w| w.hwnd == *k));
     if c.exe.len() > 200 { c.exe.clear(); }
+    if c.pkg.len() > 200 { c.pkg.clear(); }
     out
 }
 
@@ -384,6 +390,12 @@ pub(super) fn recycle(paths: Vec<String>) {
 }
 
 /// Vacía la Papelera (Windows pregunta antes con su propio diálogo).
+/// ¿Está vacía la Papelera (de todas las unidades)? Si no se puede saber, se da por llena.
+pub(super) fn trash_empty() -> bool {
+    let mut q = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut q).is_ok() && q.i64NumItems == 0 }
+}
+
 pub(super) fn empty_trash() {
     unsafe { let _ = SHEmptyRecycleBinW(Some(bar_hwnd()), PCWSTR::null(), 0); }
 }

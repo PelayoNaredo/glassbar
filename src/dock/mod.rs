@@ -275,6 +275,8 @@ struct Dock {
     tip_at: Option<usize>,
     pressed: Option<usize>,
     down: Option<POINT>,
+    /// Clic derecho pulsado en el Dock (y sobre qué): el menú sale al soltarlo solo si se pulsó aquí
+    rdown: Option<Option<usize>>,
     drag: Option<Drag>,
     /// Archivos que se arrastran por encima (OLE)
     drop: Option<DropHover>,
@@ -707,7 +709,9 @@ impl Dock {
             if let Some(d) = &mut self.drag { if d.item == i { self.drag = None; } else if d.item > i { d.item -= 1; } }
         }
         let over = self.over();
-        let mag_to = if over && self.mag_on() && self.drag.is_none() && !self.busy { 1.0 } else { 0.0 };
+        // (con el menú abierto se queda como estaba: el menú sale pegado al icono ampliado y, si el Dock
+        // encogiera, quedaría flotando lejos de él)
+        let mag_to = if over && self.mag_on() && self.drag.is_none() { 1.0 } else { 0.0 };
         let (resp, damp) = if mag_to > 0.0 { MAG_SPRING } else { MAG_OUT_SPRING };
         moving |= self.mag.step(mag_to, dt, resp, damp);
         // La cápsula del nombre (con la vista previa abierta el título ya está en ella: el nombre se va)
@@ -1035,7 +1039,7 @@ impl Dock {
         match i.and_then(|i| self.items.get(i).map(|it| (i, it))) {
             Some((_, it)) if it.kind == Kind::Trash => {
                 v.push((t("Abrir"), false, true, Some(MAct::OpenTrash)));
-                v.push((t("Vaciar la Papelera…"), false, true, Some(MAct::EmptyTrash)));
+                v.push((t("Vaciar la Papelera…"), false, !shell::trash_empty(), Some(MAct::EmptyTrash)));
             }
             Some((_, it)) => {
                 v.push((it.name.clone(), false, false, None));
@@ -1120,7 +1124,7 @@ fn open() {
         DOCK.with(|d| *d.borrow_mut() = Some(Dock {
             hwnd: h, gpu: None, res: paint::Res::new(), opts: o, pins, items, seen: Vec::new(), wc: Default::default(), names: HashMap::new(), fg: 0,
             bmps: HashMap::new(), bmp_dev: None, missing: HashMap::new(), trash_at: Instant::now(),
-            mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: model::Tip::default(), tip_at: None, pressed: None, down: None, drag: None, drop: None, zone: None,
+            mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: model::Tip::default(), tip_at: None, pressed: None, down: None, rdown: None, drag: None, drop: None, zone: None,
             shown: model::Spring::at(if o.autohide { 0.0 } else { 1.0 }), show_to: !o.autohide, hide_at: None, expanded: false, reserved: false, covered: false,
             light: popup::light_theme(), floor: mon.bottom, rect: RECT::default(), notes: Vec::new(), busy: false,
             t: 0.0, dirty: true, light_k: if popup::light_theme() { 1.0 } else { 0.0 }, clear_k: if o.clear { 1.0 } else { 0.0 },
@@ -1673,10 +1677,20 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 if let Some(f) = run { f(); }
                 LRESULT(0)
             }
-            WM_RBUTTONUP => {
-                cancel_preview();
+            WM_RBUTTONDOWN => {
+                // (con el botón izquierdo pulsado o arrastrando un icono, el derecho no hace nada)
                 let pt = screen_pt(h, lp);
-                let Some((items, at)) = with(|d| {
+                with(|d| { d.mouse = Some(pt); d.rdown = (d.pressed.is_none() && d.drag.is_none()).then(|| d.hit()); });
+                LRESULT(0)
+            }
+            WM_RBUTTONUP => {
+                let pt = screen_pt(h, lp);
+                // Solo si el clic derecho empezó en el Dock (no al soltar aquí uno pulsado en otra parte) y no
+                // a medio arrastre ni con el izquierdo pulsado
+                let ok = with(|d| d.rdown.take().is_some() && d.pressed.is_none() && d.drag.is_none()).unwrap_or(false);
+                if !ok { return LRESULT(0); }
+                cancel_preview();
+                let Some((items, at, opened)) = with(|d| {
                     d.mouse = Some(pt);
                     let i = d.hit();
                     let (_, slab, placed, base) = d.layout();
@@ -1684,11 +1698,29 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     let x = i.and_then(|i| placed.iter().find(|p| p.of == Of::Item(i))).map(|p| p.left + p.width / 2.0).unwrap_or((pt.x - d.rect.left) as f32 / s);
                     let top = i.map(|i| base - d.metrics().icon * placed.iter().find(|p| p.of == Of::Item(i)).map(|p| p.scale).unwrap_or(1.0)).unwrap_or(slab.top);
                     d.busy = true;
-                    (d.menu(i), POINT { x: d.rect.left + (x * s) as i32, y: d.rect.top + ((top - 8.0) * s) as i32 })
+                    d.hover = i;
+                    (d.menu(i), POINT { x: d.rect.left + (x * s) as i32, y: d.rect.top + ((top - 8.0) * s) as i32 }, i.map(|i| d.items[i].key.clone()))
                 }) else { return LRESULT(0) };
                 let fg = GetForegroundWindow();
                 let chosen = popup_menu(&items, at);
-                with(|d| { d.busy = false; d.mouse = None; d.hover = None; });
+                // Al cerrarse, el Dock sigue al ratón donde esté ahora (con el menú abierto no le llegaba). Si se
+                // cerró con un clic derecho en otra app del Dock, al soltarlo sale el menú de esa (como en
+                // macOS); en la misma, solo se cierra.
+                let mut cur = POINT::default();
+                let _ = GetCursorPos(&mut cur);
+                let under = WindowFromPoint(cur) == h;
+                let rdown = (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0;
+                with(|d| {
+                    d.busy = false;
+                    if under && d.over_pt(cur) { d.mouse = Some(cur); d.hover = d.hit(); } else { d.mouse = None; d.hover = None; }
+                    let now = d.hover.map(|i| d.items[i].key.clone());
+                    d.rdown = (chosen.is_none() && rdown && under && now != opened).then_some(d.hover);
+                });
+                if under {
+                    let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                    let _ = TrackMouseEvent(&mut tme);
+                }
+                sync_window();
                 let refocus = !matches!(chosen, Some(MAct::Win(_)) | Some(MAct::New(_)) | Some(MAct::OpenTrash) | Some(MAct::Settings));
                 match chosen {
                     Some(MAct::Win(w)) => shell::activate(w),
