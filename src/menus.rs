@@ -1,14 +1,13 @@
-//! Menús desplegables estilo macOS sobre menús nativos de Windows en modo oscuro.
+//! Menús desplegables estilo macOS (los de la barra), con el menú propio de `popmenu`.
 //! Mientras un menú está abierto, pasar el ratón por otro título de la barra salta a ese menú.
 
 use crate::i18n::{t, tf};
+use crate::popmenu::{self, Align, Pick, Row};
 use crate::sys::{self, combo, vk};
-use std::cell::RefCell;
 use std::sync::Mutex;
-use windows::core::{HSTRING, PCSTR};
+use windows::core::PCSTR;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -60,6 +59,9 @@ impl Menu {
 }
 
 // ---------------------------------------------------------------- modo oscuro (uxtheme, sin documentar)
+/// Los menús de Glassbar ya son propios (`popmenu`), pero quedan los nativos que pone Windows: el de clic
+/// derecho de los campos de texto (nota rápida, widgets) y los diálogos de abrir y guardar. Con esto
+/// salen oscuros como el resto.
 pub fn enable_dark_menus() {
     unsafe {
         let Ok(ux) = LoadLibraryW(windows::core::w!("uxtheme.dll")) else { return };
@@ -76,77 +78,42 @@ pub fn enable_dark_menus() {
 }
 
 // ---------------------------------------------------------------- seguimiento con salto entre menús
-struct Hook { current: usize, probe: Box<dyn Fn(POINT) -> Option<usize>>, pending: Option<usize> }
-thread_local! { static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) }; }
-
-unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    unsafe {
-        if code == MSGF_MENU as i32 {
-            let msg = &*(lp.0 as *const MSG);
-            if msg.message == WM_MOUSEMOVE {
-                let switch = HOOK.with(|h| {
-                    let mut h = h.borrow_mut();
-                    let h = h.as_mut()?;
-                    if h.pending.is_some() { return None; }
-                    let i = (h.probe)(msg.pt)?;
-                    (i != h.current).then(|| { h.pending = Some(i); })
-                });
-                if switch.is_some() { let _ = EndMenu(); }
-            }
-        }
-        CallNextHookEx(None, code, wp, lp)
-    }
-}
-
 pub enum Outcome { Picked(A), Switch(usize), Closed }
 
-pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current: usize, probe: Box<dyn Fn(POINT) -> Option<usize>>) -> Outcome {
-    unsafe {
-        let h = CreatePopupMenu().unwrap();
-        let mut acts: Vec<Option<A>> = Vec::new();
-        fill(h, menu.items, &mut acts);
-        HOOK.with(|s| *s.borrow_mut() = Some(Hook { current, probe, pending: None }));
-        let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), None, GetCurrentThreadId()).ok();
-        // Necesario para que el menú se cierre al hacer clic fuera
-        let _ = SetForegroundWindow(owner);
-        let align = if right_align { TPM_RIGHTALIGN } else { TPM_LEFTALIGN };
-        // Con la barra abajo, el menú sale hacia arriba desde el borde de arriba de la barra
-        let (vert, y) = if crate::bar_bottom() {
-            (TPM_BOTTOMALIGN, GetSystemMetrics(SM_CYSCREEN) - (crate::BAR_H * crate::scale_of(owner)) as i32)
-        } else { (TPM_TOPALIGN, y) };
-        let cmd = TrackPopupMenu(h, TPM_RETURNCMD | TPM_NONOTIFY | vert | align, x, y, Some(0), owner, None);
-        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-        if let Some(hk) = hook { let _ = UnhookWindowsHookEx(hk); }
-        let _ = DestroyMenu(h);
-        let pending = HOOK.with(|s| s.borrow_mut().take().and_then(|h| h.pending));
-        if let Some(p) = pending { return Outcome::Switch(p); }
-        let i = cmd.0 as usize;
-        if i == 0 || i > acts.len() { return Outcome::Closed; }
-        match acts.swap_remove(i - 1) { Some(a) => Outcome::Picked(a), None => Outcome::Closed }
+/// Abre el menú en (x, y) (píxeles de pantalla; alineado a la derecha del punto si `right_align`). En la
+/// barra, `current` es el título abierto, `count` cuántos hay y `probe` dice qué título hay bajo un punto:
+/// si el ratón pasa a otro (o se pulsa ← o → con el teclado), devuelve `Switch` con ese.
+#[allow(clippy::too_many_arguments)]
+pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current: usize, count: usize, probe: Box<dyn Fn(POINT) -> Option<usize>>) -> Outcome {
+    let mut acts: Vec<Option<A>> = Vec::new();
+    let rows = rows(menu.items, &mut acts);
+    // Con la barra abajo, el menú sale hacia arriba desde el borde de arriba de la barra
+    let bottom = crate::bar_bottom();
+    let y = if bottom { let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) }; sh - (crate::BAR_H * crate::scale_of(owner)) as i32 } else { y };
+    let at = popmenu::Place { x, y, align: if right_align { Align::Right } else { Align::Left }, up: bottom, alt_y: None };
+    match popmenu::run(rows, popmenu::Opts { owner, at, foreground: true, probe: Some(probe), current, count }) {
+        Pick::Id(i) => match acts.get_mut(i).and_then(Option::take) { Some(a) => Outcome::Picked(a), None => Outcome::Closed },
+        Pick::Switch(i) => Outcome::Switch(i),
+        Pick::Closed => Outcome::Closed,
     }
 }
 
-/// Mete las entradas en el menú h (los submenús, dentro; cada acción con su número en cts).
-fn fill(h: HMENU, items: Vec<Entry>, acts: &mut Vec<Option<A>>) {
-    unsafe {
-        for e in items {
-            match e {
-                Entry::Sep => { let _ = AppendMenuW(h, MF_SEPARATOR, 0, None); }
-                Entry::Item { label, enabled, checked, act } => {
-                    acts.push(act);
-                    let mut fl = MF_STRING;
-                    if !enabled { fl |= MF_GRAYED; }
-                    if checked { fl |= MF_CHECKED; }
-                    let _ = AppendMenuW(h, fl, acts.len(), &HSTRING::from(menu_text(&label)));
-                }
-                Entry::Sub(label, kids) => {
-                    let Ok(sub) = CreatePopupMenu() else { continue };
-                    fill(sub, kids, acts);
-                    let _ = AppendMenuW(h, MF_POPUP, sub.0 as usize, &HSTRING::from(menu_text(&label)));
-                }
+/// Las entradas como filas del menú propio: cada acción va a `acts` y su fila lleva su índice. Las que no
+/// hacen nada y están desactivadas son texto informativo.
+pub(crate) fn rows(items: Vec<Entry>, acts: &mut Vec<Option<A>>) -> Vec<Row> {
+    let mut out = Vec::new();
+    for e in items {
+        match e {
+            Entry::Sep => out.push(Row::Sep),
+            Entry::Item { label, enabled: false, act: None, .. } => out.push(Row::Info(label)),
+            Entry::Item { label, enabled, checked, act } => {
+                acts.push(act);
+                out.push(Row::item(&label, acts.len() - 1, enabled, checked));
             }
+            Entry::Sub(label, kids) => { let kids = rows(kids, acts); out.push(Row::sub(&label, kids)); }
         }
     }
+    out
 }
 
 // ---------------------------------------------------------------- ejecutar acciones
@@ -167,9 +134,6 @@ fn focus(h: HWND) {
     // Margen para que la app procese la activación y recoloque su foco de teclado
     std::thread::sleep(std::time::Duration::from_millis(120));
 }
-
-/// En los menús, "&" marca la letra subrayada: hay que doblarlo para que salga tal cual.
-fn menu_text(s: &str) -> String { s.replace('&', "&&") }
 
 /// Minimiza todas las ventanas (o las restaura si ya lo estaban). No oculta la barra, a diferencia de Win+D.
 pub fn toggle_desktop() {
@@ -271,12 +235,6 @@ pub fn app_menu(c: &Ctx) -> Menu {
     m
 }
 
-
-
-
-
-
-
 /// Clic derecho en la isla: controles de reproducción.
 pub fn island_menu(title: &str, artist: &str, playing: bool) -> Menu {
     let mut m = Menu::default();
@@ -327,13 +285,17 @@ pub fn user_menu() -> Menu {
     m
 }
 
-pub fn bar_menu() -> Menu {
+pub fn bar_menu() -> Menu { bar_menu_for(crate::desk::enabled()) }
+
+/// El menú de la barra con los widgets del escritorio encendidos o no (el render de los menús lo pide con
+/// ellos, para enseñar el submenú de perfiles).
+pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
     // Corto: lo de uso rápido. Todo lo demás (perfiles, acento, idioma, posición, cada widget…) está en
     // la Configuración
     let mut m = Menu::default();
     m.item(t("Configuración…"), A::Settings).sep();
-    m.check(t("Widgets del escritorio"), crate::desk::enabled(), A::Bar(crate::BAR_WIDGETS));
-    if crate::desk::enabled() {
+    m.check(t("Widgets del escritorio"), widgets, A::Bar(crate::BAR_WIDGETS));
+    if widgets {
         let away = crate::faces::AWAY.load(std::sync::atomic::Ordering::Relaxed);
         m.item(if away { t("Ver los widgets (Win+Alt+W)") } else { t("Ver los iconos del escritorio (Win+Alt+W)") }, A::Bar(crate::BAR_FACE));
         m.item(t("Ordenar widgets"), A::Bar(crate::BAR_ARRANGE));

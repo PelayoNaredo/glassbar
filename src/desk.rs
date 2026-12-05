@@ -2135,52 +2135,31 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
     unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
 }
 
-/// Menú contextual nativo con submenús: cada entrada es (texto, hijos); con hijos es un submenú.
-/// Texto vacío = separador. Devuelve (índice de la entrada, índice del hijo si era un submenú).
+/// Menú contextual con submenús (el propio, `popmenu`): cada entrada es (texto, hijos); con hijos es un
+/// submenú. Texto vacío = separador; «✓  » delante, marcada. Devuelve (índice de la entrada, índice del
+/// hijo si era un submenú).
 pub fn context_menu_tree(items: &[(&str, &[String])], pt: POINT) -> Option<(usize, Option<usize>)> {
-    unsafe {
-        let h = CreatePopupMenu().ok()?;
-        for (i, (it, kids)) in items.iter().enumerate() {
-            if it.is_empty() { let _ = AppendMenuW(h, MF_SEPARATOR, 0, None); continue; }
-            let label = HSTRING::from(it.replace('&', "&&"));
-            if kids.is_empty() { let _ = AppendMenuW(h, MF_STRING, (i + 1) << 8, &label); continue; }
-            let Ok(sub) = CreatePopupMenu() else { continue };
-            for (j, k) in kids.iter().enumerate() {
-                // (vacío = separador)
-                if k.is_empty() { let _ = AppendMenuW(sub, MF_SEPARATOR, 0, None); continue; }
-                let _ = AppendMenuW(sub, MF_STRING, ((i + 1) << 8) | (j + 1), &HSTRING::from(k.replace('&', "&&")));
-            }
-            let _ = AppendMenuW(h, MF_POPUP, sub.0 as usize, &label);
-        }
-        let owner = bar_hwnd();
-        let _ = SetForegroundWindow(owner);
-        let cmd = TrackPopupMenu(h, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, Some(0), owner, None);
-        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-        // (destruye también los submenús)
-        let _ = DestroyMenu(h);
-        let c = cmd.0 as usize;
-        if c == 0 { return None; }
-        let (i, j) = ((c >> 8).checked_sub(1)?, c & 0xFF);
-        Some((i, j.checked_sub(1)))
-    }
+    let popmenu::Pick::Id(c) = popmenu::run(tree_rows(items), popmenu::Opts::at_point(bar_hwnd(), pt)) else { return None };
+    let (i, j) = ((c >> 8).checked_sub(1)?, c & 0xFF);
+    Some((i, j.checked_sub(1)))
 }
 
-/// Menú contextual nativo (oscuro). Devuelve el índice elegido.
+/// Las filas de `context_menu_tree`: cada una devuelve ((entrada + 1) << 8) | (hijo + 1).
+pub(crate) fn tree_rows(items: &[(&str, &[String])]) -> Vec<popmenu::Row> {
+    use popmenu::Row;
+    items.iter().enumerate().map(|(i, (it, kids))| {
+        if it.is_empty() { return Row::Sep; }
+        if kids.is_empty() { return Row::item(it, (i + 1) << 8, true, false); }
+        // (vacío = separador)
+        let sub = kids.iter().enumerate().map(|(j, k)| if k.is_empty() { Row::Sep } else { Row::item(k, ((i + 1) << 8) | (j + 1), true, false) }).collect();
+        Row::sub(it, sub)
+    }).collect()
+}
+
+/// Menú contextual (el propio, `popmenu`). Devuelve el índice elegido.
 pub fn context_menu(items: &[&str], pt: POINT) -> Option<usize> {
-    unsafe {
-        let h = CreatePopupMenu().ok()?;
-        for (i, it) in items.iter().enumerate() {
-            if it.is_empty() { let _ = AppendMenuW(h, MF_SEPARATOR, 0, None); }
-            else { let _ = AppendMenuW(h, MF_STRING, i + 1, &HSTRING::from(it.replace('&', "&&"))); }
-        }
-        let owner = bar_hwnd();
-        let _ = SetForegroundWindow(owner);
-        let cmd = TrackPopupMenu(h, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, Some(0), owner, None);
-        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(h);
-        let i = cmd.0 as usize;
-        (i > 0).then(|| i - 1)
-    }
+    let rows = items.iter().enumerate().map(|(i, it)| if it.is_empty() { popmenu::Row::Sep } else { popmenu::Row::item(it, i, true, false) }).collect();
+    match popmenu::run(rows, popmenu::Opts::at_point(bar_hwnd(), pt)) { popmenu::Pick::Id(i) => Some(i), _ => None }
 }
 
 #[cfg(test)]

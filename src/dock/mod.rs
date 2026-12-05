@@ -1069,25 +1069,23 @@ impl Dock {
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings }
 
-/// Menú nativo (oscuro, como los de la barra) que sale hacia arriba desde `pt`.
+/// Menú (el propio, `popmenu`, como los de la barra) que sale hacia arriba, centrado en `pt`.
 fn popup_menu(items: &[(String, bool, bool, Option<MAct>)], pt: POINT) -> Option<MAct> {
-    unsafe {
-        let h = CreatePopupMenu().ok()?;
-        for (i, (label, checked, enabled, _)) in items.iter().enumerate() {
-            if label.is_empty() { let _ = AppendMenuW(h, MF_SEPARATOR, 0, None); continue; }
-            let mut fl = MF_STRING;
-            if !*enabled { fl |= MF_GRAYED; }
-            if *checked { fl |= MF_CHECKED; }
-            let _ = AppendMenuW(h, fl, i + 1, &HSTRING::from(label.replace('&', "&&")));
-        }
-        let owner = bar_hwnd();
-        let _ = SetForegroundWindow(owner);
-        let cmd = TrackPopupMenu(h, TPM_RETURNCMD | TPM_NONOTIFY | TPM_CENTERALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, Some(0), owner, None);
-        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(h);
-        let i = (cmd.0 as usize).checked_sub(1)?;
-        items.get(i).and_then(|x| x.3.clone())
-    }
+    let at = crate::popmenu::Place { x: pt.x, y: pt.y, align: crate::popmenu::Align::Center, up: true, alt_y: None };
+    let o = crate::popmenu::Opts { at, ..crate::popmenu::Opts::at_point(bar_hwnd(), pt) };
+    match crate::popmenu::run(menu_rows(items), o) { crate::popmenu::Pick::Id(i) => items.get(i).and_then(|x| x.3.clone()), _ => None }
+}
+
+/// Las entradas del menú del Dock (texto, marcada, activa, acción) como filas del menú propio (cada una
+/// devuelve su índice): sin texto, separador; sin acción y desactivada (el nombre de la app), informativa.
+pub(crate) fn menu_rows<T>(items: &[(String, bool, bool, Option<T>)]) -> Vec<crate::popmenu::Row> {
+    use crate::popmenu::Row;
+    items.iter().enumerate().map(|(i, (label, checked, enabled, act))| {
+        if label.is_empty() { Row::Sep }
+        else if act.is_none() && !*enabled { Row::Info(label.clone()) }
+        // (los títulos de ventana pueden llevar tabuladores: no son atajos)
+        else { Row::Item { label: label.replace('\t', " "), keys: String::new(), enabled: *enabled, checked: *checked, id: i } }
+    }).collect()
 }
 
 // ---------------------------------------------------------------- ventana

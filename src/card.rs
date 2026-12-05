@@ -1736,32 +1736,12 @@ pub fn dropped() {
 fn item_menu(hwnd: HWND, i: usize) {
     let Some(path) = live::SHELF.lock().unwrap().get(i).map(|x| x.0.clone()) else { return };
     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.menu_open = true; });
-    let pick = unsafe {
-        let m = CreatePopupMenu().ok();
-        m.map(|m| {
-            let add = |id: usize, t: &str| { let w = HSTRING::from(t); let _ = AppendMenuW(m, MF_STRING, id, PCWSTR(w.as_ptr())); };
-            let sep = || { let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null()); };
-            add(1, i18n::t("Abrir"));
-            add(2, i18n::t("Mostrar en la carpeta"));
-            add(3, i18n::t("Compartir"));
-            sep();
-            // Herramientas: convertir y leer el texto (imágenes) y comprimir
-            if fileops::is_image(&path) {
-                add(5, i18n::t("Convertir a PNG"));
-                add(6, i18n::t("Convertir a JPG"));
-                add(7, i18n::t("Copiar el texto (OCR)"));
-            }
-            add(8, i18n::t("Comprimir en ZIP"));
-            if live::SHELF.lock().unwrap().len() > 1 { add(9, i18n::t("Comprimir todo en ZIP")); }
-            sep();
-            add(4, i18n::t("Quitar de la bandeja"));
-            let mut pt = POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            let r = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, None, hwnd, None).0 as usize;
-            let _ = DestroyMenu(m);
-            r
-        }).unwrap_or(0)
-    };
+    let mut pt = POINT::default();
+    unsafe { let _ = GetCursorPos(&mut pt); }
+    // (el foco se queda donde estaba: la tarjeta no se activa)
+    let o = crate::popmenu::Opts { foreground: false, ..crate::popmenu::Opts::at_point(hwnd, pt) };
+    let many = live::SHELF.lock().unwrap().len() > 1;
+    let pick = match crate::popmenu::run(item_rows(&path, many), o) { crate::popmenu::Pick::Id(i) => i, _ => 0 };
     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.menu_open = false; c.btn_prev = (true, true, true); });
     match pick {
         1 => { sys::open(&path); close(Why::Toggle); }
@@ -1775,6 +1755,24 @@ fn item_menu(hwnd: HWND, i: usize) {
         9 => fileops::zip(live::SHELF.lock().unwrap().iter().map(|x| x.0.clone()).collect()),
         _ => {}
     }
+}
+
+/// Filas del menú de un archivo de la bandeja (`many`: hay más de uno). Cada una devuelve su número.
+pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
+    use crate::popmenu::Row;
+    let it = |id: usize, t: &str| Row::Item { label: t.into(), keys: String::new(), enabled: true, checked: false, id };
+    let mut v = vec![it(1, i18n::t("Abrir")), it(2, i18n::t("Mostrar en la carpeta")), it(3, i18n::t("Compartir")), Row::Sep];
+    // Herramientas: convertir y leer el texto (imágenes) y comprimir
+    if fileops::is_image(path) {
+        v.push(it(5, i18n::t("Convertir a PNG")));
+        v.push(it(6, i18n::t("Convertir a JPG")));
+        v.push(it(7, i18n::t("Copiar el texto (OCR)")));
+    }
+    v.push(it(8, i18n::t("Comprimir en ZIP")));
+    if many { v.push(it(9, i18n::t("Comprimir todo en ZIP"))); }
+    v.push(Row::Sep);
+    v.push(it(4, i18n::t("Quitar de la bandeja")));
+    v
 }
 
 /// Prueba visual: cambia de pestaña.

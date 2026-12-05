@@ -69,6 +69,7 @@ mod notes;
 mod phone;
 mod picker;
 mod panelshot;
+mod popmenu;
 mod popup;
 mod search;
 mod search_extra;
@@ -1139,7 +1140,7 @@ fn glassbar_menu() {
         let _ = GetCursorPos(&mut pt);
         let none: Box<dyn Fn(POINT) -> Option<usize>> = Box::new(|_| None);
         let fg = last_fg();
-        if let menus::Outcome::Picked(a) = menus::track(hwnd, menus::bar_menu(), pt.x, pt.y, false, usize::MAX, none) {
+        if let menus::Outcome::Picked(a) = menus::track(hwnd, menus::bar_menu(), pt.x, pt.y, false, usize::MAX, 0, none) {
             if let Some(id) = menus::perform(hwnd, fg, a) { bar_action(hwnd, id); }
         }
         give_back_focus(hwnd, fg);
@@ -1302,7 +1303,7 @@ fn open_menu(hwnd: HWND, start: Act) {
             if y < 0.0 || y > BAR_H { return None; }
             menu_hits().iter().position(|(r, _)| x >= r.left && x <= r.right)
         });
-        let out = menus::track(hwnd, menu, (x * s) as i32, y as i32, cur.right_side(), idx, probe);
+        let out = menus::track(hwnd, menu, (x * s) as i32, y as i32, cur.right_side(), idx, list.len(), probe);
         set_open(hwnd, None);
         match out {
             menus::Outcome::Switch(i) => { match menu_hits().get(i) { Some((_, a)) => cur = *a, None => break } }
@@ -3119,7 +3120,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     None => menus::bar_menu(),
                 };
                 let fg = last_fg();
-                if let menus::Outcome::Picked(a) = menus::track(hwnd, menu, pt.x, pt.y, false, usize::MAX, none) {
+                if let menus::Outcome::Picked(a) = menus::track(hwnd, menu, pt.x, pt.y, false, usize::MAX, 0, none) {
                     if let Some(id) = menus::perform(hwnd, fg, a) { bar_action(hwnd, id); }
                 }
                 give_back_focus(hwnd, fg);
