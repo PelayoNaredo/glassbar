@@ -448,7 +448,7 @@ fn apps_height(n: usize) -> f32 { if n == 0 { 0.0 } else { 18.0 + n as f32 * APP
 // ---------------------------------------------------------------- ventana
 pub fn toggle(bar: HWND) {
     let now_visible = is_open();
-    if now_visible { hide(); return; }
+    if now_visible { hide_restoring(); return; }
     // Un clic en el logo justo después de cerrarse (al perder el foco) no debe reabrirlo
     let just = CC.with(|c| c.borrow().as_ref().and_then(|c| c.hidden_at).is_some_and(|t| t.elapsed() < Duration::from_millis(350)));
     if just { return; }
@@ -486,6 +486,23 @@ fn hide() {
         let _ = KillTimer(Some(hwnd), TIMER_STATS);
         let _ = ReleaseCapture();
         popup::dismiss(hwnd);
+    }
+}
+
+/// Cierra con Esc o con el logo: el foco vuelve a la app de antes, como en los demás paneles (el centro de
+/// control era el único que no lo hacía y, al ocultarse, Windows activaba la ventana que pillara: a veces
+/// un widget o el Dock, y lo que se tecleaba después no llegaba a ninguna parte). Al cerrarse por un clic
+/// fuera no se toca: ya manda la ventana pulsada.
+fn hide_restoring() {
+    let open = CC.with(|c| c.borrow().as_ref().map(|c| c.hwnd)).is_some_and(popup::shown);
+    hide();
+    if !open { return; }
+    unsafe {
+        let fg = GetForegroundWindow();
+        let ret = last_fg();
+        if (fg.0.is_null() || sys::window_pid(fg) == std::process::id()) && !ret.0.is_null() && IsWindow(Some(ret)).as_bool() {
+            let _ = SetForegroundWindow(ret);
+        }
     }
 }
 
@@ -651,6 +668,9 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             let dt = c.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0);
             c.last_paint = Instant::now();
             let mut moving = false;
+            // Movimiento reducido: sin «pop» de los interruptores ni giro del engranaje (la cascada de entrada
+            // ya la quita `popup::rise`)
+            let reduced = crate::deskv3::reduced();
             let mut anim = std::mem::take(&mut c.anim);
             // Brillo de "ratón encima" de cada zona, con fundido (rápido al entrar, más lento al salir)
             let glow = |anim: &mut HashMap<String, f32>, h: Hit, moving: &mut bool| -> f32 {
@@ -668,9 +688,6 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             popup::push_reveal(&rt, hwnd, ph, popup::alpha(hwnd));
 
             // Texto en una caja [top, top+box]: centrado vertical por mayúscula, como en la barra
-            // Movimiento reducido: sin «pop» de los interruptores ni giro del engranaje (la cascada de entrada
-            // ya la quita `popup::rise`)
-            let reduced = crate::deskv3::reduced();
             let text_in = |f: &IDWriteTextFormat, t: &str, x: f32, top: f32, box_h: f32, b: &ID2D1Brush| {
                 let cap = p.text_top(f) - h / 2.0; // desplazamiento relativo calculado para la altura h
                 p.draw_at(f, t, x, top + box_h / 2.0 + cap, b, None);
@@ -699,9 +716,11 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 Some(b) => p.art(b, PAD, y + (HEADER_H - av) / 2.0, av, None),
                 None => { let e = D2D1_ELLIPSE { point: Vector2 { X: PAD + av / 2.0, Y: y + HEADER_H / 2.0 }, radiusX: av / 2.0, radiusY: av / 2.0 }; rt.FillEllipse(&e, &off); }
             }
-            text_in(&c.f_name, &c.title, PAD + av + 10.0, y + 3.0, 20.0, &white);
-            text_in(&c.f_sub, &c.subtitle, PAD + av + 10.0, y + 22.0, 18.0, &dim);
             let gear = rect(w - PAD - 30.0, y + 7.0, w - PAD, y + 37.0);
+            // Nombre largo (o equipo con nombre largo): se corta con «…» antes del engranaje en vez de pisarlo
+            let tmax = gear.left - 6.0 - (PAD + av + 10.0);
+            text_in(&c.f_name, &crate::card::ellipsize(&c.title, tmax, |t| p.width(&c.f_name, t)), PAD + av + 10.0, y + 3.0, 20.0, &white);
+            text_in(&c.f_sub, &crate::card::ellipsize(&c.subtitle, tmax, |t| p.width(&c.f_sub, t)), PAD + av + 10.0, y + 22.0, 18.0, &dim);
             let gk = glow(&mut anim, Hit::Settings, &mut moving);
             if gk > 0.01 { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: (gear.left + gear.right) / 2.0, Y: (gear.top + gear.bottom) / 2.0 }, radiusX: 15.0, radiusY: 15.0 }, &p.brush(popup::ink_color(ink, 0.07 * gk))); }
             // El engranaje gira un poco al pasar el ratón
@@ -995,7 +1014,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE { hide(); }
                 LRESULT(0)
             }
-            WM_KEYDOWN => { if wp.0 as u16 == VK_ESCAPE.0 { hide(); } LRESULT(0) }
+            WM_KEYDOWN => { if wp.0 as u16 == VK_ESCAPE.0 { hide_restoring(); } LRESULT(0) }
             WM_TIMER => {
                 if wp.0 == popup::TIMER_REVEAL { popup::step(hwnd); return LRESULT(0); }
                 if wp.0 == TIMER_ANIM_CC { let _ = KillTimer(Some(hwnd), TIMER_ANIM_CC); redraw(hwnd); return LRESULT(0); }
