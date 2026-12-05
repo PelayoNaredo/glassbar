@@ -18,7 +18,7 @@
     {
       "id": "uninstall",
       "q": "How do I uninstall it?",
-      "a": "Right-click an empty part of the bar and choose Quit, turn off Start with Windows first if you enabled it, then delete glassbar.exe. Settings live in %APPDATA%\\glassbar; delete that folder to remove everything. There is no installer and nothing in the registry apart from the optional startup entry."
+      "a": "From Settings → Apps → Installed apps, like any other app. Glassbar installs itself per user, with no admin rights, into %LOCALAPPDATA%\\Programs\\Glassbar. Uninstalling quits the bar and removes the app, its Start menu shortcut, its startup entry and its Installed apps entry. Your settings in %APPDATA%\\glassbar stay unless you tick Also delete my settings. If you only tried it without installing, quit it and delete glassbar.exe."
     },
     {
       "id": "electron",

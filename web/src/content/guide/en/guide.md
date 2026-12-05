@@ -5,9 +5,15 @@ title: Guide
 ## Install
 
 1. Download `glassbar.exe` from the [download page](/download/) or the latest GitHub release.
-2. Move it somewhere permanent, for example `Documents\glassbar\glassbar.exe`. It is a single file with no installer and no dependencies.
-3. Run it. The bar appears at the top of your main monitor and reserves its space, so maximised windows stop below it.
-4. To start it with Windows, open Settings and turn on **Start with Windows** under General. This adds one entry under `HKCU\…\CurrentVersion\Run` and nothing else.
+2. Run it from wherever it landed. A welcome window offers **Install** or **Try without installing**, with **Open when Windows starts** on by default.
+3. **Install** copies the same file to `%LOCALAPPDATA%\Programs\Glassbar`, adds a Start menu shortcut and an entry in **Settings → Apps → Installed apps**, and opens the installed copy. It is per user and needs no administrator rights. The downloaded file stays where it is; you can delete it.
+4. The bar appears at the top of your main monitor and reserves its space, so maximised windows stop below it.
+
+**Try without installing** runs it from where it is and doesn't ask again. You can install later from **Settings → About → Install Glassbar**.
+
+**Updating:** run the newer `glassbar.exe`. The window offers **Update to vX.Y.Z**; Glassbar closes for a moment, the installed copy is replaced and it opens again with your settings. Running an older file never downgrades without telling you.
+
+**Scripts:** `glassbar.exe --instalar --silencioso` installs (or updates) without a window; add `--sin-arranque` to skip the startup entry.
 
 Windows SmartScreen may show a warning the first time because the .exe is not code-signed yet. Choose **More info → Run anyway**. The source is public and each release is built from it.
 
@@ -15,11 +21,15 @@ Windows SmartScreen may show a warning the first time because the .exe is not co
 
 ### Uninstall
 
-Right-click an empty part of the bar and choose **Quit**. If you enabled Start with Windows, turn it off first (or delete the `glassbar` value in the Run key). Delete `glassbar.exe`, and delete `%APPDATA%\glassbar` if you also want your settings gone.
+Open **Settings → Apps → Installed apps**, find Glassbar and choose **Uninstall**. Glassbar asks first and offers **Also delete my settings** (off by default, for `%APPDATA%\glassbar`). It quits the running bar, gives the Windows taskbar back if the Dock had hidden it, and removes the startup entry, the Start menu shortcut, the Installed apps entry and its folder. Silent: `"%LOCALAPPDATA%\Programs\Glassbar\glassbar.exe" --desinstalar --silencioso` (add `--borrar-ajustes` to delete settings too).
+
+If you never installed it, quit it from the bar's menu, turn off Start with Windows and delete `glassbar.exe` (and `%APPDATA%\glassbar` for your settings).
 
 ### Coming from an older version
 
 Up to v0.7.0 the app was called macbar. The first time Glassbar starts it copies your settings from `%APPDATA%\macbar` to `%APPDATA%\glassbar` and leaves the old folder untouched as a backup (delete it whenever you like). If the old version started with Windows, Glassbar replaces that entry with its own. Quit the old version before opening Glassbar: only one of them runs at a time.
+
+If you already used a loose `glassbar.exe`, the first run of a version with the installer offers once to **Move into place**: your settings stay, and Start with Windows moves to the installed copy.
 
 ## Settings
 

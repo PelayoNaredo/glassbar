@@ -193,9 +193,15 @@ Open them from Glassbar's icon among the hidden tray icons, from the bar's right
 
 ## Download
 
-Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/glassbar/releases/latest) and run it. No installer, no dependencies.
+Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/glassbar/releases/latest) and run it. It is still a single file with no dependencies, and it installs itself: a welcome window offers **Install** or **Try without installing** (with **Open when Windows starts** on by default).
 
-To start it with Windows, open Settings (Glassbar's icon in the hidden-icons panel, or right-click the bar → *Configuración…*) and turn on **Iniciar con Windows**.
+- **Install** copies the exe to `%LOCALAPPDATA%\Programs\Glassbar`, adds a Start menu shortcut and an entry in *Settings → Apps → Installed apps*. Per user, no admin rights. The downloaded file is left alone.
+- **Try without installing** runs it in place and doesn't ask again (install later from *Settings → About*).
+- **Update:** run a newer `glassbar.exe` and choose **Update to vX.Y.Z**. Older files never downgrade silently.
+- **Uninstall** from *Installed apps* (or `glassbar.exe --desinstalar`). It asks before deleting your settings in `%APPDATA%\glassbar`.
+- **Scripts:** `--instalar --silencioso` (`--sin-arranque` to skip startup) and `--desinstalar --silencioso` (`--borrar-ajustes`).
+
+If you were already using a loose `glassbar.exe`, the first run offers once to move it into place; Start with Windows follows the installed copy.
 
 Requirements: Windows 11 (Windows 10 may work but is untested), x64.
 
