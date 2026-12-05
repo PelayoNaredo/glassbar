@@ -955,7 +955,10 @@ impl Dock {
         let it = self.items.get_mut(i)?;
         if it.kind == Kind::Trash { return Some(Box::new(|| sys::open("shell:RecycleBinFolder"))); }
         let exe = it.id.exe.clone();
-        let t = it.target.clone().or_else(|| exe.clone().map(Target::Path))?;
+        // Una abierta sin anclar: lo mismo que se anclaría (su AUMID de «Todas las aplicaciones» si lo tiene).
+        // Con el .exe a secas, las apps empaquetadas (WindowsApps no deja lanzarlo) no abrían nada y una app
+        // web abría el navegador en vez de ella.
+        let t = match &it.target { Some(t) => t.clone(), None => shell::pin_target(exe.as_deref().unwrap_or(""), it.id.aumid.as_deref())? };
         if it.wins.is_empty() {
             it.launch = Some(Instant::now());
             if !reduced { it.hops = Some(model::Hops::launch(now)); self.expanded = true; }
@@ -1076,7 +1079,7 @@ impl Dock {
                     }
                 }
                 v.push((String::new(), false, false, None));
-                v.push((t("Abrir nueva ventana"), false, it.target.is_some() || it.id.exe.is_some(), Some(MAct::New(it.key.clone()))));
+                v.push((t("Abrir nueva ventana"), false, it.target.is_some() || it.id.exe.is_some() || it.id.aumid.is_some(), Some(MAct::New(it.key.clone()))));
                 if it.kind == Kind::Pin { v.push((t("Desanclar del Dock"), false, true, Some(MAct::Unpin(it.key.clone())))); }
                 else { v.push((t("Anclar al Dock"), false, true, Some(MAct::Pin(it.key.clone())))); }
                 if !it.wins.is_empty() {
