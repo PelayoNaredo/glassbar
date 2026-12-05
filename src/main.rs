@@ -1455,8 +1455,10 @@ fn claude_geometry(factory: &ID2D1Factory) -> Option<ID2D1PathGeometry> {
 #[derive(Default)]
 struct Caches {
     width: std::collections::HashMap<(usize, String), f32>,
-    /// Desplazamiento de la caja de texto para que la altura de mayúscula quede centrada.
-    base: std::collections::HashMap<usize, f32>,
+    /// Desplazamiento de la caja de texto para que la altura de mayúscula quede centrada. Va por formato Y
+    /// escala: se ajusta a la rejilla de píxeles físicos y, tras un cambio de DPI, el de la escala vieja
+    /// dejaba la línea base a medio píxel (texto algo borroso hasta reiniciar)
+    base: std::collections::HashMap<(usize, u32), f32>,
     /// Caja de tinta real de un glifo: (izq, arriba, ancho, alto).
     ink: std::collections::HashMap<(usize, String), [f32; 4]>,
     /// Textos ya maquetados (maquetar en cada fotograma era lo que más CPU gastaba)
@@ -1565,7 +1567,8 @@ impl Painter<'_> {
     }
     /// Arriba de la caja de texto para que la mitad de la altura de mayúscula caiga en el centro.
     fn text_top(&self, fmt: &IDWriteTextFormat) -> f32 {
-        if let Some(v) = self.cache.borrow().base.get(&fkey(fmt)) { return *v; }
+        let key = (fkey(fmt), (self.s * 1000.0).round() as u32);
+        if let Some(v) = self.cache.borrow().base.get(&key) { return *v; }
         let v = unsafe {
             let mut lines = [DWRITE_LINE_METRICS::default()];
             let mut n = 0u32;
@@ -1591,7 +1594,7 @@ impl Painter<'_> {
             // la línea base cae en una fila física exacta
             ((self.h / 2.0 + cap / 2.0) * self.s).round() / self.s - baseline
         };
-        self.cache.borrow_mut().base.insert(fkey(fmt), v);
+        self.cache.borrow_mut().base.insert(key, v);
         v
     }
     /// Caja de tinta de un glifo, para centrar iconos y letras sueltas al píxel.
@@ -2958,10 +2961,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_DROPFILES => {
                 // Archivos soltados sobre la barra: a la bandeja del notch
                 let hd = HDROP(wp.0 as _);
+                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                 let n = DragQueryFileW(hd, u32::MAX, None);
                 let mut paths = Vec::new();
                 for i in 0..n {
-                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                     let mut buf = [0u16; 1024];
                     let l = DragQueryFileW(hd, i, Some(&mut buf));
                     paths.push(String::from_utf16_lossy(&buf[..l as usize]));
