@@ -539,6 +539,14 @@ pub(crate) fn magnify(rest: &[(f32, f32)], icons: &[bool], mx: Option<f32>, amou
 /// Dónde cae un icono que se arrastra: cuántos centros (de los demás, en orden) quedan a la izquierda.
 pub(crate) fn drop_index(centers: &[f32], x: f32) -> usize { centers.iter().filter(|c| **c < x).count() }
 
+/// Un índice a la lista después de meter un elemento en `at` (lo de detrás corre un puesto).
+pub(crate) fn after_insert(v: Option<usize>, at: usize) -> Option<usize> { v.map(|x| if x >= at { x + 1 } else { x }) }
+
+/// Un índice a la lista después de quitar el elemento `i` (si era él, ya no apunta a nada).
+pub(crate) fn after_remove(v: Option<usize>, i: usize) -> Option<usize> {
+    match v { Some(x) if x == i => None, Some(x) if x > i => Some(x - 1), o => o }
+}
+
 /// Mueve el elemento `from` para que quede en `to` (contando sin él).
 pub(crate) fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     if from >= v.len() { return; }
@@ -914,6 +922,22 @@ mod tests {
         assert_eq!(v, vec!['d', 'c', 'a', 'b']);
         move_item(&mut v, 9, 0);
         assert_eq!(v, vec!['d', 'c', 'a', 'b']);
+    }
+
+    #[test]
+    fn indices_que_siguen_a_su_elemento() {
+        // Llega una app delante de la Papelera (índice 3): lo que apuntaba a ella corre un puesto
+        assert_eq!(after_insert(Some(3), 3), Some(4));
+        assert_eq!(after_insert(Some(5), 3), Some(6));
+        assert_eq!(after_insert(Some(2), 3), Some(2));
+        assert_eq!(after_insert(None, 0), None);
+        // Se va del todo el elemento 2: el de detrás retrocede y lo que lo señalaba a él, a nada
+        assert_eq!(after_remove(Some(2), 2), None);
+        assert_eq!(after_remove(Some(4), 2), Some(3));
+        assert_eq!(after_remove(Some(1), 2), Some(1));
+        assert_eq!(after_remove(None, 2), None);
+        // Ida y vuelta: meter y quitar en el mismo sitio lo deja igual
+        for x in 0..6 { assert_eq!(after_remove(after_insert(Some(x), 2), 2), Some(x)); }
     }
 
     fn blob_of(parts: &[&str]) -> Vec<u8> {

@@ -617,6 +617,13 @@ impl Dock {
                 name, src, src2, wins: idx.iter().map(|&j| wins[j].clone()).collect(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() };
             let at = self.items.iter().position(|x| x.kind == Kind::Trash).unwrap_or(self.items.len());
             self.items.insert(at, it);
+            // (lo que apuntaba a la Papelera sigue en ella: si no, con el ratón quieto encima la cápsula
+            // pasaba a decir el nombre de la app nueva, y un clic a medias o el destino de un archivo
+            // arrastrado acababan en ella)
+            let up = |v: &mut Option<usize>| *v = model::after_insert(*v, at);
+            up(&mut self.hover); up(&mut self.tip_at); up(&mut self.pressed);
+            if let Some(dr) = &mut self.drop { up(&mut dr.at); }
+            if let Some(dg) = &mut self.drag { dg.item = model::after_insert(Some(dg.item), at).unwrap_or(dg.item); }
         }
         self.seen = groups.iter().map(|g| g.0.clone()).collect();
         // Saltos: al abrir, hasta que sale su ventana; pidiendo atención, hasta que pasa al frente
@@ -725,7 +732,7 @@ impl Dock {
         // Lo que ya se fue del todo, fuera (con cuidado de los índices que apuntan a la lista)
         while let Some(i) = self.items.iter().position(|it| it.leaving && it.appear <= 0.002 && it.appear_v.abs() < 0.05) {
             self.items.remove(i);
-            let fix = |v: &mut Option<usize>| { *v = match *v { Some(x) if x == i => None, Some(x) if x > i => Some(x - 1), o => o } };
+            let fix = |v: &mut Option<usize>| *v = model::after_remove(*v, i);
             fix(&mut self.hover); fix(&mut self.tip_at); fix(&mut self.pressed);
             // (y el destino de los archivos que se arrastran: si no, el resalte y su ventana pasaban a otra app)
             if let Some(dr) = &mut self.drop { fix(&mut dr.at); }
