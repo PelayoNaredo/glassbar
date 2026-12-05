@@ -914,6 +914,8 @@ impl Dock {
         let wins: Vec<(isize, bool)> = it.wins.iter().map(|w| (w.hwnd, w.min)).collect();
         match model::click(&wins, shell::foreground()) {
             model::Click::Launch => {
+                // (ya arrancando: el segundo clic de un doble clic no saca otra copia)
+                if !model::relaunch_ok(it.launch.map(|t| t.elapsed().as_secs_f32())) { return None; }
                 let t = it.target.clone()?;
                 it.launch = Some(Instant::now());
                 // Salta mientras arranca (hasta que sale su ventana)

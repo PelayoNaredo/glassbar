@@ -170,6 +170,14 @@ pub(crate) fn click(wins: &[(isize, bool)], fg: isize) -> Click {
     Click::Activate(wins.iter().find(|(_, m)| !*m).map(|w| w.0).unwrap_or(top))
 }
 
+/// Tras abrir una app desde su icono, otro clic mientras arranca no la abre otra vez (como en macOS): el
+/// doble clic de costumbre en Windows, o un segundo clic impaciente, sacaba dos copias. Pasado este rato
+/// sí se deja (la ventana pudo salir en otro icono, o la app arrancó sin ventana y hay que pedírsela).
+pub(crate) const RELAUNCH_GUARD: f32 = 4.0;
+
+/// ¿Se puede abrir otra vez? `since`: segundos desde que se abrió desde el Dock (None si no está arrancando).
+pub(crate) fn relaunch_ok(since: Option<f32>) -> bool { since.is_none_or(|s| !(0.0..RELAUNCH_GUARD).contains(&s)) }
+
 // ---------------------------------------------------------------- colocación
 /// Medidas del Dock para un lado de icono (DIP).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -839,6 +847,10 @@ mod tests {
         // Varias sin ninguna al frente: la más reciente que no esté minimizada
         assert_eq!(click(&[(1, true), (2, false)], 9), Click::Activate(2));
         assert_eq!(click(&[(1, true), (2, true)], 9), Click::Activate(1));
+        // Mientras arranca, otro clic (el doble clic) no la abre dos veces; pasado un rato, sí
+        assert!(relaunch_ok(None));
+        assert!(!relaunch_ok(Some(0.0)) && !relaunch_ok(Some(0.4)) && !relaunch_ok(Some(RELAUNCH_GUARD - 0.01)));
+        assert!(relaunch_ok(Some(RELAUNCH_GUARD)) && relaunch_ok(Some(9.0)));
     }
 
     #[test]
