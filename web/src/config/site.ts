@@ -14,16 +14,15 @@ export const ISSUES_URL = `${REPO_URL}/issues`;
 
 /**
  * Used when the GitHub API is unreachable at build time. Keep it in sync with the latest tag.
- * v0.7.0 is the last release published as macbar, so its real assets are still `macbar.exe` and
- * `macbar-v0.7.0-windows-x64.zip`. From the first Glassbar release on, set them to `glassbar.exe`
- * and `glassbar-vX.Y.Z-windows-x64.zip` (with the API reachable they are picked automatically).
+ * Assets are `glassbar.exe` and `glassbar-vX.Y.Z-windows-x64.zip` (releases up to v0.7.0 shipped
+ * them as macbar; with the API reachable they are picked automatically).
  */
 export const RELEASE_FALLBACK = {
-  tag: 'v0.7.0',
-  date: '2026-11-29',
-  exeName: 'macbar.exe',
-  zipName: 'macbar-v0.7.0-windows-x64.zip',
-  exeSize: 3270656,
+  tag: 'v0.8.0',
+  date: '2026-12-05',
+  exeName: 'glassbar.exe',
+  zipName: 'glassbar-v0.8.0-windows-x64.zip',
+  exeSize: 3351552,
   stars: 0,
 };
 
