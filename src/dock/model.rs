@@ -227,6 +227,26 @@ pub(crate) fn rest(slots: &[Slot], m: &Metrics) -> (Vec<(f32, f32)>, f32) {
     (out, x)
 }
 
+/// Lo más que se encoge un icono para que el Dock quepa en la pantalla (DIP).
+pub(crate) const FIT_MIN: f32 = 24.0;
+
+/// Lado del icono para que la placa (la fila más sus márgenes) quepa en `avail` DIP: el elegido si cabe; si
+/// no, más pequeño, como hace macOS cuando el Dock llena la pantalla (sin esto, con muchas apps abiertas o
+/// iconos grandes en una pantalla pequeña, los de los extremos se salían y no se podían alcanzar). Sigue
+/// el aparecer de cada casilla, así encoge y crece a la vez que llegan y se van los iconos.
+pub(crate) fn fit_icon(want: f32, slots: &[Slot], avail: f32) -> f32 {
+    let width = |icon: f32| { let m = Metrics::of(icon); rest(slots, &m).1 + 2.0 * m.pad };
+    let w0 = width(want);
+    if w0 <= avail || want <= FIT_MIN { return want; }
+    // El mayor (en cuartos de DIP) que cabe. Casi todo crece en proporción al icono: se parte de la
+    // proporción y se ajusta por los redondeos de las medidas (el ancho nunca baja al crecer el icono, así
+    // que el resultado tampoco salta hacia arriba cuando llega otra app)
+    let mut icon = ((want * avail / w0).clamp(FIT_MIN, want) * 4.0).floor() / 4.0;
+    while icon + 0.25 <= want && width(icon + 0.25) <= avail { icon += 0.25; }
+    while icon > FIT_MIN && width(icon) > avail { icon = (icon - 0.25).max(FIT_MIN); }
+    icon
+}
+
 /// Campana de la ampliación: 1 en el ratón y 0 a `reach` o más. Es una caída gaussiana, `exp(-k·d²)`, como
 /// las reproducciones del Dock de macOS, con `k` = 4 para que el icono de al lado crezca algo más de la mitad
 /// que el de debajo (el de dos más allá, apenas), reescalada para que llegue a 0 justo en `reach`
@@ -922,6 +942,33 @@ mod tests {
         assert_eq!(v, vec!['d', 'c', 'a', 'b']);
         move_item(&mut v, 9, 0);
         assert_eq!(v, vec!['d', 'c', 'a', 'b']);
+    }
+
+    #[test]
+    fn cabe_en_la_pantalla() {
+        let width = |icon: f32, s: &[Slot]| { let m = Metrics::of(icon); rest(s, &m).1 + 2.0 * m.pad };
+        // Cabe: el tamaño elegido, tal cual
+        let pocos = vec![Slot::Icon(1.0); 10];
+        assert_eq!(fit_icon(48.0, &pocos, 1000.0), 48.0);
+        // Treinta apps con iconos grandes en 1280 DIP: encoge lo justo para caber
+        let mut muchos = vec![Slot::Icon(1.0); 20];
+        muchos.push(Slot::Sep(1.0));
+        muchos.extend(vec![Slot::Icon(1.0); 10]);
+        let i = fit_icon(58.0, &muchos, 1280.0);
+        assert!(i < 58.0 && i > 30.0, "{i}");
+        assert!(width(i, &muchos) <= 1280.0);
+        assert!(width(i + 1.0, &muchos) > 1280.0, "encoge de más: {i}");
+        // Mientras llega una más, encoge poco a poco (sin saltos)
+        let mut prev = i;
+        for k in 1..=10 {
+            let mut s = muchos.clone();
+            s.push(Slot::Icon(k as f32 / 10.0));
+            let j = fit_icon(58.0, &s, 1280.0);
+            assert!(j <= prev && prev - j < 1.0, "{prev} -> {j}");
+            prev = j;
+        }
+        // Ni con doscientas baja de lo mínimo
+        assert_eq!(fit_icon(48.0, &vec![Slot::Icon(1.0); 200], 1280.0), FIT_MIN);
     }
 
     #[test]

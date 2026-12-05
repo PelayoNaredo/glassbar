@@ -367,7 +367,16 @@ impl Item {
 impl Dock {
     fn s(&self) -> f32 { scale_of(self.hwnd) }
     fn index(&self, key: &str) -> Option<usize> { self.items.iter().position(|it| it.key == key && !it.leaving) }
-    fn metrics(&self) -> Metrics { Metrics::of(self.opts.icon()) }
+    /// Medidas de este momento (las de la fila que se ve, con lo que llega y se va a medias).
+    fn metrics(&self) -> Metrics { Metrics::of(self.icon_at(false)) }
+    /// Medidas con todo ya aparecido (la ventana, su zona y los iconos de la GPU).
+    fn metrics_full(&self) -> Metrics { Metrics::of(self.icon_at(true)) }
+    /// Lado del icono: el elegido o, si con él la placa no cabe en la pantalla, el que quepa.
+    fn icon_at(&self, full: bool) -> f32 {
+        let slots: Vec<Slot> = self.cells(full).iter().map(|c| c.0).collect();
+        let mon = primary();
+        model::fit_icon(self.opts.icon(), &slots, (mon.right - mon.left) as f32 / self.s() - 2.0 * SIDE)
+    }
     fn mag_on(&self) -> bool { self.opts.magnify && !crate::deskv3::reduced() }
     /// Ampliación de este momento (cuánto crece el icono de debajo del ratón).
     fn amount(&self) -> f32 { if self.mag_on() { MAG * self.mag.x.max(0.0) } else { 0.0 } }
@@ -439,7 +448,7 @@ impl Dock {
     /// en reposo la ventana solo recibe el ratón en la placa (`zone`).
     fn want_rect(&self) -> RECT {
         let s = self.s();
-        let m = self.metrics();
+        let m = self.metrics_full();
         let slots: Vec<Slot> = self.cells(true).iter().map(|c| c.0).collect();
         let (_, total) = model::rest(&slots, &m);
         let mag = if self.mag_on() { m.icon * MAG } else { 0.0 };
@@ -511,7 +520,7 @@ impl Dock {
     fn hit_zone(&self) -> Option<RECT> {
         if self.expanded || self.drag.is_some() || self.drop.is_some() || self.busy || preview::showing() { return None; }
         let s = self.s();
-        let m = self.metrics();
+        let m = self.metrics_full();
         let mon = primary();
         let cx = ((mon.left + mon.right) as f32 / 2.0 - self.rect.left as f32) / s;
         let floor = (self.floor - self.rect.top) as f32 / s;
@@ -810,8 +819,10 @@ impl Dock {
         // Dos tamaños: el justo (en reposo se copia 1:1, nítido) y, con la ampliación, el de la ampliación
         // (al crecer se reduce desde él; agrandar el pequeño lo emborronaba)
         let s = self.s();
-        let px = (self.opts.icon() * s).round().clamp(16.0, 256.0) as u32;
-        let big = self.mag_on().then(|| (self.opts.icon() * (1.0 + MAG) * s).ceil().clamp(16.0, 256.0) as u32);
+        // (al lado que tiene ahora: más pequeño si el Dock no cabía en la pantalla)
+        let icon = self.icon_at(true);
+        let px = (icon * s).round().clamp(16.0, 256.0) as u32;
+        let big = self.mag_on().then(|| (icon * (1.0 + MAG) * s).ceil().clamp(16.0, 256.0) as u32);
         let mut done = 0;
         let mut left = false;
         let upload = |v: Vec<u8>, px: u32| unsafe {
@@ -1233,7 +1244,9 @@ pub fn keep_visible() {
 /// Pide (o suelta) el hueco del Dock en el borde de abajo y averigua dónde apoyarse.
 fn place_appbar() {
     let Some((h, want, reserved, band)) = with(|d| {
-        let m = d.metrics();
+        // (con el tamaño elegido aunque encoja para caber en la pantalla: así las ventanas maximizadas no
+        // cambian de alto cada vez que llega o se va una app)
+        let m = Metrics::of(d.opts.icon());
         (d.hwnd, !d.opts.autohide, d.reserved, ((m.h + 2.0 * MARGIN) * d.s()).round() as i32)
     }) else { return };
     let mon = primary();
@@ -1571,7 +1584,7 @@ fn tick() {
     let lost = with(|d| d.reserved && {
         let mut wa = RECT::default();
         unsafe { let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
-        wa.bottom > d.floor - ((d.metrics().h + 2.0 * MARGIN) * d.s()) as i32 + 2
+        wa.bottom > d.floor - ((Metrics::of(d.opts.icon()).h + 2.0 * MARGIN) * d.s()) as i32 + 2
     }).unwrap_or(false);
     if lost { with(|d| d.reserved = false); place_appbar(); }
     sync_window();
