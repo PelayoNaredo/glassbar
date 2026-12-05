@@ -1383,8 +1383,17 @@ fn sync_preview() {
 /// pasará. Devuelve el efecto (DROPEFFECT) para el cursor.
 pub(crate) fn drop_over(pt: POINT, allowed: u32) -> u32 {
     let Some((eff, changed, raise_in)) = with(|d| {
-        let first = d.drop.is_none();
         let i = d.hit_pt(pt);
+        // En lo transparente de la ventana: como si se hubiera ido (igual que con el ratón). Si no, la
+        // ventana entera seguía siendo el destino y no se podía soltar en la parte de abajo de una ventana
+        // maximizada encima del Dock hasta salir de ella; así se encoge y el arrastre pasa a la de detrás.
+        if i.is_none() && !d.over_pt(pt) {
+            let had = d.drop.take().is_some();
+            d.mouse = None;
+            d.hover = None;
+            return (0, had, had.then_some(false));
+        }
+        let first = d.drop.is_none();
         let st = d.drop.get_or_insert(DropHover { at: None, last: POINT { x: i32::MIN, y: 0 } });
         let moved = st.last.x != pt.x || st.last.y != pt.y;
         st.last = pt;
