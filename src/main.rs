@@ -474,6 +474,34 @@ impl Act {
     fn right_side(self) -> bool { matches!(self, Act::Battery | Act::User) }
     /// Botones dentro de la isla: su resaltado es un círculo pequeño, no una píldora de la barra.
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
+    /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
+    fn on_bar(self) -> bool {
+        matches!(self, Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Caffeine)
+    }
+}
+
+/// Ancho máximo de la isla (centrada en una barra de ancho `w`) sin pisar los elementos de los lados
+/// (`sides`: izquierda y derecha de cada uno) con `margin` de aire. Nunca menos de 170 (el de un aviso).
+fn island_room(w: f32, sides: &[(f32, f32)], margin: f32) -> f32 {
+    let cx = w / 2.0;
+    let mut half = cx;
+    for &(l, r) in sides {
+        if r <= cx { half = half.min(cx - r - margin); } else if l >= cx { half = half.min(l - cx - margin); }
+    }
+    (half * 2.0).max(170.0)
+}
+
+/// Reparte `avail` entre el título (ancho natural `tw`) y el artista (`aw`, 0 = sin artista), separados
+/// 8 DIP. Devuelve el ancho máximo de cada uno; 0 para el artista = no cabe y se quita. El título manda: el
+/// artista se queda como mucho con el 40 % y, si le tocan menos de 40 DIP, desaparece.
+fn text_budget(avail: f32, tw: f32, aw: f32) -> (f32, f32) {
+    let avail = avail.max(0.0);
+    if aw <= 0.0 { return (tw.min(avail), 0.0); }
+    if tw + 8.0 + aw <= avail { return (tw, aw); }
+    let a = (avail * 0.4).min(aw).max(avail - 8.0 - tw);
+    if a < 40.0 { return (tw.min(avail), 0.0); }
+    let a = a.min(aw);
+    ((avail - 8.0 - a).min(tw), a)
 }
 
 // ---------------------------------------------------------------- estado de dibujo
@@ -770,6 +798,14 @@ fn clock_text() -> String {
     format!("{}, {}  {}:{:02}", i18n::weekday_short(t.wDayOfWeek as usize), i18n::day_month_short(t.wDay as u32, (t.wMonth as usize + 11) % 12), t.wHour, t.wMinute)
 }
 
+/// Milisegundos hasta el siguiente repaso lento de la barra: como mucho 10 s, pero nunca después del
+/// cambio de minuto (con un tick fijo de 10 s el reloj iba hasta 10 s por detrás del de Windows).
+fn next_tick_ms(sec: u16, ms: u16) -> u32 {
+    let to_minute = (60 - sec.min(59) as u32) * 1000 - ms.min(999) as u32;
+    // Un pelín después del cambio, para leer ya el minuto nuevo
+    (to_minute + 40).min(10_000)
+}
+
 /// (porcentaje, cargando). None si el equipo no tiene batería.
 fn battery() -> Option<(u8, bool)> {
     let mut s = SYSTEM_POWER_STATUS::default();
@@ -798,14 +834,6 @@ fn app_name_of(fg: HWND) -> Option<String> {
 
 fn weather_desc(code: i32) -> &'static str {
     i18n::t(match code {
-/// Milisegundos hasta el siguiente repaso lento de la barra: como mucho 10 s, pero nunca después del
-/// cambio de minuto (con un tick fijo de 10 s el reloj iba hasta 10 s por detrás del de Windows).
-fn next_tick_ms(sec: u16, ms: u16) -> u32 {
-    let to_minute = (60 - sec.min(59) as u32) * 1000 - ms.min(999) as u32;
-    // Un pelín después del cambio, para leer ya el minuto nuevo
-    (to_minute + 40).min(10_000)
-}
-
         0 => "Despejado", 1 => "Casi despejado", 2 => "Parcialmente nuboso", 3 => "Nublado",
         45 | 48 => "Niebla", 51..=57 => "Llovizna", 61..=67 => "Lluvia", 71..=77 => "Nieve",
         80..=82 => "Chubascos", 85 | 86 => "Chubascos de nieve", 95..=99 => "Tormenta", _ => "—",
@@ -1307,6 +1335,11 @@ fn open_menu(hwnd: HWND, start: Act) {
         set_open(hwnd, Some(cur));
         let x = if cur.right_side() { r.right } else { r.left };
         let y = (BAR_H - 2.0) * s;
+        // El punto llega en coordenadas de pantalla: se pasa a las de la barra. Antes se daba por hecho que
+        // la barra empieza en (0, 0) y, con la barra abajo, pasar el ratón a otro título no saltaba de menú
+        let mut wr = RECT::default();
+        unsafe { let _ = GetWindowRect(hwnd, &mut wr); }
+        let (ox, oy) = (wr.left, wr.top);
         let probe: Box<dyn Fn(POINT) -> Option<usize>> = Box::new(move |pt: POINT| {
             let (x, y) = ((pt.x - ox) as f32 / s, (pt.y - oy) as f32 / s);
             if y < 0.0 || y > BAR_H { return None; }
@@ -1335,11 +1368,6 @@ fn give_back_focus(bar: HWND, fg: HWND) {
         let target = if usable(fg) { fg } else {
             // La app ya no está (cerrada o minimizada): la siguiente ventana, como hace Windows; si no hay, el escritorio
             sys::app_windows().into_iter().find(|h| *h != bar && *h != fg && usable(*h))
-        // El punto llega en coordenadas de pantalla: se pasa a las de la barra. Antes se daba por hecho que
-        // la barra empieza en (0, 0) y, con la barra abajo, pasar el ratón a otro título no saltaba de menú
-        let mut wr = RECT::default();
-        unsafe { let _ = GetWindowRect(hwnd, &mut wr); }
-        let (ox, oy) = (wr.left, wr.top);
                 .unwrap_or_else(|| FindWindowW(w!("Progman"), None).unwrap_or_default())
         };
         if !target.0.is_null() { let _ = SetForegroundWindow(target); }
@@ -1769,6 +1797,9 @@ fn paint(hwnd: HWND) {
                 if k < 1.0 { *animating = true; }
                 k
             };
+            // Movimiento reducido (Windows: «Efectos de animación» apagados): nada se desplaza, encoge ni rebota;
+            // solo quedan los fundidos. Antes la barra lo ignoraba (la isla incluso se sacudía al acabar el temporizador)
+            let reduced = deskv3::reduced();
             // Entrada de la barra al arrancar: baja 6 px y aparece
             let intro = if reduced { 1.0 } else { ease_out(g.t0.elapsed().as_secs_f32() / 0.45) };
             if intro < 1.0 { animating = true; }
@@ -1797,9 +1828,6 @@ fn paint(hwnd: HWND) {
             }
 
             // ============ IZQUIERDA: estilo menú de macOS (sin píldora, texto sobre la barra) ============
-            // Movimiento reducido (Windows: «Efectos de animación» apagados): nada se desplaza, encoge ni rebota;
-            // solo quedan los fundidos. Antes la barra lo ignoraba (la isla incluso se sacudía al acabar el temporizador)
-            let reduced = deskv3::reduced();
             // Logo de Windows suelto, en el lugar de la manzana
             let mut x = 14.0;
             let (sq, gap) = (6.3_f32, 1.4_f32);
@@ -1824,6 +1852,7 @@ fn paint(hwnd: HWND) {
             if k < 1.0 {
                 animating = true;
                 let old = g.app_prev.clone();
+                let lift = if reduced { 0.0 } else { 4.0 };
                 popup::push_alpha(&rt, 1.0 - k);
                 rt.SetTransform(&Matrix3x2 { M32: base.M32 - k * lift, ..base });
                 p.text(&g.f.app, &old, x, &white, sh);
@@ -1852,7 +1881,6 @@ fn paint(hwnd: HWND) {
                 rt.DrawEllipse(&ring, &white, r * 0.13, None);
                 if let Ok(tri) = g.factory.CreatePathGeometry() {
                     if let Ok(sk) = tri.Open() {
-                let lift = if reduced { 0.0 } else { 4.0 };
                         sk.BeginFigure(Vector2 { X: cx - r * 0.2, Y: cyy - r * 0.3 }, D2D1_FIGURE_BEGIN_FILLED);
                         sk.AddLines(&[Vector2 { X: cx - r * 0.2, Y: cyy + r * 0.3 }, Vector2 { X: cx + r * 0.32, Y: cyy }]);
                         sk.EndFigure(D2D1_FIGURE_END_CLOSED);
@@ -1932,11 +1960,30 @@ fn paint(hwnd: HWND) {
                 if d.abs() > 0.2 && !reduced { g.desk_x += d * (1.0 - (-dt / 0.06).exp()); animating = true; } else { g.desk_x = tx; }
             } else if g.isl_prev.is_none() { g.desk_x = -1.0; }
 
+            // Sitio de la isla: lo que deja libre el centro entre el nombre de la app y el primer icono de la
+            // derecha (medidos en el fotograma anterior), con un margen y los puntos de cámara/micro. En
+            // pantallas estrechas o con escala (1280 DIP de ancho a 150 %) la isla desplegada con una canción
+            // larga se metía por debajo de los iconos de la derecha
+            let room = {
+                let dots = [live::CAM.load(Ordering::Relaxed), live::MIC.load(Ordering::Relaxed)].iter().filter(|x| **x).count() as f32 * 10.0;
+                let sides: Vec<(f32, f32)> = g.hits.iter().filter(|(_, a)| a.on_bar()).map(|(r, _)| (r.left, r.right)).collect();
+                island_room(w, &sides, 12.0 + dots)
+            };
             // Anchos (compacta, desplegada) de cada modo
             let count = timer.map(|(l, _)| live::mmss(l)).unwrap_or_default();
             let count_w = if count.is_empty() { 0.0 } else { p.width(&g.f.title, &count) };
             let ctrl_w = 3.0 * 26.0;
             let (title, artist) = media.as_ref().map(|m| (trunc(&m.title, 34), trunc(&m.artist, 22))).unwrap_or_default();
+            // Si no cabe, título y artista se recortan con «…» al ancho que queda (el artista cede antes)
+            let (title, artist) = {
+                let fixed = 4.0 + 22.0 + 10.0 + 12.0 + ctrl_w + 4.0;
+                let tw = p.width(&g.f.title, &title);
+                let aw = if artist.is_empty() { 0.0 } else { p.width(&g.f.small, &artist) };
+                let (tm, am) = text_budget(room - fixed, tw, aw);
+                let t = if tm < tw { card::ellipsize(&title, tm, |s| p.width(&g.f.title, s)) } else { title };
+                let a = if am <= 0.0 { String::new() } else if am < aw { card::ellipsize(&artist, am, |s| p.width(&g.f.small, s)) } else { artist };
+                (t, a)
+            };
             let media_full = {
                 let tw = p.width(&g.f.title, &title);
                 let aw2 = if artist.is_empty() { 0.0 } else { 8.0 + p.width(&g.f.small, &artist) };
@@ -1970,12 +2017,21 @@ fn paint(hwnd: HWND) {
             let dl_info = dl.as_ref().map(|d| format!("{} · {}/s", trunc(&d.0, 26), live::human_bytes(d.2 as f64))).unwrap_or_default();
             let dl_compact = 12.0 + 16.0 + 10.0 + p.width(&g.f.title, &dl_amt) + 14.0;
             let dl_full = (dl_compact + p.width(&g.f.small, &dl_info) + 16.0).max(dl_compact + 120.0);
+            let hud_dots = |h: live::Hud| match h { live::Hud::Desk(_, t) => 14.0 + t as f32 * 12.0, live::Hud::Face(_) => 14.0 + 2.0 * 12.0, live::Hud::Mem(_) | live::Hud::Cpu(_) => 26.0, _ => 0.0 };
+            // Partes del aviso con el texto recortado con «…» si no cabe en el sitio de la isla
+            let hud_fit = |h: live::Hud| -> (&'static str, String, bool) {
+                let (gl, l, bar) = hud_parts(h);
+                let fixed = if bar { 38.0 + 16.0 + 84.0 + 10.0 + p.width(&g.f.title, "100%") + 14.0 } else { 38.0 + 18.0 + hud_dots(h) };
+                let l = if p.width(&g.f.title, &l) > room - fixed { card::ellipsize(&l, (room - fixed).max(24.0), |s| p.width(&g.f.title, s)) } else { l };
+                (gl, l, bar)
+            };
             let mode_size = |m: Mode| -> (f32, f32) {
-                match m { Mode::Idle => (0.0, 0.0), Mode::Shelf => (shelf_compact, shelf_full), Mode::Call => (call_compact, call_full), Mode::Dl => (dl_compact, dl_full), Mode::Media => (media_compact, media_full), Mode::Timer => (timer_compact, timer_full), Mode::Hud(h) => {
-                    let (_, l, bar) = hud_parts(h);
-                    let dots = match h { live::Hud::Desk(_, t) => 14.0 + t as f32 * 12.0, live::Hud::Face(_) => 14.0 + 2.0 * 12.0, live::Hud::Mem(_) | live::Hud::Cpu(_) => 26.0, _ => 0.0 };
+                let (c, f) = match m { Mode::Idle => (0.0, 0.0), Mode::Shelf => (shelf_compact, shelf_full), Mode::Call => (call_compact, call_full), Mode::Dl => (dl_compact, dl_full), Mode::Media => (media_compact, media_full), Mode::Timer => (timer_compact, timer_full), Mode::Hud(h) => {
+                    let (_, l, bar) = hud_fit(h);
                     // Con barra: texto + hueco + barra (84) + hueco + porcentaje, para que nunca se pisen
-                    let w = if bar { (38.0 + p.width(&g.f.title, &l) + 16.0 + 84.0 + 10.0 + p.width(&g.f.title, "100%") + 14.0).max(HUD_W) } else { (38.0 + p.width(&g.f.title, &l) + 18.0 + dots).max(170.0) }; (w, w) } }
+                    let w = if bar { (38.0 + p.width(&g.f.title, &l) + 16.0 + 84.0 + 10.0 + p.width(&g.f.title, "100%") + 14.0).max(HUD_W) } else { (38.0 + p.width(&g.f.title, &l) + 18.0 + hud_dots(h)).max(170.0) }; (w, w) } };
+                // Nunca más ancha que su sitio (lo que aún no quepa queda recortado por la propia isla)
+                (c.min(room), f.min(room).max(c.min(room)))
             };
             let (compact_w, full_w) = mode_size(mode);
             // El destello de carga necesita fotogramas mientras se ve
@@ -2259,7 +2315,7 @@ fn paint(hwnd: HWND) {
                         if live && card::click_opens() { hits.push((ir, Act::ShelfCard)); }
                     }
                     Mode::Hud(hh) => {
-                        let (gl, lbl, has_bar) = hud_parts(hh);
+                        let (gl, lbl, has_bar) = hud_fit(hh);
                         let (icon_b, fill_b) = match hh {
                             live::Hud::TimerDone => (&orange, &orange),
                             live::Hud::Power(_, true) | live::Hud::Net(true) | live::Hud::Download | live::Hud::Usb(true) | live::Hud::Full | live::Hud::Wifi | live::Hud::CamOn | live::Hud::FileOp(_, true) | live::Hud::Bt(true, _) => (&green, &green),
@@ -2905,6 +2961,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     if !GFX.with(|g| g.borrow().as_ref().is_some_and(|g| g.eq_visible)) { return LRESULT(0); }
                     if paint_eq() { return LRESULT(0); }
                 } else {
+                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                     refresh_foreground(); refresh_avatar(); sync_fullscreen(hwnd);
                     if !reserved_ok(hwnd) { reserve(hwnd); }
                     // Batería baja: aviso en la isla al bajar del 20 %, 10 % y 5 % (sin cargador)
@@ -2961,7 +3018,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if fresh { SetTimer(Some(hwnd), TIMER_COLLAPSE, 3600, None); }
                 // La animación solo corre mientras suena algo (10 fps: suave y casi sin gasto)
                 if playing { SetTimer(Some(hwnd), TIMER_ANIM, 100, None); } else {
-                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                     let _ = KillTimer(Some(hwnd), TIMER_ANIM);
                     GFX.with(|g| if let Some(g) = g.borrow_mut().as_mut() { g.eq = [0.0; 5]; });
                 }
@@ -3639,5 +3695,50 @@ fn main() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tick_al_cambio_de_minuto() {
+        // A mitad de minuto, el tope de 10 s
+        assert_eq!(next_tick_ms(20, 0), 10_000);
+        // A 3,5 s del cambio: justo después del cambio, no 10 s más tarde
+        assert_eq!(next_tick_ms(56, 500), 3_540);
+        // En el último instante del minuto, casi al momento
+        assert_eq!(next_tick_ms(59, 999), 41);
+        // Segundo intercalar (60) o valores raros: nunca se pasa del tope
+        assert!(next_tick_ms(60, 0) <= 10_000);
+    }
+
+    #[test]
+    fn sitio_de_la_isla() {
+        // Sin nada a los lados: todo el ancho
+        assert_eq!(island_room(1000.0, &[], 12.0), 1000.0);
+        // Nombre de la app hasta 300 e iconos desde 640: manda el lado más cercano al centro (640 - 500 - 12)
+        assert_eq!(island_room(1000.0, &[(14.0, 40.0), (37.0, 300.0), (640.0, 980.0)], 12.0), 256.0);
+        // Pantalla muy estrecha: nunca menos de 170
+        assert_eq!(island_room(600.0, &[(10.0, 290.0), (310.0, 590.0)], 12.0), 170.0);
+    }
+
+    #[test]
+    fn reparto_titulo_artista() {
+        // Caben los dos: sin recortar
+        assert_eq!(text_budget(400.0, 200.0, 100.0), (200.0, 100.0));
+        // Sin artista: el título hasta donde quepa
+        assert_eq!(text_budget(150.0, 200.0, 0.0), (150.0, 0.0));
+        // Los dos largos: el artista se queda con el 40 % y el título con el resto
+        let (t, a) = text_budget(300.0, 400.0, 300.0);
+        assert_eq!(a, 120.0);
+        assert_eq!(t, 300.0 - 8.0 - 120.0);
+        // Título corto: el artista aprovecha lo que sobra
+        assert_eq!(text_budget(300.0, 80.0, 400.0), (80.0, 212.0));
+        // Sitio mínimo: el artista se quita antes que dejarlo en un «…» suelto
+        assert_eq!(text_budget(90.0, 200.0, 100.0), (90.0, 0.0));
+        // Nunca anchos negativos
+        assert_eq!(text_budget(-20.0, 50.0, 30.0), (0.0, 0.0));
     }
 }
