@@ -3283,6 +3283,12 @@ fn main() {
     if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
     // Y para los paneles de la barra y el centro de control (ver panelshot.rs)
     if let Ok(dir) = std::env::var("MACBAR_PANELSHOT") { std::process::exit(panelshot::run(&dir)); }
+    // Render fuera de pantalla de los menús propios (oscuro y claro, 1x y 1,5x) y su hoja de contactos
+    if let Ok(dir) = std::env::var("MACBAR_MENUSHOT") {
+        let code = popmenu::shot::run(&dir);
+        unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
+        std::process::exit(code);
+    }
     // Diagnóstico de solo lectura del Bluetooth: qué radio y qué dispositivos ve Windows (no cambia nada)
     if let Ok(path) = std::env::var("MACBAR_BTLIST") { std::process::exit(bluetooth::dump(&path)); }
     // Si algo falla (panic), queda escrito dónde, antes de que el proceso se cierre

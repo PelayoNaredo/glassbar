@@ -20,10 +20,14 @@
 //! - Movimiento: aparece con un fundido rápido y una escala mínima desde el punto de origen (muelle
 //!   crítico, como los del Dock), a ritmo de la composición de pantalla; con movimiento reducido, sin
 //!   animación.
+//!
+//! `MACBAR_MENUSHOT=<carpeta>` pinta los menús de muestra fuera de pantalla (ver `shot.rs`).
 
 use super::*;
 use crate::dock::model::{approach, Spring};
 use std::cell::Cell;
+
+pub(crate) mod shot;
 
 // ---------------------------------------------------------------- modelo
 /// Una fila del menú.
