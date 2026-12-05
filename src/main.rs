@@ -1299,11 +1299,11 @@ fn open_menu(hwnd: HWND, start: Act) {
         let x = if cur.right_side() { r.right } else { r.left };
         let y = (BAR_H - 2.0) * s;
         let probe: Box<dyn Fn(POINT) -> Option<usize>> = Box::new(move |pt: POINT| {
-            let (x, y) = (pt.x as f32 / s, pt.y as f32 / s);
+            let (x, y) = ((pt.x - ox) as f32 / s, (pt.y - oy) as f32 / s);
             if y < 0.0 || y > BAR_H { return None; }
             menu_hits().iter().position(|(r, _)| x >= r.left && x <= r.right)
         });
-        let out = menus::track(hwnd, menu, (x * s) as i32, y as i32, cur.right_side(), idx, list.len(), probe);
+        let out = menus::track(hwnd, menu, ox + (x * s) as i32, oy + y as i32, cur.right_side(), idx, list.len(), probe);
         set_open(hwnd, None);
         match out {
             menus::Outcome::Switch(i) => { match menu_hits().get(i) { Some((_, a)) => cur = *a, None => break } }
@@ -1335,6 +1335,11 @@ fn give_back_focus(bar: HWND, fg: HWND) {
     unsafe { SetTimer(Some(bar), TIMER_FOCUS, 400, None); }
 }
 
+        // El punto llega en coordenadas de pantalla: se pasa a las de la barra. Antes se daba por hecho que
+        // la barra empieza en (0, 0) y, con la barra abajo, pasar el ratón a otro título no saltaba de menú
+        let mut wr = RECT::default();
+        unsafe { let _ = GetWindowRect(hwnd, &mut wr); }
+        let (ox, oy) = (wr.left, wr.top);
 /// Borde derecho (px de pantalla) del botón de una acción, más un margen.
 fn anchor_right(hwnd: HWND, a: Act, extra: f32) -> i32 {
     let r = GFX.with(|g| g.borrow().as_ref().and_then(|g| g.hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r)));
