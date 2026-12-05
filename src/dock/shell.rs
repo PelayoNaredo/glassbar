@@ -229,12 +229,19 @@ pub(super) fn close(h: isize) { sys::close(HWND(h as _)); }
 /// Sube una ventana por encima de las demás sin activarla (mientras se arrastra un archivo: así se puede
 /// soltar dentro). Activarla no vale: Windows no deja a otro proceso quitar el primer plano durante un
 /// arrastre, la ventana parpadearía en la barra y el truco de pulsar Alt cambiaría el efecto del arrastre.
+/// Tampoco vale `HWND_TOP`: si el que lo pide no está en primer plano (el Dock nunca lo está; durante el
+/// arrastre lo está el origen), Windows lo ignora y la ventana no se mueve ni un puesto. Pasarla a
+/// «siempre encima» y quitárselo sí se respeta: queda la primera de las normales, sin activarse. (Una
+/// ventana que ya era «siempre encima» ya está delante: no se le quita.)
 pub(super) fn raise(h: isize) {
     let h = HWND(h as _);
     unsafe {
         if !IsWindow(Some(h)).as_bool() { return; }
         if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); }
-        let _ = SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        if GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 { return; }
+        let f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, f);
+        let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, f);
     }
 }
 
