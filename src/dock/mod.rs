@@ -1578,6 +1578,16 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     return LRESULT(0);
                 }
                 with(|d| {
+                    // En lo transparente de la ventana (fuera de la placa y de los iconos ampliados) cuenta
+                    // como si se hubiera ido: si no, la ventana seguía recogiendo el ratón entera (unos 150
+                    // DIP de alto) hasta salir de ella, y la parte de abajo de una ventana maximizada encima
+                    // del Dock (barra de estado, barra de desplazamiento) no respondía a los clics. Así se
+                    // encoge en cuanto la ampliación vuelve a su sitio. (Pulsado o arrastrando, no.)
+                    if d.drag.is_none() && d.pressed.is_none() && !d.over_pt(pt) {
+                        d.mouse = None;
+                        d.hover = None;
+                        return;
+                    }
                     d.mouse = Some(pt);
                     if !d.expanded { d.expanded = true; }
                     // Arrastrar lo anclado: al pasar de 5 px con el botón pulsado
