@@ -307,6 +307,8 @@ struct Dock {
     clear_k: f32,
     /// Mensaje de los avisos del shell (ventanas que parpadean pidiendo atención)
     shell_msg: u32,
+    /// Idioma con el que se pusieron los nombres (al cambiarlo, se vuelven a poner)
+    en: bool,
 }
 
 thread_local! { static DOCK: RefCell<Option<Dock>> = const { RefCell::new(None) }; }
@@ -563,6 +565,20 @@ impl Dock {
         let wins = shell::snapshot(&mut self.wc);
         self.fg = shell::foreground();
         self.light = popup::light_theme();
+        // Cambió el idioma de Glassbar: los nombres que dependen de él (la Papelera, el Explorador) se
+        // vuelven a poner; si no, la cápsula seguía en el idioma de antes hasta reiniciar
+        let en = i18n::en();
+        if en != self.en {
+            self.en = en;
+            self.names.clear();
+            for it in &mut self.items {
+                match it.kind {
+                    Kind::Trash => it.name = i18n::t("Papelera").into(),
+                    Kind::Pin => if let Some(t) = &it.target { it.name = shell::name_of(t); },
+                    Kind::Run => if it.id.aumid.is_none() { if let Some(e) = &it.id.exe { it.name = shell::exe_name(e); } },
+                }
+            }
+        }
         let pinned = self.pinned();
         let ids: Vec<Ident> = pinned.iter().map(|&i| self.items[i].id.clone()).collect();
         let (mine, others) = model::assign(&ids, &wins, &self.seen);
@@ -1135,7 +1151,7 @@ fn open() {
             shown: model::Spring::at(if o.autohide { 0.0 } else { 1.0 }), show_to: !o.autohide, hide_at: None, expanded: false, reserved: false, covered: false,
             light: popup::light_theme(), floor: mon.bottom, rect: RECT::default(), notes: Vec::new(), busy: false,
             t: 0.0, dirty: true, light_k: if popup::light_theme() { 1.0 } else { 0.0 }, clear_k: if o.clear { 1.0 } else { 0.0 },
-            shell_msg: RegisterWindowMessageW(w!("SHELLHOOK")),
+            shell_msg: RegisterWindowMessageW(w!("SHELLHOOK")), en: i18n::en(),
         }));
         // Avisos del shell: ventanas que se abren, se activan o parpadean pidiendo atención
         let _ = RegisterShellHookWindow(h);
