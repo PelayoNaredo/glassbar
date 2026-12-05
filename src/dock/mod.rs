@@ -727,6 +727,8 @@ impl Dock {
             self.items.remove(i);
             let fix = |v: &mut Option<usize>| { *v = match *v { Some(x) if x == i => None, Some(x) if x > i => Some(x - 1), o => o } };
             fix(&mut self.hover); fix(&mut self.tip_at); fix(&mut self.pressed);
+            // (y el destino de los archivos que se arrastran: si no, el resalte y su ventana pasaban a otra app)
+            if let Some(dr) = &mut self.drop { fix(&mut dr.at); }
             if let Some(d) = &mut self.drag { if d.item == i { self.drag = None; } else if d.item > i { d.item -= 1; } }
         }
         let over = self.over();
