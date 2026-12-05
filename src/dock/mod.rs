@@ -1518,7 +1518,8 @@ fn peek() {
         let r = d.want_rect();
         if !d.show_to {
             let in_x = pt.x >= r.left - 20 && pt.x <= r.right + 20;
-            if pt.y >= mon.bottom - 2 && in_x && !crate::fullscreen() { d.show_to = true; d.hide_at = None; return Some(true); }
+            // (en la pantalla principal: con otra debajo, pasearse por ella no lo saca)
+            if pt.y >= mon.bottom - 2 && pt.y < mon.bottom && in_x && !crate::fullscreen() { d.show_to = true; d.hide_at = None; return Some(true); }
             return None;
         }
         // (dentro de lo que recibe el ratón: la ventana ya no encoge, en reposo cuenta solo la placa)
