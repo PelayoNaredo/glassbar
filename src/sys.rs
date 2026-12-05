@@ -225,35 +225,51 @@ pub fn display_name() -> String {
 /// ¿Está registrado el protocolo (ms-settings, ms-contact-support…) en este Windows?
 
 // ---------------------------------------------------------------- inicio con Windows
-const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const RUN_PATH: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+/// Clave de `Run` bajo HKCU: la de Windows o, en el modo de prueba de la instalación, la suya (ver `instalar`).
+fn run_path() -> String { crate::instalar::clave_run() }
 /// Nombre de la entrada de inicio en HKCU\...\Run.
 const RUN_VALUE: &str = "glassbar";
 /// La que dejaba la app cuando se llamaba macbar (apunta a `macbar.exe`). Solo se lee para sustituirla.
 const RUN_VALUE_LEGACY: &str = "macbar";
 
 pub fn autostart_enabled() -> bool {
-    reg_string(HKEY_CURRENT_USER, RUN_PATH, RUN_VALUE).is_some()
+    reg_string(HKEY_CURRENT_USER, &run_path(), RUN_VALUE).is_some()
 }
+
+/// ¿Queda la entrada de inicio de cuando la app se llamaba macbar?
+pub fn autostart_viejo() -> bool { reg_string(HKEY_CURRENT_USER, &run_path(), RUN_VALUE_LEGACY).is_some() }
 
 fn run_value_set(name: &str, data: &str) {
     let v: Vec<u16> = data.encode_utf16().chain([0]).collect();
-    unsafe { let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, &HSTRING::from(name), REG_SZ.0, Some(v.as_ptr() as _), (v.len() * 2) as u32); }
+    unsafe {
+        // (la clave se crea si no existe: la de prueba no está de serie)
+        let mut k = HKEY::default();
+        if RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(run_path()), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut k, None) == ERROR_SUCCESS {
+            let _ = RegSetValueExW(k, &HSTRING::from(name), None, REG_SZ, Some(std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2)));
+            let _ = RegCloseKey(k);
+        }
+    }
 }
 
 fn run_value_delete(name: &str) {
-    unsafe { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, &HSTRING::from(name)); }
+    unsafe { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(run_path()), &HSTRING::from(name)); }
 }
 
-/// El comando que se guarda en Run: el exe actual entre comillas.
-fn run_command() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    format!("\"{exe}\"")
-}
+/// El comando que se guarda en Run: el exe entre comillas.
+fn run_command_of(exe: &std::path::Path) -> String { crate::instalar::comillas(&exe.display().to_string()) }
+fn run_command() -> String { run_command_of(&std::env::current_exe().unwrap_or_default()) }
 
 pub fn set_autostart(on: bool) {
     if on { run_value_set(RUN_VALUE, &run_command()); } else { run_value_delete(RUN_VALUE); }
 }
+
+/// Lo mismo, apuntando a otro exe (la copia instalada).
+pub fn set_autostart_exe(on: bool, exe: &std::path::Path) {
+    if on { run_value_set(RUN_VALUE, &run_command_of(exe)); } else { run_value_delete(RUN_VALUE); }
+}
+
+/// Quita la entrada vieja de macbar (al instalar ya cuenta en la nueva; al desinstalar, sobra).
+pub fn quitar_arranque_viejo() { run_value_delete(RUN_VALUE_LEGACY); }
 
 /// Qué hacer con el inicio automático al arrancar, según las dos entradas de Run (la vieja de macbar y
 /// la de Glassbar). Devuelve `(escribir, borrar_vieja)`: el comando que hay que poner en la entrada de
@@ -272,12 +288,12 @@ fn autostart_plan(legacy: Option<&str>, current: Option<&str>, cmd: &str) -> (Op
 /// exe actual. Solo la app real: las instancias de prueba (`MACBAR_INSTANCIA`) no tocan el registro.
 pub fn migrate_legacy_autostart() {
     if std::env::var("MACBAR_INSTANCIA").is_ok_and(|s| !s.is_empty()) { return; }
-    let legacy = reg_string(HKEY_CURRENT_USER, RUN_PATH, RUN_VALUE_LEGACY);
-    let current = reg_string(HKEY_CURRENT_USER, RUN_PATH, RUN_VALUE);
+    let legacy = reg_string(HKEY_CURRENT_USER, &run_path(), RUN_VALUE_LEGACY);
+    let current = reg_string(HKEY_CURRENT_USER, &run_path(), RUN_VALUE);
     let (write, drop_legacy) = autostart_plan(legacy.as_deref(), current.as_deref(), &run_command());
     if let Some(cmd) = write { run_value_set(RUN_VALUE, &cmd); }
     // Se borra solo si la nueva quedó escrita: nunca se pierde el inicio automático a medias
-    if drop_legacy && reg_string(HKEY_CURRENT_USER, RUN_PATH, RUN_VALUE).is_some() { run_value_delete(RUN_VALUE_LEGACY); }
+    if drop_legacy && reg_string(HKEY_CURRENT_USER, &run_path(), RUN_VALUE).is_some() { run_value_delete(RUN_VALUE_LEGACY); }
 }
 
 // ---------------------------------------------------------------- datos de la versión anterior (macbar)

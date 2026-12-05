@@ -38,6 +38,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
 mod basket;
+mod bienvenida;
 mod bluetooth;
 mod brillo;
 mod calendar;
@@ -60,6 +61,7 @@ mod fileops;
 mod fondo;
 mod i18n;
 mod i18n_tabla;
+mod instalar;
 mod live;
 mod menus;
 mod net;
@@ -3339,6 +3341,31 @@ fn restart_storm() -> bool {
     }).count() >= 3
 }
 
+/// Qué enseñar al arrancar según dónde está este exe y lo que haya instalado (ver `instalar::decidir`).
+/// Devuelve si hay que seguir arrancando la barra aquí. `forzar`: `--instalar` (el botón de Configuración).
+fn bienvenida_al_arrancar(forzar: bool) -> bool {
+    use instalar::Pantalla as P;
+    let v = match instalar::decidir(&instalar::entrada(forzar)) {
+        P::Nada => return true,
+        P::AbrirInstalada { cerrar } => {
+            if cerrar { instalar::cerrar_instancias(); }
+            instalar::lanzar(&instalar::rutas().exe, cerrar);
+            return false;
+        }
+        P::Bienvenida => bienvenida::Vista::Bienvenida,
+        P::Mover => bienvenida::Vista::Mover,
+        P::Actualizar { de } => bienvenida::Vista::Actualizar { de },
+        P::MasVieja { instalada } => bienvenida::Vista::MasVieja { instalada },
+    };
+    // Una sola ventana a la vez (dos dobles clics seguidos)
+    let _candado = unsafe {
+        let m = CreateMutexW(None, true, w!("glassbar-bienvenida"));
+        if GetLastError() == ERROR_ALREADY_EXISTS { return false; }
+        m
+    };
+    bienvenida::mostrar(v) == bienvenida::Salida::Seguir
+}
+
 fn main() {
     if std::env::args().any(|a| a == "--statusline") { statusline_mode(); return; }
     // Prueba del cuentagotas: `glassbar --picker` lo abre y escribe el color elegido (nada si se cancela)
@@ -3373,6 +3400,32 @@ fn main() {
     }
     // Diagnóstico de solo lectura del Bluetooth: qué radio y qué dispositivos ve Windows (no cambia nada)
     if let Ok(path) = std::env::var("MACBAR_BTLIST") { std::process::exit(bluetooth::dump(&path)); }
+    // ---- instalación por usuario (ver instalar.rs y bienvenida.rs), antes de todo lo de la barra
+    if std::env::args().any(|a| a == "--comprobar-instalacion") { instalar::comprobar_instalacion(); return; }
+    // Modo de prueba de la instalación: también los ajustes van dentro de su carpeta (antes de leer nada)
+    if let Some(r) = instalar::raiz_prueba() { unsafe { std::env::set_var("APPDATA", r.join("AppData")); } }
+    // Render fuera de pantalla de la ventana de la instalación (oscuro y claro, 1x y 1,5x) y su hoja de contactos
+    if let Ok(dir) = std::env::var("MACBAR_WELCOMESHOT") {
+        let code = bienvenida::shot::run(&dir);
+        unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
+        std::process::exit(code);
+    }
+    {
+        let arg = |a: &str| std::env::args().any(|x| x == a);
+        if arg("--desinstalar") {
+            if arg("--silencioso") { std::process::exit(instalar::desinstalar_silencioso()); }
+            bienvenida::mostrar(bienvenida::Vista::Desinstalar);
+            instalar::al_salir();
+            return;
+        }
+        if arg("--instalar") && arg("--silencioso") { std::process::exit(instalar::instalar_silencioso()); }
+        if arg("--instancia-prueba") && instalar::raiz_prueba().is_some() { instalar::instancia_prueba(); return; }
+        // Fuera de su sitio: bienvenida, mover, actualizar… (no tras un fallo o un reinicio, ni en las
+        // instancias de prueba de MACBAR_INSTANCIA)
+        let relanzada = arg("--tras-fallo") || arg("--reinicio");
+        let aparte = std::env::var("MACBAR_INSTANCIA").is_ok_and(|s| !s.is_empty());
+        if !relanzada && !aparte && !bienvenida_al_arrancar(arg("--instalar")) { return; }
+    }
     // Si algo falla (panic), queda escrito dónde, antes de que el proceso se cierre
     std::panic::set_hook(Box::new(|info| {
         let loc = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
@@ -3437,6 +3490,8 @@ fn main() {
         // (antes de leer nada de la configuración) y la entrada vieja de inicio pasa a la nueva
         sys::migrate_legacy_data_now();
         sys::migrate_legacy_autostart();
+        // Restos de una actualización (el exe viejo apartado)
+        instalar::limpiar_restos();
         // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 

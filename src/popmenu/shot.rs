@@ -67,7 +67,7 @@ fn cases() -> Vec<Case> {
 }
 
 /// Una captura: nombre, tema, escala y sus píxeles.
-struct Shot { label: String, w: u32, h: u32, px: Vec<u8> }
+pub(crate) struct Shot { pub label: String, pub w: u32, pub h: u32, pub px: Vec<u8> }
 
 pub fn run(dir: &str) -> i32 {
     let _ = std::fs::create_dir_all(dir);
@@ -96,7 +96,7 @@ pub fn run(dir: &str) -> i32 {
     }
     popup::set_shot_light(None);
     let hoja = format!("{dir}\\hoja_menus.png");
-    let ok = sheet(&dc, &rt, &res, &shots, 4, &hoja).is_some();
+    let ok = sheet(&dc, &rt, &res.dw, &shots, 4, &hoja).is_some();
     done.push(format!("{hoja} {}", if ok { "ok" } else { "FALLO" }));
     log(&done.join("\n"));
     0
@@ -199,7 +199,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
 
 /// Hoja de contactos: `per_row` capturas por fila (un menú por fila: oscuro y claro, a 1x y 1,5x), con su
 /// rótulo encima y a tamaño real (reducida si pasaría de `SHEET_MAX_H`).
-fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, shots: &[Shot], per_row: usize, path: &str) -> Option<()> {
+pub(crate) fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, shots: &[Shot], per_row: usize, path: &str) -> Option<()> {
     const GAP: f32 = 24.0;
     const LBL: f32 = 28.0;
     let rows: Vec<&[Shot]> = shots.chunks(per_row).collect();
@@ -209,7 +209,7 @@ fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, shots: &[Sh
     let k = (SHEET_MAX_H / th).min(1.0);
     let (pw, ph) = ((tw * k).ceil() as u32, (th * k).ceil() as u32);
     let target = bitmap(dc, pw, ph, 96.0, D2D1_BITMAP_OPTIONS_TARGET)?;
-    let fmt = make_format(&res.dw, FONT, 15.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    let fmt = make_format(dw, FONT, 15.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     unsafe {
         dc.SetTarget(&target);
         dc.SetDpi(96.0, 96.0);
