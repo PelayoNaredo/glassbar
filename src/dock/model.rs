@@ -510,6 +510,14 @@ const LAUNCH_MAX: f32 = 10.0;
 /// luego el punto de la app ya la deja marcada. El de macOS (el icono entero, sin fin) resultaba exagerado.
 pub(crate) const ATTENTION_HOP: (f32, f32) = (0.70, 0.30);
 pub(crate) const ATTENTION_MAX: u32 = 3;
+/// Una ventana que parpadea avisa una y otra vez (Windows manda un aviso por parpadeo, ~1 por segundo, y
+/// con «hasta que se le haga caso» no para). Es la misma llamada mientras no pase este rato sin avisos
+/// (s): salta una vez por llamada, no sin fin.
+pub(crate) const CALL_QUIET: f32 = 6.0;
+
+/// ¿Empieza una llamada nueva (y su icono salta)? `since`: segundos desde el último aviso de esa app (None si
+/// no había, o si desde entonces se le hizo caso).
+pub(crate) fn new_call(since: Option<f32>) -> bool { since.is_none_or(|s| s >= CALL_QUIET) }
 
 impl Hops {
     pub fn launch(now: f32) -> Self { Hops { attention: false, t0: now, until: now + (LAUNCH_MAX / LAUNCH_HOP.0).ceil() * LAUNCH_HOP.0 } }
@@ -1325,6 +1333,13 @@ mod tests {
         let mut h3 = Hops::attention(5.0);
         h3.land(5.0);
         assert!(h3.height(5.0).is_none());
+        // Una ventana que parpadea sin parar (un aviso por segundo) es una sola llamada: salta al primero y
+        // no vuelve a saltar con los siguientes; tras un rato sin avisos, la siguiente es otra llamada
+        assert!(new_call(None));
+        let avisos = [0.0f32, 1.06, 2.12, 5.3, 6.4, 7.5];
+        let saltos = avisos.windows(2).filter(|w| new_call(Some(w[1] - w[0]))).count();
+        assert_eq!(saltos, 0);
+        assert!(new_call(Some(CALL_QUIET)) && !new_call(Some(CALL_QUIET - 0.1)));
     }
 
     #[test]

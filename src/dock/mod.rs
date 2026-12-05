@@ -178,6 +178,8 @@ struct Item {
     launch: Option<Instant>,
     /// Saltando: al abrirse o porque pide atención
     hops: Option<model::Hops>,
+    /// Último aviso de atención (parpadeo) de su app: los que siguen son la misma llamada
+    called: Option<Instant>,
     badge: u32,
     press: f32,
     /// Resalte de destino al arrastrar archivos encima (0..1)
@@ -350,11 +352,11 @@ impl Item {
         let id = shell::ident(&t);
         // Un acceso directo: el icono del propio acceso; y si no, el de su ejecutable
         let src2 = id.exe.clone();
-        Item { key: t.key(), kind: Kind::Pin, id, name: shell::name_of(&t), src: t.parsing(), src2, target: Some(t), wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
+        Item { key: t.key(), kind: Kind::Pin, id, name: shell::name_of(&t), src: t.parsing(), src2, target: Some(t), wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, called: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
     }
     fn trash() -> Item {
         Item { key: "papelera".into(), kind: Kind::Trash, target: None, id: Ident::default(), name: i18n::t("Papelera").into(), src: shell::TRASH.into(), src2: None,
-            wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
+            wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, called: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
     }
     fn dot(&self, fg: isize) -> Dot {
         if self.wins.iter().any(|w| w.hwnd == fg) { Dot::Front }
@@ -395,8 +397,12 @@ impl Dock {
         let Some(i) = i else { return };
         let now = self.now();
         let it = &mut self.items[i];
-        // (si ya está saltando por lo mismo, sigue con su cuenta)
-        if it.hops.is_some_and(|h| h.attention && h.height(now).is_some()) { return; }
+        // Windows avisa una vez por parpadeo (~1 por segundo, y sin parar hasta que se le hace caso): todo
+        // eso es la misma llamada y salta solo al empezar. Antes, al acabar los 3 saltos, el parpadeo
+        // siguiente los empezaba otra vez y el icono no dejaba de saltar (ni, escondido, de salir el Dock).
+        let since = it.called.map(|t| t.elapsed().as_secs_f32());
+        it.called = Some(Instant::now());
+        if !model::new_call(since) { return; }
         it.hops = Some(model::Hops::attention(now));
         self.expanded = true;
         // Escondido (ocultación automática): sale mientras salta, como la barra de tareas de Windows cuando
@@ -623,7 +629,7 @@ impl Dock {
                 }
             };
             let it = Item { key: key.clone(), kind: Kind::Run, target: None, id: Ident { exe: (!w.exe.is_empty()).then(|| w.exe.clone()), aumid: w.aumid.clone() },
-                name, src, src2, wins: idx.iter().map(|&j| wins[j].clone()).collect(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() };
+                name, src, src2, wins: idx.iter().map(|&j| wins[j].clone()).collect(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, called: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() };
             let at = self.items.iter().position(|x| x.kind == Kind::Trash).unwrap_or(self.items.len());
             self.items.insert(at, it);
             // (lo que apuntaba a la Papelera sigue en ella: si no, con el ratón quieto encima la cápsula
@@ -638,6 +644,8 @@ impl Dock {
         // Saltos: al abrir, hasta que sale su ventana; pidiendo atención, hasta que pasa al frente
         let (now, fg) = (self.now(), self.fg);
         for it in &mut self.items {
+            // (se le hizo caso: el próximo parpadeo ya es otra llamada)
+            if it.called.is_some() && it.wins.iter().any(|w| w.hwnd == fg) { it.called = None; }
             let Some(h) = &mut it.hops else { continue };
             let done = if h.attention { it.wins.iter().any(|w| w.hwnd == fg) || it.wins.is_empty() } else { !it.wins.is_empty() || it.launch.is_none() };
             if done { h.land(now); }
