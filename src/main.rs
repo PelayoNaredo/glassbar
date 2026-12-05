@@ -2178,8 +2178,12 @@ fn paint(hwnd: HWND) {
                     Mode::Dl => {
                         let t = open_t(Mode::Dl);
                         let acc = profiles::accent(1.0);
-                        // La flecha baja y vuelve, como en el icono de descargas de macOS
-                        let bob = (g.t0.elapsed().as_secs_f32() * 3.0).sin() * 1.5;
+                        // La flecha baja y vuelve, como en el icono de descargas de macOS. Solo desplegada (con
+                        // fotogramas seguidos): en compacta la isla se repinta una vez por segundo y la flecha
+                        // daba saltos sueltos; con movimiento reducido, quieta
+                        let moving_dl = live && t > 0.3 && !reduced;
+                        if moving_dl { animating_cell.set(true); }
+                        let bob = if moving_dl { (g.t0.elapsed().as_secs_f32() * 3.0).sin() * 1.5 } else { 0.0 };
                         rt.SetTransform(&Matrix3x2 { M32: cmat.M32 + bob, ..cmat });
                         p.glyph(&g.f.icon_s, "\u{E896}", ix + 12.0, 16.0, &p.brush(acc), None);
                         rt.SetTransform(&cmat);
@@ -2204,11 +2208,9 @@ fn paint(hwnd: HWND) {
                     Mode::Call => {
                         let t = open_t(Mode::Call);
                         let muted = live::mic_muted().unwrap_or(false);
-                        // El icono del teléfono late despacio, como el de una llamada en curso
-                        let beat = 0.75 + 0.25 * (g.t0.elapsed().as_secs_f32() * 2.4).sin().abs();
-                        popup::push_alpha(&rt, beat);
+                        // Icono del teléfono quieto: antes «latía» con el reloj pero la isla de la llamada solo se
+                        // repinta una vez por segundo, así que su opacidad saltaba a valores sueltos (parpadeo)
                         p.glyph(&g.f.icon_s, "\u{E717}", ix + 12.0, 16.0, &green, None);
-                        rt.PopLayer();
                         let cw = p.width(&g.f.title, &call_txt);
                         // Compacta: el tiempo a la derecha; desplegada, se desliza junto al icono y deja sitio a la app
                         let (x_c, x_o) = (ix + iw - 14.0 - cw, ix + 12.0 + 16.0 + 10.0);
@@ -2959,9 +2961,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if fresh { SetTimer(Some(hwnd), TIMER_COLLAPSE, 3600, None); }
                 // La animación solo corre mientras suena algo (10 fps: suave y casi sin gasto)
                 if playing { SetTimer(Some(hwnd), TIMER_ANIM, 100, None); } else {
+                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                     let _ = KillTimer(Some(hwnd), TIMER_ANIM);
                     GFX.with(|g| if let Some(g) = g.borrow_mut().as_mut() { g.eq = [0.0; 5]; });
-                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                 }
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
