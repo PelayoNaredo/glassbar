@@ -1318,7 +1318,9 @@ fn sync_visible() {
         let now = IsWindowVisible(h).as_bool();
         if vis && !now { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); let _ = InvalidateRect(Some(h), None, false); }
         else if vis { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
-        else if now { let _ = ShowWindow(h, SW_HIDE); }
+        // (la tarjeta de la vista previa se va con él: esconder la ventana dueña no esconde las suyas, y se
+        // quedaba encima de una app en pantalla completa)
+        else if now { preview::hide(true); let _ = ShowWindow(h, SW_HIDE); }
     }
 }
 
