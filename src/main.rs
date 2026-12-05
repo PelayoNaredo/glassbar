@@ -575,7 +575,8 @@ impl Roll {
             if !head.is_empty() { p.text(f, head, x, b, sh); }
             rt.PushAxisAlignedClip(&rect(hx - 1.0, top - 2.0, hx + p.width(f, new_tail).max(p.width(f, old_tail)) + 2.0, bottom + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             // El salto va con el tamaño de la letra (14 DIP en la barra): con cifras grandes no se pisan
-            let lift = f.GetFontSize() * 1.15;
+            // (con movimiento reducido, solo el fundido cruzado en su sitio)
+            let lift = if deskv3::reduced() { 0.0 } else { f.GetFontSize() * 1.15 };
             rt.SetTransform(&Matrix3x2 { M32: base.M32 - lift * roll, ..*base });
             popup::push_alpha(rt, 1.0 - roll);
             p.text(f, old_tail, hx, b, None);
@@ -797,7 +798,6 @@ fn app_name_of(fg: HWND) -> Option<String> {
 
 fn weather_desc(code: i32) -> &'static str {
     i18n::t(match code {
-        0 => "Despejado", 1 => "Casi despejado", 2 => "Parcialmente nuboso", 3 => "Nublado",
 /// Milisegundos hasta el siguiente repaso lento de la barra: como mucho 10 s, pero nunca después del
 /// cambio de minuto (con un tick fijo de 10 s el reloj iba hasta 10 s por detrás del de Windows).
 fn next_tick_ms(sec: u16, ms: u16) -> u32 {
@@ -806,6 +806,7 @@ fn next_tick_ms(sec: u16, ms: u16) -> u32 {
     (to_minute + 40).min(10_000)
 }
 
+        0 => "Despejado", 1 => "Casi despejado", 2 => "Parcialmente nuboso", 3 => "Nublado",
         45 | 48 => "Niebla", 51..=57 => "Llovizna", 61..=67 => "Lluvia", 71..=77 => "Nieve",
         80..=82 => "Chubascos", 85 | 86 => "Chubascos de nieve", 95..=99 => "Tormenta", _ => "—",
     })
@@ -1334,12 +1335,12 @@ fn give_back_focus(bar: HWND, fg: HWND) {
         let target = if usable(fg) { fg } else {
             // La app ya no está (cerrada o minimizada): la siguiente ventana, como hace Windows; si no hay, el escritorio
             sys::app_windows().into_iter().find(|h| *h != bar && *h != fg && usable(*h))
-                .unwrap_or_else(|| FindWindowW(w!("Progman"), None).unwrap_or_default())
         // El punto llega en coordenadas de pantalla: se pasa a las de la barra. Antes se daba por hecho que
         // la barra empieza en (0, 0) y, con la barra abajo, pasar el ratón a otro título no saltaba de menú
         let mut wr = RECT::default();
         unsafe { let _ = GetWindowRect(hwnd, &mut wr); }
         let (ox, oy) = (wr.left, wr.top);
+                .unwrap_or_else(|| FindWindowW(w!("Progman"), None).unwrap_or_default())
         };
         if !target.0.is_null() { let _ = SetForegroundWindow(target); }
     }
@@ -1769,7 +1770,7 @@ fn paint(hwnd: HWND) {
                 k
             };
             // Entrada de la barra al arrancar: baja 6 px y aparece
-            let intro = ease_out(g.t0.elapsed().as_secs_f32() / 0.45);
+            let intro = if reduced { 1.0 } else { ease_out(g.t0.elapsed().as_secs_f32() / 0.45) };
             if intro < 1.0 { animating = true; }
             let base = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: -(1.0 - intro) * 6.0 };
 
@@ -1796,6 +1797,9 @@ fn paint(hwnd: HWND) {
             }
 
             // ============ IZQUIERDA: estilo menú de macOS (sin píldora, texto sobre la barra) ============
+            // Movimiento reducido (Windows: «Efectos de animación» apagados): nada se desplaza, encoge ni rebota;
+            // solo quedan los fundidos. Antes la barra lo ignoraba (la isla incluso se sacudía al acabar el temporizador)
+            let reduced = deskv3::reduced();
             // Logo de Windows suelto, en el lugar de la manzana
             let mut x = 14.0;
             let (sq, gap) = (6.3_f32, 1.4_f32);
@@ -1821,10 +1825,10 @@ fn paint(hwnd: HWND) {
                 animating = true;
                 let old = g.app_prev.clone();
                 popup::push_alpha(&rt, 1.0 - k);
-                rt.SetTransform(&Matrix3x2 { M32: base.M32 - k * 4.0, ..base });
+                rt.SetTransform(&Matrix3x2 { M32: base.M32 - k * lift, ..base });
                 p.text(&g.f.app, &old, x, &white, sh);
                 rt.PopLayer();
-                rt.SetTransform(&Matrix3x2 { M32: base.M32 + (1.0 - k) * 4.0, ..base });
+                rt.SetTransform(&Matrix3x2 { M32: base.M32 + (1.0 - k) * lift, ..base });
                 popup::push_alpha(&rt, k);
                 p.text(&g.f.app, &app, x, &white, sh);
                 rt.PopLayer();
@@ -1848,6 +1852,7 @@ fn paint(hwnd: HWND) {
                 rt.DrawEllipse(&ring, &white, r * 0.13, None);
                 if let Ok(tri) = g.factory.CreatePathGeometry() {
                     if let Ok(sk) = tri.Open() {
+                let lift = if reduced { 0.0 } else { 4.0 };
                         sk.BeginFigure(Vector2 { X: cx - r * 0.2, Y: cyy - r * 0.3 }, D2D1_FIGURE_BEGIN_FILLED);
                         sk.AddLines(&[Vector2 { X: cx - r * 0.2, Y: cyy + r * 0.3 }, Vector2 { X: cx + r * 0.32, Y: cyy }]);
                         sk.EndFigure(D2D1_FIGURE_END_CLOSED);
@@ -1916,15 +1921,15 @@ fn paint(hwnd: HWND) {
             // Reproducir/pausa: el botón da un pequeño "pop" al cambiar de estado
             let playing_now = media.as_ref().is_some_and(|m| m.playing);
             if g.play_state.0 != playing_now { g.play_state = (playing_now, now); }
-            let play_pop = { let e = g.play_state.1.elapsed().as_secs_f32(); if e < 0.35 { animating = true; 0.6 + 0.4 * ease_back(e / 0.35) } else { 1.0 } };
-            let art_pop = { let e = g.art_at.elapsed().as_secs_f32(); if e < 0.45 { animating = true; 0.72 + 0.28 * ease_back(e / 0.45) } else { 1.0 } };
-            let bump = live::VOL_BUMP.lock().unwrap().map(|t| t.elapsed().as_secs_f32()).filter(|e| *e < 0.4).map(|e| { animating = true; 1.0 - ease_out(e / 0.4) }).unwrap_or(0.0);
+            let play_pop = { let e = g.play_state.1.elapsed().as_secs_f32(); if e < 0.35 && !reduced { animating = true; 0.6 + 0.4 * ease_back(e / 0.35) } else { 1.0 } };
+            let art_pop = { let e = g.art_at.elapsed().as_secs_f32(); if e < 0.45 && !reduced { animating = true; 0.72 + 0.28 * ease_back(e / 0.45) } else { 1.0 } };
+            let bump = live::VOL_BUMP.lock().unwrap().map(|t| t.elapsed().as_secs_f32()).filter(|e| *e < 0.4 && !reduced).map(|e| { animating = true; 1.0 - ease_out(e / 0.4) }).unwrap_or(0.0);
             // Puntos de escritorios: la píldora activa se desliza a su sitio
             if let Some(live::Hud::Desk(i, _)) = hud {
                 let tx = (i as f32 - 1.0) * 12.0;
                 if g.desk_x < -0.5 { g.desk_x = (live::DESK_FROM.load(Ordering::Relaxed).max(1) as f32 - 1.0) * 12.0; }
                 let d = tx - g.desk_x;
-                if d.abs() > 0.2 { g.desk_x += d * (1.0 - (-dt / 0.06).exp()); animating = true; } else { g.desk_x = tx; }
+                if d.abs() > 0.2 && !reduced { g.desk_x += d * (1.0 - (-dt / 0.06).exp()); animating = true; } else { g.desk_x = tx; }
             } else if g.isl_prev.is_none() { g.desk_x = -1.0; }
 
             // Anchos (compacta, desplegada) de cada modo
@@ -1991,7 +1996,8 @@ fn paint(hwnd: HWND) {
             // Muelle suave: rápido al principio y frenando al llegar, como en macOS
             // Muelle con un pelín de rebote al llegar (como la Dynamic Island)
             let d = g.isl_target - g.isl_w;
-            if d.abs() < 0.3 && g.isl_v.abs() < 6.0 { g.isl_w = g.isl_target; g.isl_v = 0.0; } else {
+            // Con movimiento reducido, el ancho nuevo al momento (el contenido cambia con su fundido)
+            if reduced || (d.abs() < 0.3 && g.isl_v.abs() < 6.0) { g.isl_w = g.isl_target; g.isl_v = 0.0; } else {
                 let (k, c) = (380.0_f32, 2.0 * 380.0_f32.sqrt() * 0.68);
                 g.isl_v += (k * d - c * g.isl_v) * dt;
                 g.isl_w += g.isl_v * dt;
@@ -2001,13 +2007,13 @@ fn paint(hwnd: HWND) {
             let iw = g.isl_w.max(0.0);
             let pill_a = (iw / 26.0).clamp(0.0, 1.0);
             // Fin del temporizador: la isla se sacude como una alarma (cada 1,6 s mientras se ve)
-            let shake = if hud == Some(live::Hud::TimerDone) {
+            let shake = if hud == Some(live::Hud::TimerDone) && !reduced {
                 animating = true;
                 let ph = g.isl_mode_at.elapsed().as_secs_f32() % 1.6;
                 if ph < 0.55 { (ph * 42.0).sin() * 7.0 * (1.0 - ph / 0.55) } else { 0.0 }
             } else { 0.0 };
             // Deslizar para cambiar de canción: la isla da un empujón hacia ese lado y vuelve
-            let nudge = { let e = g.nudge.1.elapsed().as_secs_f32(); if e < 0.4 { animating = true; g.nudge.0 * 9.0 * (e / 0.4 * std::f32::consts::PI).sin() * (1.0 - e / 0.4) } else { 0.0 } };
+            let nudge = { let e = g.nudge.1.elapsed().as_secs_f32(); if e < 0.4 && !reduced { animating = true; g.nudge.0 * 9.0 * (e / 0.4 * std::f32::consts::PI).sin() * (1.0 - e / 0.4) } else { 0.0 } };
             let ix = ((w - iw) / 2.0).round() + shake + nudge;
             let ir = rect(ix, py, ix + iw, pb);
             g.isl_rect = ir;
@@ -2019,7 +2025,7 @@ fn paint(hwnd: HWND) {
             // Con la tarjeta abierta, la isla la pinta ella (aquí solo se sigue midiendo)
             let card_owns = card::owns_island();
             // Mientras cambia de ancho se estira un poco a lo alto (como la Dynamic Island al transformarse)
-            let sq = (g.isl_v.abs() / 2200.0).min(1.0) * 2.5;
+            let sq = if reduced { 0.0 } else { (g.isl_v.abs() / 2200.0).min(1.0) * 2.5 };
             let ir_draw = rect(ir.left, ir.top - sq, ir.right, ir.bottom + sq);
             if pill_a > 0.01 && !card_owns {
                 popup::push_alpha(&rt, pill_a);
@@ -2049,7 +2055,7 @@ fn paint(hwnd: HWND) {
                 popup::push_alpha(&rt, a);
                 // Como en la Dynamic Island: el contenido nuevo crece desde el centro con un rebote suave,
                 // el que se va se encoge un poco mientras se desvanece
-                let sc = (if live { 0.86 + 0.14 * ease_back(mode_k) } else { 1.0 - 0.10 * (1.0 - a) }) * pressed_k;
+                let sc = (if reduced { 1.0 } else if live { 0.86 + 0.14 * ease_back(mode_k) } else { 1.0 - 0.10 * (1.0 - a) }) * pressed_k;
                 let icx = ix + iw / 2.0;
                 let cmat = Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: icx * (1.0 - sc) + base.M31, M32: cy * (1.0 - sc) + base.M32 };
                 rt.SetTransform(&cmat);
@@ -2265,7 +2271,7 @@ fn paint(hwnd: HWND) {
                             _ => (&white, &white),
                         };
                         // El icono entra con un "pop" (crece con un pequeño rebote)
-                        let pop = if live { 0.55 + 0.45 * ease_back(mode_k) } else { 1.0 };
+                        let pop = if live && !reduced { 0.55 + 0.45 * ease_back(mode_k) } else { 1.0 };
                         let (icx, icy) = (ix + 21.0, cy);
                         rt.SetTransform(&Matrix3x2 { M11: pop, M12: 0.0, M21: 0.0, M22: pop, M31: icx * (1.0 - pop) + base.M31, M32: icy * (1.0 - pop) + base.M32 });
                         // Captura: su miniatura en lugar del icono
@@ -2314,7 +2320,7 @@ fn paint(hwnd: HWND) {
                         }
                         rt.SetTransform(&cmat);
                         // El texto entra deslizándose un poco desde la izquierda
-                        let slide = if live { (1.0 - mode_k) * -6.0 } else { 0.0 };
+                        let slide = if live && !reduced { (1.0 - mode_k) * -6.0 } else { 0.0 };
                         p.text(&g.f.title, &lbl, ix + 38.0 + slide, &white, None);
                         // Memoria: anillo radial pequeño que se llena hasta el % de uso (hud_val ya viene animado)
                         if matches!(hh, live::Hud::Mem(_) | live::Hud::Cpu(_)) {
@@ -2365,7 +2371,7 @@ fn paint(hwnd: HWND) {
                             let x0 = ix + iw - 16.0 - 2.0 * 12.0 + 6.0;
                             let faint = p.brush(rgba(1.0, 1.0, 1.0, 0.28));
                             for j in 0..2 { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: x0 + j as f32 * 12.0, Y: cy }, radiusX: 3.0, radiusY: 3.0 }, &faint); }
-                            let k = if live { popup::ease_out(mode_k) } else { 1.0 };
+                            let k = if live && !reduced { popup::ease_out(mode_k) } else { 1.0 };
                             let (from, to) = if icons { (0.0, 12.0) } else { (12.0, 0.0) };
                             let ax = x0 + from + (to - from) * k;
                             rt.FillRoundedRectangle(&rrect(rect(ax - 6.0, cy - 3.0, ax + 6.0, cy + 3.0), 3.0), &white);
@@ -2547,19 +2553,19 @@ fn paint(hwnd: HWND) {
                     // El glifo de Bluetooth es alto y estrecho: algo más pequeño para que pese como los demás
                     if act == Act::Bluetooth { sc *= 0.84; }
                     // La taza de la cafeína entra creciendo con un pequeño rebote
-                    if act == Act::Caffeine { let k = appear("caffeine", &mut animating); sc *= 0.4 + 0.6 * ease_back(k); }
+                    if act == Act::Caffeine && !reduced { let k = appear("caffeine", &mut animating); sc *= 0.4 + 0.6 * ease_back(k); }
                     // Si el icono cambia (batería que sube, señal Wi-Fi, sin conexión…), el viejo se funde
                     // y el nuevo entra con un pequeño "pop"
                     let mo = g.morph.entry(act).or_insert_with(|| Morph { prev: gl.clone(), cur: gl.clone(), at: now - Duration::from_secs(5) });
                     if mo.cur != gl { mo.prev = std::mem::replace(&mut mo.cur, gl.clone()); mo.at = now; }
                     let mk = (mo.at.elapsed().as_secs_f32() / 0.32).min(1.0);
-                    let fading = if mk < 1.0 && mo.prev != mo.cur { animating = true; sc *= 0.78 + 0.22 * ease_back(mk); Some((mo.prev.clone(), mk)) } else { None };
+                    let fading = if mk < 1.0 && mo.prev != mo.cur { animating = true; if !reduced { sc *= 0.78 + 0.22 * ease_back(mk); } Some((mo.prev.clone(), mk)) } else { None };
                     let (pcx, pcy) = (rx + 17.0, cy);
                     // La flecha de iconos ocultos gira con suavidad al abrir y cerrar su panel
                     let ang = if act == Act::Tray {
                         let target = if tray_open { std::f32::consts::PI } else { 0.0 };
                         let d = target - g.tray_rot;
-                        if d.abs() < 0.01 { g.tray_rot = target; } else { g.tray_rot += d * (1.0 - (-dt / 0.06).exp()); animating = true; }
+                        if d.abs() < 0.01 || reduced { g.tray_rot = target; } else { g.tray_rot += d * (1.0 - (-dt / 0.06).exp()); animating = true; }
                         g.tray_rot
                     } else { 0.0 };
                     let (cs, sn) = (ang.cos() * sc, ang.sin() * sc);
@@ -2613,7 +2619,8 @@ fn paint(hwnd: HWND) {
                 let ta = if hover_r.is_some() { 0.13 } else { 0.0 };
                 let tr = hover_r.unwrap_or(gr);
                 // Si no se veía, aparece directamente en su sitio
-                let mut nr = if ga < 0.01 || (tr.left - gr.left).abs() > 260.0 { tr } else { gr };
+                // (con movimiento reducido no se desliza: aparece directamente en el botón nuevo)
+                let mut nr = if ga < 0.01 || reduced || (tr.left - gr.left).abs() > 260.0 { tr } else { gr };
                 let k = 1.0 - (-dt / 0.055).exp();
                 let mut moved = false;
                 for (c, t) in [(&mut nr.left, tr.left), (&mut nr.right, tr.right), (&mut nr.top, tr.top), (&mut nr.bottom, tr.bottom)] {
@@ -2954,6 +2961,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if playing { SetTimer(Some(hwnd), TIMER_ANIM, 100, None); } else {
                     let _ = KillTimer(Some(hwnd), TIMER_ANIM);
                     GFX.with(|g| if let Some(g) = g.borrow_mut().as_mut() { g.eq = [0.0; 5]; });
+                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                 }
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
@@ -2961,7 +2969,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_DROPFILES => {
                 // Archivos soltados sobre la barra: a la bandeja del notch
                 let hd = HDROP(wp.0 as _);
-                    if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                 let n = DragQueryFileW(hd, u32::MAX, None);
                 let mut paths = Vec::new();
                 for i in 0..n {

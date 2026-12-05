@@ -22,7 +22,8 @@ pub fn rise(rt: &ID2D1RenderTarget, k: f32) -> Matrix3x2 {
     unsafe {
         rt.GetTransform(&mut base);
         let mut m = base;
-        m.M32 += 10.0 * (1.0 - k) * base.M22;
+        // Con movimiento reducido, solo el fundido (sin subir)
+        if !crate::deskv3::reduced() { m.M32 += 10.0 * (1.0 - k) * base.M22; }
         rt.SetTransform(&m);
     }
     push_alpha(rt, k);
@@ -232,6 +233,8 @@ pub fn step(hwnd: HWND) -> bool {
 /// Escala del contenido durante la animación: al abrir crece de 0,94 a 1 con rebote suave; al cerrar
 /// se encoge un poco mientras se desvanece. Pivota en el centro de arriba (por donde "sale" del botón).
 pub fn content_matrix(hwnd: HWND, w: f32) -> Matrix3x2 {
+    // Con movimiento reducido el panel no crece ni encoge: solo el fundido de la ventana
+    if crate::deskv3::reduced() { return IDENTITY; }
     let sc = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).map(|(t0, _, _, entering, _)| {
         let ms = t0.elapsed().as_secs_f32() * 1000.0;
         if *entering { 0.94 + 0.06 * crate::ease_back(ms / REVEAL_MS) } else { 1.0 - 0.035 * ease_out(ms / HIDE_MS) }
@@ -276,7 +279,8 @@ pub fn push_alpha(rt: &ID2D1RenderTarget, a: f32) {
 pub fn push_reveal(rt: &ID2D1RenderTarget, hwnd: HWND, h: f32, a: f32) {
     use std::mem::ManuallyDrop;
     let t = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).filter(|e| e.3).map(|e| e.0.elapsed().as_secs_f32() / 0.26));
-    let Some(t) = t.filter(|t| *t < 1.0) else { return push_alpha(rt, a) };
+    // Con movimiento reducido, sin el borde que barre el panel de arriba abajo
+    let Some(t) = t.filter(|t| *t < 1.0 && !crate::deskv3::reduced()) else { return push_alpha(rt, a) };
     const SOFT: f32 = 70.0;
     let edge = -SOFT + (h + 2.0 * SOFT) * ease_out(t);
     let brush: Option<ID2D1Brush> = unsafe {

@@ -190,6 +190,8 @@ impl Content for WeatherPanel {
         let dt = self.last.elapsed().as_secs_f32().min(1.0 / 30.0);
         self.last = Instant::now();
         let since = self.opened.elapsed().as_secs_f32();
+        let reduced = crate::deskv3::reduced();
+        let rise = if reduced { 0.0 } else { 1.0 };
         // El botón de actualizar gira mientras carga y, al terminar, frena hasta la vuelta completa
         let tau = std::f32::consts::TAU;
         if self.loading { self.spin += dt * 7.0; }
@@ -206,7 +208,8 @@ impl Content for WeatherPanel {
         match wnow {
             Some(wt) => {
                 // El icono entra con un pequeño rebote de escala
-                let pop = 0.7 + 0.3 * crate::ease_back((since / 0.45).min(1.0));
+                // (con movimiento reducido, sin rebote ni subidas: solo los fundidos)
+                let pop = if reduced { 1.0 } else { 0.7 + 0.3 * crate::ease_back((since / 0.45).min(1.0)) };
                 let mut old = popup::IDENTITY;
                 unsafe {
                     ui.rt.GetTransform(&mut old);
@@ -238,7 +241,7 @@ impl Content for WeatherPanel {
                 for (i, (hr, t, code, day)) in f.hours.iter().take(7).enumerate() {
                     // Columnas en cascada de izquierda a derecha: suben 10 px con fundido
                     let k = stagger(since, 0.08 + i as f32 * 0.04, 0.32);
-                    let y = y + 10.0 * (1.0 - k);
+                    let y = y + 10.0 * (1.0 - k) * rise;
                     popup::push_alpha(ui.rt, k);
                     let cx = PAD + 6.0 + i as f32 * cw + cw / 2.0;
                     let lbl = if i == 0 { i18n::t("Ahora").to_string() } else { format!("{hr}") };
@@ -260,7 +263,7 @@ impl Content for WeatherPanel {
                     let k = stagger(since, 0.2 + i as f32 * 0.045, 0.34);
                     let grow = stagger(since, 0.3 + i as f32 * 0.045, 0.5);
                     popup::push_alpha(ui.rt, k);
-                    let ry = y + 8.0 + i as f32 * DAY_ROW + 6.0 * (1.0 - k);
+                    let ry = y + 8.0 + i as f32 * DAY_ROW + 6.0 * (1.0 - k) * rise;
                     let name = if i == 0 { i18n::t("Hoy") } else { i18n::weekday_short(*wd as usize) };
                     ui.text(&ui.f.lbl, name, PAD + 14.0, ry, DAY_ROW, &ui.white);
                     draw_icon(ui.rt, &ui.p, &ui.f.icon, PAD + 54.0, ry, 26.0, DAY_ROW, *code, true, &ui.white);

@@ -668,6 +668,9 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             popup::push_reveal(&rt, hwnd, ph, popup::alpha(hwnd));
 
             // Texto en una caja [top, top+box]: centrado vertical por mayúscula, como en la barra
+            // Movimiento reducido: sin «pop» de los interruptores ni giro del engranaje (la cascada de entrada
+            // ya la quita `popup::rise`)
+            let reduced = crate::deskv3::reduced();
             let text_in = |f: &IDWriteTextFormat, t: &str, x: f32, top: f32, box_h: f32, b: &ID2D1Brush| {
                 let cap = p.text_top(f) - h / 2.0; // desplazamiento relativo calculado para la altura h
                 p.draw_at(f, t, x, top + box_h / 2.0 + cap, b, None);
@@ -702,7 +705,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             let gk = glow(&mut anim, Hit::Settings, &mut moving);
             if gk > 0.01 { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: (gear.left + gear.right) / 2.0, Y: (gear.top + gear.bottom) / 2.0 }, radiusX: 15.0, radiusY: 15.0 }, &p.brush(popup::ink_color(ink, 0.07 * gk))); }
             // El engranaje gira un poco al pasar el ratón
-            let ang = gk * std::f32::consts::FRAC_PI_3;
+            let ang = if reduced { 0.0 } else { gk * std::f32::consts::FRAC_PI_3 };
             let (gcx, gcy) = ((gear.left + gear.right) / 2.0, (gear.top + gear.bottom) / 2.0);
             // La transformación actual (incluye el desplazamiento de la cascada)
             let mut cm = Matrix3x2::default();
@@ -739,7 +742,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 card_at(r, glow(&mut anim, *hit, &mut moving));
                 // El círculo pasa de gris a azul (y al revés) con fundido, y da un pequeño "pop" al cambiar
                 let ak = ease_to(&mut anim, &format!("a{hit:?}"), if *active { 1.0 } else { 0.0 }, 0.09, dt, &mut moving);
-                let pop = 1.0 + 0.12 * (ak * std::f32::consts::PI).sin();
+                let pop = if reduced { 1.0 } else { 1.0 + 0.12 * (ak * std::f32::consts::PI).sin() };
                 let cr = 15.0 * pop;
                 let ccx = cx + 10.0 + 15.0;
                 let e = D2D1_ELLIPSE { point: Vector2 { X: ccx, Y: cy0 + CARD_H / 2.0 }, radiusX: cr, radiusY: cr };

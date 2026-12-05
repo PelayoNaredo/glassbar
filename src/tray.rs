@@ -421,7 +421,8 @@ fn paint(hwnd: HWND) {
             let nc = cols(items.len());
             // Al abrir, los iconos aparecen en cascada con un pequeño rebote (uno tras otro)
             let cm = popup::content_matrix(hwnd, w);
-            let opened = popup::reveal_elapsed(hwnd);
+            // (con movimiento reducido, sin la cascada: los iconos ya están en su sitio)
+            let opened = popup::reveal_elapsed(hwnd).filter(|_| !crate::deskv3::reduced());
             for (i, it) in items.iter().enumerate() {
                 let (col, row) = ((i % nc) as f32, (i / nc) as f32);
                 let x0 = TPAD + col * CELL_W;
