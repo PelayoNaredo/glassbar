@@ -77,6 +77,8 @@ enum Row {
     Profile, ProfileSave, ProfileDir, Theme,
     City, Refresh,
     Version, Repo, Folder, Quit,
+    /// «Instalar Glassbar» (solo si este exe no es la copia instalada)
+    Install,
     Face, Caffeine, Pomodoro, Picker, Note,
     // ---- tamaños de los widgets (PLAN_TAMANOS_WIDGETS, F0)
     /// Tamaño de cada widget (debajo de su interruptor, encima de su diseño)
@@ -138,7 +140,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Weather => vec![(None, vec![City, Refresh])],
         // Las dibuja `feeds` (no son filas de las de aquí)
         Sec::News | Sec::Stocks => vec![],
-        Sec::About => vec![(None, vec![Version, Repo, Folder]), (None, vec![Quit])],
+        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Repo, Folder]).collect()), (None, vec![Quit])],
     }
 }
 
@@ -290,6 +292,8 @@ enum Act {
     WpCancel,
     /// Opción del Dock.
     Dock(crate::dock::Set),
+    /// Abrir la ventana de la instalación (este mismo exe con `--instalar`).
+    Install,
     /// Ir a otra sección.
     Go(Sec),
     Nothing,
@@ -364,6 +368,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Picker if sub == 1 => Act::BarClose(crate::BAR_PICKER),
         Note if sub == 0 => Act::BarClose(crate::BAR_NOTE),
         Quit if sub == 1 => Act::BarClose(crate::BAR_QUIT),
+        Install if sub == 1 => Act::Install,
         DockOn if sub == 0 => Act::Dock(crate::dock::Set::On(!st.dock.on)),
         DockTaskbar if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Taskbar(!st.dock.hide_taskbar)),
         DockMagnify if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Magnify(!st.dock.magnify)),
@@ -483,6 +488,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         Refresh => (t("Actualizar el tiempo"), t("Vuelve a pedirlo ahora"), Ctl::Buttons(vec![("\u{E72C}", t("Actualizar"))]), true),
         Version => (t("Versión"), String::new(), Ctl::Value(env!("CARGO_PKG_VERSION").to_string()), true),
+        Install => (t("Instalar Glassbar"), t("Acceso en Inicio y desinstalación desde Configuración de Windows"), Ctl::Buttons(vec![("\u{E896}", t("Instalar"))]), true),
         Repo => (t("Código fuente"), "github.com/PelayoNaredo/glassbar".to_string(), Ctl::Buttons(vec![("\u{E8A7}", t("Abrir"))]), true),
         Face => (t("Ahora se ve"), t("Win+Alt+W o doble clic en un hueco del escritorio"), seg(&["Widgets", "Iconos"], Some(st.away as usize)), true),
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
@@ -707,6 +713,7 @@ impl Settings {
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),
             Act::EditConfig => Re::CloseRun(Box::new(sys::edit_config)),
             Act::Dock(v) => Re::Run(Box::new(move || crate::dock::set(v))),
+            Act::Install => Re::CloseRun(Box::new(crate::instalar::abrir_instalador)),
         }
     }
 
