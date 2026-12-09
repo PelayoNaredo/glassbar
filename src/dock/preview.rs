@@ -64,6 +64,8 @@ pub(super) struct Look { pub anchor: Option<(i32, i32)>, pub light_k: f32, pub c
 struct Thumb {
     hwnd: isize, title: String, min: bool, id: Option<isize>, src: Option<RECT>, aspect: f32, live: bool,
     lay: CardTile, mv: TileMove, to: (f32, f32, f32), hover: f32, close: f32, press: f32,
+    /// Lo último que se le dijo a Windows (sitio, opacidad, visible): solo se le vuelve a decir si cambia.
+    sent: std::cell::Cell<Option<(RECT, u8, bool)>>,
 }
 
 /// Lo que se ve de una miniatura (también lo usa el render fuera de pantalla).
@@ -199,7 +201,9 @@ pub(super) fn hide(now: bool) {
     let Some(h) = with(|p| p.hwnd) else { return };
     unsafe { let _ = KillTimer(Some(h), T_DELAY); let _ = KillTimer(Some(h), T_GRACE); }
     let vis = with(|p| { p.armed = None; p.grace = false; p.alpha_to = 0.0; p.down = None; if now { p.alpha = 0.0; } p.visible }).unwrap_or(false);
-    if vis { kick(); }
+    // (de golpe, ya: si se esperaba al latido siguiente, la tarjeta y sus miniaturas seguían un fotograma
+    // encima de la app que acaba de pasar a pantalla completa, con el Dock ya escondido)
+    if vis && now { gone(h); } else if vis { kick(); }
 }
 
 /// Lo de la app que se ve cambió (ventanas que se abren o se cierran, títulos): se pone al día. None: ya
@@ -292,7 +296,16 @@ fn place_window(h: HWND, r: RECT, show: bool) {
     with(|p| {
         p.win = r;
         let s = p.s();
-        if let Some(g) = p.gpu.as_mut() { if !g.resize((r.right - r.left).max(1) as u32, (r.bottom - r.top).max(1) as u32, s) { p.gpu = None; } }
+        let (w, hh) = ((r.right - r.left).max(1) as u32, (r.bottom - r.top).max(1) as u32);
+        if let Some(g) = p.gpu.as_mut() {
+            // La cadena solo crece: al encoger la ventana se queda como está (lo de fuera no se ve). Al
+            // redimensionarla se vacía hasta el próximo Present, y si Windows componía antes salían las
+            // miniaturas solas, sin la tarjeta (al dejar de moverse, p. ej. tras el fundido de la ×)
+            let (bw, bh) = unsafe { g.swap.GetDesc1() }.map(|d| (d.Width, d.Height)).unwrap_or((0, 0));
+            let (mut dx, mut dy) = (0.0f32, 0.0f32);
+            unsafe { g.dc.GetDpi(&mut dx, &mut dy); }
+            if (w > bw || hh > bh || (dx - 96.0 * s).abs() > 0.01) && !g.resize(w.max(bw), hh.max(bh), s) { p.gpu = None; }
+        }
     });
 }
 
@@ -302,6 +315,10 @@ impl Pv {
     /// Toma las ventanas de la app: registra con Windows las que no tenía (las que ya estaban siguen con
     /// su registro y se recolocan), las que sobran pasan a irse y la tarjeta toma su tamaño nuevo.
     fn load(&mut self, info: Info, mode: Enter) {
+        // (misma app: el resalte sigue en la misma ventana, aunque cambie de puesto; si no, se apagaba y se
+        // volvía a encender bajo el ratón quieto)
+        let keep = if mode == Enter::Change { self.hover.and_then(|i| self.thumbs.get(i)).map(|t| t.hwnd) } else { None };
+        let keep_close = self.close_hover;
         let mut old = std::mem::take(&mut self.thumbs);
         if mode == Enter::Switch {
             // Otra app: lo de antes se funde donde está (va con la tarjeta) mientras entra lo nuevo
@@ -322,8 +339,10 @@ impl Pv {
             self.ghosts.push(t);
         }
         while self.ghosts.len() > MAX_GHOSTS { let mut g = self.ghosts.remove(0); if let Some(id) = g.id.take() { unsafe { let _ = DwmUnregisterThumbnail(id); } } }
-        self.hover = None;
-        self.close_hover = false;
+        self.hover = keep.and_then(|h| self.thumbs.iter().position(|t| t.hwnd == h));
+        self.close_hover = self.hover.is_some() && keep_close;
+        // (lo pulsado iba por puesto: con las miniaturas recolocadas, soltar podía cerrar o traer otra ventana)
+        self.down = None;
         let work = work_area(info.anchor);
         let max_w = (work.2 - work.0) as f32 / info.s - 2.0 * EDGE;
         let aspects: Vec<f32> = self.thumbs.iter().map(|t| t.aspect).collect();
@@ -438,7 +457,9 @@ impl Pv {
         if !inside { return (None, false, inside); }
         let (lx, ly) = (x - ox, y - oy);
         let at = self.thumbs.iter().position(|t| { let p = self.tile_now(t).plate; t.mv.alpha > 0.5 && lx >= p[0] && lx <= p[2] && ly >= p[1] && ly <= p[3] });
-        let close = at.is_some_and(|i| { let c = self.tile_now(&self.thumbs[i]).close; lx >= c[0] - 3.0 && lx <= c[2] + 3.0 && ly >= c[1] - 3.0 && ly <= c[3] + 3.0 });
+        // (con holgura para salir: si no, en el borde se encendía y apagaba con cada píxel)
+        let m = if self.close_hover && at == self.hover { 7.0 } else { 3.0 };
+        let close = at.is_some_and(|i| { let c = self.tile_now(&self.thumbs[i]).close; lx >= c[0] - m && lx <= c[2] + m && ly >= c[1] - m && ly <= c[3] + m });
         (at, close, inside)
     }
 
@@ -459,7 +480,9 @@ impl Pv {
     }
 
     /// Mueve las miniaturas de Windows a su sitio (en este mismo fotograma) con la opacidad de cada una.
-    fn place_thumbs(&self) {
+    /// `painted`: false si el marco de este fotograma no se pudo pintar; entonces se esconden (si no, salía
+    /// un instante la imagen de Windows sola, sin la tarjeta alrededor).
+    fn place_thumbs(&self, painted: bool) {
         let s = self.s();
         let (ox, oy) = self.origin();
         for t in self.ghosts.iter().chain(&self.thumbs) {
@@ -467,9 +490,15 @@ impl Pv {
             let k = (self.alpha * t.mv.alpha).clamp(0.0, 1.0);
             let r = self.tile_now(t).thumb;
             let dest = RECT { left: ((ox + r[0]) * s).round() as i32, top: ((oy + r[1]) * s).round() as i32, right: ((ox + r[2]) * s).round() as i32, bottom: ((oy + r[3]) * s).round() as i32 };
+            let op = (k * 255.0).round() as u8;
+            let vis = painted && t.live && k > 0.01;
+            // (igual que lo de antes: no se le dice nada; decírselo en cada fotograma de una animación que
+            // no la mueve, como el fundido de la ×, hacía que Windows la recompusiera a destiempo)
+            if t.sent.get() == Some((dest, op, vis)) { continue; }
+            t.sent.set(Some((dest, op, vis)));
             let mut pr = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
-                rcDestination: dest, opacity: (k * 255.0).round() as u8, fVisible: (t.live && k > 0.01).into(), fSourceClientAreaOnly: false.into(), ..Default::default()
+                rcDestination: dest, opacity: op, fVisible: vis.into(), fSourceClientAreaOnly: false.into(), ..Default::default()
             };
             if let Some(src) = t.src { pr.dwFlags |= DWM_TNP_RECTSOURCE; pr.rcSource = src; }
             unsafe { let _ = DwmUpdateThumbnailProperties(id, &pr); }
@@ -494,7 +523,7 @@ fn register(dest: HWND, w: &Win) -> Thumb {
     let src = HWND(w.hwnd as _);
     let blank = CardTile { plate: [0.0, 0.0, 1.0, 1.0], title: [0.0; 4], close: [0.0; 4], thumb: [0.0; 4] };
     let mut t = Thumb { hwnd: w.hwnd, title: w.title.clone(), min: w.min, id: None, src: None, aspect: 16.0 / 10.0, live: false,
-        lay: blank, mv: TileMove::new((0.0, 0.0, 1.0), 1.0, 1.0, 0.0), to: (0.0, 0.0, 1.0), hover: 0.0, close: 0.0, press: 0.0 };
+        lay: blank, mv: TileMove::new((0.0, 0.0, 1.0), 1.0, 1.0, 0.0), to: (0.0, 0.0, 1.0), hover: 0.0, close: 0.0, press: 0.0, sent: std::cell::Cell::new(None) };
     unsafe {
         let Ok(id) = DwmRegisterThumbnail(dest, src) else { return t };
         t.id = Some(id);
@@ -613,10 +642,16 @@ pub(super) fn draw_card(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &C
                 let base = ink(sc.light, (0.10 + 0.08 * clear) * k);
                 let mixc = |a: f32, b: f32| a + (b - a) * c;
                 let dark = 1.0 - 0.18 * t.press * c;
-                let fill = D2D1_COLOR_F { r: mixc(base.r, red.r) * dark, g: mixc(base.g, red.g) * dark, b: mixc(base.b, red.b) * dark, a: mixc(base.a, k) };
+                // (mezclado premultiplicado: sin eso, a mitad del fundido salía la tinta blanca casi opaca
+                // teñida de rosa, un destello claro antes del rojo)
+                let a = mixc(base.a, k);
+                let pm = |x: f32, y: f32| if a > 0.0 { mixc(x * base.a, y * red.a * k) / a } else { x };
+                let fill = D2D1_COLOR_F { r: pm(base.r, red.r) * dark, g: pm(base.g, red.g) * dark, b: pm(base.b, red.b) * dark, a };
                 rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: ccx, Y: ccy }, radiusX: 9.0, radiusY: 9.0 }, &p.brush(fill));
                 let xi = ink(sc.light, 0.78 * k);
-                let xc = D2D1_COLOR_F { r: mixc(xi.r, 1.0), g: mixc(xi.g, 1.0), b: mixc(xi.b, 1.0), a: mixc(xi.a, k) };
+                let xa = mixc(xi.a, k);
+                let xm = |x: f32| if xa > 0.0 { mixc(x * xi.a, k) / xa } else { x };
+                let xc = D2D1_COLOR_F { r: xm(xi.r), g: xm(xi.g), b: xm(xi.b), a: xa };
                 let d = 3.4;
                 rt.DrawLine(Vector2 { X: ccx - d, Y: ccy - d }, Vector2 { X: ccx + d, Y: ccy + d }, &p.brush(xc), 1.4, None);
                 rt.DrawLine(Vector2 { X: ccx - d, Y: ccy + d }, Vector2 { X: ccx + d, Y: ccy - d }, &p.brush(xc), 1.4, None);
@@ -654,8 +689,8 @@ pub(super) fn draw_card(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &C
 fn paint_now(p: &mut Pv) -> bool {
     let s = p.s();
     if p.gpu.is_none() { p.gpu = desk::make_target_s(p.hwnd, s); }
-    let Some(gpu) = p.gpu.clone() else { return false };
-    let Ok(rt) = gpu.dc.cast::<ID2D1RenderTarget>() else { return false };
+    let Some(gpu) = p.gpu.clone() else { p.place_thumbs(false); return false };
+    let Ok(rt) = gpu.dc.cast::<ID2D1RenderTarget>() else { p.place_thumbs(false); return false };
     let sc = p.scene();
     let (w, hh) = ((p.win.right - p.win.left) as f32 / s, (p.win.bottom - p.win.top) as f32 / s);
     let wall = if p.covered { None } else { fondo::under_rt(&rt, s, Some(p.hwnd)) };
@@ -678,7 +713,7 @@ fn paint_now(p: &mut Pv) -> bool {
         if rt.EndDraw(None, None).is_err() || gpu.swap.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).is_err() { p.gpu = None; ok = false; }
     }
     // (en el mismo fotograma que su marco: Windows compone las dos cosas juntas en el refresco siguiente)
-    p.place_thumbs();
+    p.place_thumbs(ok);
     ok
 }
 
@@ -703,6 +738,15 @@ pub(super) fn frame(dt: f32) -> bool {
     let Some((h, moving, want, fit, dirty)) = with(|p| {
         if !p.visible { return None; }
         let moving = p.step(dt);
+        if p.in_card && moving {
+            // Las miniaturas se recolocan bajo el ratón quieto (se cerró o se abrió una ventana): lo de debajo
+            // se mira otra vez, que no llega WM_MOUSEMOVE (si no, el resalte se quedaba en una que se fue)
+            let mut pt = POINT::default();
+            if unsafe { GetCursorPos(&mut pt).is_ok() && ScreenToClient(p.hwnd, &mut pt).as_bool() } {
+                let (at, close, _) = p.hit(pt.x, pt.y);
+                if at != p.hover || close != p.close_hover { p.hover = at; p.close_hover = close; p.dirty = true; }
+            }
+        }
         let want = p.wanted();
         let cur = p.win;
         // La ventana crece al momento para que quepa el viaje; encoge cuando ya se ha quedado quieta
@@ -710,21 +754,30 @@ pub(super) fn frame(dt: f32) -> bool {
         Some((p.hwnd, moving, want, inside && (moving || want == cur), std::mem::take(&mut p.dirty)))
     }).flatten() else { return false };
     super::registro(|| with(|p| format!("vista dt={:.3} alfa={:.3} cx={:.2} w={:.2} miniaturas={} yendose={}", dt * 1000.0, p.alpha, p.cx.x, p.w.x, p.thumbs.len(), p.ghosts.len())).unwrap_or_default());
-    if !fit { place_window(h, want, false); }
+    if !fit {
+        // Si se mueve su esquina estando a la vista, se espera a que Windows acabe de componer: así el
+        // cambio de sitio, el fotograma nuevo y las miniaturas (que van respecto a esa esquina) caen en el
+        // mismo refresco. Si no, a veces salía uno con lo de antes corrido o solo las miniaturas.
+        let cur = with(|p| p.win).unwrap_or_default();
+        if (want.left != cur.left || want.top != cur.top) && unsafe { IsWindowVisible(h).as_bool() } { unsafe { let _ = DwmFlush(); } }
+        place_window(h, want, false);
+    }
     let done = with(|p| {
         if p.alpha <= 0.0 && p.alpha_to <= 0.0 { return true; }
         if moving || dirty || !fit { if !paint_now(p) { p.dirty = true; } }
         false
     }).unwrap_or(false);
-    if done {
-        let owner = with(|p| { clear_now(p); p.unregister(); p.visible = false; p.info = None; p.thumbs.clear(); p.in_card = false; p.hover = None; p.owner }).unwrap_or_default();
-        unsafe {
-            let _ = ShowWindow(h, SW_HIDE);
-            let _ = PostMessageW(Some(owner), WM_DOCK_PVGONE, WPARAM(0), LPARAM(0));
-        }
-        return false;
-    }
+    if done { gone(h); return false; }
     moving || with(|p| p.dirty).unwrap_or(false)
+}
+
+/// Ya no se ve: la cadena vacía, fuera las miniaturas y la ventana, y aviso al Dock.
+fn gone(h: HWND) {
+    let Some(owner) = with(|p| { clear_now(p); p.unregister(); p.visible = false; p.info = None; p.thumbs.clear(); p.in_card = false; p.hover = None; p.close_hover = false; p.owner }) else { return };
+    unsafe {
+        let _ = ShowWindow(h, SW_HIDE);
+        let _ = PostMessageW(Some(owner), WM_DOCK_PVGONE, WPARAM(0), LPARAM(0));
+    }
 }
 
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

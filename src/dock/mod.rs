@@ -1296,6 +1296,9 @@ fn sync_window() {
         d.rect = want;
     });
     unsafe {
+        // A la vista: se espera a que Windows acabe de componer, para que el cambio de sitio y el fotograma
+        // nuevo (se pinta aquí mismo, abajo) caigan en el mismo refresco y no salga uno vacío entre medias
+        if cur.right > cur.left && IsWindowVisible(h).as_bool() { let _ = DwmFlush(); }
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), want.left, want.top, want.right - want.left, want.bottom - want.top, SWP_NOACTIVATE | SWP_DEFERERASE);
         let _ = InvalidateRect(Some(h), None, false);
     }
@@ -1337,7 +1340,13 @@ fn sync_visible() {
     let Some((h, vis)) = with(|d| (d.hwnd, !crate::fullscreen() && (!d.opts.autohide || d.show_to || d.shown.x > 0.002))) else { return };
     unsafe {
         let now = IsWindowVisible(h).as_bool();
-        if vis && !now { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); let _ = InvalidateRect(Some(h), None, false); }
+        if vis && !now {
+            // Se pinta antes de enseñarse: escondida no se pinta, y salía un fotograma con lo último de antes
+            // de esconderse (al volver de pantalla completa, el Dock ampliado y con el nombre de lo pulsado)
+            with(|d| { d.dirty = !d.paint_now(); });
+            let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            let _ = InvalidateRect(Some(h), None, false);
+        }
         else if vis { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
         // (la tarjeta de la vista previa se va con él: esconder la ventana dueña no esconde las suyas, y se
         // quedaba encima de una app en pantalla completa)

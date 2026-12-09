@@ -443,7 +443,8 @@ fn paint(hwnd: HWND) {
             }
             rt.PopLayer();
             rt.SetTransform(&popup::IDENTITY);
-            if rt.EndDraw(None, None).is_err() { t.target = None; }
+            // Fotograma perdido: se repite con un lienzo nuevo (si no, quedaba lo viejo a la vista)
+            if rt.EndDraw(None, None).is_err() { t.target = None; t.bmps.clear(); let _ = InvalidateRect(Some(hwnd), None, false); }
         });
         let _ = EndPaint(hwnd, &ps);
     }

@@ -720,6 +720,8 @@ fn input_open(pt: POINT, target: HWND) {
         let _ = SetWindowSubclass(edit, Some(input_edit_proc), 1, 0);
         INPUT.with(|s| *s.borrow_mut() = st);
         let _ = ShowWindow(hwnd, SW_SHOW);
+        // Pintado ya, antes de que la composición enseñe la superficie aún sin pintar (un destello claro)
+        let _ = UpdateWindow(hwnd);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(edit));
     }

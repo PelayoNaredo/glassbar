@@ -514,6 +514,10 @@ fn reajustar(hwnd: HWND) {
         let hpx = (h * s).round() as i32;
         let cy = (r.top + r.bottom) / 2;
         let _ = SetWindowPos(hwnd, None, r.left, cy - hpx / 2, r.right - r.left, hpx, SWP_NOZORDER | SWP_NOACTIVATE);
+        // Se pinta en el mismo paso: si no, la ventana ya movida y con el alto nuevo enseñaba un fotograma
+        // con el contenido de antes (desplazado medio cambio de alto)
+        let _ = InvalidateRect(Some(hwnd), None, false);
+        let _ = UpdateWindow(hwnd);
     }
 }
 

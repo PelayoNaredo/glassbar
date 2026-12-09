@@ -1472,6 +1472,10 @@ fn paint_real(hwnd: HWND) {
             // Elevación al arrastrar
             let lift_to = if w.drag.is_some_and(|d| d.2) { 1.0 } else { 0.0 };
             if (lift_to - w.lift).abs() > 0.005 { w.lift += (lift_to - w.lift) * (1.0 - (-dt / 0.09).exp()); moving = true; } else { w.lift = lift_to; }
+            // Mientras se arrastra (y mientras se desliza a su sitio) se sigue pintando: el cristal refracta
+            // el trozo de fondo que tiene debajo, y con el widget quieto en el dibujo se quedaba el trozo de
+            // donde estaba al terminar de levantarse (el vidrio «arrastraba» el fondo viejo)
+            if lift_to > 0.0 || w.glide.is_some() { moving = true; }
             let fl = floating();
             // La tinta pasa de clara a oscura (o al revés) con un fundido corto
             let ink_to = if w.light { 1.0 } else { 0.0 };
@@ -1568,7 +1572,9 @@ fn paint_real(hwnd: HWND) {
             drop(ui);
             let te = Instant::now();
             // Entrega a la composición de Windows sin esperar al refresco (no bloquea el hilo)
-            if rt.EndDraw(None, None).is_err() || swap.Present(0, DXGI_PRESENT(0)).is_err() { w.target = None; }
+            // Fotograma perdido (dispositivo de la GPU perdido, vuelta de suspensión): se repite con superficies
+            // nuevas; si el widget estaba quieto, se quedaba con lo último que llegó a la pantalla
+            if rt.EndDraw(None, None).is_err() || swap.Present(0, DXGI_PRESENT(0)).is_err() { w.target = None; let _ = InvalidateRect(Some(hwnd), None, false); }
             ENDDRAW_MS.with(|e| e.set(e.get() + te.elapsed().as_secs_f32() * 1000.0));
             anim
         }).unwrap_or(false);
@@ -1691,8 +1697,16 @@ unsafe extern "system" fn ghost_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_ERASEBKGND => LRESULT(1),
             WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-            // Otro tamaño: el lienzo se rehace con las medidas nuevas
-            WM_SIZE => { GHOSTS.with(|v| { if let Some(e) = v.borrow_mut().iter_mut().find(|e| e.0 == hwnd) { e.1 = None; } }); let _ = InvalidateRect(Some(hwnd), None, false); LRESULT(0) }
+            // Otro tamaño: la cadena se ajusta en el sitio y se pinta ya. Rehacerla en cada movimiento del asa
+            // soltaba el visual y el contorno parpadeaba (vacío un fotograma) mientras se arrastraba
+            WM_SIZE => {
+                let (w, h) = ((lp.0 & 0xFFFF) as u32, ((lp.0 >> 16) & 0xFFFF) as u32);
+                let sc = scale(hwnd);
+                GHOSTS.with(|v| { if let Some(e) = v.borrow_mut().iter_mut().find(|e| e.0 == hwnd) { if let Some(g) = e.1.as_mut() { if !g.resize(w, h, sc) { e.1 = None; } } } });
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                let _ = UpdateWindow(hwnd);
+                LRESULT(0)
+            }
             WM_DESTROY => { GHOSTS.with(|v| v.borrow_mut().retain(|e| e.0 != hwnd)); LRESULT(0) }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
@@ -2059,6 +2073,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     with_dw(hwnd, |w| { w.dims = size(k); w.ldims = layout_size(k); });
                     let _ = SetWindowPos(hwnd, None, 0, 0, pw, ph, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
                 }
+                // Sin lienzo el widget no enseña nada (se soltó su visual): se repinta ya, no al siguiente cambio
+                let _ = InvalidateRect(Some(hwnd), None, false);
                 // Otra resolución, otro DPI u otros monitores: que nadie se salga ni se pise
                 arrange::screens_changed();
                 LRESULT(0)

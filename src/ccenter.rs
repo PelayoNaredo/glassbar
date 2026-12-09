@@ -638,7 +638,8 @@ fn paint(hwnd: HWND) {
             rt.BeginDraw();
             let moving = draw(c, &rt, hwnd, s);
             if moving { SetTimer(Some(hwnd), TIMER_ANIM_CC, 15, None); }
-            if rt.EndDraw(None, None).is_err() { c.target = None; c.avatar = None; }
+            // Fotograma perdido: se repite con un lienzo nuevo (si no, quedaba lo viejo a la vista)
+            if rt.EndDraw(None, None).is_err() { c.target = None; c.avatar = None; let _ = InvalidateRect(Some(hwnd), None, false); }
         });
         let _ = EndPaint(hwnd, &ps);
     }
@@ -1050,7 +1051,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = GetWindowRect(hwnd, &mut wr);
                     let top = if crate::bar_bottom() { wr.bottom - hpx } else { wr.top };
                     let _ = SetWindowPos(hwnd, None, wr.left, top, (W_DIP * s) as i32, hpx, SWP_NOZORDER | SWP_NOACTIVATE);
-                    CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.target = None; });
+                    // La superficie se ajusta al tamaño nuevo (como en popup.rs) en vez de rehacerse: rehecha,
+                    // al abrir «procesos» salía un fotograma vacío o estirado
+                    let mut rc = RECT::default();
+                    let _ = GetClientRect(hwnd, &mut rc);
+                    let sz = D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 };
+                    CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if let Some(t) = &c.target { if t.Resize(&sz).is_err() { c.target = None; c.avatar = None; } } });
+                    // Y se pinta en el mismo paso que el cambio de tamaño
+                    redraw(hwnd);
+                    let _ = UpdateWindow(hwnd);
                 }
                 redraw(hwnd);
                 LRESULT(0)

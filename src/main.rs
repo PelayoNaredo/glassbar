@@ -714,10 +714,25 @@ fn position_appbar(hwnd: HWND) {
         appbar(ABM_SETPOS, &mut abd);
         if bottom { abd.rc.top = abd.rc.bottom - h; windows_taskbar(false); }
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), abd.rc.left, abd.rc.top, abd.rc.right - abd.rc.left, h, SWP_NOACTIVATE);
+        // El lienzo se recrea solo si cambió el tamaño o el DPI. Antes se rehacía siempre, y esto corre con
+        // cada WM_SETTINGCHANGE (cambiar el tema, el fondo, el área de trabajo…): la barra repintaba desde
+        // cero y volvía a subir carátula y avatar sin necesidad
+        let s = scale_of(hwnd);
+        let mut rc = RECT::default();
+        let _ = GetClientRect(hwnd, &mut rc);
+        let (cw, ch) = ((rc.right - rc.left) as u32, (rc.bottom - rc.top) as u32);
         GFX.with(|g| {
             if let Some(g) = g.borrow_mut().as_mut() {
-                g.target = None; // se recrea con el tamaño y DPI nuevos
-                g.art = None; g.avatar = None;
+                let same = g.target.as_ref().is_some_and(|t| {
+                    let ps = t.GetPixelSize();
+                    let (mut dx, mut dy) = (0.0f32, 0.0f32);
+                    t.GetDpi(&mut dx, &mut dy);
+                    ps.width == cw && ps.height == ch && (dx - 96.0 * s).abs() < 0.01
+                });
+                if !same {
+                    g.target = None; // se recrea con el tamaño y DPI nuevos
+                    g.art = None; g.avatar = None;
+                }
             }
         });
         let _ = InvalidateRect(Some(hwnd), None, false);
@@ -1528,6 +1543,9 @@ fn icon_norm(p: &Painter, f: &IDWriteTextFormat, g: &str) -> f32 {
     (ICON_PX / side).clamp(0.7, 1.5) * optical
 }
 
+/// El texto con cada cifra cambiada por «0» (la más ancha): para medir sin que el ancho baile.
+fn num_mask(s: &str) -> String { s.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect() }
+
 /// Color empaquetado en 32 bits (8 por canal): clave de la caché de pinceles.
 fn pack(c: &D2D1_COLOR_F) -> u32 {
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
@@ -1665,6 +1683,10 @@ impl Painter<'_> {
         let y = ((self.h / 2.0 - ih / 2.0 - t) * self.s).round() / self.s;
         self.draw_at(fmt, g, x + (w - iw) / 2.0 - l, y, b, shadow);
     }
+    /// Ancho de un texto con cifras que cambian (reloj, cuenta atrás, porcentajes): se mide con todas las
+    /// cifras a «0». En Segoe UI Variable el «1» es más estrecho que el resto, y medir el texto real hacía
+    /// que la isla y los iconos se movieran un píxel cada segundo (o cada minuto, con el reloj).
+    fn width_num(&self, fmt: &IDWriteTextFormat, s: &str) -> f32 { self.width(fmt, &num_mask(s)) }
     fn snap(&self, v: f32) -> f32 { (v * self.s).round() / self.s }
     /// Píldora con bordes en píxeles físicos exactos y trazo de 1 px real.
     fn pill(&self, r: D2D_RECT_F, fill: &ID2D1Brush, border: Option<&ID2D1Brush>) {
@@ -1973,7 +1995,7 @@ fn paint(hwnd: HWND) {
             };
             // Anchos (compacta, desplegada) de cada modo
             let count = timer.map(|(l, _)| live::mmss(l)).unwrap_or_default();
-            let count_w = if count.is_empty() { 0.0 } else { p.width(&g.f.title, &count) };
+            let count_w = if count.is_empty() { 0.0 } else { p.width_num(&g.f.title, &count) };
             let ctrl_w = 3.0 * 26.0;
             let (title, artist) = media.as_ref().map(|m| (trunc(&m.title, 34), trunc(&m.artist, 22))).unwrap_or_default();
             // Si no cabe, título y artista se recortan con «…» al ancho que queda (el artista cede antes)
@@ -2012,13 +2034,13 @@ fn paint(hwnd: HWND) {
             // Llamada: icono verde y el tiempo; al pasar el ratón, la app y el botón del micro
             let call_txt = call.as_ref().map(|c| live::mmss(c.2.elapsed().as_secs() as u32)).unwrap_or_default();
             let call_name = call.as_ref().map(|c| trunc(&c.0, 24)).unwrap_or_default();
-            let call_compact = 12.0 + 16.0 + 10.0 + p.width(&g.f.title, &call_txt) + 14.0;
+            let call_compact = 12.0 + 16.0 + 10.0 + p.width_num(&g.f.title, &call_txt) + 14.0;
             let call_full = call_compact + p.width(&g.f.small, &call_name) + 10.0 + 26.0 + 6.0;
             // Descarga: flecha y lo bajado; al pasar el ratón, el nombre, la velocidad y una barra que se mueve
             let dl_amt = dl.as_ref().map(|d| live::human_bytes(d.1 as f64)).unwrap_or_default();
             let dl_info = dl.as_ref().map(|d| format!("{} · {}/s", trunc(&d.0, 26), live::human_bytes(d.2 as f64))).unwrap_or_default();
-            let dl_compact = 12.0 + 16.0 + 10.0 + p.width(&g.f.title, &dl_amt) + 14.0;
-            let dl_full = (dl_compact + p.width(&g.f.small, &dl_info) + 16.0).max(dl_compact + 120.0);
+            let dl_compact = 12.0 + 16.0 + 10.0 + p.width_num(&g.f.title, &dl_amt) + 14.0;
+            let dl_full = (dl_compact + p.width_num(&g.f.small, &dl_info) + 16.0).max(dl_compact + 120.0);
             let hud_dots = |h: live::Hud| match h { live::Hud::Desk(_, t) => 14.0 + t as f32 * 12.0, live::Hud::Face(_) => 14.0 + 2.0 * 12.0, live::Hud::Mem(_) | live::Hud::Cpu(_) => 26.0, _ => 0.0 };
             // Partes del aviso con el texto recortado con «…» si no cabe en el sitio de la isla
             let hud_fit = |h: live::Hud| -> (&'static str, String, bool) {
@@ -2245,7 +2267,7 @@ fn paint(hwnd: HWND) {
                         rt.SetTransform(&Matrix3x2 { M32: cmat.M32 + bob, ..cmat });
                         p.glyph(&g.f.icon_s, "\u{E896}", ix + 12.0, 16.0, &p.brush(acc), None);
                         rt.SetTransform(&cmat);
-                        let aw = p.width(&g.f.title, &dl_amt);
+                        let aw = p.width_num(&g.f.title, &dl_amt);
                         let (x_c, x_o) = (ix + iw - 14.0 - aw, ix + 12.0 + 16.0 + 10.0);
                         p.text(&g.f.title, &dl_amt, x_c + (x_o - x_c) * t, &white, None);
                         if t > 0.3 {
@@ -2269,7 +2291,7 @@ fn paint(hwnd: HWND) {
                         // Icono del teléfono quieto: antes «latía» con el reloj pero la isla de la llamada solo se
                         // repinta una vez por segundo, así que su opacidad saltaba a valores sueltos (parpadeo)
                         p.glyph(&g.f.icon_s, "\u{E717}", ix + 12.0, 16.0, &green, None);
-                        let cw = p.width(&g.f.title, &call_txt);
+                        let cw = p.width_num(&g.f.title, &call_txt);
                         // Compacta: el tiempo a la derecha; desplegada, se desliza junto al icono y deja sitio a la app
                         let (x_c, x_o) = (ix + iw - 14.0 - cw, ix + 12.0 + 16.0 + 10.0);
                         p.text(&g.f.title, &call_txt, x_c + (x_o - x_c) * t, &green, None);
@@ -2479,7 +2501,7 @@ fn paint(hwnd: HWND) {
             let mut rx = w - 11.0;
             // Fecha y hora
             let clock = clock_text();
-            let cw = p.width(&g.f.bold, &clock);
+            let cw = p.width_num(&g.f.bold, &clock);
             rx -= cw;
             // Al cambiar el minuto, los caracteres que cambian ruedan: el viejo sube y se va, el nuevo entra desde abajo
             if g.clock_roll.draw(&p, &rt, &base, &g.f.bold, &clock, rx, sy, sb, &white, sh) { animating = true; }
@@ -2520,7 +2542,7 @@ fn paint(hwnd: HWND) {
             if let Some(wt) = *WEATHER.lock().unwrap() {
                 let k = appear("weather", &mut animating);
                 let temp = format!("{}°C", wt.temp.round() as i32);
-                let tw = p.width(&g.f.bold, &temp);
+                let tw = p.width_num(&g.f.bold, &temp);
                 let chip_w = 9.0 + 14.0 + 5.0 + tw + 10.0;
                 let right = rx;
                 rx -= chip_w * k;
@@ -2578,7 +2600,7 @@ fn paint(hwnd: HWND) {
                 if act == Act::Claude {
                     if let Some(t) = &usage_txt {
                         let k = appear("usage", &mut animating);
-                        let tw = p.width(&g.f.bold, t);
+                        let tw = p.width_num(&g.f.bold, t);
                         // El icono se corre a la izquierda para dejar sitio al porcentaje
                         rx -= (tw + 1.0) * k;
                         rt.PushAxisAlignedClip(&rect(rx + 30.0, 0.0, rx + 31.0 + tw * k + 2.0, h), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -2721,10 +2743,17 @@ fn paint(hwnd: HWND) {
             born.retain(|k, _| seen.contains(k));
             g.born = born;
             g.hits = hits;
+            // El repintado rápido del ecualizador rellena su caja de negro opaco y sin transformar: solo vale
+            // con la isla quieta y entera. Durante la entrada de la barra (fundido) o el empujón al deslizar,
+            // pintaba un cuadro negro que asomaba o se descolocaba un fotograma
+            // (sigue «a la vista»: sin caja, el temporizador pide el pintado completo)
             g.eq_visible = eq_rect.is_some();
+            if intro < 1.0 || pill_a < 1.0 || nudge != 0.0 || shake != 0.0 || pressed_k != 1.0 { eq_rect = None; }
             g.eq_rect = eq_rect;
             if animating { SetTimer(Some(hwnd), TIMER_FX, 15, None); }
-            if let Err(e) = rt.EndDraw(None, None) { log_draw_fail("barra", &e); g.target = None; g.art = None; g.avatar = None; }
+            // Si el fotograma no llega (dispositivo perdido, vuelta de suspensión), se repite enseguida con un
+            // lienzo nuevo: antes la barra se quedaba vacía o con lo viejo hasta el siguiente aviso
+            if let Err(e) = rt.EndDraw(None, None) { log_draw_fail("barra", &e); g.target = None; g.art = None; g.avatar = None; SetTimer(Some(hwnd), TIMER_FX, 15, None); }
         });
         let _ = EndPaint(hwnd, &ps);
     }
@@ -2854,6 +2883,10 @@ fn sync_fullscreen(hwnd: HWND) {
             let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW);
         } else {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            // Repintada ya: lo que quedó en su superficie es de cuando se escondió (la hora, la app y la isla
+            // de hace minutos) y se llegaba a ver un instante al volver
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            let _ = UpdateWindow(hwnd);
             // Al salir de pantalla completa (juegos que cambian la resolución…) el hueco puede haberse perdido
             if !reserved_ok(hwnd) { reserve(hwnd); }
         }

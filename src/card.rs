@@ -474,6 +474,9 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         OWNS.store(true, Ordering::Relaxed);
         let _ = InvalidateRect(Some(bar_hwnd()), None, false);
+        // La barra deja de pintar su isla ya (como en `finish`, al revés): si no, durante unos fotogramas
+        // se veían las dos superpuestas y el borde de luz de la isla salía el doble de brillante
+        let _ = UpdateWindow(bar_hwnd());
         SetTimer(Some(hwnd), TIMER_POLL, 30, None);
         SetTimer(Some(hwnd), TIMER_ANIM, 15, None);
         // Abierta con clic: recibe el teclado (espacio, flechas, Esc); al cerrar devuelve el foco
@@ -866,7 +869,7 @@ fn render() -> bool {
                             if let Some((left, _)) = timer {
                                 // Música con temporizador: la cuenta en lugar del ecualizador
                                 let cnt = live::mmss(left);
-                                txt(&p, &c.f.i_title, &cnt, il + iw - 13.0 - p.width(&c.f.i_title, &cnt), isl.top, PILL_H, &col_b((1.0, 0.62, 0.22), fade));
+                                txt(&p, &c.f.i_title, &cnt, il + iw - 13.0 - p.width_num(&c.f.i_title, &cnt), isl.top, PILL_H, &col_b((1.0, 0.62, 0.22), fade));
                             } else {
                                 let wb = p.brush(rgba(tint[0], tint[1], tint[2], 0.96 * fade));
                                 draw_eq(&rt, &eq, il + iw - 13.0 - 22.0, isl_cy, &wb);
@@ -895,7 +898,7 @@ fn render() -> bool {
                     2 => if let Some((left, total)) = timer {
                         let col = tcol(left);
                         let cnt = live::mmss(left);
-                        let cw = p.width(&c.f.i_title, &cnt);
+                        let cw = p.width_num(&c.f.i_title, &cnt);
                         txt(&p, &c.f.i_title, &cnt, il + iw - 14.0 - cw, isl.top, PILL_H, &col_b(col, a_isl));
                         if c.tab != Tab::Timer {
                             ring(&rt, &c.fac, cap.as_ref(), il + 20.0, isl_cy, 7.5, 2.2, left as f32 / total.max(1) as f32, &col_b(col, a_isl), &col_b(col, 0.25 * a_isl));
@@ -994,7 +997,7 @@ fn render() -> bool {
                                         let rem = format!("-{}", fmt_time(dur - pos));
                                         let tb = wa((0.55 + 0.35 * c.bar_k) * k2);
                                         txt(&p, &c.f.small, &el, cl + 16.0, y - 8.0, 16.0, &tb);
-                                        let rw = p.width(&c.f.small, &rem);
+                                        let rw = p.width_num(&c.f.small, &rem);
                                         txt(&p, &c.f.small, &rem, cl + cw - 16.0 - rw, y - 8.0, 16.0, &tb);
                                         let (l, r) = (cl + 16.0 + 40.0, cl + cw - 16.0 - 44.0);
                                         if live_t { c.bar_span = (l, r, dur); }
@@ -1148,7 +1151,7 @@ fn render() -> bool {
                         // Hora grande y segundos al lado, en gris
                         let hm = format!("{}:{:02}", t.wHour, t.wMinute);
                         txt(&p, &c.f.clock, &hm, cl + 20.0, ct + 18.0 + lift(k1), 40.0, &wa(0.96 * k1));
-                        let hw = p.width(&c.f.clock, &hm);
+                        let hw = p.width_num(&c.f.clock, &hm);
                         txt(&p, &c.f.sub, &format!(":{:02}", t.wSecond), cl + 22.0 + hw, ct + 30.0 + lift(k1), 24.0, &wa(0.45 * k1));
                         let (wd, mo) = (i18n::weekday(t.wDayOfWeek as usize), i18n::month(t.wMonth as usize + 11));
                         let date = if i18n::en() { format!("{wd}, {mo} {}", t.wDay) } else { format!("{wd}, {} de {mo}", t.wDay) };
@@ -1308,7 +1311,7 @@ fn render() -> bool {
                             let ka = ((kr - 0.6) / 0.4).clamp(0.0, 1.0);
                             let txt_s = live::mmss(left);
                             let f = if left >= 3600 { &c.f.title } else { &c.f.big };
-                            let tw = p.width(f, &txt_s);
+                            let tw = p.width_num(f, &txt_s);
                             let base = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: dx, M32: ry - 50.0 };
                             rt.SetTransform(&base);
                             // Con movimiento reducido los dígitos cambian sin rodar

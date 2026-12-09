@@ -174,6 +174,10 @@ pub fn begin(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
     let from = if unsafe { IsWindowVisible(hwnd).as_bool() } { cur_alpha(hwnd) } else { 0.0 };
     // El tema pudo cambiar desde la última vez: el velo del desenfoque se pone de nuevo
     set_glass(hwnd);
+    // Y el marco de Windows 11 con él (como en los menús): con el tema claro, el panel creado en oscuro
+    // salía con su borde fino oscuro alrededor del vidrio claro
+    let dark: i32 = (!light_theme()) as i32;
+    unsafe { let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4); }
     REVEALS.with(|r| r.borrow_mut().insert(hwnd.0 as isize, (Instant::now(), x, y, true, from)));
     unsafe {
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (from * 255.0) as u8, LWA_ALPHA);
@@ -235,9 +239,11 @@ pub fn step(hwnd: HWND) -> bool {
 pub fn content_matrix(hwnd: HWND, w: f32) -> Matrix3x2 {
     // Con movimiento reducido el panel no crece ni encoge: solo el fundido de la ventana
     if crate::deskv3::reduced() { return IDENTITY; }
-    let sc = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).map(|(t0, _, _, entering, _)| {
+    let sc = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).map(|(t0, _, _, entering, from)| {
         let ms = t0.elapsed().as_secs_f32() * 1000.0;
-        if *entering { 0.94 + 0.06 * crate::ease_back(ms / REVEAL_MS) } else { 1.0 - 0.035 * ease_out(ms / HIDE_MS) }
+        // Reabierto a mitad del cierre (`from` > 0): parte de casi su tamaño, no salta de golpe a 0,94
+        let lo = 0.94 + 0.06 * from.clamp(0.0, 1.0);
+        if *entering { lo + (1.0 - lo) * crate::ease_back(ms / REVEAL_MS) } else { 1.0 - 0.035 * ease_out(ms / HIDE_MS) }
     })).unwrap_or(1.0);
     let px = w / 2.0;
     // Crece desde el lado de la barra: arriba si va arriba, desde abajo si va abajo
@@ -278,7 +284,8 @@ pub fn push_alpha(rt: &ID2D1RenderTarget, a: f32) {
 /// una capa normal con opacidad `a`.
 pub fn push_reveal(rt: &ID2D1RenderTarget, hwnd: HWND, h: f32, a: f32) {
     use std::mem::ManuallyDrop;
-    let t = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).filter(|e| e.3).map(|e| e.0.elapsed().as_secs_f32() / 0.26));
+    // Reabierto a mitad del cierre (`from` > 0) el contenido ya se veía: sin barrido (lo escondía y volvía a destaparlo)
+    let t = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).filter(|e| e.3 && e.4 <= 0.0).map(|e| e.0.elapsed().as_secs_f32() / 0.26));
     // Con movimiento reducido, sin el borde que barre el panel de arriba abajo
     let Some(t) = t.filter(|t| *t < 1.0 && !crate::deskv3::reduced()) else { return push_alpha(rt, a) };
     const SOFT: f32 = 70.0;
@@ -700,6 +707,9 @@ fn resize_if_needed(hwnd: HWND) {
         let sz = D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 };
         with_pw(hwnd, |w| if let Some(t) = &w.target { if t.Resize(&sz).is_err() { w.target = None; } });
         let _ = InvalidateRect(Some(hwnd), None, false);
+        // Se pinta ya, en el mismo paso que el cambio de tamaño: si no, el compositor llegaba a enseñar un
+        // fotograma con la ventana nueva y el contenido viejo (estirado o con una franja vacía)
+        let _ = UpdateWindow(hwnd);
     }
 }
 
