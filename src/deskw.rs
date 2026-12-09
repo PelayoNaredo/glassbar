@@ -98,6 +98,63 @@ impl Roll {
         if k < 1.0 { put(&self.prev, -dist * e, 1.0 - popup::ease_out((k * 1.6).min(1.0))); }
         put(&self.cur.clone(), dist * (1.0 - e), if k < 1.0 { e } else { 1.0 });
     }
+
+    /// Como el reloj de la barra: solo ruedan las cifras que cambian («70 %» → «71 %»: el 1), lo de
+    /// delante y lo de detrás se quedan quietos. Alineado a la izquierda en `x`.
+    pub(crate) fn draw_digits(&mut self, ui: &Ui, f: &IDWriteTextFormat, s: &str, x: f32, top: f32, bh: f32, b: &ID2D1Brush) {
+        self.set(s);
+        let k = self.k();
+        if k >= 1.0 || self.prev.is_empty() { ui.text(f, &self.cur, x, top, bh, b); return; }
+        let (cur, prev) = (self.cur.clone(), self.prev.clone());
+        let (cc, pc): (Vec<char>, Vec<char>) = (cur.chars().collect(), prev.chars().collect());
+        let pre = cc.iter().zip(&pc).take_while(|(a, b)| a == b).count();
+        let suf = cc[pre..].iter().rev().zip(pc[pre..].iter().rev()).take_while(|(a, b)| a == b).count();
+        let part = |v: &[char], a: usize, z: usize| -> String { v[a..z].iter().collect() };
+        let head = part(&cc, 0, pre);
+        let (new_mid, old_mid) = (part(&cc, pre, cc.len() - suf), part(&pc, pre, pc.len() - suf));
+        let tail = part(&cc, cc.len() - suf, cc.len());
+        let hx = x + ui.p.width(f, &head);
+        let mw = ui.p.width(f, &new_mid);
+        if !head.is_empty() { ui.text(f, &head, x, top, bh, b); }
+        if !tail.is_empty() { ui.text(f, &tail, hx + mw, top, bh, b); }
+        let e = popup::ease_out(k);
+        // (con movimiento reducido, solo el fundido cruzado en su sitio)
+        let dist = if crate::deskv3::reduced() { 0.0 } else { bh * 0.45 };
+        unsafe {
+            ui.rt.PushAxisAlignedClip(&rect(hx - 1.0, top - 2.0, hx + mw.max(ui.p.width(f, &old_mid)) + 2.0, top + bh + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            popup::push_alpha(ui.rt, 1.0 - popup::ease_out((k * 1.6).min(1.0)));
+            ui.text(f, &old_mid, hx, top - dist * e, bh, b);
+            ui.rt.PopLayer();
+            popup::push_alpha(ui.rt, e);
+            ui.text(f, &new_mid, hx, top + dist * (1.0 - e), bh, b);
+            ui.rt.PopLayer();
+            ui.rt.PopAxisAlignedClip();
+        }
+    }
+}
+
+/// Cifra que se enseña con calma: media de las últimas muestras y, como mucho, un cambio cada
+/// `HOLD_S` (si el cambio es pequeño, aún más tarde). Así no tiembla con cada segundo.
+#[derive(Default)]
+pub(crate) struct Calm { v: f32, at: Option<Instant>, pub(crate) roll: Roll }
+
+const HOLD_S: f32 = 2.0;
+
+impl Calm {
+    /// `v`: valor nuevo; `small`: diferencia por debajo de la cual se espera más (hasta 3 × `HOLD_S`).
+    /// Devuelve el valor a enseñar.
+    pub(crate) fn feed(&mut self, v: f32, small: f32) -> f32 {
+        let el = self.at.map(|a| a.elapsed().as_secs_f32()).unwrap_or(f32::MAX);
+        let d = (v - self.v).abs();
+        if self.at.is_none() || (d > 0.0 && el >= HOLD_S && (d >= small || el >= HOLD_S * 3.0)) { self.v = v; self.at = Some(Instant::now()); }
+        self.v
+    }
+}
+
+/// Media de las últimas `n` muestras.
+pub(crate) fn recent(v: &[f32], n: usize) -> f32 {
+    let t = &v[v.len().saturating_sub(n)..];
+    if t.is_empty() { 0.0 } else { t.iter().sum::<f32>() / t.len() as f32 }
 }
 
 /// Transformación actual del lienzo (para componer escalas locales encima).
@@ -1616,6 +1673,10 @@ struct SystemW {
     probe_a: f32, probe_x: f32, probe_on: bool,
     rv: [f32; 4],
     nums: Vec<(f32, f32, usize, bool)>,
+    /// Las cifras grandes ya en calma (media y espera) y su rodado
+    calm: [Calm; 4],
+    /// «Memoria · 22,0 GB de 31,0 GB»: se rehace como mucho cada 5 s (si no, la décima bailaba cada segundo)
+    mem_lbl: (String, Option<Instant>),
 }
 
 fn uptime_text(s: u64) -> String {
@@ -1636,7 +1697,7 @@ fn main_disk() -> Option<(f32, String, u64)> {
 impl SystemW {
     /// Valores reales de los medidores (CPU, memoria, disco, batería; -1 si no hay batería).
     fn real(s: &SysData) -> [f32; 4] {
-        [s.cpu.last().copied().unwrap_or(0.0) / 100.0, s.ram.last().copied().unwrap_or(0.0) / 100.0,
+        [recent(&s.cpu, 3) / 100.0, recent(&s.ram, 3) / 100.0,
             main_disk().map(|d| d.0).unwrap_or(0.0), pc_battery().map(|b| b.0 as f32 / 100.0).unwrap_or(-1.0)]
     }
 
@@ -1656,7 +1717,7 @@ impl SystemW {
     fn net(&self, ui: &Ui, d: &DFonts, s: &SysData, x0: f32, x1: f32, y: f32, y1: f32, vals_w: f32) {
         ui.glyph(&ui.f.icon, G_DOWN, x0 - 2.0, y, 16.0, 16.0, &ui.faint);
         caption(ui, i18n::t("RED"), x0 + 16.0, y);
-        let (down, up) = (s.down.last().copied().unwrap_or(0.0), s.up.last().copied().unwrap_or(0.0));
+        let (down, up) = (recent(&s.down, 3), recent(&s.up, 3));
         ui.glyph(&ui.f.icon, G_DOWN, x0 - 2.0, y + 22.0, 16.0, 22.0, &ui.dim);
         ui.text(&d.title, &fmt_rate(down), x0 + 18.0, y + 22.0, 22.0, &ui.white);
         ui.glyph(&ui.f.icon, G_UP, x0 - 2.0, y + 46.0, 16.0, 22.0, &ui.dim);
@@ -1851,7 +1912,10 @@ impl Widget for SystemW {
                 let y = PAD + 30.0;
                 let iw = W - PAD * 2.0;
                 let xs = [0.0, 0.15, 0.62, 0.81];
-                let labels = [i18n::t("Procesador").to_string(), i18n::tf("Memoria · {} de {}", &[&fmt_bytes(s.ram_used), &fmt_bytes(s.ram_total)]), i18n::t("Bajada").into(), i18n::t("Subida").into()];
+                if self.mem_lbl.1.is_none_or(|a| a.elapsed().as_secs_f32() >= 5.0) || self.mem_lbl.0.is_empty() {
+                    self.mem_lbl = (i18n::tf("Memoria · {} de {}", &[&fmt_bytes(s.ram_used), &fmt_bytes(s.ram_total)]), Some(Instant::now()));
+                }
+                let labels = [i18n::t("Procesador").to_string(), self.mem_lbl.0.clone(), i18n::t("Bajada").into(), i18n::t("Subida").into()];
                 for (i, lb) in labels.iter().enumerate() {
                     ui.text(&ui.f.small, &fit(ui, &ui.f.small, lb, iw * 0.25), PAD + iw * xs[i], y + 30.0, 16.0, &ui.dim);
                     self.nums.push((PAD + iw * xs[i], y, i, i < 2));
@@ -1867,7 +1931,7 @@ impl Widget for SystemW {
                 let half = (W - PAD * 2.0 - 40.0) / 2.0;
                 ui.glyph(&ui.f.icon, G_DOWN, PAD - 2.0, by - 2.0, 16.0, 18.0, &ui.dim);
                 ui.text(&ui.f.small, i18n::t("RED"), PAD + 16.0, by - 2.0, 18.0, &ui.faint);
-                let rate = format!("↓ {}   ↑ {}", fmt_rate(s.down.last().copied().unwrap_or(0.0)), fmt_rate(s.up.last().copied().unwrap_or(0.0)));
+                let rate = format!("↓ {}   ↑ {}", fmt_rate(recent(&s.down, 3)), fmt_rate(recent(&s.up, 3)));
                 ui.text_r(&ui.f.small, &rate, PAD + half, by - 2.0, 18.0, &ui.dim);
                 self.net_bars(ui, &s, PAD, PAD + half, by + 22.0, H - PAD - 4.0);
                 self.top_apps(ui, &s, PAD + half + 40.0, W - PAD, by, 3, dt);
@@ -1892,12 +1956,24 @@ impl Widget for SystemW {
     fn layer_stale(&self) -> bool { self.moving || SYS.lock().unwrap().as_ref().map(|s| s.at) != Some(self.layer_at) }
     fn paint_live(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32) {
         // Cifras grandes: cuentan hacia el valor nuevo en vez de saltar (al aparecer, desde cero)
-        let real = SYS.lock().unwrap().as_ref().map(|s| [s.cpu.last().copied().unwrap_or(0.0), s.ram.last().copied().unwrap_or(0.0), s.down.last().copied().unwrap_or(0.0), s.up.last().copied().unwrap_or(0.0)]).unwrap_or([0.0; 4]);
-        for i in 0..4 { approach(&mut self.disp[i], real[i], dt, if t < 1.0 { 0.25 } else { 0.35 }); }
-        let [cpu, ram, down, up] = self.disp;
-        let vals = [format!("{cpu:.0}%"), format!("{ram:.0}%"), fmt_rate(down), fmt_rate(up)];
+        // Al aparecer cuentan desde cero; luego van en calma: media de unos segundos, un cambio cada dos
+        // como poco, y solo ruedan las cifras que cambian (como el reloj de la barra)
+        let real = SYS.lock().unwrap().as_ref().map(|s| [recent(&s.cpu, 3), recent(&s.ram, 3), recent(&s.down, 3), recent(&s.up, 3)]).unwrap_or([0.0; 4]);
+        let intro = t < 1.2;
+        let fmt = |i: usize, v: f32| if i < 2 { format!("{v:.0}%") } else { fmt_rate(v) };
+        let mut vals: [String; 4] = Default::default();
+        for i in 0..4 {
+            if intro { approach(&mut self.disp[i], real[i], dt, 0.25); vals[i] = fmt(i, self.disp[i]); continue; }
+            // (porcentajes: menos de 3 puntos espera más; red: menos de un 25 % de diferencia)
+            let small = if i < 2 { 3.0 } else { (self.disp[i] * 0.25).max(2048.0) };
+            // (la primera vez parte de lo que contó, sin saltar)
+            let v = if self.calm[i].at.is_none() { self.disp[i] } else { real[i] };
+            self.disp[i] = self.calm[i].feed(v, small);
+            vals[i] = fmt(i, self.disp[i]);
+        }
         for (x, y, i, big) in self.nums.iter() {
-            ui.text(if *big { &d.big } else { &d.title }, &vals[*i], *x, y + if *big { 0.0 } else { 4.0 }, 30.0, &ui.white);
+            let (f, yy) = if *big { (&d.big, *y) } else { (&d.title, y + 4.0) };
+            if intro { ui.text(f, &vals[*i], *x, yy, 30.0, &ui.white); } else { self.calm[*i].roll.draw_digits(ui, f, &vals[*i], *x, yy, 30.0, &ui.white); }
         }
         let Some((x0, x1, gt, gb, step, bw, bh, last, at)) = self.live else { return };
         const M: f32 = 10.0;
