@@ -223,7 +223,20 @@ pub fn set_activo(on: bool) {
 }
 
 /// ¿Puede actualizarse sola esta copia? (la instalada; no un exe suelto ni uno recién compilado)
-pub fn puede() -> bool { instalar::instalada() && !instalar::de_desarrollo(&instalar::exe_actual().to_string_lossy()) }
+pub fn puede() -> bool { FINGIDA.load(Ordering::Relaxed) || (instalar::instalada() && !instalar::de_desarrollo(&instalar::exe_actual().to_string_lossy())) }
+
+/// Render fuera de pantalla (`panelshot`): como si esta copia estuviera instalada y hubiera salido `v`.
+static FINGIDA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn fingir(v: Option<&str>) {
+    FINGIDA.store(true, Ordering::Relaxed);
+    match v {
+        Some(v) => {
+            *NUEVA.lock().unwrap() = Some(Release { version: v.into(), url: String::new(), size: 0, sha256: String::new() });
+            ESTADO.store(3, Ordering::Relaxed);
+        }
+        None => { *NUEVA.lock().unwrap() = None; ESTADO.store(2, Ordering::Relaxed); }
+    }
+}
 
 fn ahora() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
@@ -231,23 +244,29 @@ fn avisar_config() { crate::repaint_bar(); crate::settings::refresh(); }
 
 /// Comprueba ahora (en otro hilo). `aviso`: enseñar el aviso de la isla si hay una nueva que no se avisó.
 pub fn comprobar(aviso: bool) {
-    if ESTADO.swap(1, Ordering::Relaxed) == 1 { return; }
+    // Ni dos a la vez ni en mitad de una descarga
+    if ESTADO.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |e| (e != 1 && e != 4).then_some(1)).is_err() { return; }
     avisar_config();
     std::thread::spawn(move || {
         let r = get(API, 512 * 1024).and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
-        sys::set_config_value("actualizacion_comprobada", &ahora().to_string());
-        match r.ok().as_deref().and_then(leer) {
+        let leida = r.ok().as_deref().map(leer);
+        // Solo cuenta si GitHub contestó: sin red al arrancar, se reintenta en la próxima hora
+        if leida.is_some() { sys::set_config_value("actualizacion_comprobada", &ahora().to_string()); }
+        match leida.flatten() {
             Some(rel) if mas_nueva(&rel.version, env!("CARGO_PKG_VERSION")) => {
                 let v = rel.version.clone();
                 *NUEVA.lock().unwrap() = Some(rel);
                 ESTADO.store(3, Ordering::Relaxed);
                 // Una vez por versión
-                if aviso && sys::config_value("actualizacion_avisada").as_deref() != Some(v.as_str()) {
+                // (en modo presentación no se enseña: queda para la próxima)
+                if aviso && !crate::profiles::presenting() && sys::config_value("actualizacion_avisada").as_deref() != Some(v.as_str()) {
                     sys::set_config_value("actualizacion_avisada", &v);
                     crate::live::show(crate::live::Hud::Update, 6000);
                 }
             }
             Some(_) => ESTADO.store(2, Ordering::Relaxed),
+            // Si ya se sabía de una nueva, se sigue ofreciendo
+            None if NUEVA.lock().unwrap().is_some() => ESTADO.store(3, Ordering::Relaxed),
             None => { *ERROR.lock().unwrap() = i18n::t("No se pudo comprobar").to_string(); ESTADO.store(5, Ordering::Relaxed); }
         }
         avisar_config();

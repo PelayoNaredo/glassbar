@@ -437,20 +437,24 @@ thread_local! { static VD_LAST: RefCell<Option<String>> = const { RefCell::new(N
 
 fn vd_key(id: &str) -> String { format!("vd_{id}") }
 
-/// Apunta lo que está quitado ahora como lo de ese escritorio.
+/// Apunta lo que está quitado ahora como lo de ese escritorio (y que lo de ahora es de ese escritorio).
 fn vd_remember(id: &str) {
     let hid = ini_get(&ini(), "ocultos").unwrap_or_default();
     set_ini_value(&vd_key(id), &hid);
+    set_ini_value("vd_actual", id);
 }
 
 /// Cambió el escritorio virtual (o es la primera vez que se sabe cuál es).
 pub fn virtual_desktop_changed() {
     let Some(new) = crate::live::desktop_id() else { return };
-    let old = VD_LAST.with(|v| v.replace(Some(new.clone())));
-    if old.as_deref() == Some(new.as_str()) || !per_desktop() || !enabled() { return; }
+    // Al arrancar no se sabe de cuál venía: el que se apuntó la última vez (lo quitado o puesto antes de
+    // cerrar es de ese, no de la lista vieja del escritorio en el que se abre ahora)
+    let old = VD_LAST.with(|v| v.replace(Some(new.clone()))).or_else(|| ini_get(&ini(), "vd_actual"));
+    if !per_desktop() || !enabled() { return; }
+    if old.as_deref() == Some(new.as_str()) { vd_remember(&new); return; }
     if let Some(o) = &old { vd_remember(o); }
     match ini_get(&ini(), &vd_key(&new)) {
-        Some(list) => vd_apply(&list),
+        Some(list) => { vd_apply(&list); set_ini_value("vd_actual", &new); }
         // Un escritorio nuevo empieza con lo que había
         None => vd_remember(&new),
     }

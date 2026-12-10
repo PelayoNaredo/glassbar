@@ -46,7 +46,7 @@ mod caras {
 
 // ---------------------------------------------------------------- secciones y filas
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Profiles, Weather, About }
+pub(crate) enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Profiles, Weather, About }
 const SECS: [Sec; 11] = [Sec::General, Sec::Bar, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Profiles, Sec::Weather, Sec::About];
 
 impl Sec {
@@ -60,7 +60,7 @@ impl Sec {
     fn glyph(self) -> &'static str {
         match self {
             Sec::General => "\u{E713}", Sec::Bar => "\u{E737}", Sec::Island => "\u{E8BD}", Sec::Desk => "\u{E8A9}", Sec::Dock => "\u{E90E}", Sec::Tools => "\u{E90F}",
-            Sec::News => "\u{E900}", Sec::Stocks => "\u{E9D2}",
+            Sec::News => "\u{F57E}", Sec::Stocks => "\u{E9D2}",
             Sec::Profiles => "\u{E771}", Sec::Weather => "\u{E706}", Sec::About => "\u{E946}",
         }
     }
@@ -543,21 +543,21 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         FaceDbl => (t("Doble clic en el escritorio"), t("Cambia entre los widgets y los iconos"), Ctl::Switch(st.face_dbl), true),
         Profile => {
             let sel = st.profile;
-            (t("Perfil"), t("Al cambiar, se guarda el actual y Glassbar se reinicia"), seg(&profiles::NAMES, sel), true)
+            (t("Perfil"), t("Cambiar reinicia Glassbar"), seg(&profiles::NAMES, sel), true)
         }
         ProfileSave => {
             let desc = match st.profile { Some(i) => i18n::tf("Guarda los ajustes de ahora en «{}»", &[&i18n::t(profiles::NAMES[i])]), None => t("Elige antes un perfil") };
             (t("Guardar el perfil actual"), desc, Ctl::Buttons(vec![("\u{E74E}", t("Guardar"))]), st.profile.is_some())
         }
         ProfileDir => (t("Carpeta de perfiles"), t("Una copia de config.ini y widgets.ini por perfil"), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir"))]), true),
-        Theme => (t("Tema"), t("Acento y aspecto de los widgets en un archivo"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
+        Theme => (t("Tema"), t("Guarda acento y estilo"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
         City => {
             let desc = if st.latlon { t("lat y lon de config.ini tienen prioridad") } else { t("Para la barra, el panel y el widget del tiempo") };
             (t("Ciudad"), desc, Ctl::Field, true)
         }
         Refresh => (t("Actualizar el tiempo"), t("Vuelve a pedirlo ahora"), Ctl::Buttons(vec![("\u{E72C}", t("Actualizar"))]), true),
         Version => (t("Versión"), String::new(), Ctl::Value(env!("CARGO_PKG_VERSION").to_string()), true),
-        Install => (t("Instalar Glassbar"), t("Acceso en Inicio y desinstalación desde Configuración de Windows"), Ctl::Buttons(vec![("\u{E896}", t("Instalar"))]), true),
+        Install => (t("Instalar Glassbar"), t("Con acceso en Inicio y desinstalador"), Ctl::Buttons(vec![("\u{E896}", t("Instalar"))]), true),
         Repo => (t("Código fuente"), "github.com/PelayoNaredo/glassbar".to_string(), Ctl::Buttons(vec![("\u{E8A7}", t("Abrir"))]), true),
         Face => (t("Ahora se ve"), t("Win+Alt+W o doble clic en un hueco del escritorio"), seg(&["Widgets", "Iconos"], Some(st.away as usize)), true),
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
@@ -594,7 +594,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
                 (t("Buscar actualizaciones"), t("Solo en la copia instalada"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), false)
             } else {
                 match &st.upd {
-                    E::Nueva(v) => (i18n::tf("Glassbar {} disponible", &[v]), t("Se descarga, se comprueba y se instala sin perder nada"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), true),
+                    E::Nueva(v) => (i18n::tf("Glassbar {} disponible", &[v]), t("Se verifica antes de instalarse"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), true),
                     E::Comprobando => (t("Buscar actualizaciones"), t("Comprobando…"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), false),
                     E::Descargando => (t("Actualizando"), t("Descargando…"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), false),
                     E::AlDia => (t("Buscar actualizaciones"), t("Tienes la última versión"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), true),
@@ -603,7 +603,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
                 }
             }
         }
-        UpdateAuto => (t("Buscar actualizaciones solo"), t("Una vez al día; nunca instala sin preguntar"), Ctl::Switch(st.upd_auto && st.upd_ok), st.upd_ok),
+        UpdateAuto => (t("Buscar actualizaciones a diario"), t("Nunca instala sin preguntar"), Ctl::Switch(st.upd_auto && st.upd_ok), st.upd_ok),
         BarReset => (t("Barra de siempre"), t("Todo a la vista y en su sitio"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bar != baritems::Layout::default()),
     }
 }
@@ -653,6 +653,11 @@ pub fn open_at_news() { open_at(Sec::News); }
 pub fn open_at_stocks() { open_at(Sec::Stocks); }
 /// Abre la Configuración en la sección del Dock (clic derecho en el Dock).
 pub fn open_at_dock() { open_at(Sec::Dock); }
+/// Render fuera de pantalla: secciones que se pueden pedir por nombre y cómo pedir una (como `open_at`,
+/// pero sin ventana: la recoge el próximo `tick`).
+pub(crate) const SHOT_SECS: [(&str, Sec); 11] = [("general", Sec::General), ("barra", Sec::Bar), ("isla", Sec::Island), ("escritorio", Sec::Desk), ("dock", Sec::Dock), ("noticias", Sec::News), ("bolsa", Sec::Stocks), ("herramientas", Sec::Tools), ("perfiles", Sec::Profiles), ("tiempo", Sec::Weather), ("acerca", Sec::About)];
+pub(crate) fn shot_section(s: Sec) { PENDING.store(s.index(), std::sync::atomic::Ordering::Relaxed); }
+
 /// Abre «Acerca de» (clic en el aviso de una versión nueva).
 pub fn open_at_about() { open_at(Sec::About); }
 
@@ -704,7 +709,7 @@ fn btn_w(ui: &Ui, label: &str) -> f32 { ui.p.width(&ui.f.lbl, label) + 20.0 + 26
 
 /// Alto de la miniatura de un perfil de widgets y su ancho según la proporción del bloque.
 const THUMB_H: f32 = 32.0;
-fn thumb_w(asp: f32) -> f32 { (THUMB_H * asp).clamp(32.0, 66.0) }
+const THUMB_MAX: f32 = 66.0;
 /// Ancho de un botón de solo icono.
 const ICON_BTN: f32 = 30.0;
 
@@ -939,7 +944,7 @@ impl Settings {
             Ctl::Buttons(b) => b.iter().map(|(_, l)| btn_w(ui, l)).sum::<f32>() + 8.0 * (b.len().max(1) - 1) as f32,
             Ctl::Field | Ctl::Name => X1 - X0 - 2.0 * IN,
             Ctl::Value(s) => ui.p.width(&ui.f.lbl, s),
-            Ctl::Thumb(_, asp, user) => thumb_w(*asp) + 10.0 + btn_w(ui, i18n::t("Aplicar")) + if *user { 2.0 * (ICON_BTN + 6.0) } else { 0.0 },
+            Ctl::Thumb(_, _, user) => THUMB_MAX + 10.0 + btn_w(ui, i18n::t("Aplicar")) + if *user { 2.0 * (ICON_BTN + 6.0) } else { 0.0 },
             Ctl::Order { .. } => 3.0 * (ICON_BTN + 4.0) + 8.0 + 38.0,
         }
     }
@@ -1049,7 +1054,8 @@ impl Settings {
             Ctl::Value(s) => ui.text(&ui.f.lbl, s, x, cy - 10.0, 20.0, &ui.dim),
             Ctl::Thumb(rs, asp, user) => {
                 // Miniatura: los rectángulos de la disposición, encajados sin deformar
-                let tw = thumb_w(*asp);
+                let tw = THUMB_MAX;
+                // (marco de ancho fijo: todas las filas alinean igual; el dibujo va centrado dentro)
                 let b = rect(x, cy - THUMB_H / 2.0, x + tw, cy + THUMB_H / 2.0);
                 unsafe { rt.FillRoundedRectangle(&rrect(b, 5.0), &ui.wa(0.06)); }
                 let (iw, ih) = (tw - 8.0, THUMB_H - 8.0);
@@ -1061,7 +1067,7 @@ impl Settings {
                     let r = rect(ox + q[0] * bw, oy + q[1] * bh, ox + q[2] * bw, oy + q[3] * bh);
                     unsafe { rt.FillRoundedRectangle(&rrect(r, 1.5), &fill); }
                 }
-                let mut bx = x + tw + 10.0;
+                let mut bx = x + THUMB_MAX + 10.0;
                 let ap = i18n::t("Aplicar");
                 let w = btn_w(ui, ap);
                 let r = rect(bx, cy - CTL_H / 2.0, bx + w, cy + CTL_H / 2.0);

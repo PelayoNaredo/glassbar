@@ -1500,7 +1500,7 @@ impl Widget for NewsW {
             header(ui, d, i18n::t("Noticias"), &status, w);
             ui.hit(rect(0.0, 0.0, w, LIST_TOP - 8.0), 1);
             let msg = if self.offline { i18n::t("Sin conexión") } else { i18n::t("Cargando titulares…") };
-            ui.glyph(&d.glyph_l, "\u{E900}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
+            ui.glyph(&d.glyph_l, "\u{F57E}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
             self.moving = false;
             return;

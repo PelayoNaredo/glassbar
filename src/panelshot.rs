@@ -55,6 +55,24 @@ pub fn run(dir: &str) -> i32 {
             let ok = render(&dc, &rt, mon, pw, ph, light, &file, |prt| popup::shot_paint(prt, &dw, &cache, &f, c.as_mut(), S));
             done.push(format!("{file} {}", if ok { "ok" } else { "FALLO" }));
         }
+        // Configuración: secciones nuevas o con estado (con `MACBAR_PANELSHOT_ACTUALIZACION=<versión>`,
+        // «Acerca de» enseña esa versión disponible; si no, «Tienes la última versión»)
+        crate::actualizar::fingir(std::env::var("MACBAR_PANELSHOT_ACTUALIZACION").ok().as_deref());
+        for (name, sec) in settings::SHOT_SECS {
+            let mut c = popup::shot_content(popup::Kind::Settings);
+            c.shown();
+            settings::shot_section(sec);
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_millis(900) { c.data(); c.tick(); std::thread::sleep(Duration::from_millis(80)); }
+            let (pw, ph) = c.size();
+            let cache = RefCell::new(Caches::default());
+            let file = format!("{dir}\\configuracion_{name}_{tema}.png");
+            // Dos pasadas: la primera mide y coloca, la segunda pinta ya quieto
+            let _ = render(&dc, &rt, mon, pw, ph, light, &file, |prt| popup::shot_paint(prt, &dw, &cache, &f, c.as_mut(), S));
+            std::thread::sleep(Duration::from_millis(400));
+            let ok = render(&dc, &rt, mon, pw, ph, light, &file, |prt| popup::shot_paint(prt, &dw, &cache, &f, c.as_mut(), S));
+            done.push(format!("{file} {}", if ok { "ok" } else { "FALLO" }));
+        }
         let (pw, ph) = ccenter::shot_prepare();
         let file = format!("{dir}\\centro_{tema}.png");
         let ok = render(&dc, &rt, mon, pw, ph, light, &file, |prt| ccenter::shot_draw(prt, S));
