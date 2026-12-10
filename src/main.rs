@@ -672,6 +672,8 @@ thread_local! { static GFX: RefCell<Option<Gfx>> = const { RefCell::new(None) };
 fn bar_hwnd() -> HWND { HWND(BAR_HWND.load(Ordering::Relaxed) as *mut _) }
 /// Repinta la barra (tras cambiar qué enseña o cómo).
 pub fn repaint_bar() { unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } }
+/// Todas las barras (una por pantalla), p. ej. al cambiar una opción que se ve en todas
+pub fn repaint_bars() { for b in todas_las_barras() { unsafe { let _ = InvalidateRect(Some(b), None, false); } } }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { r, g, b, a } }
 fn rect(l: f32, t: f32, r: f32, b: f32) -> D2D_RECT_F { D2D_RECT_F { left: l, top: t, right: r, bottom: b } }
@@ -840,8 +842,25 @@ fn reserved_ok(hwnd: HWND) -> bool {
 // ---------------------------------------------------------------- datos de widgets
 fn clock_text() -> String {
     let t = unsafe { GetLocalTime() };
-    // "Mié, 18 nov  14:05" / "Wed, Nov 18  14:05"
-    format!("{}, {}  {}:{:02}", i18n::weekday_short(t.wDayOfWeek as usize), i18n::day_month_short(t.wDay as u32, (t.wMonth as usize + 11) % 12), t.wHour, t.wMinute)
+    clock_fmt(t.wDayOfWeek as usize, t.wDay as u32, t.wMonth as usize, t.wHour, t.wMinute, baritems::hora(), baritems::fecha(), i18n::en())
+}
+
+/// "Mié, 18 nov  14:05" / "Wed, Nov 18  2:05 PM" / "Mié  14:05" / "14:05", según las opciones del reloj
+fn clock_fmt(wd: usize, day: u32, month: usize, h: u16, m: u16, hora: baritems::Hora, fecha: baritems::Fecha, en: bool) -> String {
+    let hm = match hora {
+        baritems::Hora::H24 => format!("{}:{:02}", h, m),
+        baritems::Hora::H12 => {
+            let (h12, pm) = (if h % 12 == 0 { 12 } else { h % 12 }, h >= 12);
+            let ap = match (en, pm) { (true, false) => "AM", (true, true) => "PM", (false, false) => "a. m.", (false, true) => "p. m." };
+            format!("{}:{:02} {}", h12, m, ap)
+        }
+    };
+    let wd = i18n::weekday_short(wd);
+    match fecha {
+        baritems::Fecha::Completa => format!("{}, {}  {}", wd, i18n::day_month_short(day, (month + 11) % 12), hm),
+        baritems::Fecha::Dia => format!("{}  {}", wd, hm),
+        baritems::Fecha::Nada => hm,
+    }
 }
 
 /// Milisegundos hasta el siguiente repaso lento de la barra: como mucho 10 s, pero nunca después del
@@ -1871,7 +1890,7 @@ fn paint(hwnd: HWND) {
             rt.SetTransform(&base);
             // La barra de una pantalla donde no se trabaja, atenuada (como macOS)
             {
-                let to = if hwnd != bar_hwnd() && !pantallas::otras().is_empty() { 0.5 } else { 1.0 };
+                let to = if hwnd != bar_hwnd() && !pantallas::otras().is_empty() { pantallas::ATENUAR[pantallas::atenuar()].1 } else { 1.0 };
                 let d = to - g.dim_k;
                 if d.abs() > 0.004 { g.dim_k += d * (1.0 - (-dt / 0.2).exp()); animating = true; } else { g.dim_k = to; }
             }
@@ -3946,6 +3965,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reloj_en_24_y_12_horas_y_sin_fecha() {
+        use baritems::{Fecha, Hora};
+        assert_eq!(clock_fmt(3, 18, 11, 14, 5, Hora::H24, Fecha::Nada, false), "14:05");
+        assert_eq!(clock_fmt(3, 18, 11, 14, 5, Hora::H12, Fecha::Nada, false), "2:05 p. m.");
+        assert_eq!(clock_fmt(3, 18, 11, 0, 7, Hora::H12, Fecha::Nada, true), "12:07 AM");
+        assert_eq!(clock_fmt(3, 18, 11, 12, 0, Hora::H12, Fecha::Nada, true), "12:00 PM");
+        assert!(clock_fmt(3, 18, 11, 14, 5, Hora::H24, Fecha::Dia, false).ends_with("  14:05"));
+        assert!(clock_fmt(3, 18, 11, 14, 5, Hora::H24, Fecha::Completa, false).contains("18"));
+    }
 
     #[test]
     fn tick_al_cambio_de_minuto() {

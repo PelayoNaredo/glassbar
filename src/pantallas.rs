@@ -146,6 +146,26 @@ pub fn en_todas() -> bool {
     !crate::sys::config_value("barra_en_todas").is_some_and(|v| v.trim().eq_ignore_ascii_case("no"))
 }
 
+/// Cuánto se atenúan las barras de las pantallas donde no se trabaja: fuerte, suave o nada
+pub const ATENUAR: [(&str, f32); 3] = [("fuerte", 0.5), ("suave", 0.75), ("no", 1.0)];
+static ATENUAR_I: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn atenuar() -> usize {
+    use std::sync::atomic::Ordering;
+    let v = ATENUAR_I.load(Ordering::Relaxed);
+    if v > 0 { return (v - 1) as usize; }
+    let i = crate::sys::config_value("barra_atenuar").and_then(|s| ATENUAR.iter().position(|a| a.0.eq_ignore_ascii_case(s.trim()))).unwrap_or(0);
+    ATENUAR_I.store(1 + i as u8, Ordering::Relaxed);
+    i
+}
+
+pub fn set_atenuar(i: usize) {
+    let i = i.min(ATENUAR.len() - 1);
+    ATENUAR_I.store(1 + i as u8, std::sync::atomic::Ordering::Relaxed);
+    if i == 0 { crate::sys::remove_config_value("barra_atenuar") } else { crate::sys::set_config_value("barra_atenuar", ATENUAR[i].0) }
+    crate::repaint_bars();
+}
+
 pub fn set_en_todas(on: bool) {
     if on { crate::sys::remove_config_value("barra_en_todas") } else { crate::sys::set_config_value("barra_en_todas", "no") }
     crate::otras_barras();

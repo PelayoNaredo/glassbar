@@ -170,6 +170,50 @@ pub fn battery() -> Bat {
     b
 }
 
+/// Reloj de la barra: 24 h o 12 h (con a. m. / p. m.)
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Hora { #[default] H24, H12 }
+impl Hora { pub const ALL: [Hora; 2] = [Hora::H24, Hora::H12]; }
+
+/// Qué fecha va delante de la hora
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Fecha { #[default] Completa, Dia, Nada }
+impl Fecha {
+    pub const ALL: [Fecha; 3] = [Fecha::Completa, Fecha::Dia, Fecha::Nada];
+    fn key(self) -> &'static str { match self { Fecha::Completa => "completa", Fecha::Dia => "dia", Fecha::Nada => "nada" } }
+}
+
+static HORA: AtomicU8 = AtomicU8::new(0);
+static FECHA: AtomicU8 = AtomicU8::new(0);
+
+pub fn hora() -> Hora {
+    let v = HORA.load(Ordering::Relaxed);
+    if v > 0 { return Hora::ALL[(v - 1) as usize]; }
+    let h = if sys::config_value("reloj_formato").is_some_and(|s| s.trim() == "12") { Hora::H12 } else { Hora::H24 };
+    HORA.store(1 + h as u8, Ordering::Relaxed);
+    h
+}
+
+pub fn set_hora(h: Hora) {
+    HORA.store(1 + h as u8, Ordering::Relaxed);
+    if h == Hora::H24 { sys::remove_config_value("reloj_formato"); } else { sys::set_config_value("reloj_formato", "12"); }
+    crate::repaint_bars();
+}
+
+pub fn fecha() -> Fecha {
+    let v = FECHA.load(Ordering::Relaxed);
+    if v > 0 { return Fecha::ALL[(v - 1) as usize]; }
+    let f = sys::config_value("reloj_fecha").and_then(|s| Fecha::ALL.into_iter().find(|f| f.key().eq_ignore_ascii_case(s.trim()))).unwrap_or(Fecha::Completa);
+    FECHA.store(1 + f as u8, Ordering::Relaxed);
+    f
+}
+
+pub fn set_fecha(f: Fecha) {
+    FECHA.store(1 + f as u8, Ordering::Relaxed);
+    if f == Fecha::Completa { sys::remove_config_value("reloj_fecha"); } else { sys::set_config_value("reloj_fecha", f.key()); }
+    crate::repaint_bars();
+}
+
 pub fn set_battery(b: Bat) {
     BAT.store(1 + Bat::ALL.iter().position(|x| *x == b).unwrap_or(0) as u8, Ordering::Relaxed);
     if b == Bat::Icon { sys::remove_config_value("bateria_porcentaje"); } else { sys::set_config_value("bateria_porcentaje", b.key()); }

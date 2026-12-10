@@ -75,7 +75,9 @@ impl Sec {
 enum Row {
     Autostart, Lang, Position, Solid, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
-    ScreenAll, ScreenBar, ScreenDock,
+    ScreenAll, ScreenDim, ScreenBar, ScreenDock,
+    /// Reloj de la barra: 24/12 h y qué fecha lleva delante
+    ClockHour, ClockDate,
     /// Brillo automático según el sol y su «Restablecer aprendizaje»
     AutoBright, AutoBrightReset,
     CardClick, CardHover, CardGlance, Cpu, BtHud,
@@ -114,7 +116,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::General => vec![
             (None, vec![Autostart, Lang]),
             (Some("Barra de menús"), vec![Position, Solid]),
-            (Some("Pantallas"), vec![ScreenAll, ScreenBar, ScreenDock]),
+            (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock]),
             (Some("Aspecto"), vec![Accent, Present]),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
         ],
@@ -124,6 +126,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             let idx = |i: &baritems::Item| BarItem(baritems::Item::ALL.iter().position(|x| x == i).unwrap_or(0));
             vec![
                 (None, vec![BarBat]),
+                (Some("Reloj"), vec![ClockHour, ClockDate]),
                 (Some("Asistentes de IA"), vec![IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos]),
                 (Some("A la izquierda"), l.left.iter().map(idx).collect()),
                 (Some("A la derecha"), l.right.iter().map(idx).collect()),
@@ -242,6 +245,9 @@ struct State {
     /// Pantallas conectadas (sus nombres cortos), la de la barra y la del Dock
     screens: (Vec<String>, usize, usize),
     screens_all: bool,
+    screens_dim: usize,
+    hora: baritems::Hora,
+    fecha: baritems::Fecha,
     /// Barra de menús: qué enseña, dónde, y cómo se ve la batería
     bar: baritems::Layout,
     bat: baritems::Bat,
@@ -289,6 +295,9 @@ fn read() -> State {
         note: crate::notes::is_open(),
         dock: crate::dock::opts(),
         screens_all: crate::pantallas::en_todas(),
+        screens_dim: crate::pantallas::atenuar(),
+        hora: baritems::hora(),
+        fecha: baritems::fecha(),
         screens: {
             let (v, b, d) = crate::pantallas::eleccion();
             ((0..v.len().min(MAX_SCREENS)).map(|i| crate::pantallas::etiqueta(&v, i)).collect(), b, d)
@@ -351,6 +360,9 @@ enum Act {
     BarSwap(usize),
     BarReset,
     ScreenAll(bool),
+    ScreenDim(usize),
+    ClockHour(baritems::Hora),
+    ClockDate(baritems::Fecha),
     ScreenBar(usize),
     ScreenDock(usize),
     Ia(crate::asistentes::Opciones),
@@ -377,6 +389,9 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Autostart if sub == 0 => Act::Autostart(!st.autostart),
         Lang => match pick(3) { Some(i) if i as i8 != st.lang => Act::Bar(crate::BAR_LANG0 + i), _ => Act::Nothing },
         ScreenAll if sub == 0 && st.screens.0.len() > 1 => Act::ScreenAll(!st.screens_all),
+        ScreenDim if st.screens_all && st.screens.0.len() > 1 => match pick(3) { Some(i) if i as usize != st.screens_dim => Act::ScreenDim(i as usize), _ => Act::Nothing },
+        ClockHour => match pick(2) { Some(i) if baritems::Hora::ALL[i as usize] != st.hora => Act::ClockHour(baritems::Hora::ALL[i as usize]), _ => Act::Nothing },
+        ClockDate => match pick(3) { Some(i) if baritems::Fecha::ALL[i as usize] != st.fecha => Act::ClockDate(baritems::Fecha::ALL[i as usize]), _ => Act::Nothing },
         ScreenBar => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.1 => Act::ScreenBar(i as usize), _ => Act::Nothing },
         ScreenDock if st.dock.on => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.2 => Act::ScreenDock(i as usize), _ => Act::Nothing },
         Position => match pick(2) {
@@ -515,6 +530,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             let one = st.screens.0.len() < 2;
             (t("Barra en todas las pantallas"), t(if one { "Solo hay una pantalla conectada" } else { "La de donde trabajas, encendida; las demás, atenuadas" }), Ctl::Switch(st.screens_all), !one)
         }
+        ScreenDim => (t("Atenuar las otras barras"), t("Donde no estás trabajando"), seg(&["Mucho", "Poco", "Nada"], Some(st.screens_dim)), st.screens_all && st.screens.0.len() > 1),
         ScreenBar => {
             let one = st.screens.0.len() < 2;
             (t(if st.screens_all { "Barra principal en" } else { "Barra en" }), t(if one { "Solo hay una pantalla conectada" } else { "Si se desconecta, pasa a la principal" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.1)), !one)
@@ -652,6 +668,8 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         UpdateAuto => (t("Buscar actualizaciones a diario"), t("Nunca instala sin preguntar"), Ctl::Switch(st.upd_auto && st.upd_ok), st.upd_ok),
         IaClaudeUso => (t("Uso de Claude"), t("El % semanal junto a su icono"), Ctl::Switch(st.ia.claude_uso), true),
+        ClockHour => (t("Formato de la hora"), t("24 h: 14:05 · 12 h: 2:05 p. m."), seg(&["24 h", "12 h"], baritems::Hora::ALL.iter().position(|h| *h == st.hora)), true),
+        ClockDate => (t("Fecha junto a la hora"), t("Pulsa el reloj para ver el calendario"), seg(&["Día y fecha", "Solo el día", "Nada"], baritems::Fecha::ALL.iter().position(|f| *f == st.fecha)), true),
         IaCodexCifra => (t("Uso de Codex"), t("Leído de sus propias sesiones"), seg(&["Semana", "5 horas", "Nada"], CODEX_CIFRAS.iter().position(|c| *c == st.ia.codex)), true),
         IaOpenCodeTokens => (t("Tokens de OpenCode"), t("Los de hoy, cada 10 minutos"), Ctl::Switch(st.ia.opencode_tokens), true),
         IaAvisos => (t("Avisos de uso"), t("En la isla al pasar del 50, 75 y 90 %"), Ctl::Switch(st.ia.avisos), true),
@@ -881,6 +899,9 @@ impl Settings {
             Act::BarMove(i, d) => Re::Run(Box::new(move || baritems::save(baritems::layout().moved(baritems::Item::ALL[i], d)))),
             Act::BarSwap(i) => Re::Run(Box::new(move || baritems::save(baritems::layout().swapped(baritems::Item::ALL[i])))),
             Act::BarReset => Re::Run(Box::new(baritems::reset)),
+            Act::ScreenDim(i) => Re::Run(Box::new(move || crate::pantallas::set_atenuar(i))),
+            Act::ClockHour(h) => Re::Run(Box::new(move || baritems::set_hora(h))),
+            Act::ClockDate(f) => Re::Run(Box::new(move || baritems::set_fecha(f))),
             Act::ScreenAll(on) => Re::Run(Box::new(move || crate::pantallas::set_en_todas(on))),
             Act::ScreenBar(i) => Re::Run(Box::new(move || crate::pantallas::set_barra(i))),
             Act::ScreenDock(i) => Re::Run(Box::new(move || crate::pantallas::set_dock(i))),
