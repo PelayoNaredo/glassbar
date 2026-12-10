@@ -1,6 +1,6 @@
 [package]
 name = "glassbar"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 description = "Glassbar: a native macOS-style menu bar for Windows 11 with a Dynamic Island, Control Center, widgets and a Dock (Rust + Direct2D)"
 license = "MIT"

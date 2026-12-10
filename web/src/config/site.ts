@@ -18,11 +18,11 @@ export const ISSUES_URL = `${REPO_URL}/issues`;
  * them as macbar; with the API reachable they are picked automatically).
  */
 export const RELEASE_FALLBACK = {
-  tag: 'v0.8.0',
-  date: '2026-12-05',
+  tag: 'v0.9.0',
+  date: '2026-12-10',
   exeName: 'glassbar.exe',
-  zipName: 'glassbar-v0.8.0-windows-x64.zip',
-  exeSize: 3351552,
+  zipName: 'glassbar-v0.9.0-windows-x64.zip',
+  exeSize: 3458560,
   stars: 0,
 };
 
