@@ -75,7 +75,7 @@ impl Sec {
 enum Row {
     Autostart, Lang, Position, Solid, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
-    ScreenBar, ScreenDock,
+    ScreenAll, ScreenBar, ScreenDock,
     /// Brillo automático según el sol y su «Restablecer aprendizaje»
     AutoBright, AutoBrightReset,
     CardClick, CardHover, CardGlance, Cpu, BtHud,
@@ -114,7 +114,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::General => vec![
             (None, vec![Autostart, Lang]),
             (Some("Barra de menús"), vec![Position, Solid]),
-            (Some("Pantallas"), vec![ScreenBar, ScreenDock]),
+            (Some("Pantallas"), vec![ScreenAll, ScreenBar, ScreenDock]),
             (Some("Aspecto"), vec![Accent, Present]),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
         ],
@@ -241,6 +241,7 @@ struct State {
     dock: crate::dock::model::Opts,
     /// Pantallas conectadas (sus nombres cortos), la de la barra y la del Dock
     screens: (Vec<String>, usize, usize),
+    screens_all: bool,
     /// Barra de menús: qué enseña, dónde, y cómo se ve la batería
     bar: baritems::Layout,
     bat: baritems::Bat,
@@ -287,6 +288,7 @@ fn read() -> State {
         pomo: crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0,
         note: crate::notes::is_open(),
         dock: crate::dock::opts(),
+        screens_all: crate::pantallas::en_todas(),
         screens: {
             let (v, b, d) = crate::pantallas::eleccion();
             ((0..v.len().min(MAX_SCREENS)).map(|i| crate::pantallas::etiqueta(&v, i)).collect(), b, d)
@@ -348,6 +350,7 @@ enum Act {
     BarMove(usize, i32),
     BarSwap(usize),
     BarReset,
+    ScreenAll(bool),
     ScreenBar(usize),
     ScreenDock(usize),
     Ia(crate::asistentes::Opciones),
@@ -373,6 +376,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
     match row {
         Autostart if sub == 0 => Act::Autostart(!st.autostart),
         Lang => match pick(3) { Some(i) if i as i8 != st.lang => Act::Bar(crate::BAR_LANG0 + i), _ => Act::Nothing },
+        ScreenAll if sub == 0 && st.screens.0.len() > 1 => Act::ScreenAll(!st.screens_all),
         ScreenBar => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.1 => Act::ScreenBar(i as usize), _ => Act::Nothing },
         ScreenDock if st.dock.on => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.2 => Act::ScreenDock(i as usize), _ => Act::Nothing },
         Position => match pick(2) {
@@ -507,9 +511,13 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
     match row {
         Autostart => (t("Iniciar con Windows"), t("Abre Glassbar al iniciar sesión"), Ctl::Switch(st.autostart), true),
         Lang => (t("Idioma"), String::new(), seg(&["Automático", "Español", "English"], Some(st.lang.clamp(0, 2) as usize)), true),
+        ScreenAll => {
+            let one = st.screens.0.len() < 2;
+            (t("Barra en todas las pantallas"), t(if one { "Solo hay una pantalla conectada" } else { "La de donde trabajas, encendida; las demás, atenuadas" }), Ctl::Switch(st.screens_all), !one)
+        }
         ScreenBar => {
             let one = st.screens.0.len() < 2;
-            (t("Barra en"), t(if one { "Solo hay una pantalla conectada" } else { "Si se desconecta, pasa a la principal" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.1)), !one)
+            (t(if st.screens_all { "Barra principal en" } else { "Barra en" }), t(if one { "Solo hay una pantalla conectada" } else { "Si se desconecta, pasa a la principal" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.1)), !one)
         }
         ScreenDock => {
             let one = st.screens.0.len() < 2;
@@ -873,6 +881,7 @@ impl Settings {
             Act::BarMove(i, d) => Re::Run(Box::new(move || baritems::save(baritems::layout().moved(baritems::Item::ALL[i], d)))),
             Act::BarSwap(i) => Re::Run(Box::new(move || baritems::save(baritems::layout().swapped(baritems::Item::ALL[i])))),
             Act::BarReset => Re::Run(Box::new(baritems::reset)),
+            Act::ScreenAll(on) => Re::Run(Box::new(move || crate::pantallas::set_en_todas(on))),
             Act::ScreenBar(i) => Re::Run(Box::new(move || crate::pantallas::set_barra(i))),
             Act::ScreenDock(i) => Re::Run(Box::new(move || crate::pantallas::set_dock(i))),
             Act::Ia(o) => Re::Run(Box::new(move || crate::asistentes::set_opciones(o))),

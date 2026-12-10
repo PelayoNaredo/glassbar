@@ -589,6 +589,8 @@ struct Gfx {
     art_at: Instant,
     desk_x: f32,
     round_cap: Option<ID2D1StrokeStyle>,
+    /// Atenuado de una barra que no es la activa (1 = normal)
+    dim_k: f32,
     glide: (D2D_RECT_F, f32),
     clock_roll: Roll,
     /// Barra sólida (0..1, animada) cuando hay una ventana maximizada.
@@ -727,10 +729,17 @@ fn appbar(msg: u32, abd: &mut APPBARDATA) -> usize {
 fn position_appbar(hwnd: HWND) {
     unsafe {
         let h = (BAR_H * scale_of(hwnd)).round() as i32;
+        // Pantalla de prueba (MACBAR_PANTALLA_PRUEBA): sin pedir hueco a Windows
+        let pm = pantallas::de_ventana(hwnd);
+        if pm.es_prueba() {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pm.rc.left, pm.rc.top, pm.ancho(), h, SWP_NOACTIVATE);
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            return;
+        }
         let bottom = bar_bottom();
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: if bottom { ABE_BOTTOM } else { ABE_TOP }, ..Default::default() };
         // En su pantalla (la principal, o la elegida si está conectada)
-        abd.rc = pantallas::barra().rc;
+        abd.rc = pantallas::de_ventana(hwnd).rc;
         appbar(ABM_QUERYPOS, &mut abd);
         if bottom { abd.rc.top = abd.rc.bottom - h; } else { abd.rc.bottom = abd.rc.top + h; }
         appbar(ABM_SETPOS, &mut abd);
@@ -780,7 +789,7 @@ fn fix_maximized(bar: HWND) -> usize {
     if FULLSCREEN.load(Ordering::Relaxed) { return 0; }
     let mut fixed = 0;
     unsafe {
-        let pm = pantallas::barra();
+        let pm = pantallas::de_ventana(bar);
         let wa = pm.work();
         let h_bar = (BAR_H * scale_of(bar)).round() as i32;
         let bottom = bar_bottom();
@@ -821,7 +830,7 @@ fn guard(hwnd: HWND) {
 fn reserved_ok(hwnd: HWND) -> bool {
     if FULLSCREEN.load(Ordering::Relaxed) { return true; }
     unsafe {
-        let pm = pantallas::barra();
+        let pm = pantallas::de_ventana(hwnd);
         let wa = pm.work();
         let h = (BAR_H * scale_of(hwnd)).round() as i32;
         if bar_bottom() { wa.bottom <= pm.rc.bottom - h + 1 } else { wa.top >= pm.rc.top + h - 1 }
@@ -1425,7 +1434,7 @@ fn give_back_focus(bar: HWND, fg: HWND) {
 /// Borde derecho (px de pantalla) del botón de una acción, más un margen.
 fn anchor_right(hwnd: HWND, a: Act, extra: f32) -> i32 {
     let r = GFX.with(|g| g.borrow().as_ref().and_then(|g| g.hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r)));
-    let x0 = pantallas::barra().rc.left;
+    let x0 = pantallas::de_ventana(hwnd).rc.left;
     r.map(|r| x0 + ((r.right + extra) * scale_of(hwnd)) as i32).unwrap_or(x0)
 }
 
@@ -1860,7 +1869,13 @@ fn paint(hwnd: HWND) {
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             rt.SetTransform(&base);
-            popup::push_alpha(&rt, intro);
+            // La barra de una pantalla donde no se trabaja, atenuada (como macOS)
+            {
+                let to = if hwnd != bar_hwnd() && !pantallas::otras().is_empty() { 0.5 } else { 1.0 };
+                let d = to - g.dim_k;
+                if d.abs() > 0.004 { g.dim_k += d * (1.0 - (-dt / 0.2).exp()); animating = true; } else { g.dim_k = to; }
+            }
+            popup::push_alpha(&rt, intro * g.dim_k);
 
             // Sombra suave de arriba abajo para que el texto se lea sobre cualquier fondo
             let veil = p.vgrad(0.0, h, rgba(bk, bk, bk, 0.30 * (1.0 - bk) + 0.22 * bk), rgba(bk, bk, bk, 0.0));
@@ -1868,7 +1883,7 @@ fn paint(hwnd: HWND) {
             // Con una ventana maximizada, la barra se vuelve sólida y se une a ella (como macOS con apps a pantalla
             // completa); vuelve a ser transparente sobre el escritorio
             {
-                let to = if MAXED.load(Ordering::Relaxed) && solid_bar() { 1.0 } else { 0.0 };
+                let to = if MAXED.load(Ordering::Relaxed) && solid_bar() && hwnd == bar_hwnd() { 1.0 } else { 0.0 };
                 let d = to - g.solid_k;
                 if d.abs() > 0.004 { g.solid_k += d * (1.0 - (-dt / 0.14).exp()); animating = true; } else { g.solid_k = to; }
                 if g.solid_k > 0.004 {
@@ -2900,6 +2915,7 @@ fn paint(hwnd: HWND) {
             // lienzo nuevo: antes la barra se quedaba vacía o con lo viejo hasta el siguiente aviso
             if let Err(e) = rt.EndDraw(None, None) { log_draw_fail("barra", &e); g.target = None; g.art = None; g.avatar = None; SetTimer(Some(hwnd), TIMER_FX, 15, None); }
         });
+        eco(hwnd);
         let _ = EndPaint(hwnd, &ps);
     }
 }
@@ -2998,10 +3014,13 @@ fn refresh_foreground() {
 }
 
 /// ¿La ventana activa ocupa todo su monitor (vídeo, juego, F11)? El escritorio no cuenta.
-fn real_fullscreen() -> bool {
+fn real_fullscreen() -> bool { pantalla_completa_en(barra_principal()) }
+
+/// ¿Hay una app a pantalla completa en la pantalla de la barra ar?
+fn pantalla_completa_en(bar: HWND) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
-        if fg.0.is_null() || fg == bar_hwnd() || sys::is_shell_window(fg) { return false; }
+        if fg.0.is_null() || fg == barra_principal() || es_otra_barra(fg) || sys::is_shell_window(fg) { return false; }
         // Una ventana MAXIMIZADA normal (con barra de título) nunca es pantalla completa, aunque tape
         // todo el monitor: pasa justo cuando Windows olvida el hueco de la barra (p. ej. al suspender),
         // y tomarla por pantalla completa escondería la barra para siempre.
@@ -3011,7 +3030,7 @@ fn real_fullscreen() -> bool {
         if GetWindowRect(fg, &mut r).is_err() { return false; }
         let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
         // Un vídeo a pantalla completa en OTRA pantalla no esconde la barra
-        if mon != MonitorFromWindow(bar_hwnd(), MONITOR_DEFAULTTONEAREST) { return false; }
+        if mon != MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST) { return false; }
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !GetMonitorInfoW(mon, &mut mi).as_bool() { return false; }
         let m = mi.rcMonitor;
@@ -3047,7 +3066,8 @@ fn keep_visible() {
     // "Mostrar escritorio" también esconde los widgets: vuelven a su sitio sobre el fondo
     desk::restack();
     dock::keep_visible();
-    let bar = bar_hwnd();
+    mantener_otras();
+    let bar = barra_principal();
     unsafe {
         let vis = IsWindowVisible(bar).as_bool();
         let ic = IsIconic(bar).as_bool();
@@ -3079,23 +3099,23 @@ fn hit_at(lp: LPARAM, hwnd: HWND) -> Option<Act> {
 unsafe extern "system" fn win_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, _: i32, _: u32, _: u32) {
     // Cambio de escritorio de seguridad (bloquear/desbloquear, UAC): al volver, se pide el hueco otra vez
     if event == EVENT_SYSTEM_DESKTOPSWITCH {
-        unsafe { SetTimer(Some(bar_hwnd()), TIMER_RESERVE, 1200, None); }
+        unsafe { SetTimer(Some(barra_principal()), TIMER_RESERVE, 1200, None); }
         return;
     }
     if event == EVENT_OBJECT_NAMECHANGE && (id_object != 0 || hwnd != unsafe { GetForegroundWindow() }) { return; }
-    if event == EVENT_SYSTEM_FOREGROUND { sync_fullscreen(bar_hwnd()); }
+    if event == EVENT_SYSTEM_FOREGROUND { sync_fullscreen(barra_principal()); guardia_otras(); seguir_foco(hwnd); }
     if event == EVENT_SYSTEM_FOREGROUND && sys::is_shell_window(hwnd) {
         keep_visible();
         // Windows esconde las ventanas en varias fases: reafirmamos durante ~1 s
         KEEP_LEFT.store(8, Ordering::Relaxed);
-        unsafe { SetTimer(Some(bar_hwnd()), TIMER_KEEP, 120, None); }
+        unsafe { SetTimer(Some(barra_principal()), TIMER_KEEP, 120, None); }
     }
     refresh_foreground();
     if event == EVENT_SYSTEM_FOREGROUND { dock::poke(); }
     unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
 }
 
-unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_PAINT => { paint(hwnd); LRESULT(0) }
@@ -3103,17 +3123,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_TIMER if wp.0 == TIMER_CARD_HOVER => {
                 let _ = KillTimer(Some(hwnd), TIMER_CARD_HOVER);
                 let still = GFX.with(|g| g.borrow().as_ref().is_some_and(|g| g.isl_hover && g.pressed.is_none() && matches!(g.isl_mode, Mode::Media | Mode::Timer | Mode::Shelf)));
-                if still && card::hover_opens() && GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0 { card::open_tab(card::Origin::Hover, None); }
+                if still && hwnd == bar_hwnd() && card::hover_opens() && GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0 { card::open_tab(card::Origin::Hover, None); }
                 LRESULT(0)
             }
             WM_TIMER => {
                 // Un fotograma más de animación (el pintado vuelve a pedirlo mientras algo se mueva)
+                if wp.0 == TIMER_ECO { let _ = KillTimer(Some(hwnd), TIMER_ECO); eco_atrasado(); return LRESULT(0); }
                 if wp.0 == TIMER_COLLAPSE || wp.0 == TIMER_FX || wp.0 == TIMER_HUD || wp.0 == TIMER_PROG {
                     let _ = KillTimer(Some(hwnd), wp.0);
+                    sin_eco(hwnd);
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
                 }
-                if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); pantallas::invalidar(); dock::revisar_pantalla(); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
+                if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); pantallas::invalidar(); otras_barras(); dock::revisar_pantalla(); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
                 if wp.0 == TIMER_GUARD { guard(hwnd); check_maxed(hwnd); return LRESULT(0); }
                 if wp.0 == TIMER_COUNT {
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -3180,7 +3202,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_FACETEST => {
-                match wp.0 { 7 => settings::open(), 20 => click(hwnd, Act::Bluetooth), 23 => click(hwnd, Act::Wifi), 24 => click(hwnd, Act::Logo), 21 | 22 => bluetooth::test_hud(wp.0 == 21), w => faces::set(w == 1) }
+                match wp.0 { 7 => settings::open(), 20 => click(hwnd, Act::Bluetooth), 23 => click(hwnd, Act::Wifi), 24 => click(hwnd, Act::Logo), 21 | 22 => bluetooth::test_hud(wp.0 == 21),
+                    // Prueba de varias pantallas: activa la barra de prueba (30) o la principal (31)
+                    30 => if let Some(o) = pantallas::otras().first() { activar(HWND(o.0 as *mut _), true) },
+                    31 => activar(barra_principal(), true),
+                    32 => if let Some(o) = pantallas::otras().first() { let oh = HWND(o.0 as *mut _); activar(oh, true); con_gfx(oh, || click(oh, Act::Clock)); },
+                    33 => for (h, _) in pantallas::otras() { destruir_otra(HWND(h as *mut _)); },
+                    w => faces::set(w == 1) }
                 LRESULT(0)
             }
             faces::WM_FACE => { if wp.0 == 2 { faces::on_dblclick(lp); } else { faces::on_face_msg(wp); } LRESULT(0) }
@@ -3223,7 +3251,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_MOUSEWHEEL => {
                 // Rueda sobre la zona central (el notch): volumen
                 let x = (lp.0 & 0xFFFF) as i16 as f32 / scale_of(hwnd);
-                let w = pantallas::barra().ancho() as f32 / scale_of(hwnd);
+                let w = pantallas::de_ventana(hwnd).ancho() as f32 / scale_of(hwnd);
                 if (x - w / 2.0).abs() < 280.0 {
                     let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
                     live::nudge_volume(if d > 0 { 1 } else { -1 } * (d.abs() / 120).max(1));
@@ -3317,7 +3345,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }).unwrap_or(false));
                 if over { let _ = InvalidateRect(Some(hwnd), None, false); }
                 // Abrir al pasar el ratón: 450 ms quieto encima de la isla (cada movimiento reinicia la espera)
-                if card::hover_opens() && GFX.with(|g| g.borrow().as_ref().is_some_and(|g| g.isl_hover && g.isl_w > 20.0)) && !card::is_open() {
+                if hwnd == bar_hwnd() && card::hover_opens() && GFX.with(|g| g.borrow().as_ref().is_some_and(|g| g.isl_hover && g.isl_w > 20.0)) && !card::is_open() {
                     SetTimer(Some(hwnd), TIMER_CARD_HOVER, 450, None);
                 }
                 let changed = GFX.with(|g| g.borrow_mut().as_mut().map(|g| { let c = g.hover != h; g.hover = h; c }).unwrap_or(false));
@@ -3350,7 +3378,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 // Pantallas conectadas o desconectadas: la barra vuelve a la suya (o a la principal)
                 pantallas::invalidar();
-                let otra = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize != pantallas::barra().hm;
+                if msg == WM_DISPLAYCHANGE { otras_barras(); }
+                let otra = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize != pantallas::de_ventana(hwnd).hm;
                 if msg == WM_DISPLAYCHANGE { dock::revisar_pantalla(); }
                 if otra { reserve(hwnd); } else if reserved_ok(hwnd) { position_appbar(hwnd); fix_maximized(hwnd); } else { reserve(hwnd); }
                 // Pantallas y DPI tardan en asentarse: se repite cuando Windows ha terminado de recolocarlo todo
@@ -3397,6 +3426,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_DESTROY => {
+                for (h, _) in pantallas::otras() { destruir_otra(HWND(h as *mut _)); }
                 if bar_bottom() { windows_taskbar(true); }
                 dock::stop();
                 let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..Default::default() };
@@ -3702,59 +3732,18 @@ fn main() {
         };
         RegisterClassW(&wc);
 
-        let hwnd = CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-            class, w!("Glassbar"), WS_POPUP,
-            0, 0, GetSystemMetrics(SM_CXSCREEN), BAR_H as i32,
-            None, None, Some(hinst.into()), None,
-        ).unwrap();
+        let hwnd = crear_ventana_barra(hinst.into(), class, pantallas::principal().rc);
         BAR_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+        BAR_MAIN.store(hwnd.0 as isize, Ordering::Relaxed);
+        EN_GFX.set(hwnd.0 as isize);
 
-        // Ventana totalmente transparente: solo se ven las píldoras que dibujamos
-        let margins = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
-        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
-        let dark: i32 = 1;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
-        let corner: i32 = 1; // sin esquinas redondeadas
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
-        let no_border: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &no_border as *const _ as _, 4);
 
-        let factory: ID2D1Factory = popup::factory().unwrap();
-        let round_cap = factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() }, None).ok();
-        let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
-        let f = Fonts {
-            // Tamaños medidos en la referencia (1 px = 1 DIP)
-            app: make_format(&dwrite, FONT, 13.5, DWRITE_FONT_WEIGHT_BOLD),      // nombre de la app (como en macOS)
-            small: make_format(&dwrite, FONT, 11.5, DWRITE_FONT_WEIGHT_NORMAL),  // artista
-            mid: make_format(&dwrite, FONT, 12.5, DWRITE_FONT_WEIGHT_MEDIUM),     // usuario
-            bold: make_format(&dwrite, FONT, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD), // app, fecha, idioma, temperatura
-            title: make_format(&dwrite, FONT, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),// título de la canción
-            icon: make_format(&dwrite, ICONS, 14.5, DWRITE_FONT_WEIGHT_NORMAL),
-            icon_s: make_format(&dwrite, ICONS, 12.5, DWRITE_FONT_WEIGHT_NORMAL),
-        };
-        let user = if sys::demo() { "alex".into() } else { std::env::var("USERNAME").unwrap_or_default().to_lowercase() };
         menus::enable_dark_menus();
         // Si Glassbar se cerró con el panel de Windows transparente, se deja como estaba
         tray::repair();
-        // Foto de la cuenta de Windows (a 2x para que se vea nítida en pantallas con escala)
-        let avatar_path = sys::account_picture(64);
-        let avatar_px = avatar_path.as_deref().and_then(load_file_square);
         let fg = GetForegroundWindow();
         if !fg.0.is_null() && fg != hwnd { LAST_FG.store(fg.0 as isize, Ordering::Relaxed); }
-        GFX.with(|g| *g.borrow_mut() = Some(Gfx {
-            factory, dwrite, target: None, f,
-            app_name: app_name_of(fg).unwrap_or_else(|| i18n::t("Escritorio").into()),
-            user, hits: Vec::new(), hover: None,
-            open: None, avatar_px, avatar_path, usage: current_usage(), claude_geo: None, logos: HashMap::new(), isl_w: 0.0, isl_target: 0.0, isl_hover: false, isl_rect: D2D_RECT_F::default(), expand_until: None, track_key: String::new(), avatar: None, art: None, meter: None,
-            eq: [0.0; 5], eq_rect: None, wcache: RefCell::new(Default::default()), t0: Instant::now(),
-            last_frame: Instant::now(), hl: HashMap::new(), pressed: None, born: HashMap::new(),
-            app_prev: String::new(), app_at: Instant::now() - Duration::from_secs(5),
-            isl_mode: Mode::Idle, isl_prev: None, isl_mode_at: Instant::now() - Duration::from_secs(5),
-            last_hud: None, hud_val: 0.0, count_on: false, eq_visible: false, last_ac: battery().map(|b| b.1), isl_v: 0.0, tray_rot: 0.0, shelf_bmps: (u64::MAX, Vec::new()), hud_bmp: None, usage_disp: 0.0, low_warned: 100, full_warned: true, saver: None, disk_warned: false,
-            art_tint: [1.0; 3], tint_now: [1.0; 3], art_at: Instant::now() - Duration::from_secs(5), desk_x: -1.0, glide: (D2D_RECT_F::default(), 0.0), clock_roll: Roll::default(), solid_k: 0.0, swipe: (0, Instant::now(), Instant::now() - Duration::from_secs(5)), nudge: (0.0, Instant::now() - Duration::from_secs(5)), timer_roll: Default::default(), temp_roll: Roll::default(), morph: HashMap::new(), play_state: (false, Instant::now() - Duration::from_secs(5)),
-            round_cap,
-        }));
+        GFX.with(|g| *g.borrow_mut() = Some(nuevo_gfx()));
 
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: WM_APPBAR, ..Default::default() };
         appbar(ABM_NEW, &mut abd);
@@ -3796,6 +3785,12 @@ fn main() {
         desk::start();
         // Dock (si está encendido; antes arregla la barra de Windows si un cierre anterior la dejó oculta)
         dock::start();
+        // Una barra en cada pantalla (como macOS)
+        otras_barras();
+        if std::env::var("MACBAR_PANTALLA_PRUEBA").is_ok_and(|v| v == "secuencia") {
+            // Alterna la barra activa: la de prueba a los 4 s, la principal a los 8 s, la de prueba a los 12 s
+            std::thread::spawn(|| for (ms, w) in [(4000u64, 30usize), (4000, 31), (4000, 30), (3000, 32), (4000, 33)] { std::thread::sleep(Duration::from_millis(ms)); unsafe { let _ = PostMessageW(Some(barra_principal()), WM_FACETEST, WPARAM(w), LPARAM(0)); } });
+        }
         bar_ink_thread();
         hang_watch();
         search_extra::clip_start();
@@ -4004,5 +3999,305 @@ fn draw_logo(rt: &ID2D1RenderTarget, piezas: &[asistentes::Pieza], b: &ID2D1Brus
             }
         }
         if pz.alfa < 1.0 { unsafe { rt.PopLayer(); } }
+    }
+}
+
+/// Crea una ventana de barra (transparente, siempre encima y sin activarse). La coloca `position_appbar`.
+unsafe fn crear_ventana_barra(hinst: HINSTANCE, class: PCWSTR, r: RECT) -> HWND {
+    unsafe {
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            class, w!("Glassbar"), WS_POPUP,
+            r.left, r.top, r.right - r.left, BAR_H as i32,
+            None, None, Some(hinst), None,
+        ).unwrap_or_default();
+        // Ventana totalmente transparente: solo se ven las píldoras que dibujamos
+        let margins = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        let dark: i32 = 1;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
+        let corner: i32 = 1; // sin esquinas redondeadas
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
+        let no_border: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &no_border as *const _ as _, 4);
+        hwnd
+    }
+}
+
+/// Estado gráfico de una barra: fábricas, fuentes y todo lo que recuerda entre fotogramas.
+unsafe fn nuevo_gfx() -> Gfx {
+    unsafe {
+        let factory: ID2D1Factory = popup::factory().unwrap();
+        let round_cap = factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() }, None).ok();
+        let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
+        let f = Fonts {
+            // Tamaños medidos en la referencia (1 px = 1 DIP)
+            app: make_format(&dwrite, FONT, 13.5, DWRITE_FONT_WEIGHT_BOLD),      // nombre de la app (como en macOS)
+            small: make_format(&dwrite, FONT, 11.5, DWRITE_FONT_WEIGHT_NORMAL),  // artista
+            mid: make_format(&dwrite, FONT, 12.5, DWRITE_FONT_WEIGHT_MEDIUM),     // usuario
+            bold: make_format(&dwrite, FONT, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD), // app, fecha, idioma, temperatura
+            title: make_format(&dwrite, FONT, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),// título de la canción
+            icon: make_format(&dwrite, ICONS, 14.5, DWRITE_FONT_WEIGHT_NORMAL),
+            icon_s: make_format(&dwrite, ICONS, 12.5, DWRITE_FONT_WEIGHT_NORMAL),
+        };
+        let user = if sys::demo() { "alex".into() } else { std::env::var("USERNAME").unwrap_or_default().to_lowercase() };
+        // Foto de la cuenta de Windows (a 2x para que se vea nítida en pantallas con escala)
+        let avatar_path = sys::account_picture(64);
+        let avatar_px = avatar_path.as_deref().and_then(load_file_square);
+        let fg = GetForegroundWindow();
+        Gfx {
+            factory, dwrite, target: None, f,
+            app_name: app_name_of(fg).unwrap_or_else(|| i18n::t("Escritorio").into()),
+            user, hits: Vec::new(), hover: None,
+            open: None, avatar_px, avatar_path, usage: current_usage(), claude_geo: None, logos: HashMap::new(), isl_w: 0.0, isl_target: 0.0, isl_hover: false, isl_rect: D2D_RECT_F::default(), expand_until: None, track_key: String::new(), avatar: None, art: None, meter: None,
+            eq: [0.0; 5], eq_rect: None, wcache: RefCell::new(Default::default()), t0: Instant::now(),
+            last_frame: Instant::now(), hl: HashMap::new(), pressed: None, born: HashMap::new(),
+            app_prev: String::new(), app_at: Instant::now() - Duration::from_secs(5),
+            isl_mode: Mode::Idle, isl_prev: None, isl_mode_at: Instant::now() - Duration::from_secs(5),
+            last_hud: None, hud_val: 0.0, count_on: false, eq_visible: false, last_ac: battery().map(|b| b.1), isl_v: 0.0, tray_rot: 0.0, shelf_bmps: (u64::MAX, Vec::new()), hud_bmp: None, usage_disp: 0.0, low_warned: 100, full_warned: true, saver: None, disk_warned: false,
+            art_tint: [1.0; 3], tint_now: [1.0; 3], art_at: Instant::now() - Duration::from_secs(5), desk_x: -1.0, glide: (D2D_RECT_F::default(), 0.0), clock_roll: Roll::default(), solid_k: 0.0, swipe: (0, Instant::now(), Instant::now() - Duration::from_secs(5)), nudge: (0.0, Instant::now() - Duration::from_secs(5)), timer_roll: Default::default(), temp_roll: Roll::default(), morph: HashMap::new(), play_state: (false, Instant::now() - Duration::from_secs(5)),
+            round_cap, dim_k: 1.0,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- una barra en cada pantalla
+// (como macOS: cada pantalla con su barra; la ACTIVA es la de la pantalla donde se trabaja —la de la
+// ventana con el foco, o la última en la que se hizo clic— y las demás se ven atenuadas)
+//
+// Todas comparten el mismo pintado y la misma lógica: cada una guarda su estado gráfico (`Gfx`) y, al
+// atender un mensaje de una barra, su estado se pone en `GFX` y luego vuelve a su sitio (`con_gfx`). En
+// reposo, `GFX` tiene el de la barra activa (`bar_hwnd()`), que es la que reciben los avisos.
+//
+// Una barra que se repinta por un cambio de datos avisa a las demás (`eco`), como mucho cada 60 ms; las
+// animaciones propias (fundidos, el ratón encima) no se propagan: cada barra anima lo suyo.
+
+const TIMER_ECO: usize = 15;
+/// La barra principal (la de su pantalla elegida; la que recibe los avisos de Windows).
+static BAR_MAIN: AtomicIsize = AtomicIsize::new(0);
+fn barra_principal() -> HWND { HWND(BAR_MAIN.load(Ordering::Relaxed) as *mut _) }
+fn es_otra_barra(h: HWND) -> bool { pantallas::otras().iter().any(|o| o.0 == h.0 as isize) }
+fn todas_las_barras() -> Vec<HWND> {
+    std::iter::once(barra_principal()).chain(pantallas::otras().into_iter().map(|o| HWND(o.0 as *mut _))).filter(|h| !h.0.is_null()).collect()
+}
+
+thread_local! {
+    /// Estado gráfico de las barras que no están en `GFX`
+    static GFX_GUARDADOS: RefCell<HashMap<isize, Gfx>> = RefCell::new(HashMap::new());
+    /// Barra cuyo estado está ahora en `GFX`
+    static EN_GFX: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    /// Barras cuyo próximo pintado no se propaga (lo pidió un eco o una animación propia)
+    static SIN_ECO: RefCell<std::collections::HashSet<isize>> = RefCell::new(std::collections::HashSet::new());
+    static ULTIMO_ECO: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// Cuántos con_gfx hay abiertos (uno dentro de otro, p. ej. con un menú abierto)
+    static PROF: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Pone el estado de `entra` en `GFX` y guarda el que había (de `sale`). Los datos que llegan por
+/// avisos (app activa, uso, ecualizador) pasan del uno al otro: así todas las barras los tienen.
+fn cambiar_gfx(entra: isize, sale: isize) -> bool {
+    GFX.with(|g| GFX_GUARDADOS.with(|o| {
+        let (Ok(mut g), Ok(mut o)) = (g.try_borrow_mut(), o.try_borrow_mut()) else { return false };
+        let Some(mut nuevo) = o.remove(&entra) else { return false };
+        if let Some(viejo) = g.take() {
+            nuevo.app_name = viejo.app_name.clone();
+            nuevo.usage = viejo.usage;
+            nuevo.eq = viejo.eq;
+            o.insert(sale, viejo);
+        }
+        *g = Some(nuevo);
+        EN_GFX.set(entra);
+        true
+    }))
+}
+
+/// Ejecuta `f` con el estado gráfico de la barra `hwnd` en `GFX`.
+/// Al terminar, vuelve el que había; o, si era el último, el de la barra activa (pudo cambiar mientras).
+fn con_gfx<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
+    let (h, cur) = (hwnd.0 as isize, EN_GFX.get());
+    if h != cur && cur != 0 { cambiar_gfx(h, cur); }
+    PROF.set(PROF.get() + 1);
+    let r = f();
+    PROF.set(PROF.get() - 1);
+    let back = if PROF.get() == 0 { bar_hwnd().0 as isize } else { cur };
+    let now = EN_GFX.get();
+    if back != now && back != 0 && now != 0 { cambiar_gfx(back, now); }
+    r
+}
+
+/// Hace activa la barra `hwnd`. `clic`: el usuario la tocó (lo abierto en la otra pantalla se cierra).
+fn activar(hwnd: HWND, clic: bool) {
+    let (h, act) = (hwnd.0 as isize, bar_hwnd().0 as isize);
+    if h == act || h == 0 { return; }
+    // En reposo, su estado pasa ya a GFX; dentro de un con_gfx, lo hace él al terminar
+    if PROF.get() == 0 && (EN_GFX.get() != act || !cambiar_gfx(h, act)) { return; }
+    BAR_HWND.store(h, Ordering::Relaxed);
+    if clic {
+        card::close(card::Why::BarMoved);
+        popup::hide_all();
+        ccenter::close();
+        tray::close();
+    }
+    for b in todas_las_barras() { unsafe { let _ = InvalidateRect(Some(b), None, false); } }
+}
+
+/// Cambió la ventana activa: la barra activa pasa a la de su pantalla.
+fn seguir_foco(fg: HWND) {
+    if pantallas::otras().is_empty() || fg.0.is_null() || sys::window_pid(fg) == std::process::id() { return; }
+    unsafe {
+        // El escritorio ocupa todas: cuenta la pantalla del ratón
+        let hm = if sys::is_shell_window(fg) {
+            let mut pt = POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+        } else { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) };
+        if let Some(b) = todas_las_barras().into_iter().find(|b| pantallas::de_ventana(*b).hm == hm.0 as isize) { activar(b, false); }
+    }
+}
+
+/// Tras pintar una barra por un cambio de datos, las demás se repintan (como mucho cada 60 ms).
+fn eco(hwnd: HWND) {
+    let h = hwnd.0 as isize;
+    if SIN_ECO.with(|s| s.borrow_mut().remove(&h)) { return; }
+    if pantallas::otras().is_empty() { return; }
+    let now = Instant::now();
+    if ULTIMO_ECO.get().is_some_and(|t| now - t < Duration::from_millis(60)) {
+        unsafe { SetTimer(Some(barra_principal()), TIMER_ECO, 60, None); }
+        return;
+    }
+    ULTIMO_ECO.set(Some(now));
+    for b in todas_las_barras() {
+        if b == hwnd { continue; }
+        SIN_ECO.with(|s| s.borrow_mut().insert(b.0 as isize));
+        unsafe { let _ = InvalidateRect(Some(b), None, false); }
+    }
+}
+
+/// Repinta todas sin que se propague (el eco atrasado).
+fn eco_atrasado() {
+    ULTIMO_ECO.set(Some(Instant::now()));
+    for b in todas_las_barras() {
+        SIN_ECO.with(|s| s.borrow_mut().insert(b.0 as isize));
+        unsafe { let _ = InvalidateRect(Some(b), None, false); }
+    }
+}
+
+fn sin_eco(hwnd: HWND) {
+    if !pantallas::otras().is_empty() { SIN_ECO.with(|s| s.borrow_mut().insert(hwnd.0 as isize)); }
+}
+
+/// Crea o quita barras para que haya una en cada pantalla (o solo la principal, si así se eligió).
+pub fn otras_barras() {
+    let principal = pantallas::principal();
+    let quiero: Vec<pantallas::Pantalla> = if pantallas::en_todas() {
+        pantallas::todas().into_iter().filter(|p| p.nombre != principal.nombre).collect()
+    } else { Vec::new() };
+    for (h, n) in pantallas::otras() {
+        if !quiero.iter().any(|p| p.nombre == n) { destruir_otra(HWND(h as *mut _)); }
+    }
+    for p in quiero {
+        if !pantallas::otras().iter().any(|o| o.1 == p.nombre) { crear_otra(&p); }
+    }
+}
+
+fn crear_otra(p: &pantallas::Pantalla) {
+    use std::sync::Once;
+    static CLASE: Once = Once::new();
+    unsafe {
+        let Ok(hinst) = GetModuleHandleW(None) else { return };
+        let class = w!("GlassbarOtra");
+        CLASE.call_once(|| {
+            let wc = WNDCLASSW { lpfnWndProc: Some(wndproc_otra), hInstance: hinst.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
+            RegisterClassW(&wc);
+        });
+        let hwnd = crear_ventana_barra(hinst.into(), class, p.rc);
+        if hwnd.0.is_null() { return; }
+        pantallas::registrar(hwnd.0 as isize, &p.nombre);
+        GFX_GUARDADOS.with(|o| o.borrow_mut().insert(hwnd.0 as isize, nuevo_gfx()));
+        if !p.es_prueba() {
+            let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: WM_APPBAR, ..Default::default() };
+            appbar(ABM_NEW, &mut abd);
+        }
+        con_gfx(hwnd, || position_appbar(hwnd));
+        SetTimer(Some(hwnd), TIMER_GUARD, 2_000, None);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
+}
+
+fn destruir_otra(h: HWND) {
+    // Si era la activa, la principal vuelve a serlo (su estado, a GFX)
+    if bar_hwnd() == h { BAR_HWND.store(barra_principal().0 as isize, Ordering::Relaxed); }
+    if EN_GFX.get() == h.0 as isize { cambiar_gfx(barra_principal().0 as isize, h.0 as isize); }
+    pantallas::olvidar(h.0 as isize);
+    GFX_GUARDADOS.with(|o| o.borrow_mut().remove(&(h.0 as isize)));
+    unsafe { let _ = DestroyWindow(h); }
+    // La que queda deja de estar atenuada
+    for b in todas_las_barras() { unsafe { let _ = InvalidateRect(Some(b), None, false); } }
+}
+
+/// Las barras de las demás pantallas: se esconden con una app a pantalla completa en SU pantalla y
+/// recuperan su hueco si Windows lo olvida.
+fn guardia_otra(hwnd: HWND) {
+    let full = pantalla_completa_en(hwnd);
+    unsafe {
+        let vis = IsWindowVisible(hwnd).as_bool();
+        if full && vis {
+            let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        } else if !full && !vis {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+    if !full && !FULLSCREEN.load(Ordering::Relaxed) && !pantallas::de_ventana(hwnd).es_prueba() && !reserved_ok(hwnd) { con_gfx(hwnd, || reserve(hwnd)); }
+}
+
+fn guardia_otras() {
+    for (h, _) in pantallas::otras() { guardia_otra(HWND(h as *mut _)); }
+}
+
+/// Las demás barras, también siempre encima (tras «Mostrar escritorio»).
+fn mantener_otras() {
+    for (h, _) in pantallas::otras() {
+        let h = HWND(h as *mut _);
+        unsafe { if IsWindowVisible(h).as_bool() { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
+    }
+}
+
+/// Mensajes de cualquier barra: con su estado gráfico, y un clic la hace activa.
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP) { activar(hwnd, true); }
+    let r = con_gfx(hwnd, || unsafe { wndproc_barra(hwnd, msg, wp, lp) });
+    if matches!(msg, WM_MOUSEMOVE | WM_MOUSELEAVE) { sin_eco(hwnd); }
+    r
+}
+
+/// Las barras de las demás pantallas: lo suyo (hueco, pantalla completa) aquí; el pintado, el ratón y los
+/// avisos, como la principal.
+unsafe extern "system" fn wndproc_otra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_TIMER if wp.0 == TIMER_GUARD => { guardia_otra(hwnd); LRESULT(0) }
+            WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                con_gfx(hwnd, || position_appbar(hwnd));
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_WINDOWPOSCHANGED => {
+                let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..Default::default() };
+                appbar(ABM_WINDOWPOSCHANGED, &mut abd);
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_APPBAR => { if wp.0 as u32 == ABN_FULLSCREENAPP { guardia_otra(hwnd); } LRESULT(0) }
+            WM_DESTROY => {
+                let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..Default::default() };
+                appbar(ABM_REMOVE, &mut abd);
+                LRESULT(0)
+            }
+            WM_PAINT | WM_ERASEBKGND | WM_TIMER | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP
+            | WM_RBUTTONUP | WM_MBUTTONUP | WM_MOUSEWHEEL => wndproc(hwnd, msg, wp, lp),
+            // Avisos para la barra activa (cuando lo es esta)
+            m if m >= WM_USER => wndproc(hwnd, msg, wp, lp),
+            _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
     }
 }

@@ -952,4 +952,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Si se desconecta, pasa a la principal", "Moves to the main one if disconnected"),
     ("Por defecto, con la barra", "With the menu bar by default"),
     ("Con el Dock encendido", "When the Dock is on"),
+    ("Barra en todas las pantallas", "Menu bar on all displays"),
+    ("La de donde trabajas, encendida; las demás, atenuadas", "Bright where you work, dimmed elsewhere"),
+    ("Barra principal en", "Main menu bar on"),
 ];

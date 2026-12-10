@@ -25,8 +25,9 @@ pub struct Pantalla {
 
 impl Pantalla {
     pub fn ancho(&self) -> i32 { self.rc.right - self.rc.left }
-    pub fn alto(&self) -> i32 { self.rc.bottom - self.rc.top }
     pub fn hmonitor(&self) -> HMONITOR { HMONITOR(self.hm as _) }
+    /// La pantalla imaginaria de MACBAR_PANTALLA_PRUEBA (una franja de la principal).
+    pub fn es_prueba(&self) -> bool { self.nombre == PRUEBA }
     /// Área de trabajo ahora mismo (cambia al reservar sitio la barra o el Dock: no se guarda).
     pub fn work(&self) -> RECT {
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -37,6 +38,8 @@ impl Pantalla {
 /// Pantallas conectadas y la elección ya resuelta (índices de la barra y del Dock): se pide en cada
 /// fotograma del Dock, así que no se lee config.ini más que al cambiar algo.
 static CACHE: Mutex<Option<(Vec<Pantalla>, usize, usize)>> = Mutex::new(None);
+
+const PRUEBA: &str = r"\\.\PRUEBA";
 
 /// Las pantallas cambiaron (conectar, desconectar, resolución, escala, área de trabajo).
 pub fn invalidar() { *CACHE.lock().unwrap() = None; }
@@ -74,6 +77,12 @@ fn enumerar() -> Vec<Pantalla> {
     }
     let mut v: Vec<Pantalla> = Vec::new();
     unsafe { let _ = EnumDisplayMonitors(None, None, Some(una), LPARAM(&mut v as *mut _ as isize)); }
+    // Prueba sin segunda pantalla: una franja de la principal, 140 px más abajo, hace de otra pantalla
+    if std::env::var_os("MACBAR_PANTALLA_PRUEBA").is_some() {
+        if let Some(r) = v.iter().find(|p| p.principal).map(|p| p.rc) {
+            v.push(Pantalla { nombre: PRUEBA.into(), principal: false, rc: RECT { left: r.left, top: r.top + 140, right: r.right, bottom: r.top + 700 }, hm: 0 });
+        }
+    }
     ordenar(&mut v);
     v
 }
@@ -105,10 +114,41 @@ fn reserva() -> Pantalla {
     Pantalla { nombre: String::new(), principal: true, rc, hm: 0 }
 }
 
-/// Pantalla de la barra (y de sus paneles, menús, buscador y Configuración).
-pub fn barra() -> Pantalla {
+/// Pantalla de la barra principal (la elegida en Configuración, o la principal de Windows).
+pub fn principal() -> Pantalla {
     let (v, i, _) = eleccion();
     v.get(i).cloned().unwrap_or_else(reserva)
+}
+
+/// Pantalla de la barra ACTIVA (la de la pantalla donde se trabaja): ahí salen sus paneles, menús,
+/// buscador y Configuración.
+pub fn barra() -> Pantalla { de_ventana(crate::bar_hwnd()) }
+
+/// Barras de las demás pantallas: (ventana, nombre de su pantalla).
+static OTRAS: Mutex<Vec<(isize, String)>> = Mutex::new(Vec::new());
+
+pub fn registrar(hwnd: isize, nombre: &str) { OTRAS.lock().unwrap().push((hwnd, nombre.to_string())); }
+pub fn olvidar(hwnd: isize) { OTRAS.lock().unwrap().retain(|o| o.0 != hwnd); }
+/// Las barras de las demás pantallas y la pantalla de cada una.
+pub fn otras() -> Vec<(isize, String)> { OTRAS.lock().unwrap().clone() }
+
+/// Pantalla de una ventana de barra: la suya si es de otra pantalla; si no, la de la principal.
+pub fn de_ventana(hwnd: windows::Win32::Foundation::HWND) -> Pantalla {
+    let n = OTRAS.lock().unwrap().iter().find(|o| o.0 == hwnd.0 as isize).map(|o| o.1.clone());
+    match n {
+        Some(n) => todas().into_iter().find(|p| p.nombre == n).unwrap_or_else(principal),
+        None => principal(),
+    }
+}
+
+/// ¿Una barra en cada pantalla? (como macOS; arra_en_todas = no en config.ini lo apaga)
+pub fn en_todas() -> bool {
+    !crate::sys::config_value("barra_en_todas").is_some_and(|v| v.trim().eq_ignore_ascii_case("no"))
+}
+
+pub fn set_en_todas(on: bool) {
+    if on { crate::sys::remove_config_value("barra_en_todas") } else { crate::sys::set_config_value("barra_en_todas", "no") }
+    crate::otras_barras();
 }
 
 /// Pantalla del Dock.
