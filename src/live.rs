@@ -8,6 +8,8 @@ use windows::Win32::System::Wmi::*;
 
 pub const WM_HUD: u32 = WM_USER + 5;
 pub const WM_NET: u32 = WM_USER + 6;
+/// Cambió el escritorio virtual (o se leyó por primera vez): los widgets por escritorio se ponen al día.
+pub const WM_VDESK: u32 = WM_USER + 7;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(bool), LowBat(u8), Caps(bool), Audio, Claude(u8), Download, Shot, Usb(bool), Copied, Shelf,
@@ -634,6 +636,13 @@ fn guid_of(b: &[u8]) -> String {
     format!("{{{g:?}}}")
 }
 
+/// Id del escritorio virtual actual (su GUID, en minúsculas y sin llaves); None si Windows no lo dice.
+pub fn desktop_id() -> Option<String> {
+    let cur = reg_bin("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops", "CurrentVirtualDesktop")?;
+    if cur.len() != 16 { return None; }
+    Some(guid_of(&cur).trim_matches(|c| c == '{' || c == '}').to_lowercase())
+}
+
 /// (índice desde 1, total) del escritorio virtual actual; None con un solo escritorio.
 fn desktop_now() -> Option<(u8, u8, String)> {
     const VD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
@@ -669,6 +678,7 @@ fn context_thread() {
     let mut last_fg = HWND::default();
     let mut last_hkl = 0isize;
     let mut last_desk: Option<u8> = None;
+    let mut last_vd: Option<String> = None;
     let mut mem_warned = false;
     // Procesador: muestras cada 5 s; si pasa del umbral 2 min seguidos, avisa (y se rearma por debajo del 70 %)
     let cpu_cfg = || sys::config_value("alerta_cpu").and_then(|v| v.parse::<u32>().ok()).unwrap_or(90);
@@ -704,6 +714,12 @@ fn context_thread() {
             }
         }
         last_desk = idx;
+        // Widgets por escritorio: cada vez que cambia el escritorio (y la primera vez que se lee)
+        let id = desktop_id();
+        if id.is_some() && id != last_vd {
+            last_vd = id;
+            unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_VDESK, WPARAM(0), LPARAM(0)); }
+        }
         // Se relee: la ventana de Configuración puede cambiar el umbral sin reiniciar
         if n % 20 == 0 { cpu_limit = cpu_cfg(); }
         if n % 20 == 0 && cpu_limit > 0 {

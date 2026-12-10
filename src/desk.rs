@@ -12,6 +12,8 @@ pub mod shot;
 pub mod arrange;
 /// Medidas de la rejilla en píxeles físicos (celda, hueco, paso y ventana de cada tamaño).
 pub mod grid;
+/// Papelera flotante al arrastrar un widget (soltarlo encima lo quita).
+mod trash;
 
 /// Imán sin rejilla (con «Ajustar a la rejilla al mover» apagado): la esquina cae en pasos de 8 DIP.
 const SNAP: f32 = 8.0;
@@ -417,6 +419,62 @@ pub fn toggle_kind(i: usize) {
     arrange::after_change();
 }
 
+// ---------------------------------------------------------------- widgets por escritorio virtual
+// Con «Distintos en cada escritorio virtual», cada escritorio de Windows guarda qué widgets se quitaron
+// (`vd_<id> = …` en widgets.ini, igual que `ocultos`). Al cambiar de escritorio se guarda lo del que se deja y
+// se pone lo del nuevo. Los sitios son los mismos en todos: un widget vuelve siempre a su sitio.
+
+/// ¿Distintos en cada escritorio virtual? (por defecto, los mismos en todos)
+pub fn per_desktop() -> bool { ini_get(&ini(), "por_escritorio").is_some_and(|v| v == "1") }
+
+pub fn set_per_desktop(on: bool) {
+    set_ini_value("por_escritorio", if on { "1" } else { "0" });
+    // Lo de ahora es lo de este escritorio (y la base de los que aún no tengan lo suyo)
+    if on { if let Some(id) = crate::live::desktop_id() { vd_remember(&id); } }
+}
+
+thread_local! { static VD_LAST: RefCell<Option<String>> = const { RefCell::new(None) }; }
+
+fn vd_key(id: &str) -> String { format!("vd_{id}") }
+
+/// Apunta lo que está quitado ahora como lo de ese escritorio.
+fn vd_remember(id: &str) {
+    let hid = ini_get(&ini(), "ocultos").unwrap_or_default();
+    set_ini_value(&vd_key(id), &hid);
+}
+
+/// Cambió el escritorio virtual (o es la primera vez que se sabe cuál es).
+pub fn virtual_desktop_changed() {
+    let Some(new) = crate::live::desktop_id() else { return };
+    let old = VD_LAST.with(|v| v.replace(Some(new.clone())));
+    if old.as_deref() == Some(new.as_str()) || !per_desktop() || !enabled() { return; }
+    if let Some(o) = &old { vd_remember(o); }
+    match ini_get(&ini(), &vd_key(&new)) {
+        Some(list) => vd_apply(&list),
+        // Un escritorio nuevo empieza con lo que había
+        None => vd_remember(&new),
+    }
+}
+
+/// Deja puestos exactamente los que no están en `hidden` (lista de claves separadas por comas).
+fn vd_apply(hidden: &str) {
+    let want: Vec<&str> = hidden.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    // Antes, los sitios de los que están (para que vuelvan al mismo lugar)
+    if any_live() { save(true); }
+    set_ini_value("ocultos", &want.join(","));
+    // Sin ninguno puesto, el arranque de siempre ya pone los que tocan
+    if !any_live() { start(); return; }
+    for k in ALL {
+        let live = DESKS.with(|d| d.borrow().iter().find(|w| w.kind == k && w.dying.is_none()).map(|w| w.hwnd));
+        match (live, want.contains(&k.key())) {
+            (Some(h), true) => retire(h),
+            (None, false) => place(k, 0),
+            _ => {}
+        }
+    }
+    save(true);
+}
+
 /// Ventana del escritorio (la que contiene los iconos): los widgets se colocan justo encima.
 fn desktop_window() -> HWND {
     unsafe {
@@ -494,6 +552,7 @@ fn ensure_ready() {
         RegisterClassW(&wc);
         let gc = WNDCLASSW { lpfnWndProc: Some(ghost_proc), hInstance: hinst.into(), lpszClassName: w!("GlassbarDeskGhost"), hCursor: LoadCursorW(None, IDC_SIZENWSE).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&gc);
+        trash::register(hinst.into());
     });
 }
 
@@ -1816,6 +1875,8 @@ fn guide_at(hwnd: HWND, spot: Option<(i32, i32)>) {
 /// Un paso del arrastre (con el ratón o de prueba), con la ventana ya movida: si pisa claramente a otro,
 /// los demás se apartan en vivo y la guía enseña dónde caerá; si no, la guía del imán a la rejilla.
 pub(crate) fn drag_step(hwnd: HWND) {
+    // Sobre la papelera, ni guía ni apartarse: se va a quitar
+    if trash::over() { arrange::drag_cancel(hwnd); guide_off(hwnd); return; }
     match arrange::drag_move(hwnd) {
         Some(r) => guide_at(hwnd, Some((r.left, r.top))),
         None => guide_update(hwnd),
@@ -1847,6 +1908,18 @@ pub(crate) fn drag_release(hwnd: HWND) {
     }
 }
 
+/// Soltado en la papelera: se quita como al apagarlo en Configuración, y si se vuelve a encender sale donde
+/// estaba antes de arrastrarlo (no abajo, donde está la papelera).
+fn trash_drop(hwnd: HWND, w0: POINT) {
+    unsafe { let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC); }
+    guide_off(hwnd);
+    arrange::drag_cancel(hwnd);
+    let Some(k) = with_dw(hwnd, |w| w.kind) else { return };
+    let Some(i) = ALL.iter().position(|x| *x == k) else { return };
+    toggle_kind(i);
+    set_ini_value(&pos_key(k), &format!("{},{}", w0.x, w0.y));
+}
+
 thread_local! {
     /// Arrastre cancelado con Esc: el botón aún está pulsado y al soltarlo no es un clic
     static ESC_UP: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
@@ -1860,6 +1933,7 @@ fn cancel_drag(hwnd: HWND) {
     unsafe { if GetCapture() == hwnd { let _ = ReleaseCapture(); } }
     guide_off(hwnd);
     arrange::drag_cancel(hwnd);
+    trash::hide();
     if moved {
         let r = win_rect(hwnd);
         with_dw(hwnd, |w| w.glide = Some((POINT { x: r.left, y: r.top }, w0, Instant::now())));
@@ -1992,7 +2066,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         // Empieza a arrastrarse: suelta el botón que hubiera bajo el ratón y se levanta
                         with_dw(hwnd, |w| { if let Some(d) = w.drag.as_mut() { d.2 = true; } w.pressed = None; });
                         let _ = SetWindowPos(hwnd, None, w0.x + dx, w0.y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                        if !moved { let _ = InvalidateRect(Some(hwnd), None, false); arrange::cancel_preview(); }
+                        if !moved { let _ = InvalidateRect(Some(hwnd), None, false); arrange::cancel_preview(); trash::show(hwnd); }
                         // Encima de otro: los demás se apartan; si no, la guía del imán a la rejilla
                         drag_step(hwnd);
                     }
@@ -2035,14 +2109,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => { resize_end(hwnd, false); LRESULT(0) }
             WM_LBUTTONUP => {
                 if with_dw(hwnd, |w| w.resize.is_some_and(|r| !r.fake)).unwrap_or(false) { resize_end(hwnd, true); return LRESULT(0); }
+                // (antes de soltar la captura: la papelera mira dónde está el cursor)
+                let in_trash = trash::over();
+                trash::hide();
                 let _ = ReleaseCapture();
                 // (el botón que se suelta tras cancelar un arrastre con Esc no es un clic)
                 if ESC_UP.with(|c| c.replace(0)) == hwnd.0 as isize { return LRESULT(0); }
                 let drag = with_dw(hwnd, |w| { w.pressed = None; w.drag.take() }).flatten();
                 guide_off(hwnd);
                 let _ = InvalidateRect(Some(hwnd), None, false);
-                if let Some((_, _, true)) = drag {
-                    drag_release(hwnd);
+                if let Some((_, w0, true)) = drag {
+                    if in_trash { trash_drop(hwnd, w0); } else { drag_release(hwnd); }
                 } else {
                     let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC);
                     let (x, y) = lp_xy(lp);

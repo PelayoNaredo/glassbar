@@ -39,6 +39,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 mod basket;
 mod bienvenida;
+mod baritems;
 mod bluetooth;
 mod brillo;
 mod calendar;
@@ -472,8 +473,6 @@ impl Act {
     fn is_panel(self) -> bool { matches!(self, Act::Logo | Act::Weather | Act::Tray | Act::Wifi | Act::Bluetooth | Act::Clock) }
     /// Menús y paneles se abren al pulsar (como en macOS); el resto, al soltar.
     fn on_press(self) -> bool { self.is_menu() || self.is_panel() }
-    /// Los menús de la derecha se alinean por su borde derecho.
-    fn right_side(self) -> bool { matches!(self, Act::Battery | Act::User) }
     /// Botones dentro de la isla: su resaltado es un círculo pequeño, no una píldora de la barra.
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
     /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
@@ -650,6 +649,8 @@ fn art_tint(px: &[u8]) -> [f32; 3] {
 thread_local! { static GFX: RefCell<Option<Gfx>> = const { RefCell::new(None) }; }
 
 fn bar_hwnd() -> HWND { HWND(BAR_HWND.load(Ordering::Relaxed) as *mut _) }
+/// Repinta la barra (tras cambiar qué enseña o cómo).
+pub fn repaint_bar() { unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { r, g, b, a } }
 fn rect(l: f32, t: f32, r: f32, b: f32) -> D2D_RECT_F { D2D_RECT_F { left: l, top: t, right: r, bottom: b } }
@@ -1350,7 +1351,9 @@ fn open_menu(hwnd: HWND, start: Act) {
         let r = list[idx].0;
         let menu = build_menu(cur, &ctx);
         set_open(hwnd, Some(cur));
-        let x = if cur.right_side() { r.right } else { r.left };
+        // Los menús de la mitad derecha se alinean por su borde derecho (el lado lo elige el usuario)
+        let right = { let mut cr = RECT::default(); unsafe { let _ = GetClientRect(hwnd, &mut cr); } (r.left + r.right) / 2.0 > cr.right as f32 / s / 2.0 };
+        let x = if right { r.right } else { r.left };
         let y = (BAR_H - 2.0) * s;
         // El punto llega en coordenadas de pantalla: se pasa a las de la barra. Antes se daba por hecho que
         // la barra empieza en (0, 0) y, con la barra abajo, pasar el ratón a otro título no saltaba de menú
@@ -1362,7 +1365,7 @@ fn open_menu(hwnd: HWND, start: Act) {
             if y < 0.0 || y > BAR_H { return None; }
             menu_hits().iter().position(|(r, _)| x >= r.left && x <= r.right)
         });
-        let out = menus::track(hwnd, menu, ox + (x * s) as i32, oy + y as i32, cur.right_side(), idx, list.len(), probe);
+        let out = menus::track(hwnd, menu, ox + (x * s) as i32, oy + y as i32, right, idx, list.len(), probe);
         set_open(hwnd, None);
         match out {
             menus::Outcome::Switch(i) => { match menu_hits().get(i) { Some((_, a)) => cur = *a, None => break } }
@@ -1868,28 +1871,8 @@ fn paint(hwnd: HWND) {
             }
             hits.push((rect(x - 2.0, sy, x + logo_w + 14.0, sb), Act::Logo));
             x += logo_w + 26.0;
-            // Nombre de la app activa en negrita: abre su menú (ocultar, salir…).
-            // Al cambiar de app, el nombre viejo se desvanece y el nuevo entra desde un poco más abajo.
-            let app = g.app_name.clone();
-            let aw = p.width(&g.f.app, &app);
-            let k = ease_out(g.app_at.elapsed().as_secs_f32() / 0.22);
-            if k < 1.0 {
-                animating = true;
-                let old = g.app_prev.clone();
-                let lift = if reduced { 0.0 } else { 4.0 };
-                popup::push_alpha(&rt, 1.0 - k);
-                rt.SetTransform(&Matrix3x2 { M32: base.M32 - k * lift, ..base });
-                p.text(&g.f.app, &old, x, &white, sh);
-                rt.PopLayer();
-                rt.SetTransform(&Matrix3x2 { M32: base.M32 + (1.0 - k) * lift, ..base });
-                popup::push_alpha(&rt, k);
-                p.text(&g.f.app, &app, x, &white, sh);
-                rt.PopLayer();
-                rt.SetTransform(&base);
-            } else {
-                p.text(&g.f.app, &app, x, &white, sh);
-            }
-            hits.push((rect(x - 9.0, sy, x + aw + 9.0, sb), Act::AppMenu));
+            // Lo que va a la izquierda (el nombre de la app, por defecto) empieza aquí: se pinta con la derecha
+            let left_x0 = x;
             let (white, soft, dim, shadow) = (isl_white.clone(), isl_soft.clone(), isl_dim.clone(), isl_shadow.clone());
             let sh = Some(&shadow);
             // ============ ISLA CENTRAL REACTIVA: música, temporizador y avisos (volumen, brillo, cargador) ============
@@ -2497,69 +2480,14 @@ fn paint(hwnd: HWND) {
 
             let (white, soft, dim, shadow) = (bar_white.clone(), bar_soft.clone(), bar_dim.clone(), bar_shadow.clone());
             let sh = Some(&shadow);
-            // ============ DERECHA (de derecha a izquierda) ============
-            let mut rx = w - 11.0;
-            // Fecha y hora
-            let clock = clock_text();
-            let cw = p.width_num(&g.f.bold, &clock);
-            rx -= cw;
-            // Al cambiar el minuto, los caracteres que cambian ruedan: el viejo sube y se va, el nuevo entra desde abajo
-            if g.clock_roll.draw(&p, &rt, &base, &g.f.bold, &clock, rx, sy, sb, &white, sh) { animating = true; }
-            hits.push((rect(rx - 8.0, sy, rx + cw + 8.0, sb), Act::Clock));
-            rx -= 26.0;
-            // Usuario: avatar + nombre
-            let user = g.user.clone();
-            let uw = p.width(&g.f.mid, &user);
-            rx -= uw;
-            p.text(&g.f.mid, &user, rx, &white, sh);
-            rx -= 28.0;
-            // Foto de la cuenta de Windows; si no hay, círculo con inicial
-            if g.avatar.is_none() {
-                if let Some(px) = &g.avatar_px {
-                    let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
-                    g.avatar = rt.CreateBitmap(D2D_SIZE_U { width: ART_PX, height: ART_PX }, Some(px.as_ptr() as _), ART_PX * 4, &bp).ok();
-                }
-            }
-            let ay = p.snap(cy - 11.0);
-            match &g.avatar {
-                Some(bmp) => {
-                    p.art(bmp, p.snap(rx), ay, 22.0, None);
-                    let ring = D2D1_ELLIPSE { point: Vector2 { X: p.snap(rx) + 11.0, Y: ay + 11.0 }, radiusX: 11.0, radiusY: 11.0 };
-                    let rb = p.brush(ic(0.22));
-                    rt.DrawEllipse(&ring, &rb, 1.0 / scale, None);
-                }
-                None => {
-                    let av = D2D1_ELLIPSE { point: Vector2 { X: rx + 11.0, Y: cy }, radiusX: 11.0, radiusY: 11.0 };
-                    let av_b = p.dgrad(rx, cy - 11.0, rx + 22.0, cy + 11.0, rgba(0.98, 0.55, 0.30, 1.0), rgba(0.62, 0.30, 0.86, 1.0));
-                    rt.FillEllipse(&av, &av_b);
-                    let initial: String = user.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                    p.glyph(&g.f.title, &initial, rx, 22.0, &white, None);
-                }
-            }
-            hits.push((rect(rx - 5.0, sy, rx + 28.0 + uw + 6.0, sb), Act::User));
-            rx -= 22.0;
-            // Tiempo: entra con un fundido y su hueco se abre poco a poco (sin saltos del resto)
-            if let Some(wt) = *WEATHER.lock().unwrap() {
-                let k = appear("weather", &mut animating);
-                let temp = format!("{}°C", wt.temp.round() as i32);
-                let tw = p.width_num(&g.f.bold, &temp);
-                let chip_w = 9.0 + 14.0 + 5.0 + tw + 10.0;
-                let right = rx;
-                rx -= chip_w * k;
-                // Mientras entra se va destapando desde la derecha (no pisa al avatar)
-                rt.PushAxisAlignedClip(&rect(rx, 0.0, right, h), D2D1_ANTIALIAS_MODE_ALIASED);
-                popup::push_alpha(&rt, k);
-                let cx0 = right - chip_w;
-                p.pill(rect(cx0, sy, right, sb), &sub_fill, Some(&sub_edge));
-                weather::draw_icon(&rt, &p, &g.f.icon_s, cx0 + 8.0, 0.0, 16.0, h, wt.code, wt.is_day, &white);
-                if g.temp_roll.draw(&p, &rt, &base, &g.f.bold, &temp, cx0 + 28.0, sy, sb, &white, None) { animating = true; }
-                rt.PopLayer();
-                rt.PopAxisAlignedClip();
-                hits.push((rect(rx, sy, rx + chip_w, sb), Act::Weather));
-                rx -= 8.0 * k;
-            }
-            // Iconos de estado (ranuras de 34), de derecha a izquierda: red, batería, iconos ocultos,
-            // búsqueda, Claude, escritorio. Los inactivos (sin conexión, Claude cerrado) van atenuados.
+            // ============ LADOS: lo que se puso a cada lado y en qué orden (Configuración → Barra de menús) ============
+            // Cada elemento tiene su ancho y un margen; entre dos vecinos queda el mayor de sus márgenes
+            // (así, en el orden de siempre, todo cae donde caía antes).
+            use baritems::Item as It;
+            #[derive(Clone, Copy, PartialEq)]
+            enum Slot { It(It), Caffeine }
+            let lay = baritems::layout();
+            let bat_mode = baritems::battery();
             let off_b = p.brush(ic(0.45));
             let bat = battery();
             let bat_glyph = bat.map(|(pct, ch)| {
@@ -2567,25 +2495,15 @@ fn paint(hwnd: HWND) {
                 let c = if ch { match n { 10 => 0xEA93, 9 => 0xE83E, _ => 0xE85A + n } } else if pct >= 95 { 0xE83F } else { 0xE850 + n.min(9) };
                 char::from_u32(c).unwrap().to_string()
             });
+            let bat_txt = bat.map(|(pct, _)| format!("{pct}%"));
+            let bat_ch = bat.is_some_and(|b| b.1);
             let net = *live::NET.lock().unwrap();
             let (net_g, net_ok) = live::net_glyph(&net);
-            // De derecha a izquierda: escritorio, red, batería, iconos ocultos, búsqueda, Claude
-            let mut icons: Vec<(String, Act, bool)> = vec![("\u{E7F4}".into(), Act::Desktop, true)];
-            // Bluetooth, a la derecha del Wi-Fi (si hay radio y no se ocultó): atenuado con la radio apagada
+            // Bluetooth: None si no hay radio o se ocultó; atenuado con la radio apagada
             let bt = bluetooth::bar();
-            if let Some((bt_on, _)) = bt { icons.push(("\u{E702}".into(), Act::Bluetooth, bt_on)); }
             let bt_conn = bt.is_some_and(|b| b.1);
-            icons.push((net_g.into(), Act::Wifi, net_ok));
-            if let Some(b) = bat_glyph { icons.push((b, Act::Battery, true)); }
             let tray_open = tray::is_open();
-            icons.extend([
-                // Flecha hacia abajo (el panel se abre hacia abajo); gira 180° al desplegarse
-                ("\u{E70D}".to_string(), Act::Tray, true),
-                ("\u{E721}".into(), Act::Search, true),
-                (String::new(), Act::Claude, CLAUDE_UP.load(Ordering::Relaxed)),
-            ]);
-            // Cafeína encendida: una taza a la izquierda de todo (clic = apagarla)
-            if live::caffeine_on() { icons.push(("\u{EC32}".into(), Act::Caffeine, true)); }
+            let wthr = *WEATHER.lock().unwrap();
             // Uso semanal de Claude, en texto pegado a la derecha de su icono (p. ej. "36%")
             // El porcentaje "cuenta" hasta el valor nuevo en vez de saltar
             if let Some((pct, _)) = g.usage {
@@ -2593,16 +2511,165 @@ fn paint(hwnd: HWND) {
                 if d.abs() < 0.5 { g.usage_disp = pct; } else { g.usage_disp += d * (1.0 - (-dt / 0.22).exp()); animating = true; }
             }
             let usage_txt = g.usage.map(|_| format!("{}%", g.usage_disp.round() as i32));
-            for (gl, act, on) in icons {
+            let avail = |i: It| lay.shown(i) && match i { It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), _ => true };
+            let app = g.app_name.clone();
+            let clock = clock_text();
+            let user = g.user.clone();
+            let temp = wthr.map(|wt| format!("{}°C", wt.temp.round() as i32)).unwrap_or_default();
+            // (elemento, ancho, margen, aparición 0..1)
+            let mut measure = |s: Slot, animating: &mut bool| -> (Slot, f32, f32, f32) {
+                match s {
+                    Slot::Caffeine => (s, 34.0, 0.0, 1.0),
+                    Slot::It(i) => match i {
+                        It::App => (s, p.width(&g.f.app, &app), 18.0, 1.0),
+                        It::Clock => (s, p.width_num(&g.f.bold, &clock), 26.0, 1.0),
+                        It::User => (s, 28.0 + p.width(&g.f.mid, &user), 22.0, 1.0),
+                        It::Weather => {
+                            let k = appear("weather", animating);
+                            let chip_w = 9.0 + 14.0 + 5.0 + p.width_num(&g.f.bold, &temp) + 10.0;
+                            (s, chip_w * k, 8.0 * k, k)
+                        }
+                        It::Claude => match &usage_txt {
+                            Some(t) => { let k = appear("usage", animating); (s, 34.0 + (p.width_num(&g.f.bold, t) + 1.0) * k, 0.0, k) }
+                            None => (s, 34.0, 0.0, 1.0),
+                        },
+                        It::Battery => {
+                            let tw = bat_txt.as_deref().map(|t| p.width_num(&g.f.bold, t)).unwrap_or(0.0);
+                            match bat_mode {
+                                baritems::Bat::Icon => (s, 34.0, 0.0, 1.0),
+                                baritems::Bat::Both => (s, 34.0 + tw + 1.0, 0.0, 1.0),
+                                baritems::Bat::Number => (s, tw + 16.0 + if bat_ch { 13.0 } else { 0.0 }, 0.0, 1.0),
+                            }
+                        }
+                        _ => (s, 34.0, 0.0, 1.0),
+                    },
+                }
+            };
+            let left: Vec<_> = lay.left.iter().copied().filter(|i| avail(*i)).map(|i| measure(Slot::It(i), &mut animating)).collect();
+            // La taza de la cafeína (encendida) va en la punta de la derecha que da al centro
+            let right: Vec<_> = live::caffeine_on().then_some(Slot::Caffeine).into_iter()
+                .chain(lay.right.iter().copied().filter(|i| avail(*i)).map(Slot::It))
+                .map(|s| measure(s, &mut animating)).collect();
+            // Borde izquierdo de cada uno: la izquierda crece hacia la derecha desde el logo; la derecha, al revés desde el borde
+            let mut placed: Vec<((Slot, f32, f32, f32), f32)> = Vec::new();
+            let (mut cur, mut pm) = (left_x0, None::<f32>);
+            for e in &left {
+                cur += pm.map_or(0.0, |m| m.max(e.2));
+                placed.push((*e, cur));
+                cur += e.1;
+                pm = Some(e.2);
+            }
+            let (mut cur, mut pm) = (w - 11.0, None::<f32>);
+            for e in right.iter().rev() {
+                cur -= pm.map_or(0.0, |m| m.max(e.2)) + e.1;
+                placed.push((*e, cur));
+                pm = Some(e.2);
+            }
+            for ((slot, iw, _, k), lx) in placed {
+                let act = match slot {
+                    Slot::Caffeine => Act::Caffeine,
+                    Slot::It(i) => match i {
+                        It::App => {
+                            // Nombre de la app activa en negrita: abre su menú (ocultar, salir…).
+                            // Al cambiar de app, el nombre viejo se desvanece y el nuevo entra desde un poco más abajo.
+                            let k = ease_out(g.app_at.elapsed().as_secs_f32() / 0.22);
+                            if k < 1.0 {
+                                animating = true;
+                                let old = g.app_prev.clone();
+                                let lift = if reduced { 0.0 } else { 4.0 };
+                                popup::push_alpha(&rt, 1.0 - k);
+                                rt.SetTransform(&Matrix3x2 { M32: base.M32 - k * lift, ..base });
+                                p.text(&g.f.app, &old, lx, &white, sh);
+                                rt.PopLayer();
+                                rt.SetTransform(&Matrix3x2 { M32: base.M32 + (1.0 - k) * lift, ..base });
+                                popup::push_alpha(&rt, k);
+                                p.text(&g.f.app, &app, lx, &white, sh);
+                                rt.PopLayer();
+                                rt.SetTransform(&base);
+                            } else {
+                                p.text(&g.f.app, &app, lx, &white, sh);
+                            }
+                            hits.push((rect(lx - 9.0, sy, lx + iw + 9.0, sb), Act::AppMenu));
+                            continue;
+                        }
+                        It::Clock => {
+                            // Al cambiar el minuto, los caracteres que cambian ruedan: el viejo sube y se va, el nuevo entra desde abajo
+                            if g.clock_roll.draw(&p, &rt, &base, &g.f.bold, &clock, lx, sy, sb, &white, sh) { animating = true; }
+                            hits.push((rect(lx - 8.0, sy, lx + iw + 8.0, sb), Act::Clock));
+                            continue;
+                        }
+                        It::User => {
+                            p.text(&g.f.mid, &user, lx + 28.0, &white, sh);
+                            // Foto de la cuenta de Windows; si no hay, círculo con inicial
+                            if g.avatar.is_none() {
+                                if let Some(px) = &g.avatar_px {
+                                    let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+                                    g.avatar = rt.CreateBitmap(D2D_SIZE_U { width: ART_PX, height: ART_PX }, Some(px.as_ptr() as _), ART_PX * 4, &bp).ok();
+                                }
+                            }
+                            let ay = p.snap(cy - 11.0);
+                            match &g.avatar {
+                                Some(bmp) => {
+                                    p.art(bmp, p.snap(lx), ay, 22.0, None);
+                                    let ring = D2D1_ELLIPSE { point: Vector2 { X: p.snap(lx) + 11.0, Y: ay + 11.0 }, radiusX: 11.0, radiusY: 11.0 };
+                                    let rb = p.brush(ic(0.22));
+                                    rt.DrawEllipse(&ring, &rb, 1.0 / scale, None);
+                                }
+                                None => {
+                                    let av = D2D1_ELLIPSE { point: Vector2 { X: lx + 11.0, Y: cy }, radiusX: 11.0, radiusY: 11.0 };
+                                    let av_b = p.dgrad(lx, cy - 11.0, lx + 22.0, cy + 11.0, rgba(0.98, 0.55, 0.30, 1.0), rgba(0.62, 0.30, 0.86, 1.0));
+                                    rt.FillEllipse(&av, &av_b);
+                                    let initial: String = user.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+                                    p.glyph(&g.f.title, &initial, lx, 22.0, &white, None);
+                                }
+                            }
+                            hits.push((rect(lx - 5.0, sy, lx + iw + 6.0, sb), Act::User));
+                            continue;
+                        }
+                        It::Weather => {
+                            // Entra con un fundido y su hueco se abre poco a poco (sin saltos del resto); se destapa
+                            // desde el lado que da al borde de la pantalla
+                            let Some(wt) = wthr else { continue };
+                            let chip_w = if k > 0.0 { iw / k } else { 0.0 };
+                            let on_right = lx > w / 2.0;
+                            let cx0 = if on_right { lx + iw - chip_w } else { lx };
+                            rt.PushAxisAlignedClip(&rect(lx, 0.0, lx + iw, h), D2D1_ANTIALIAS_MODE_ALIASED);
+                            popup::push_alpha(&rt, k);
+                            p.pill(rect(cx0, sy, cx0 + chip_w, sb), &sub_fill, Some(&sub_edge));
+                            weather::draw_icon(&rt, &p, &g.f.icon_s, cx0 + 8.0, 0.0, 16.0, h, wt.code, wt.is_day, &white);
+                            if g.temp_roll.draw(&p, &rt, &base, &g.f.bold, &temp, cx0 + 28.0, sy, sb, &white, None) { animating = true; }
+                            rt.PopLayer();
+                            rt.PopAxisAlignedClip();
+                            hits.push((rect(lx, sy, lx + iw, sb), Act::Weather));
+                            continue;
+                        }
+                        It::Desktop => Act::Desktop,
+                        It::Bluetooth => Act::Bluetooth,
+                        It::Wifi => Act::Wifi,
+                        It::Battery => Act::Battery,
+                        It::Tray => Act::Tray,
+                        It::Search => Act::Search,
+                        It::Claude => Act::Claude,
+                    },
+                };
+                // Iconos de estado (ranuras de 34). Los inactivos (sin conexión, Claude cerrado) van atenuados.
+                let (gl, on): (String, bool) = match act {
+                    Act::Desktop => ("\u{E7F4}".into(), true),
+                    Act::Bluetooth => ("\u{E702}".into(), bt.is_some_and(|b| b.0)),
+                    Act::Wifi => (net_g.into(), net_ok),
+                    Act::Battery => (bat_glyph.clone().unwrap_or_default(), true),
+                    // Flecha hacia abajo (el panel se abre hacia abajo); gira 180° al desplegarse
+                    Act::Tray => ("\u{E70D}".into(), true),
+                    Act::Search => ("\u{E721}".into(), true),
+                    Act::Caffeine => ("\u{EC32}".into(), true),
+                    _ => (String::new(), CLAUDE_UP.load(Ordering::Relaxed)),
+                };
                 let ib = if on { &white } else { &off_b };
-                rx -= 34.0;
+                let rx = lx;
                 let mut hit_r = rx + 30.0;
                 if act == Act::Claude {
                     if let Some(t) = &usage_txt {
-                        let k = appear("usage", &mut animating);
                         let tw = p.width_num(&g.f.bold, t);
-                        // El icono se corre a la izquierda para dejar sitio al porcentaje
-                        rx -= (tw + 1.0) * k;
                         rt.PushAxisAlignedClip(&rect(rx + 30.0, 0.0, rx + 31.0 + tw * k + 2.0, h), D2D1_ANTIALIAS_MODE_ALIASED);
                         popup::push_alpha(&rt, k);
                         p.text(&g.f.bold, t, rx + 31.0, ib, sh);
@@ -2626,7 +2693,20 @@ fn paint(hwnd: HWND) {
                         rt.FillGeometry(geo, ib, None);
                         rt.SetTransform(&base);
                     }
+                } else if act == Act::Battery && bat_mode == baritems::Bat::Number {
+                    // Solo el porcentaje (con un rayito delante si se está cargando)
+                    let t = bat_txt.clone().unwrap_or_default();
+                    let mut tx = rx + 8.0;
+                    if bat_ch { p.glyph(&g.f.icon_s, "\u{E945}", tx - 1.0, 14.0, ib, sh); tx += 13.0; }
+                    p.text(&g.f.bold, &t, tx, ib, sh);
+                    hit_r = rx + iw - 4.0;
                 } else {
+                    if act == Act::Battery && bat_mode == baritems::Bat::Both {
+                        // El porcentaje pegado a la derecha del icono, como el uso de Claude
+                        let t = bat_txt.clone().unwrap_or_default();
+                        p.text(&g.f.bold, &t, rx + 31.0, ib, sh);
+                        hit_r = rx + iw + 3.0;
+                    }
                     // Pulsado: el icono se encoge un poco, como un botón físico
                     let mut sc = if g.pressed == Some(act) && g.hover == Some(act) { 0.86 } else { 1.0 };
                     // Mismo tamaño visible para todos: cada glifo de Segoe Fluent tiene su propia caja
@@ -3124,6 +3204,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 LRESULT(1)
             }
+            live::WM_VDESK => { desk::virtual_desktop_changed(); LRESULT(0) }
             WM_WEATHER | live::WM_HUD | live::WM_NET => { card::media_changed(); let _ = InvalidateRect(Some(hwnd), None, false); LRESULT(0) }
             WM_POWERBROADCAST if wp.0 == 0x12 /* PBT_APMRESUMEAUTOMATIC */ || wp.0 == 7 /* PBT_APMRESUMESUSPEND */ => {
                 // Al volver de suspensión Windows rehace las pantallas: la barra vuelve a mostrarse y pide el hueco otra vez (ahora y en 2 s)

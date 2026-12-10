@@ -46,20 +46,20 @@ mod caras {
 
 // ---------------------------------------------------------------- secciones y filas
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Sec { General, Island, Desk, Dock, News, Stocks, Tools, Profiles, Weather, About }
-const SECS: [Sec; 10] = [Sec::General, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Profiles, Sec::Weather, Sec::About];
+enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Profiles, Weather, About }
+const SECS: [Sec; 11] = [Sec::General, Sec::Bar, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Profiles, Sec::Weather, Sec::About];
 
 impl Sec {
     fn label(self) -> &'static str {
         i18n::t(match self {
-            Sec::General => "General", Sec::Island => "Isla y tarjeta", Sec::Desk => "Escritorio y widgets", Sec::Dock => "Dock", Sec::Tools => "Herramientas",
+            Sec::General => "General", Sec::Bar => "Barra de menús", Sec::Island => "Isla y tarjeta", Sec::Desk => "Escritorio y widgets", Sec::Dock => "Dock", Sec::Tools => "Herramientas",
             Sec::News => "Noticias", Sec::Stocks => "Bolsa",
             Sec::Profiles => "Perfiles y temas", Sec::Weather => "Tiempo", Sec::About => "Acerca de",
         })
     }
     fn glyph(self) -> &'static str {
         match self {
-            Sec::General => "\u{E713}", Sec::Island => "\u{E8BD}", Sec::Desk => "\u{E8A9}", Sec::Dock => "\u{E90E}", Sec::Tools => "\u{E90F}",
+            Sec::General => "\u{E713}", Sec::Bar => "\u{E737}", Sec::Island => "\u{E8BD}", Sec::Desk => "\u{E8A9}", Sec::Dock => "\u{E90E}", Sec::Tools => "\u{E90F}",
             Sec::News => "\u{E900}", Sec::Stocks => "\u{E9D2}",
             Sec::Profiles => "\u{E771}", Sec::Weather => "\u{E706}", Sec::About => "\u{E946}",
         }
@@ -89,6 +89,10 @@ enum Row {
     WpSave, WpName, WpItem(usize),
     // ---- Dock
     DockOn, DockTaskbar, DockMagnify, DockAuto, DockSize, DockStyle, DockRunning, DockTrash,
+    // ---- barra de menús: cómo se ve la batería, cada elemento (su posición en `baritems::Item::ALL`) y volver a la de siempre
+    BarBat, BarItem(usize), BarReset,
+    /// Widgets distintos en cada escritorio virtual
+    PerDesk,
 }
 
 /// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
@@ -99,16 +103,27 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
     match sec {
         Sec::General => vec![
             (None, vec![Autostart, Lang]),
-            (Some("Barra de menús"), vec![Position, Solid, BtBar]),
+            (Some("Barra de menús"), vec![Position, Solid]),
             (Some("Aspecto"), vec![Accent, Present]),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
         ],
+        // Cada lado en el orden en que se ve (de izquierda a derecha); el centro es de la isla
+        Sec::Bar => {
+            let l = baritems::layout();
+            let idx = |i: &baritems::Item| BarItem(baritems::Item::ALL.iter().position(|x| x == i).unwrap_or(0));
+            vec![
+                (None, vec![BarBat]),
+                (Some("A la izquierda"), l.left.iter().map(idx).collect()),
+                (Some("A la derecha"), l.right.iter().map(idx).collect()),
+                (None, vec![BarReset]),
+            ]
+        }
         Sec::Island => vec![
             (Some("Tarjeta de la isla"), vec![CardClick, CardHover, CardGlance]),
             (Some("Avisos"), vec![Cpu, BtHud]),
         ],
         Sec::Desk => vec![
-            (None, vec![Widgets]),
+            (None, vec![Widgets, PerDesk]),
             (Some("Perfiles de widgets"), std::iter::once(WpSave).chain(wp.1.then_some(WpName)).chain((0..wp.0).map(WpItem)).collect()),
             (Some("Ordenar"), vec![Arrange, ArrangeAnchor, ArrangeZone, ArrangeAuto, ArrangeSnap]),
             // Cada widget y, debajo, su diseño si tiene más de uno
@@ -212,6 +227,10 @@ struct State {
     note: bool,
     /// Opciones del Dock
     dock: crate::dock::model::Opts,
+    /// Barra de menús: qué enseña, dónde, y cómo se ve la batería
+    bar: baritems::Layout,
+    bat: baritems::Bat,
+    per_desk: bool,
 }
 
 fn read() -> State {
@@ -250,6 +269,9 @@ fn read() -> State {
         pomo: crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0,
         note: crate::notes::is_open(),
         dock: crate::dock::opts(),
+        bar: baritems::layout(),
+        bat: baritems::battery(),
+        per_desk: desk::per_desktop(),
     }
 }
 
@@ -294,9 +316,23 @@ enum Act {
     Dock(crate::dock::Set),
     /// Abrir la ventana de la instalación (este mismo exe con `--instalar`).
     Install,
+    // ---- barra de menús: modo de la batería, enseñar u ocultar, mover un puesto, pasar al otro lado y volver a la de siempre
+    BarBat(usize),
+    BarShow(usize, bool),
+    BarMove(usize, i32),
+    BarSwap(usize),
+    BarReset,
+    PerDesk(bool),
     /// Ir a otra sección.
     Go(Sec),
     Nothing,
+}
+
+/// Si un elemento de la barra puede subir (ir a la izquierda) o bajar un puesto dentro de su lado.
+fn bar_moves(l: &baritems::Layout, it: baritems::Item) -> (bool, bool) {
+    let v = if l.side_of(it) == baritems::Side::Left { &l.left } else { &l.right };
+    let p = v.iter().position(|x| *x == it).unwrap_or(0);
+    (p > 0, p + 1 < v.len())
 }
 
 fn action(row: Row, sub: u32, st: &State) -> Act {
@@ -377,6 +413,20 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
         DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
         DockStyle if st.dock.on => match pick(2) { Some(i) if (i == 1) != st.dock.clear => Act::Dock(crate::dock::Set::Clear(i == 1)), _ => Act::Nothing },
+        BarBat => match pick(3) { Some(i) if baritems::Bat::ALL[i as usize] != st.bat => Act::BarBat(i as usize), _ => Act::Nothing },
+        BarItem(i) if i < baritems::Item::ALL.len() => {
+            let it = baritems::Item::ALL[i];
+            let (up, down) = bar_moves(&st.bar, it);
+            match sub {
+                0 => Act::BarShow(i, !st.bar.shown(it)),
+                1 if up => Act::BarMove(i, -1),
+                2 if down => Act::BarMove(i, 1),
+                3 => Act::BarSwap(i),
+                _ => Act::Nothing,
+            }
+        }
+        BarReset if sub == 1 => Act::BarReset,
+        PerDesk if sub == 0 && st.widgets => Act::PerDesk(!st.per_desk),
         _ => Act::Nothing,
     }
 }
@@ -398,6 +448,8 @@ enum Ctl {
     /// Nombre de un perfil de widgets (campo de texto, «Guardar» y «Cancelar»).
     Name,
     Value(String),
+    /// Elemento de la barra: subir, bajar, pasar al otro lado (hacia la izquierda si `true`) y su interruptor.
+    Order { on: bool, up: bool, down: bool, to_left: bool },
 }
 
 /// (etiqueta, descripción, control, activa)
@@ -505,6 +557,21 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón al borde de abajo"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
         DockRunning => (t("Mostrar las apps abiertas"), t("Las que no están ancladas, tras un separador"), Ctl::Switch(st.dock.running && st.dock.on), st.dock.on),
         DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
+        BarBat => (t("Batería"), t("El porcentaje a la vista, sin tener que pulsar"), seg(&["Icono", "Icono y %", "Solo %"], baritems::Bat::ALL.iter().position(|b| *b == st.bat)), true),
+        BarItem(i) => {
+            let it = baritems::Item::ALL[i.min(baritems::Item::ALL.len() - 1)];
+            let (up, down) = bar_moves(&st.bar, it);
+            let desc = match it {
+                baritems::Item::Bluetooth => t("Si el equipo tiene Bluetooth"),
+                baritems::Item::Weather => t("Cuando hay datos del tiempo"),
+                baritems::Item::Battery => t("En equipos con batería"),
+                _ => String::new(),
+            };
+            let to_left = st.bar.side_of(it) == baritems::Side::Right;
+            (t(it.name()), desc, Ctl::Order { on: st.bar.shown(it), up, down, to_left }, true)
+        }
+        PerDesk => (t("Distintos en cada escritorio virtual"), t("Cada escritorio de Windows guarda sus propios widgets"), Ctl::Switch(st.per_desk && st.widgets), st.widgets),
+        BarReset => (t("Barra de siempre"), t("Todo a la vista y en su sitio"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bar != baritems::Layout::default()),
     }
 }
 
@@ -714,6 +781,12 @@ impl Settings {
             Act::EditConfig => Re::CloseRun(Box::new(sys::edit_config)),
             Act::Dock(v) => Re::Run(Box::new(move || crate::dock::set(v))),
             Act::Install => Re::CloseRun(Box::new(crate::instalar::abrir_instalador)),
+            Act::BarBat(i) => Re::Run(Box::new(move || baritems::set_battery(baritems::Bat::ALL[i.min(2)]))),
+            Act::BarShow(i, on) => Re::Run(Box::new(move || baritems::save(baritems::layout().with_shown(baritems::Item::ALL[i], on)))),
+            Act::BarMove(i, d) => Re::Run(Box::new(move || baritems::save(baritems::layout().moved(baritems::Item::ALL[i], d)))),
+            Act::BarSwap(i) => Re::Run(Box::new(move || baritems::save(baritems::layout().swapped(baritems::Item::ALL[i])))),
+            Act::BarReset => Re::Run(Box::new(baritems::reset)),
+            Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
         }
     }
 
@@ -825,6 +898,7 @@ impl Settings {
             Ctl::Field | Ctl::Name => X1 - X0 - 2.0 * IN,
             Ctl::Value(s) => ui.p.width(&ui.f.lbl, s),
             Ctl::Thumb(_, asp, user) => thumb_w(*asp) + 10.0 + btn_w(ui, i18n::t("Aplicar")) + if *user { 2.0 * (ICON_BTN + 6.0) } else { 0.0 },
+            Ctl::Order { .. } => 3.0 * (ICON_BTN + 4.0) + 8.0 + 38.0,
         }
     }
 
@@ -962,6 +1036,22 @@ impl Settings {
                         bx += ICON_BTN + 6.0;
                     }
                 }
+            }
+            Ctl::Order { on, up, down, to_left } => {
+                // Subir, bajar y pasar al otro lado: solo el icono; los que no se pueden usar, apagados
+                let mut bx = x;
+                for (k, g, can) in [(1u32, "\u{E70E}", *up), (2, "\u{E70D}", *down), (3, if *to_left { "\u{E76B}" } else { "\u{E76C}" }, true)] {
+                    let r = rect(bx, cy - CTL_H / 2.0, bx + ICON_BTN, cy + CTL_H / 2.0);
+                    if can {
+                        unsafe { rt.FillRoundedRectangle(&rrect(r, 7.0), &ui.wa(0.07 + 0.075 * ui.heat(id0 + k))); }
+                        ui.glyph(&ui.f.icon, g, r.left, r.top, ICON_BTN, CTL_H, &ui.white);
+                        if hits { ui.hit(r, id0 + k); }
+                    } else {
+                        ui.glyph(&ui.f.icon, g, r.left, r.top, ICON_BTN, CTL_H, &ui.faint);
+                    }
+                    bx += ICON_BTN + 4.0;
+                }
+                self.ctl(ui, &Ctl::Switch(*on), bx + 8.0, cy, 38.0, id0, hits, dt);
             }
             Ctl::Name => {
                 let (sv, cn) = (i18n::t("Guardar"), i18n::t("Cancelar"));
@@ -1200,6 +1290,28 @@ mod tests {
         assert_eq!(decode(ID_SEC0), None);
         // Los de las secciones no se confunden con los de las filas
         assert!(id_of(0, 0, 0) > ID_SEC0 + SECS.len() as u32);
+    }
+
+    #[test]
+    fn barra_de_menus() {
+        use baritems::Item;
+        let ix = |i: Item| Item::ALL.iter().position(|x| *x == i).unwrap();
+        let st = State::default();
+        // Batería: lo que ya está no hace nada
+        assert_eq!(action(Row::BarBat, 1, &st), Act::Nothing);
+        assert_eq!(action(Row::BarBat, 3, &st), Act::BarBat(2));
+        // Claude es el primero de la derecha: no sube; sí baja, cambia de lado y se oculta
+        let c = ix(Item::Claude);
+        assert_eq!(action(Row::BarItem(c), 1, &st), Act::Nothing);
+        assert_eq!(action(Row::BarItem(c), 2, &st), Act::BarMove(c, 1));
+        assert_eq!(action(Row::BarItem(c), 3, &st), Act::BarSwap(c));
+        assert_eq!(action(Row::BarItem(c), 0, &st), Act::BarShow(c, false));
+        // El reloj es el último: no baja
+        let r = ix(Item::Clock);
+        assert_eq!(action(Row::BarItem(r), 2, &st), Act::Nothing);
+        assert_eq!(action(Row::BarItem(r), 1, &st), Act::BarMove(r, -1));
+        assert_eq!(action(Row::BarItem(99), 0, &st), Act::Nothing);
+        assert_eq!(action(Row::BarReset, 1, &st), Act::BarReset);
     }
 
     #[test]

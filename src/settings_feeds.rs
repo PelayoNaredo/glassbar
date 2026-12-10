@@ -16,7 +16,7 @@ use crate::textfield::{Ev, TextField};
 use crate::{news, stocks};
 
 /// Ids de las zonas de estas secciones (por encima de los de `settings`).
-pub(super) const FID: u32 = 50_000;
+pub(super) const FID: u32 = 60_000;
 pub(super) const END: u32 = FID + 2000;
 /// Filas con un control de `settings` (interruptor o selector): FID + hueco × 16 (+ 1.. sus opciones).
 const L_PERIOD: u32 = 1;
