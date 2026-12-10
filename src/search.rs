@@ -53,9 +53,9 @@ fn job(j: Job) {
 /// Abre o cierra el buscador, centrado bajo la barra.
 pub fn toggle() {
     let s = scale_of(bar_hwnd());
-    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let pm = crate::pantallas::barra();
     let wpx = (W * s) as i32;
-    popup::toggle(popup::Kind::Search, sw / 2 + wpx / 2);
+    popup::toggle(popup::Kind::Search, pm.rc.left + pm.ancho() / 2 + wpx / 2);
 }
 
 // ---------------------------------------------------------------- texto

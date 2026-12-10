@@ -942,4 +942,14 @@ pub static EN: &[(&str, &str)] = &[
     ("Avisos de uso", "Usage alerts"),
     ("En la isla al pasar del 50, 75 y 90 %", "In the island at 50, 75 and 90 %"),
     ("Solo mientras está abierto", "Only while it's open"),
+    // ---- pantallas.rs
+    ("Pantallas", "Displays"),
+    ("Principal", "Main"),
+    ("Pantalla {}", "Display {}"),
+    ("Barra en", "Menu bar on"),
+    ("Dock en", "Dock on"),
+    ("Solo hay una pantalla conectada", "Only one display is connected"),
+    ("Si se desconecta, pasa a la principal", "Moves to the main one if disconnected"),
+    ("Por defecto, con la barra", "With the menu bar by default"),
+    ("Con el Dock encendido", "When the Dock is on"),
 ];

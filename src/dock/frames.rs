@@ -38,10 +38,10 @@ fn refresh_hz() -> f64 {
     60.0
 }
 
-/// La salida de DXGI (el monitor) donde está el Dock: la del monitor principal.
+/// La salida de DXGI (el monitor) donde está el Dock.
 fn primary_output() -> Option<IDXGIOutput> {
     unsafe {
-        let want = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let want = crate::pantallas::dock().hmonitor();
         let f: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
         let mut first = None;
         for a in 0.. {

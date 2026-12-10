@@ -89,7 +89,7 @@ pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current
     let rows = rows(menu.items, &mut acts);
     // Con la barra abajo, el menú sale hacia arriba desde el borde de arriba de la barra
     let bottom = crate::bar_bottom();
-    let y = if bottom { let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) }; sh - (crate::BAR_H * crate::scale_of(owner)) as i32 } else { y };
+    let y = if bottom { crate::pantallas::barra().rc.bottom - (crate::BAR_H * crate::scale_of(owner)) as i32 } else { y };
     let at = popmenu::Place { x, y, align: if right_align { Align::Right } else { Align::Left }, up: bottom, alt_y: None };
     match popmenu::run(rows, popmenu::Opts { owner, at, foreground: true, probe: Some(probe), current, count }) {
         Pick::Id(i) => match acts.get_mut(i).and_then(Option::take) { Some(a) => Outcome::Picked(a), None => Outcome::Closed },

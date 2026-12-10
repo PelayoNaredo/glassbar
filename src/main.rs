@@ -41,6 +41,7 @@ mod basket;
 mod bienvenida;
 mod actualizar;
 mod asistentes;
+mod pantallas;
 mod baritems;
 mod bluetooth;
 mod brillo;
@@ -374,10 +375,11 @@ fn bar_backdrop_luma() -> Option<f32> {
         let bar = bar_hwnd();
         if bar.0.is_null() { return None; }
         let s = scale_of(bar);
-        let sw = GetSystemMetrics(SM_CXSCREEN);
+        let pm = pantallas::barra();
+        let (x0, sw) = (pm.rc.left, pm.ancho());
         let hh = (10.0 * s) as i32;
         // La franja de fondo junto a la barra: debajo si va arriba, encima si va abajo
-        let y = if bar_bottom() { GetSystemMetrics(SM_CYSCREEN) - ((BAR_H + 4.0) * s) as i32 - hh } else { ((BAR_H + 4.0) * s) as i32 };
+        let y = if bar_bottom() { pm.rc.bottom - ((BAR_H + 4.0) * s) as i32 - hh } else { pm.rc.top + ((BAR_H + 4.0) * s) as i32 };
         // Al volver de suspensión la pantalla puede no tener aún tamaño ni escala: no se mide
         if sw < 96 || hh < 4 || s <= 0.0 { return None; }
         let sdc = GetDC(None);
@@ -387,14 +389,14 @@ fn bar_backdrop_luma() -> Option<f32> {
         let mut out = None;
         if let Ok(dib) = CreateDIBSection(Some(mdc), &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
             let old = SelectObject(mdc, dib.into());
-            if BitBlt(mdc, 0, 0, sw, hh, Some(sdc), 0, y, SRCCOPY).is_ok() && !bits.is_null() {
+            if BitBlt(mdc, 0, 0, sw, hh, Some(sdc), x0, y, SRCCOPY).is_ok() && !bits.is_null() {
                 let px = std::slice::from_raw_parts(bits as *const u8, (sw * hh * 4) as usize);
                 let (mut sum, mut n) = (0.0f32, 0u32);
                 for i in 0..48 {
                     if px.is_empty() { break; }
                     let x = sw * (2 * i + 1) / 96;
                     // ¿Es escritorio (fondo o un widget) lo que hay ahí, o una ventana?
-                    let wnd = WindowFromPoint(POINT { x, y: y + hh / 2 });
+                    let wnd = WindowFromPoint(POINT { x: x0 + x, y: y + hh / 2 });
                     let mut cls = [0u16; 32];
                     let n_ = GetClassNameW(wnd, &mut cls) as usize;
                     let c = String::from_utf16_lossy(&cls[..n_]);
@@ -695,7 +697,8 @@ pub fn bar_bottom() -> bool {
 /// Dónde se abre un panel de alto `hpx`: bajo la barra si va arriba, encima si va abajo.
 pub fn panel_y(hpx: i32, s: f32) -> i32 {
     let gap = ((BAR_H + 4.0) * s) as i32;
-    if bar_bottom() { (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - gap - hpx } else { gap }
+    let pm = pantallas::barra();
+    if bar_bottom() { pm.rc.bottom - gap - hpx } else { pm.rc.top + gap }
 }
 
 /// Con la barra abajo, la barra de tareas de Windows (en ocultación automática) saldría encima al tocar
@@ -726,7 +729,8 @@ fn position_appbar(hwnd: HWND) {
         let h = (BAR_H * scale_of(hwnd)).round() as i32;
         let bottom = bar_bottom();
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: if bottom { ABE_BOTTOM } else { ABE_TOP }, ..Default::default() };
-        abd.rc = RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) };
+        // En su pantalla (la principal, o la elegida si está conectada)
+        abd.rc = pantallas::barra().rc;
         appbar(ABM_QUERYPOS, &mut abd);
         if bottom { abd.rc.top = abd.rc.bottom - h; } else { abd.rc.bottom = abd.rc.top + h; }
         appbar(ABM_SETPOS, &mut abd);
@@ -776,18 +780,16 @@ fn fix_maximized(bar: HWND) -> usize {
     if FULLSCREEN.load(Ordering::Relaxed) { return 0; }
     let mut fixed = 0;
     unsafe {
-        let mut wa = RECT::default();
-        if SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_err() { return 0; }
+        let pm = pantallas::barra();
+        let wa = pm.work();
         let h_bar = (BAR_H * scale_of(bar)).round() as i32;
         let bottom = bar_bottom();
-        let sh = GetSystemMetrics(SM_CYSCREEN);
         // El hueco aún no está: primero hay que reservarlo
-        if if bottom { wa.bottom > sh - h_bar + 1 } else { wa.top < h_bar - 1 } { return 0; }
+        if if bottom { wa.bottom > pm.rc.bottom - h_bar + 1 } else { wa.top < pm.rc.top + h_bar - 1 } { return 0; }
         for h in sys::app_windows() {
             if h == bar || !IsZoomed(h).as_bool() || !IsWindowVisible(h).as_bool() { continue; }
-            let mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
-            let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            if !GetMonitorInfoW(mon, &mut mi).as_bool() || mi.dwFlags & 1 /* MONITORINFOF_PRIMARY */ == 0 { continue; }
+            // Solo las de la pantalla de la barra
+            if MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize != pm.hm { continue; }
             let mut r = RECT::default();
             if GetWindowRect(h, &mut r).is_err() { continue; }
             // Una maximizada sobresale por su marco (unos 8 px) a cada lado: se mide en el borde izquierdo
@@ -815,14 +817,14 @@ fn guard(hwnd: HWND) {
     if !reserved_ok(hwnd) { reserve(hwnd); } else { fix_maximized(hwnd); }
 }
 
-/// ¿Sigue reservado el hueco? (el área de trabajo del monitor principal debe empezar bajo la barra)
+/// ¿Sigue reservado el hueco? (el área de trabajo de su pantalla debe empezar bajo la barra)
 fn reserved_ok(hwnd: HWND) -> bool {
     if FULLSCREEN.load(Ordering::Relaxed) { return true; }
     unsafe {
-        let mut wa = RECT::default();
-        if SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_err() { return true; }
+        let pm = pantallas::barra();
+        let wa = pm.work();
         let h = (BAR_H * scale_of(hwnd)).round() as i32;
-        if bar_bottom() { wa.bottom <= GetSystemMetrics(SM_CYSCREEN) - h + 1 } else { wa.top >= h - 1 }
+        if bar_bottom() { wa.bottom <= pm.rc.bottom - h + 1 } else { wa.top >= pm.rc.top + h - 1 }
     }
 }
 
@@ -1423,7 +1425,8 @@ fn give_back_focus(bar: HWND, fg: HWND) {
 /// Borde derecho (px de pantalla) del botón de una acción, más un margen.
 fn anchor_right(hwnd: HWND, a: Act, extra: f32) -> i32 {
     let r = GFX.with(|g| g.borrow().as_ref().and_then(|g| g.hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r)));
-    r.map(|r| ((r.right + extra) * scale_of(hwnd)) as i32).unwrap_or(0)
+    let x0 = pantallas::barra().rc.left;
+    r.map(|r| x0 + ((r.right + extra) * scale_of(hwnd)) as i32).unwrap_or(x0)
 }
 
 fn click(hwnd: HWND, a: Act) {
@@ -1443,8 +1446,7 @@ fn click(hwnd: HWND, a: Act) {
         Act::TimerOpen if card::click_opens() => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)),
         Act::Clock | Act::TimerOpen => {
             close_others(Act::Clock);
-            let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-            popup::toggle(popup::Kind::Calendar, sw);
+            popup::toggle(popup::Kind::Calendar, pantallas::barra().rc.right);
         }
         _ if a.is_menu() => open_menu(hwnd, a),
         _ => run(a),
@@ -3008,6 +3010,8 @@ fn real_fullscreen() -> bool {
         let mut r = RECT::default();
         if GetWindowRect(fg, &mut r).is_err() { return false; }
         let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        // Un vídeo a pantalla completa en OTRA pantalla no esconde la barra
+        if mon != MonitorFromWindow(bar_hwnd(), MONITOR_DEFAULTTONEAREST) { return false; }
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !GetMonitorInfoW(mon, &mut mi).as_bool() { return false; }
         let m = mi.rcMonitor;
@@ -3109,7 +3113,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
                 }
-                if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
+                if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); pantallas::invalidar(); dock::revisar_pantalla(); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
                 if wp.0 == TIMER_GUARD { guard(hwnd); check_maxed(hwnd); return LRESULT(0); }
                 if wp.0 == TIMER_COUNT {
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -3219,7 +3223,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_MOUSEWHEEL => {
                 // Rueda sobre la zona central (el notch): volumen
                 let x = (lp.0 & 0xFFFF) as i16 as f32 / scale_of(hwnd);
-                let w = GetSystemMetrics(SM_CXSCREEN) as f32 / scale_of(hwnd);
+                let w = pantallas::barra().ancho() as f32 / scale_of(hwnd);
                 if (x - w / 2.0).abs() < 280.0 {
                     let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
                     live::nudge_volume(if d > 0 { 1 } else { -1 } * (d.abs() / 120).max(1));
@@ -3344,7 +3348,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
-                if reserved_ok(hwnd) { position_appbar(hwnd); fix_maximized(hwnd); } else { reserve(hwnd); }
+                // Pantallas conectadas o desconectadas: la barra vuelve a la suya (o a la principal)
+                pantallas::invalidar();
+                let otra = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize != pantallas::barra().hm;
+                if msg == WM_DISPLAYCHANGE { dock::revisar_pantalla(); }
+                if otra { reserve(hwnd); } else if reserved_ok(hwnd) { position_appbar(hwnd); fix_maximized(hwnd); } else { reserve(hwnd); }
                 // Pantallas y DPI tardan en asentarse: se repite cuando Windows ha terminado de recolocarlo todo
                 // (no con WM_SETTINGCHANGE: reservar el hueco lo emite y entraríamos en bucle)
                 if msg != WM_SETTINGCHANGE { SetTimer(Some(hwnd), TIMER_RESERVE, 1500, None); }

@@ -598,9 +598,8 @@ fn place(k: Kind, order: usize) {
     let saved: Option<(i32, i32)> = ini_get(&ini(), &pos_key(k)).and_then(|v| { let (a, b) = v.split_once(',')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) });
     let (x, y) = saved.unwrap_or_else(|| {
         let s = scale_of(bar_hwnd()) * ZOOM;
-        let mut wa = RECT::default();
-        unsafe { let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
-        default_spot(wa, s, k, sz)
+        // Un widget nuevo, en la pantalla de la barra
+        default_spot(crate::pantallas::barra().work(), s, k, sz)
     });
     // Medidas con el DPI del monitor donde cae
     let (wa, ms) = monitor_at(x + 1, y + 1);

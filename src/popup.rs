@@ -586,8 +586,8 @@ pub fn toggle(k: Kind, anchor_right: i32) {
     let Some((pw, ph)) = size else { return };
     let s = scale_of(bar_hwnd());
     let (wpx, hpx) = ((pw * s) as i32, (ph * s) as i32);
-    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-    let x = (anchor_right - wpx).clamp((8.0 * s) as i32, sw - wpx - (8.0 * s) as i32);
+    let pm = crate::pantallas::barra();
+    let x = (anchor_right - wpx).clamp(pm.rc.left + (8.0 * s) as i32, (pm.rc.right - wpx - (8.0 * s) as i32).max(pm.rc.left + (8.0 * s) as i32));
     begin(hwnd, x, crate::panel_y(hpx, s), wpx, hpx);
     unsafe {
         let _ = SetForegroundWindow(hwnd);
@@ -694,8 +694,8 @@ fn resize_if_needed(hwnd: HWND) {
         let mut wr = RECT::default();
         let _ = GetWindowRect(hwnd, &mut wr);
         let (wpx, hpx) = ((pw * s) as i32, (ph * s) as i32);
-        let sw = GetSystemMetrics(SM_CXSCREEN);
-        let x = (ar - wpx).clamp((8.0 * s) as i32, sw - wpx - (8.0 * s) as i32);
+        let pm = crate::pantallas::barra();
+        let x = (ar - wpx).clamp(pm.rc.left + (8.0 * s) as i32, (pm.rc.right - wpx - (8.0 * s) as i32).max(pm.rc.left + (8.0 * s) as i32));
         // Con la barra abajo, el panel crece hacia arriba: su borde de abajo se queda junto a la barra
         let top = if crate::bar_bottom() { wr.bottom - hpx } else { wr.top };
         let _ = SetWindowPos(hwnd, None, x, top, wpx, hpx, SWP_NOZORDER | SWP_NOACTIVATE);

@@ -322,13 +322,20 @@ fn with<R>(f: impl FnOnce(&mut Dock) -> R) -> Option<R> {
     DOCK.with(|d| d.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
 }
 
-fn primary() -> RECT {
-    unsafe {
-        let hm = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(hm, &mut mi);
-        mi.rcMonitor
-    }
+/// La pantalla del Dock (la de la barra, o la elegida en Configuración).
+fn primary() -> RECT { crate::pantallas::dock().rc }
+
+/// Lleva el Dock a su pantalla (se cierra y se vuelve a abrir allí).
+pub fn pantalla_cambiada() {
+    if hwnd().is_some() { close(); }
+    if active(&opts()) { open(); }
+}
+
+/// Tras conectar o desconectar pantallas: si el Dock ya no está en la suya, se lleva.
+pub fn revisar_pantalla() {
+    let Some(h) = hwnd() else { return };
+    let hm = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+    if hm.0 as isize != crate::pantallas::dock().hm { pantalla_cambiada(); }
 }
 
 /// Anclas de la demostración (apps que trae cualquier Windows 11, sin nada personal).
@@ -1268,8 +1275,7 @@ fn place_appbar() {
         abd.rc.bottom
     } else {
         if reserved { crate::appbar(ABM_REMOVE, &mut abd); }
-        let mut wa = RECT::default();
-        unsafe { let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
+        let wa = crate::pantallas::dock().work();
         if wa.bottom > wa.top { wa.bottom.min(mon.bottom) } else { mon.bottom }
     };
     with(|d| { d.reserved = want; d.floor = floor; });
@@ -1599,8 +1605,7 @@ fn tick() {
     if opts().hide_taskbar { taskbar::enforce(); }
     // El hueco puede perderse (al suspender, al reiniciarse el Explorador…): se vuelve a pedir
     let lost = with(|d| d.reserved && {
-        let mut wa = RECT::default();
-        unsafe { let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
+        let wa = crate::pantallas::dock().work();
         wa.bottom > d.floor - ((Metrics::of(d.opts.icon()).h + 2.0 * MARGIN) * d.s()) as i32 + 2
     }).unwrap_or(false);
     if lost { with(|d| d.reserved = false); place_appbar(); }

@@ -58,6 +58,7 @@ pub fn run(dir: &str) -> i32 {
         // Configuración: secciones nuevas o con estado (con `MACBAR_PANELSHOT_ACTUALIZACION=<versión>`,
         // «Acerca de» enseña esa versión disponible; si no, «Tienes la última versión»)
         crate::actualizar::fingir(std::env::var("MACBAR_PANELSHOT_ACTUALIZACION").ok().as_deref());
+        crate::pantallas::fingir_dos();
         for (name, sec) in settings::SHOT_SECS {
             let mut c = popup::shot_content(popup::Kind::Settings);
             c.shown();

@@ -50,6 +50,8 @@ pub(crate) enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Pro
 const SECS: [Sec; 11] = [Sec::General, Sec::Bar, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Profiles, Sec::Weather, Sec::About];
 /// Cifras de Codex, en el orden de su selector.
 const CODEX_CIFRAS: [crate::asistentes::CodexCifra; 3] = [crate::asistentes::CodexCifra::Semana, crate::asistentes::CodexCifra::CincoHoras, crate::asistentes::CodexCifra::Nada];
+/// Pantallas que caben en el selector (las demás no se ofrecen).
+const MAX_SCREENS: usize = 4;
 
 impl Sec {
     fn label(self) -> &'static str {
@@ -72,6 +74,8 @@ impl Sec {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
     Autostart, Lang, Position, Solid, BtBar, Accent, Present,
+    /// En qué pantalla van la barra y el Dock
+    ScreenBar, ScreenDock,
     /// Brillo automático según el sol y su «Restablecer aprendizaje»
     AutoBright, AutoBrightReset,
     CardClick, CardHover, CardGlance, Cpu, BtHud,
@@ -110,6 +114,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::General => vec![
             (None, vec![Autostart, Lang]),
             (Some("Barra de menús"), vec![Position, Solid]),
+            (Some("Pantallas"), vec![ScreenBar, ScreenDock]),
             (Some("Aspecto"), vec![Accent, Present]),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
         ],
@@ -234,6 +239,8 @@ struct State {
     note: bool,
     /// Opciones del Dock
     dock: crate::dock::model::Opts,
+    /// Pantallas conectadas (sus nombres cortos), la de la barra y la del Dock
+    screens: (Vec<String>, usize, usize),
     /// Barra de menús: qué enseña, dónde, y cómo se ve la batería
     bar: baritems::Layout,
     bat: baritems::Bat,
@@ -280,6 +287,10 @@ fn read() -> State {
         pomo: crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0,
         note: crate::notes::is_open(),
         dock: crate::dock::opts(),
+        screens: {
+            let (v, b, d) = crate::pantallas::eleccion();
+            ((0..v.len().min(MAX_SCREENS)).map(|i| crate::pantallas::etiqueta(&v, i)).collect(), b, d)
+        },
         bar: baritems::layout(),
         bat: baritems::battery(),
         per_desk: desk::per_desktop(),
@@ -337,6 +348,8 @@ enum Act {
     BarMove(usize, i32),
     BarSwap(usize),
     BarReset,
+    ScreenBar(usize),
+    ScreenDock(usize),
     Ia(crate::asistentes::Opciones),
     PerDesk(bool),
     UpdCheck,
@@ -360,6 +373,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
     match row {
         Autostart if sub == 0 => Act::Autostart(!st.autostart),
         Lang => match pick(3) { Some(i) if i as i8 != st.lang => Act::Bar(crate::BAR_LANG0 + i), _ => Act::Nothing },
+        ScreenBar => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.1 => Act::ScreenBar(i as usize), _ => Act::Nothing },
+        ScreenDock if st.dock.on => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.2 => Act::ScreenDock(i as usize), _ => Act::Nothing },
         Position => match pick(2) {
             Some(0) if st.bottom => Act::BarClose(crate::BAR_POS_TOP),
             Some(1) if !st.bottom => Act::BarClose(crate::BAR_POS_BOTTOM),
@@ -492,6 +507,14 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
     match row {
         Autostart => (t("Iniciar con Windows"), t("Abre Glassbar al iniciar sesión"), Ctl::Switch(st.autostart), true),
         Lang => (t("Idioma"), String::new(), seg(&["Automático", "Español", "English"], Some(st.lang.clamp(0, 2) as usize)), true),
+        ScreenBar => {
+            let one = st.screens.0.len() < 2;
+            (t("Barra en"), t(if one { "Solo hay una pantalla conectada" } else { "Si se desconecta, pasa a la principal" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.1)), !one)
+        }
+        ScreenDock => {
+            let one = st.screens.0.len() < 2;
+            (t("Dock en"), t(if !st.dock.on { "Con el Dock encendido" } else if one { "Solo hay una pantalla conectada" } else { "Por defecto, con la barra" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.2)), !one && st.dock.on)
+        }
         Position => (t("Posición de la barra"), t("Glassbar se reinicia para colocarla"), seg(&["Arriba", "Abajo"], Some(st.bottom as usize)), true),
         Solid => (t("Barra sólida con ventanas maximizadas"), t("Fondo opaco cuando una ventana ocupa la pantalla"), Ctl::Switch(st.solid), true),
         Accent => {
@@ -694,9 +717,9 @@ fn open_at(s: Sec) {
 pub fn open() {
     if popup::hwnd_of(popup::Kind::Settings).is_some_and(popup::shown) { return; }
     let s = scale_of(bar_hwnd());
-    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let pm = crate::pantallas::barra();
     let wpx = (W * s) as i32;
-    popup::toggle(popup::Kind::Settings, sw / 2 + wpx / 2);
+    popup::toggle(popup::Kind::Settings, pm.rc.left + pm.ancho() / 2 + wpx / 2);
 }
 
 fn mix(a: D2D1_COLOR_F, b: D2D1_COLOR_F, k: f32) -> D2D1_COLOR_F {
@@ -850,6 +873,8 @@ impl Settings {
             Act::BarMove(i, d) => Re::Run(Box::new(move || baritems::save(baritems::layout().moved(baritems::Item::ALL[i], d)))),
             Act::BarSwap(i) => Re::Run(Box::new(move || baritems::save(baritems::layout().swapped(baritems::Item::ALL[i])))),
             Act::BarReset => Re::Run(Box::new(baritems::reset)),
+            Act::ScreenBar(i) => Re::Run(Box::new(move || crate::pantallas::set_barra(i))),
+            Act::ScreenDock(i) => Re::Run(Box::new(move || crate::pantallas::set_dock(i))),
             Act::Ia(o) => Re::Run(Box::new(move || crate::asistentes::set_opciones(o))),
             Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
             Act::UpdCheck => Re::Run(Box::new(|| crate::actualizar::comprobar(false))),
