@@ -827,7 +827,9 @@ impl UiExt for Ui<'_> { fn rt_pop(&self) { unsafe { self.rt.PopLayer(); } } }
 /// `curve`/`lo`/`hi`: la curva que se ve, que se transforma con suavidad cuando llega otra previsión;
 /// `probe`: hora bajo el ratón (desliza de una a otra) y su opacidad.
 #[derive(Default)]
-struct WeatherW { curve: Vec<f32>, lo: f32, hi: f32, r_temp: Roll, r_desc: Roll, probe_x: f32, probe_a: f32, morph: bool }
+struct WeatherW { curve: Vec<f32>, lo: f32, hi: f32, r_temp: Roll, r_desc: Roll, probe_x: f32, probe_a: f32, morph: bool,
+    /// Dónde quedaron las horas del sol (para que la máxima de la curva no las pise)
+    sun_r: Option<D2D_RECT_F> }
 
 impl WeatherW {
     /// Temperatura grande con el icono a su derecha (`top`: arriba de la cifra). Al aparecer, la
@@ -901,7 +903,8 @@ impl WeatherW {
             ui.glyph(&ui.f.icon, "\u{E708}", x2, y, 16.0, 18.0, &ui.dim);
             ui.text(&ui.f.sub, set, x2 + 20.0, y, 18.0, &ui.dim);
             ui.rt_pop();
-        }
+            self.sun_r = Some(rect(x0 - 2.0, y, x2 + 20.0 + ui.p.width(&ui.f.sub, set), y + 18.0));
+        } else { self.sun_r = None; }
     }
 
     /// Curva de las próximas 24 h entre `x0` y `x1` (de `top` a `bot`), con lluvia, máxima y mínima,
@@ -961,7 +964,12 @@ impl WeatherW {
             let (x, y) = pts[i];
             let s = format!("{:.0}°", temps[i]);
             let x = x.clamp(x0 + 10.0, x1 - 10.0);
-            ui.text_c(&ui.f.small, &s, x, if below { y + 6.0 } else { y - 22.0 }, 16.0, &ui.white);
+            let mut ty = if below { y + 6.0 } else { y - 22.0 };
+            // La máxima, encima de la curva, podía pisar las horas del sol (a la izquierda, justo encima):
+            // entonces va debajo del punto
+            let hw = ui.p.width(&ui.f.small, &s) / 2.0 + 4.0;
+            if !below && self.sun_r.is_some_and(|r| x + hw > r.left && x - hw < r.right && ty < r.bottom + 2.0 && ty + 16.0 > r.top) { ty = y + 8.0; }
+            ui.text_c(&ui.f.small, &s, x, ty, 16.0, &ui.white);
         }
         // Horas (cada 3, o cada 6 si la curva es estrecha)
         let every = if gw / (n - 1) as f32 * 3.0 < 34.0 { 6 } else { 3 };
