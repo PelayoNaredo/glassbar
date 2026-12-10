@@ -39,6 +39,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 mod basket;
 mod bienvenida;
+mod actualizar;
 mod baritems;
 mod bluetooth;
 mod brillo;
@@ -111,7 +112,7 @@ impl Mode {
             Mode::Hud(live::Hud::Full) => 28, Mode::Hud(live::Hud::Saver(_)) => 29, Mode::Hud(live::Hud::Wifi) => 30,
             Mode::Hud(live::Hud::Disk(_)) => 31,
             Mode::Hud(live::Hud::Pomo(..)) => 32, Mode::Hud(live::Hud::Caffeine(_)) => 33, Mode::Hud(live::Hud::Color(_)) => 34, Mode::Hud(live::Hud::Cpu(_)) => 35, Mode::Hud(live::Hud::FileOp(..)) => 36, Mode::Hud(live::Hud::Face(_)) => 37, Mode::Hud(live::Hud::DlStart) => 39,
-            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43,
+            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Update) => 44,
         }
     }
 }
@@ -177,6 +178,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Arrange(5) => ("\u{F0E2}", i18n::t("Perfil de widgets aplicado · clic para deshacer").into(), false),
         Arrange(_) => ("\u{E7A7}", i18n::t("Orden deshecho").into(), false),
         // Aviso de precio: «SAN.MC sube de 7,20 € · 7,23 €» (▲▼ como en el widget, sin color)
+        Update => ("\u{E896}", trunc(&i18n::tf("Glassbar {} disponible · clic para ver", &[&actualizar::nueva().unwrap_or_default()]), 44), false),
         Stock(up) => (if up { "\u{E70E}" } else { "\u{E70D}" }, trunc(&stocks::ALERT_NOTE.lock().unwrap(), 44), false),
     }
 }
@@ -1290,6 +1292,7 @@ fn run(a: Act) {
                 (Some(live::Hud::Saver(_)), _) => sys::open("ms-settings:batterysaver"),
                 (Some(live::Hud::Bt(..)), _) => sys::open("ms-settings:bluetooth"),
                 (Some(live::Hud::Stock(_)), _) => stocks::open_alert(),
+                (Some(live::Hud::Update), _) => settings::open_at_about(),
                 // Recién ordenados: el clic deshace el orden
                 (Some(live::Hud::Arrange(0 | 3 | 5)), _) => { live::dismiss(); desk::arrange::undo(); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } return; }
                 _ => {}
@@ -3606,6 +3609,8 @@ fn main() {
         sys::migrate_legacy_autostart();
         // Restos de una actualización (el exe viejo apartado)
         instalar::limpiar_restos();
+        // Buscar actualizaciones (solo la copia instalada; una vez al día como mucho)
+        actualizar::empezar();
         // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 

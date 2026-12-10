@@ -493,7 +493,9 @@ pub fn instalar_silencioso() -> i32 {
     let e = entrada(true);
     if let Pantalla::MasVieja { .. } = decidir(&e) { return 3; }
     let habia = hay_instancias();
-    match instalar(Some(!arg("--sin-arranque"))) {
+    // (al actualizar desde la propia Glassbar, el inicio con Windows se deja como estaba)
+    let arranque = if arg("--mantener-arranque") { None } else { Some(!arg("--sin-arranque")) };
+    match instalar(arranque) {
         Ok(exe) => { if habia { lanzar(&exe, true); } 0 }
         Err(_) => 1,
     }

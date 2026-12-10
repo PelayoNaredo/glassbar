@@ -93,6 +93,8 @@ enum Row {
     BarBat, BarItem(usize), BarReset,
     /// Widgets distintos en cada escritorio virtual
     PerDesk,
+    /// Buscar actualizaciones: la de ahora (o actualizar) y hacerlo solo
+    Update, UpdateAuto,
 }
 
 /// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
@@ -155,7 +157,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Weather => vec![(None, vec![City, Refresh])],
         // Las dibuja `feeds` (no son filas de las de aquí)
         Sec::News | Sec::Stocks => vec![],
-        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Repo, Folder]).collect()), (None, vec![Quit])],
+        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Update, UpdateAuto, Repo, Folder]).collect()), (None, vec![Quit])],
     }
 }
 
@@ -231,6 +233,9 @@ struct State {
     bar: baritems::Layout,
     bat: baritems::Bat,
     per_desk: bool,
+    upd: crate::actualizar::Estado,
+    upd_auto: bool,
+    upd_ok: bool,
 }
 
 fn read() -> State {
@@ -272,6 +277,9 @@ fn read() -> State {
         bar: baritems::layout(),
         bat: baritems::battery(),
         per_desk: desk::per_desktop(),
+        upd: crate::actualizar::estado(),
+        upd_auto: crate::actualizar::activo(),
+        upd_ok: crate::actualizar::puede(),
     }
 }
 
@@ -323,6 +331,9 @@ enum Act {
     BarSwap(usize),
     BarReset,
     PerDesk(bool),
+    UpdCheck,
+    UpdGo,
+    UpdAuto(bool),
     /// Ir a otra sección.
     Go(Sec),
     Nothing,
@@ -427,6 +438,12 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         }
         BarReset if sub == 1 => Act::BarReset,
         PerDesk if sub == 0 && st.widgets => Act::PerDesk(!st.per_desk),
+        Update if sub == 1 && st.upd_ok => match st.upd {
+            crate::actualizar::Estado::Nueva(_) => Act::UpdGo,
+            crate::actualizar::Estado::Comprobando | crate::actualizar::Estado::Descargando => Act::Nothing,
+            _ => Act::UpdCheck,
+        },
+        UpdateAuto if sub == 0 && st.upd_ok => Act::UpdAuto(!st.upd_auto),
         _ => Act::Nothing,
     }
 }
@@ -571,6 +588,22 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t(it.name()), desc, Ctl::Order { on: st.bar.shown(it), up, down, to_left }, true)
         }
         PerDesk => (t("Distintos en cada escritorio virtual"), t("Cada escritorio de Windows guarda sus propios widgets"), Ctl::Switch(st.per_desk && st.widgets), st.widgets),
+        Update => {
+            use crate::actualizar::Estado as E;
+            if !st.upd_ok {
+                (t("Buscar actualizaciones"), t("Solo en la copia instalada"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), false)
+            } else {
+                match &st.upd {
+                    E::Nueva(v) => (i18n::tf("Glassbar {} disponible", &[v]), t("Se descarga, se comprueba y se instala sin perder nada"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), true),
+                    E::Comprobando => (t("Buscar actualizaciones"), t("Comprobando…"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), false),
+                    E::Descargando => (t("Actualizando"), t("Descargando…"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), false),
+                    E::AlDia => (t("Buscar actualizaciones"), t("Tienes la última versión"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), true),
+                    E::Fallo(e) => (t("Buscar actualizaciones"), e.clone(), Ctl::Buttons(vec![("\u{E72C}", t("Reintentar"))]), true),
+                    E::Nada => (t("Buscar actualizaciones"), t("Mira en GitHub si hay una versión nueva"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), true),
+                }
+            }
+        }
+        UpdateAuto => (t("Buscar actualizaciones solo"), t("Una vez al día; nunca instala sin preguntar"), Ctl::Switch(st.upd_auto && st.upd_ok), st.upd_ok),
         BarReset => (t("Barra de siempre"), t("Todo a la vista y en su sitio"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bar != baritems::Layout::default()),
     }
 }
@@ -620,6 +653,12 @@ pub fn open_at_news() { open_at(Sec::News); }
 pub fn open_at_stocks() { open_at(Sec::Stocks); }
 /// Abre la Configuración en la sección del Dock (clic derecho en el Dock).
 pub fn open_at_dock() { open_at(Sec::Dock); }
+/// Abre «Acerca de» (clic en el aviso de una versión nueva).
+pub fn open_at_about() { open_at(Sec::About); }
+
+/// Algo que se enseña cambió en otro hilo (la búsqueda de actualizaciones): se relee en el próximo tic.
+static REFRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn refresh() { REFRESH.store(true, std::sync::atomic::Ordering::Relaxed); }
 fn open_at(s: Sec) {
     PENDING.store(s.index(), std::sync::atomic::Ordering::Relaxed);
     open();
@@ -787,6 +826,9 @@ impl Settings {
             Act::BarSwap(i) => Re::Run(Box::new(move || baritems::save(baritems::layout().swapped(baritems::Item::ALL[i])))),
             Act::BarReset => Re::Run(Box::new(baritems::reset)),
             Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
+            Act::UpdCheck => Re::Run(Box::new(|| crate::actualizar::comprobar(false))),
+            Act::UpdGo => Re::Run(Box::new(crate::actualizar::actualizar)),
+            Act::UpdAuto(on) => Re::Run(Box::new(move || crate::actualizar::set_activo(on))),
         }
     }
 
@@ -1095,6 +1137,7 @@ impl Content for Settings {
 
     /// Cada segundo: si algo cambió por otro camino (menú, atajo, otro panel), se ve aquí al momento.
     fn tick(&mut self) -> bool {
+        if REFRESH.swap(false, std::sync::atomic::Ordering::Relaxed) { self.st = read(); return true; }
         let p = PENDING.swap(usize::MAX, std::sync::atomic::Ordering::Relaxed);
         if p < SECS.len() {
             self.go(p);
