@@ -36,6 +36,8 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     Arrange(u8),
     /// Aviso de precio de la bolsa (true = sube de la cifra); el texto está en `stocks::ALERT_NOTE`
     Stock(bool),
+    /// El uso semanal de Codex cruzó el 50, 75 o 90 %
+    Codex(u8),
     /// Hay una versión nueva de Glassbar (`actualizar::nueva`)
     Update }
 

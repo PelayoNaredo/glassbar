@@ -9,16 +9,17 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude }
+pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode }
 
 impl Item {
-    pub const ALL: [Item; 11] = [Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude];
+    pub const ALL: [Item; 14] = [Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode];
 
     pub fn key(self) -> &'static str {
         match self {
             Item::App => "app", Item::Clock => "reloj", Item::User => "usuario", Item::Weather => "tiempo",
             Item::Desktop => "escritorio", Item::Bluetooth => "bluetooth", Item::Wifi => "red", Item::Battery => "bateria",
             Item::Tray => "ocultos", Item::Search => "buscar", Item::Claude => "claude",
+            Item::Codex => "codex", Item::Gemini => "gemini", Item::OpenCode => "opencode",
         }
     }
     fn from_key(s: &str) -> Option<Item> { Item::ALL.into_iter().find(|i| i.key().eq_ignore_ascii_case(s.trim())) }
@@ -29,7 +30,7 @@ impl Item {
             Item::App => "Nombre de la app activa", Item::Clock => "Fecha y hora", Item::User => "Usuario",
             Item::Weather => "Tiempo", Item::Desktop => "Mostrar el escritorio", Item::Bluetooth => "Bluetooth",
             Item::Wifi => "Red", Item::Battery => "Batería", Item::Tray => "Iconos ocultos", Item::Search => "Buscar",
-            Item::Claude => "Claude",
+            Item::Claude => "Claude", Item::Codex => "Codex", Item::Gemini => "Gemini", Item::OpenCode => "OpenCode",
         }
     }
 }
@@ -49,7 +50,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         use Item::*;
-        Layout { left: vec![App], right: vec![Claude, Search, Tray, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![] }
+        Layout { left: vec![App], right: vec![Claude, Codex, Gemini, OpenCode, Search, Tray, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![] }
     }
 }
 
@@ -68,7 +69,16 @@ impl Layout {
         // Los que no estaban en ninguna lista: a su lado de siempre (a la izquierda, al final; a la derecha, delante)
         for i in Item::ALL {
             if out.has(i) { continue; }
-            if def.left.contains(&i) { out.left.push(i); } else { out.right.insert(0, i); }
+            if def.left.contains(&i) { out.left.push(i); continue; }
+            // Los asistentes nuevos, junto al último asistente que ya estuviera (y si no, delante)
+            let ia = |x: &Item| matches!(x, Item::Claude | Item::Codex | Item::Gemini | Item::OpenCode);
+            if ia(&i) {
+                for side in [&mut out.right, &mut out.left] {
+                    if let Some(p) = side.iter().rposition(ia) { side.insert(p + 1, i); break; }
+                }
+                if out.has(i) { continue; }
+            }
+            out.right.insert(0, i);
         }
         out.hidden = list(hidden).unwrap_or_default();
         out.hidden.dedup();
@@ -184,6 +194,18 @@ mod tests {
         assert!(l.right.contains(&App) && l.right.contains(&Wifi) && !l.left.contains(&App));
         assert_eq!(l.left.len() + l.right.len(), Item::ALL.len());
         assert!(!l.shown(Search) && l.shown(Wifi));
+    }
+
+    #[test]
+    fn los_asistentes_nuevos_van_junto_a_claude() {
+        // Una barra guardada antes de que existieran Codex, Gemini y OpenCode
+        let l = Layout::parse(Some("app"), Some("buscar,claude,red,reloj"), None);
+        let c = l.right.iter().position(|i| *i == Claude).unwrap();
+        assert_eq!(&l.right[c..c + 4], &[Claude, Codex, Gemini, OpenCode]);
+        assert_eq!(l.left.len() + l.right.len(), Item::ALL.len());
+        // Con Claude a la izquierda, a su lado también
+        let l = Layout::parse(Some("app,claude"), Some("reloj"), None);
+        assert_eq!(l.left, vec![App, Claude, Codex, Gemini, OpenCode]);
     }
 
     #[test]

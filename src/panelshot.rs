@@ -79,6 +79,7 @@ pub fn run(dir: &str) -> i32 {
         done.push(format!("{file} {}", if ok { "ok" } else { "FALLO" }));
     }
     popup::set_shot_light(None);
+    done.push(format!("logos {}", if logos(&dc, &rt, dir) { "ok" } else { "FALLO" }));
     log(dir, &done.join("\n"));
     0
 }
@@ -154,5 +155,38 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: fondo::R, pw: f3
         save_png(file, wpx, hpx, &px)
     })();
     fondo::set_shot_window(None);
+    res.is_some()
+}
+
+/// Los logotipos de los asistentes (`logos.png`): en grande y al tamaño de la barra, sobre oscuro.
+fn logos(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dir: &str) -> bool {
+    let (w, h) = (4.0 * 120.0, 160.0);
+    let (wpx, hpx) = ((w * S) as u32, (h * S) as u32);
+    let res = (|| unsafe {
+        let target = bitmap(dc, wpx, hpx, 96.0 * S, D2D1_BITMAP_OPTIONS_TARGET)?;
+        dc.SetTarget(&target);
+        dc.SetDpi(96.0 * S, 96.0 * S);
+        rt.BeginDraw();
+        rt.Clear(Some(&rgba(0.12, 0.13, 0.15, 1.0)));
+        let fac: ID2D1Factory = rt.GetFactory().ok()?;
+        let white: ID2D1Brush = rt.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.95), None).ok()?.cast().ok()?;
+        for (n, ia) in asistentes::Ia::ALL.into_iter().enumerate() {
+            let x0 = n as f32 * 120.0;
+            for (size, cy) in [(80.0f32, 55.0f32), (15.5, 130.0)] {
+                let k = size / 125.0;
+                rt.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x0 + 60.0 - 63.5 * k, M32: cy - 62.5 * k });
+                if ia == asistentes::Ia::Claude {
+                    if let Some(g) = claude_geometry(&fac) { rt.FillGeometry(&g, &white, None); }
+                } else {
+                    draw_logo(rt, &asistentes::logo(&fac, ia), &white);
+                }
+            }
+        }
+        rt.SetTransform(&popup::IDENTITY);
+        rt.EndDraw(None, None).ok()?;
+        dc.SetTarget(None);
+        let px = read_back(dc, &target, wpx, hpx)?;
+        save_png(&format!("{dir}\\logos.png"), wpx, hpx, &px)
+    })();
     res.is_some()
 }

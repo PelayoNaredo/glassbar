@@ -48,6 +48,8 @@ mod caras {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Profiles, Weather, About }
 const SECS: [Sec; 11] = [Sec::General, Sec::Bar, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Profiles, Sec::Weather, Sec::About];
+/// Cifras de Codex, en el orden de su selector.
+const CODEX_CIFRAS: [crate::asistentes::CodexCifra; 3] = [crate::asistentes::CodexCifra::Semana, crate::asistentes::CodexCifra::CincoHoras, crate::asistentes::CodexCifra::Nada];
 
 impl Sec {
     fn label(self) -> &'static str {
@@ -91,6 +93,8 @@ enum Row {
     DockOn, DockTaskbar, DockMagnify, DockAuto, DockSize, DockStyle, DockRunning, DockTrash,
     // ---- barra de menús: cómo se ve la batería, cada elemento (su posición en `baritems::Item::ALL`) y volver a la de siempre
     BarBat, BarItem(usize), BarReset,
+    /// Asistentes de IA: qué cifra va junto a cada uno y los avisos de uso
+    IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos,
     /// Widgets distintos en cada escritorio virtual
     PerDesk,
     /// Buscar actualizaciones: la de ahora (o actualizar) y hacerlo solo
@@ -115,6 +119,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             let idx = |i: &baritems::Item| BarItem(baritems::Item::ALL.iter().position(|x| x == i).unwrap_or(0));
             vec![
                 (None, vec![BarBat]),
+                (Some("Asistentes de IA"), vec![IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos]),
                 (Some("A la izquierda"), l.left.iter().map(idx).collect()),
                 (Some("A la derecha"), l.right.iter().map(idx).collect()),
                 (None, vec![BarReset]),
@@ -233,6 +238,7 @@ struct State {
     bar: baritems::Layout,
     bat: baritems::Bat,
     per_desk: bool,
+    ia: crate::asistentes::Opciones,
     upd: crate::actualizar::Estado,
     upd_auto: bool,
     upd_ok: bool,
@@ -277,6 +283,7 @@ fn read() -> State {
         bar: baritems::layout(),
         bat: baritems::battery(),
         per_desk: desk::per_desktop(),
+        ia: crate::asistentes::opciones(),
         upd: crate::actualizar::estado(),
         upd_auto: crate::actualizar::activo(),
         upd_ok: crate::actualizar::puede(),
@@ -330,6 +337,7 @@ enum Act {
     BarMove(usize, i32),
     BarSwap(usize),
     BarReset,
+    Ia(crate::asistentes::Opciones),
     PerDesk(bool),
     UpdCheck,
     UpdGo,
@@ -437,6 +445,13 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
             }
         }
         BarReset if sub == 1 => Act::BarReset,
+        IaClaudeUso if sub == 0 => Act::Ia(crate::asistentes::Opciones { claude_uso: !st.ia.claude_uso, ..st.ia }),
+        IaCodexCifra => match pick(3) {
+            Some(i) if CODEX_CIFRAS[i as usize] != st.ia.codex => Act::Ia(crate::asistentes::Opciones { codex: CODEX_CIFRAS[i as usize], ..st.ia }),
+            _ => Act::Nothing,
+        },
+        IaOpenCodeTokens if sub == 0 => Act::Ia(crate::asistentes::Opciones { opencode_tokens: !st.ia.opencode_tokens, ..st.ia }),
+        IaAvisos if sub == 0 => Act::Ia(crate::asistentes::Opciones { avisos: !st.ia.avisos, ..st.ia }),
         PerDesk if sub == 0 && st.widgets => Act::PerDesk(!st.per_desk),
         Update if sub == 1 && st.upd_ok => match st.upd {
             crate::actualizar::Estado::Nueva(_) => Act::UpdGo,
@@ -582,6 +597,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
                 baritems::Item::Bluetooth => t("Si el equipo tiene Bluetooth"),
                 baritems::Item::Weather => t("Cuando hay datos del tiempo"),
                 baritems::Item::Battery => t("En equipos con batería"),
+                baritems::Item::Claude | baritems::Item::Codex | baritems::Item::Gemini | baritems::Item::OpenCode => t("Solo mientras está abierto"),
                 _ => String::new(),
             };
             let to_left = st.bar.side_of(it) == baritems::Side::Right;
@@ -604,6 +620,10 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             }
         }
         UpdateAuto => (t("Buscar actualizaciones a diario"), t("Nunca instala sin preguntar"), Ctl::Switch(st.upd_auto && st.upd_ok), st.upd_ok),
+        IaClaudeUso => (t("Uso de Claude"), t("El % semanal junto a su icono"), Ctl::Switch(st.ia.claude_uso), true),
+        IaCodexCifra => (t("Uso de Codex"), t("Leído de sus propias sesiones"), seg(&["Semana", "5 horas", "Nada"], CODEX_CIFRAS.iter().position(|c| *c == st.ia.codex)), true),
+        IaOpenCodeTokens => (t("Tokens de OpenCode"), t("Los de hoy, cada 10 minutos"), Ctl::Switch(st.ia.opencode_tokens), true),
+        IaAvisos => (t("Avisos de uso"), t("En la isla al pasar del 50, 75 y 90 %"), Ctl::Switch(st.ia.avisos), true),
         BarReset => (t("Barra de siempre"), t("Todo a la vista y en su sitio"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bar != baritems::Layout::default()),
     }
 }
@@ -830,6 +850,7 @@ impl Settings {
             Act::BarMove(i, d) => Re::Run(Box::new(move || baritems::save(baritems::layout().moved(baritems::Item::ALL[i], d)))),
             Act::BarSwap(i) => Re::Run(Box::new(move || baritems::save(baritems::layout().swapped(baritems::Item::ALL[i])))),
             Act::BarReset => Re::Run(Box::new(baritems::reset)),
+            Act::Ia(o) => Re::Run(Box::new(move || crate::asistentes::set_opciones(o))),
             Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
             Act::UpdCheck => Re::Run(Box::new(|| crate::actualizar::comprobar(false))),
             Act::UpdGo => Re::Run(Box::new(crate::actualizar::actualizar)),

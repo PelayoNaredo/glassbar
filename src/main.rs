@@ -40,6 +40,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 mod basket;
 mod bienvenida;
 mod actualizar;
+mod asistentes;
 mod baritems;
 mod bluetooth;
 mod brillo;
@@ -112,7 +113,7 @@ impl Mode {
             Mode::Hud(live::Hud::Full) => 28, Mode::Hud(live::Hud::Saver(_)) => 29, Mode::Hud(live::Hud::Wifi) => 30,
             Mode::Hud(live::Hud::Disk(_)) => 31,
             Mode::Hud(live::Hud::Pomo(..)) => 32, Mode::Hud(live::Hud::Caffeine(_)) => 33, Mode::Hud(live::Hud::Color(_)) => 34, Mode::Hud(live::Hud::Cpu(_)) => 35, Mode::Hud(live::Hud::FileOp(..)) => 36, Mode::Hud(live::Hud::Face(_)) => 37, Mode::Hud(live::Hud::DlStart) => 39,
-            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Update) => 44,
+            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Codex(_)) => 45, Mode::Hud(live::Hud::Update) => 44,
         }
     }
 }
@@ -136,6 +137,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Caps(on) => ("\u{E765}", if on { i18n::t("Bloq Mayús activado").into() } else { i18n::t("Bloq Mayús desactivado").into() }, false),
         Audio => ("\u{E7F5}", trunc(&live::AUDIO_NAME.lock().unwrap(), 34), false),
         Claude(_) => ("", i18n::t("Uso semanal").into(), true),
+        Codex(_) => ("", i18n::t("Uso semanal de Codex").into(), true),
         Download => ("\u{E896}", live::LAST_FILE.lock().unwrap().as_ref().map(|f| trunc(f.0.rsplit('\\').next().unwrap_or(""), 30)).unwrap_or_default(), false),
         Shot => ("\u{E722}", i18n::t("Captura guardada").into(), false),
         Copied => ("\u{E8C8}", i18n::tf("Copiado  {}", &[&*live::CLIP.lock().unwrap()]), false),
@@ -467,7 +469,7 @@ enum Act {
     // Abren un panel propio
     Logo, Weather, Tray, Wifi, Bluetooth, Clock,
     // Acción directa
-    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen,
+    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen,
 }
 
 impl Act {
@@ -479,8 +481,19 @@ impl Act {
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
     /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
     fn on_bar(self) -> bool {
-        matches!(self, Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Caffeine)
+        matches!(self, Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine)
     }
+    /// El asistente de IA de este botón de la barra.
+    fn ia(self) -> Option<asistentes::Ia> {
+        use asistentes::Ia;
+        match self { Act::Claude => Some(Ia::Claude), Act::Codex => Some(Ia::Codex), Act::Gemini => Some(Ia::Gemini), Act::OpenCode => Some(Ia::OpenCode), _ => None }
+    }
+}
+
+/// Claves de aparición (el icono y su texto) de cada asistente.
+fn ia_claves(ia: asistentes::Ia) -> (&'static str, &'static str) {
+    use asistentes::Ia;
+    match ia { Ia::Claude => ("ia_claude", "usage"), Ia::Codex => ("ia_codex", "txt_codex"), Ia::Gemini => ("ia_gemini", "txt_gemini"), Ia::OpenCode => ("ia_opencode", "txt_opencode") }
 }
 
 /// Ancho máximo de la isla (centrada en una barra de ancho `w`) sin pisar los elementos de los lados
@@ -527,6 +540,8 @@ struct Gfx {
     usage: Option<(f32, u64)>,
     /// Trazado del logotipo de Claude (se crea una vez).
     claude_geo: Option<ID2D1PathGeometry>,
+    /// Logotipos de los demás asistentes (se crean al verse por primera vez).
+    logos: HashMap<asistentes::Ia, Vec<asistentes::Pieza>>,
     // Isla reactiva: ancho actual (animado) y objetivo, si el ratón está encima y hasta cuándo se
     // queda desplegada tras un cambio de canción
     isl_w: f32,
@@ -1176,7 +1191,8 @@ fn open_player(aumid: &str) {
     if !aumid.is_empty() { sys::open(&format!("shell:AppsFolder\\{aumid}")); }
 }
 
-/// Trae la app de escritorio de Claude al frente, o la abre si está cerrada.
+/// Trae la app de escritorio de Claude al frente; si no está abierta, la terminal donde corre Claude Code;
+/// y si nada, abre la app.
 fn open_claude() {
     for h in sys::app_windows() {
         let exe = sys::process_path(sys::real_pid(h)).unwrap_or_default().to_lowercase();
@@ -1186,6 +1202,7 @@ fn open_claude() {
             return;
         }
     }
+    if asistentes::traer(asistentes::Ia::Claude) { return; }
     sys::open("shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude");
 }
 
@@ -1265,6 +1282,9 @@ fn run(a: Act) {
     match a {
         Act::Desktop => menus::toggle_desktop(),
         Act::Claude => open_claude(),
+        Act::Codex => { asistentes::traer(asistentes::Ia::Codex); }
+        Act::Gemini => { asistentes::traer(asistentes::Ia::Gemini); }
+        Act::OpenCode => { asistentes::traer(asistentes::Ia::OpenCode); }
         Act::Search => search::toggle(),
         Act::TimerStop => live::timer_stop(),
         Act::Caffeine => live::caffeine_toggle(),
@@ -1943,7 +1963,7 @@ fn paint(hwnd: HWND) {
             let hud_target = match hud.or(g.last_hud) {
                 Some(live::Hud::Volume(v, m)) => if m { 0.0 } else { v },
                 Some(live::Hud::Bright(b)) => b,
-                Some(live::Hud::Power(pc, _)) | Some(live::Hud::LowBat(pc)) | Some(live::Hud::Claude(pc)) | Some(live::Hud::Mem(pc)) | Some(live::Hud::Cpu(pc)) | Some(live::Hud::Disk(pc)) => pc as f32 / 100.0,
+                Some(live::Hud::Power(pc, _)) | Some(live::Hud::LowBat(pc)) | Some(live::Hud::Claude(pc)) | Some(live::Hud::Codex(pc)) | Some(live::Hud::Mem(pc)) | Some(live::Hud::Cpu(pc)) | Some(live::Hud::Disk(pc)) => pc as f32 / 100.0,
                 Some(live::Hud::Full) => 1.0,
                 _ => 0.0,
             };
@@ -2116,6 +2136,8 @@ fn paint(hwnd: HWND) {
             }
             rt.PushAxisAlignedClip(&rect(ix + 1.0, py, ix + iw - 1.0, pb), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             let animating_cell = std::cell::Cell::new(false);
+            // (el logotipo de Codex del aviso de la isla, creado antes: dentro de la isla solo se lee)
+            if !g.logos.contains_key(&asistentes::Ia::Codex) { let l = asistentes::logo(&g.factory, asistentes::Ia::Codex); g.logos.insert(asistentes::Ia::Codex, l); }
             let draw_mode = |m: Mode, a: f32, live: bool, hits: &mut Vec<(D2D_RECT_F, Act)>, eq_rect: &mut Option<D2D_RECT_F>| {
                 if a <= 0.01 { return; }
                 popup::push_alpha(&rt, a);
@@ -2334,7 +2356,7 @@ fn paint(hwnd: HWND) {
                             live::Hud::MicOn | live::Hud::Disk(_) | live::Hud::Saver(true) | live::Hud::Pomo(true, _) | live::Hud::Caffeine(true) => (&orange, &orange),
                             live::Hud::Pomo(false, _) => (&green, &green),
                             live::Hud::LowBat(_) | live::Hud::Net(false) | live::Hud::Mic(true) => (&red, &red),
-                            live::Hud::Claude(pc) if pc >= 90 => (&orange, &orange),
+                            live::Hud::Claude(pc) | live::Hud::Codex(pc) if pc >= 90 => (&orange, &orange),
                             live::Hud::Mem(_) | live::Hud::Cpu(_) => (&orange, &orange),
                             _ => (&white, &white),
                         };
@@ -2369,6 +2391,12 @@ fn paint(hwnd: HWND) {
                                 rt.DrawLine(v(pts[0]), v(lerp(pts[0], pts[1], (d / l1).min(1.0))), &black, 2.0, g.round_cap.as_ref());
                                 if d > l1 { rt.DrawLine(v(pts[1]), v(lerp(pts[1], pts[2], ((d - l1) / l2).min(1.0))), &black, 2.0, g.round_cap.as_ref()); }
                             }
+                        } else if matches!(hh, live::Hud::Codex(_)) {
+
+                            let k = 15.0 / 125.0;
+                            let m0 = Matrix3x2 { M11: pop * k, M12: 0.0, M21: 0.0, M22: pop * k, M31: icx * (1.0 - pop) + base.M31 + pop * (icx - 63.5 * k), M32: icy * (1.0 - pop) + base.M32 + pop * (icy - 62.5 * k) };
+                            rt.SetTransform(&m0);
+                            if let Some(ps) = g.logos.get(&asistentes::Ia::Codex) { draw_logo(&rt, ps, &white); }
                         } else if matches!(hh, live::Hud::Claude(_)) {
                             if let Some(geo) = &g.claude_geo {
                                 let k = 15.0 / 125.0;
@@ -2514,7 +2542,10 @@ fn paint(hwnd: HWND) {
                 if d.abs() < 0.5 { g.usage_disp = pct; } else { g.usage_disp += d * (1.0 - (-dt / 0.22).exp()); animating = true; }
             }
             let usage_txt = g.usage.map(|_| format!("{}%", g.usage_disp.round() as i32));
-            let avail = |i: It| lay.shown(i) && match i { It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), _ => true };
+            // Los asistentes de IA solo se ven mientras están abiertos
+            let ia_of = |i: It| match i { It::Claude => Some(asistentes::Ia::Claude), It::Codex => Some(asistentes::Ia::Codex), It::Gemini => Some(asistentes::Ia::Gemini), It::OpenCode => Some(asistentes::Ia::OpenCode), _ => None };
+            let ia_txt = |ia: asistentes::Ia| -> Option<String> { if ia == asistentes::Ia::Claude { usage_txt.clone().filter(|_| asistentes::opciones().claude_uso) } else { asistentes::texto(ia) } };
+            let avail = |i: It| lay.shown(i) && match i { It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
             let clock = clock_text();
             let user = g.user.clone();
@@ -2532,10 +2563,15 @@ fn paint(hwnd: HWND) {
                             let chip_w = 9.0 + 14.0 + 5.0 + p.width_num(&g.f.bold, &temp) + 10.0;
                             (s, chip_w * k, 8.0 * k, k)
                         }
-                        It::Claude => match &usage_txt {
-                            Some(t) => { let k = appear("usage", animating); (s, 34.0 + (p.width_num(&g.f.bold, t) + 1.0) * k, 0.0, k) }
-                            None => (s, 34.0, 0.0, 1.0),
-                        },
+                        // Entra abriendo su hueco con un fundido; el texto (uso, tokens), igual
+                        It::Claude | It::Codex | It::Gemini | It::OpenCode => {
+                            let ia = ia_of(i).unwrap_or(asistentes::Ia::Claude);
+                            let ki = appear(ia_claves(ia).0, animating);
+                            match ia_txt(ia) {
+                                Some(t) => { let kt = appear(ia_claves(ia).1, animating); (s, (34.0 + (p.width_num(&g.f.bold, &t) + 1.0) * kt) * ki, 0.0, ki) }
+                                None => (s, 34.0 * ki, 0.0, ki),
+                            }
+                        }
                         It::Battery => {
                             let tw = bat_txt.as_deref().map(|t| p.width_num(&g.f.bold, t)).unwrap_or(0.0);
                             match bat_mode {
@@ -2653,6 +2689,9 @@ fn paint(hwnd: HWND) {
                         It::Tray => Act::Tray,
                         It::Search => Act::Search,
                         It::Claude => Act::Claude,
+                        It::Codex => Act::Codex,
+                        It::Gemini => Act::Gemini,
+                        It::OpenCode => Act::OpenCode,
                     },
                 };
                 // Iconos de estado (ranuras de 34). Los inactivos (sin conexión, Claude cerrado) van atenuados.
@@ -2665,21 +2704,40 @@ fn paint(hwnd: HWND) {
                     Act::Tray => ("\u{E70D}".into(), true),
                     Act::Search => ("\u{E721}".into(), true),
                     Act::Caffeine => ("\u{EC32}".into(), true),
-                    _ => (String::new(), CLAUDE_UP.load(Ordering::Relaxed)),
+                    _ => (String::new(), true),
                 };
                 let ib = if on { &white } else { &off_b };
                 let rx = lx;
                 let mut hit_r = rx + 30.0;
-                if act == Act::Claude {
-                    if let Some(t) = &usage_txt {
-                        let tw = p.width_num(&g.f.bold, t);
-                        rt.PushAxisAlignedClip(&rect(rx + 30.0, 0.0, rx + 31.0 + tw * k + 2.0, h), D2D1_ANTIALIAS_MODE_ALIASED);
-                        popup::push_alpha(&rt, k);
-                        p.text(&g.f.bold, t, rx + 31.0, ib, sh);
+                if let Some(ia) = act.ia() {
+                    // Todo el asistente entra con un fundido (k); su texto, con el suyo
+                    popup::push_alpha(&rt, k);
+                    if let Some(t) = ia_txt(ia) {
+                        let kt = appear(ia_claves(ia).1, &mut animating);
+                        let tw = p.width_num(&g.f.bold, &t);
+                        rt.PushAxisAlignedClip(&rect(rx + 30.0, 0.0, rx + 31.0 + tw * kt + 2.0, h), D2D1_ANTIALIAS_MODE_ALIASED);
+                        popup::push_alpha(&rt, kt);
+                        p.text(&g.f.bold, &t, rx + 31.0, ib, sh);
                         rt.PopLayer();
                         rt.PopAxisAlignedClip();
-                        hit_r = rx + 31.0 + tw * k + 4.0;
+                        hit_r = rx + 31.0 + tw * kt + 4.0;
                     }
+                    if ia != asistentes::Ia::Claude {
+                        if !g.logos.contains_key(&ia) { let l = asistentes::logo(&g.factory, ia); g.logos.insert(ia, l); }
+                        let size = ICON_PX - 0.5;
+                        let kk = size / 125.0;
+                        let tx = p.snap(rx + 17.0 - 63.5 * kk);
+                        let ty = p.snap(cy - 62.5 * kk);
+                        let m = |dy: f32| Matrix3x2 { M11: kk, M12: 0.0, M21: 0.0, M22: kk, M31: tx, M32: ty + dy + base.M32 };
+                        if let Some(ps) = g.logos.get(&ia) {
+                            rt.SetTransform(&m(1.0));
+                            draw_logo(&rt, ps, &shadow);
+                            rt.SetTransform(&m(0.0));
+                            draw_logo(&rt, ps, ib);
+                        }
+                        rt.SetTransform(&base);
+                        rt.PopLayer();
+                    } else {
                     // Logotipo oficial de Claude (trazado del SVG), a 17 DIP
                     if g.claude_geo.is_none() { g.claude_geo = claude_geometry(&g.factory); }
                     if let Some(geo) = &g.claude_geo {
@@ -2695,6 +2753,8 @@ fn paint(hwnd: HWND) {
                         rt.SetTransform(&m(0.0));
                         rt.FillGeometry(geo, ib, None);
                         rt.SetTransform(&base);
+                    }
+                    rt.PopLayer();
                     }
                 } else if act == Act::Battery && bat_mode == baritems::Bat::Number {
                     // Solo el porcentaje (con un rayito delante si se está cargando)
@@ -3238,7 +3298,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let new = u?.0;
                     [90.0f32, 75.0, 50.0].into_iter().find(|t| old > 0.0 && old < *t && new >= *t).map(|_| new)
                 }));
-                if let Some(p) = crossed { live::show(live::Hud::Claude(p.round() as u8), 3500); }
+                let o = asistentes::opciones();
+                if let Some(p) = crossed.filter(|_| o.avisos && o.claude_uso) { live::show(live::Hud::Claude(p.round() as u8), 3500); }
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
             }
@@ -3408,6 +3469,11 @@ fn usage_thread() {
         let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else { return };
         loop {
             let mut wait = 60;
+            // Sin el % de Claude a la vista no se lee nada (recorrer su árbol de accesibilidad cuesta)
+            if !baritems::layout().shown(baritems::Item::Claude) || !asistentes::opciones().claude_uso {
+                std::thread::sleep(Duration::from_secs(15));
+                continue;
+            }
             let win = claude_window();
             if CLAUDE_UP.swap(win.is_some(), Ordering::Relaxed) != win.is_some() {
                 let _ = PostMessageW(Some(bar_hwnd()), WM_USAGE, WPARAM(0), LPARAM(0));
@@ -3672,7 +3738,7 @@ fn main() {
             factory, dwrite, target: None, f,
             app_name: app_name_of(fg).unwrap_or_else(|| i18n::t("Escritorio").into()),
             user, hits: Vec::new(), hover: None,
-            open: None, avatar_px, avatar_path, usage: current_usage(), claude_geo: None, isl_w: 0.0, isl_target: 0.0, isl_hover: false, isl_rect: D2D_RECT_F::default(), expand_until: None, track_key: String::new(), avatar: None, art: None, meter: None,
+            open: None, avatar_px, avatar_path, usage: current_usage(), claude_geo: None, logos: HashMap::new(), isl_w: 0.0, isl_target: 0.0, isl_hover: false, isl_rect: D2D_RECT_F::default(), expand_until: None, track_key: String::new(), avatar: None, art: None, meter: None,
             eq: [0.0; 5], eq_rect: None, wcache: RefCell::new(Default::default()), t0: Instant::now(),
             last_frame: Instant::now(), hl: HashMap::new(), pressed: None, born: HashMap::new(),
             app_prev: String::new(), app_at: Instant::now() - Duration::from_secs(5),
@@ -3705,6 +3771,8 @@ fn main() {
         std::thread::spawn(move || media_thread(rx));
         std::thread::spawn(weather_thread);
         std::thread::spawn(usage_thread);
+        // Qué asistentes de IA están abiertos (Claude, Codex, Gemini, OpenCode) y sus datos
+        asistentes::empezar();
         // Iconos de bandeja reales, avisos de la isla y estado de la red
         trayhost::start();
         live::start();
@@ -3914,5 +3982,19 @@ mod tests {
         assert_eq!(text_budget(90.0, 200.0, 100.0), (90.0, 0.0));
         // Nunca anchos negativos
         assert_eq!(text_budget(-20.0, 50.0, 30.0), (0.0, 0.0));
+    }
+}
+
+/// Pinta las piezas de un logotipo de asistente (con la transformación ya puesta).
+fn draw_logo(rt: &ID2D1RenderTarget, piezas: &[asistentes::Pieza], b: &ID2D1Brush) {
+    for pz in piezas {
+        if pz.alfa < 1.0 { popup::push_alpha(rt, pz.alfa); }
+        unsafe {
+            match pz.trazo {
+                Some(w) => rt.DrawGeometry(&pz.geo, b, w, None),
+                None => rt.FillGeometry(&pz.geo, b, None),
+            }
+        }
+        if pz.alfa < 1.0 { unsafe { rt.PopLayer(); } }
     }
 }
