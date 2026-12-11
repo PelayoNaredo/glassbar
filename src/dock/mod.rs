@@ -34,7 +34,7 @@ mod preview;
 mod frames;
 pub(crate) mod shot;
 
-use model::{Ident, Metrics, Opts, Slot, Target, Win};
+use model::{Edge, Ident, Metrics, Opts, Slot, Target, Win};
 use paint::{Dot, Scene, Tile};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Condvar, Mutex};
@@ -66,6 +66,14 @@ use model::springs::{APPEAR as APPEAR_SPRING, MAG_IN as MAG_SPRING, MAG_OUT as M
 const SIDE: f32 = 18.0;
 /// Hueco encima, mientras el ratón está en el Dock, para el nombre de la app.
 const TIP_ROOM: f32 = 42.0;
+/// Con el Dock a un lado, sitio para el nombre a su costado (DIP)
+const TIP_SIDE: f32 = 240.0;
+
+/// Punto de pantalla (píxeles) en coordenadas del Dock con su ventana en `rect`.
+fn to_log_in(rect: RECT, s: f32, edge: Edge, x: f32, y: f32) -> (f32, f32) {
+    let v = model::View { edge, w: (rect.right - rect.left) as f32 / s };
+    v.back((x - rect.left as f32) / s, (y - rect.top as f32) / s)
+}
 /// Velocidad con la que late un icono al recoger archivos (con springs::BUMP: crece un 8 % y vuelve).
 const BUMP_KICK: f32 = 3.9;
 
@@ -113,12 +121,13 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 
 /// Lo que se cambia desde Configuración.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Set { On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool) }
+pub(crate) enum Set { Edge(Edge), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool) }
 
 /// Aplica un cambio de Configuración (y lo guarda).
 pub(crate) fn set(v: Set) {
     let mut o = opts();
     match v {
+        Set::Edge(e) => o.edge = e,
         Set::On(b) => o.on = b,
         Set::Taskbar(b) => o.hide_taskbar = b,
         Set::Magnify(b) => o.magnify = b,
@@ -145,6 +154,13 @@ pub(crate) fn set(v: Set) {
     });
     let Some(h) = h else { return };
     cancel_preview();
+    // Cambio de borde: se suelta el hueco del de antes (se pide el nuevo abajo) y lo que se guardaba en
+    // coordenadas de la ventana vieja se olvida
+    if let Some((hw, true)) = with(|d| (d.hwnd, d.reserved && d.edge_reserved != o.edge)) {
+        let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hw, ..Default::default() };
+        crate::appbar(ABM_REMOVE, &mut abd);
+        with(|d| { d.reserved = false; d.rect = RECT::default(); d.mag_x = None; d.mouse = None; d.hover = None; d.tip = model::Tip::default(); });
+    }
     place_appbar();
     with(|d| d.refresh());
     if o.hide_taskbar { taskbar::hide(); } else { taskbar::restore(); }
@@ -296,6 +312,8 @@ struct Dock {
     light: bool,
     /// Borde de abajo donde se apoya (píxeles de pantalla) y rectángulo actual de la ventana
     floor: i32,
+    /// Borde con el hueco pedido (para soltarlo al cambiar de borde)
+    edge_reserved: Edge,
     rect: RECT,
     notes: Vec<(String, u32)>,
     /// Hay un menú abierto (no se esconde ni se encoge)
@@ -375,7 +393,29 @@ impl Item {
 
 impl Dock {
     fn s(&self) -> f32 { scale_of(self.hwnd) }
-    fn index(&self, key: &str) -> Option<usize> { self.items.iter().position(|it| it.key == key && !it.leaving) }
+    /// Paso entre las coordenadas del Dock (colocado como si estuviera abajo) y las de su ventana.
+    fn view(&self) -> model::View { model::View { edge: self.opts.edge, w: (self.rect.right - self.rect.left) as f32 / self.s() } }
+    /// Punto de pantalla (píxeles) en coordenadas del Dock.
+    fn to_log_f(&self, x: f32, y: f32) -> (f32, f32) { to_log_in(self.rect, self.s(), self.opts.edge, x, y) }
+    fn to_log(&self, pt: POINT) -> (f32, f32) { self.to_log_f(pt.x as f32, pt.y as f32) }
+    /// Punto del Dock en pantalla (píxeles).
+    fn to_scr(&self, x: f32, y: f32) -> POINT {
+        let s = self.s();
+        let (a, b) = self.view().pt(x, y);
+        POINT { x: self.rect.left + (a * s).round() as i32, y: self.rect.top + (b * s).round() as i32 }
+    }
+    /// Rectángulo del Dock en pantalla (píxeles).
+    fn rect_scr(&self, r: D2D_RECT_F) -> RECT {
+        let s = self.s();
+        let q = self.view().rect([r.left, r.top, r.right, r.bottom]);
+        RECT { left: self.rect.left + (q[0] * s) as i32, top: self.rect.top + (q[1] * s) as i32, right: self.rect.left + (q[2] * s) as i32, bottom: self.rect.top + (q[3] * s) as i32 }
+    }
+    /// Centro de la fila y línea del borde de la pantalla, en coordenadas del Dock.
+    fn axis(&self) -> (f32, f32) {
+        let mon = primary();
+        if self.opts.edge.vertical() { self.to_log_f(self.floor as f32, (mon.top + mon.bottom) as f32 / 2.0) }
+        else { self.to_log_f((mon.left + mon.right) as f32 / 2.0, self.floor as f32) }
+    }    fn index(&self, key: &str) -> Option<usize> { self.items.iter().position(|it| it.key == key && !it.leaving) }
     /// Medidas de este momento (las de la fila que se ve, con lo que llega y se va a medias).
     fn metrics(&self) -> Metrics { Metrics::of(self.icon_at(false)) }
     /// Medidas con todo ya aparecido (la ventana, su zona y los iconos de la GPU).
@@ -384,7 +424,9 @@ impl Dock {
     fn icon_at(&self, full: bool) -> f32 {
         let slots: Vec<Slot> = self.cells(full).iter().map(|c| c.0).collect();
         let mon = primary();
-        model::fit_icon(self.opts.icon(), &slots, (mon.right - mon.left) as f32 / self.s() - 2.0 * SIDE)
+        // (a un lado, lo que da de sí es el alto del área de trabajo: la barra de menús ya se ha quedado lo suyo)
+        let len = if self.opts.edge.vertical() { let wa = crate::pantallas::dock().work(); if wa.bottom > wa.top { wa.bottom - wa.top } else { mon.bottom - mon.top } } else { mon.right - mon.left };
+        model::fit_icon(self.opts.icon(), &slots, len as f32 / self.s() - 2.0 * SIDE)
     }
     fn mag_on(&self) -> bool { self.opts.magnify && !crate::deskv3::reduced() }
     /// Ampliación de este momento (cuánto crece el icono de debajo del ratón).
@@ -469,9 +511,18 @@ impl Dock {
         let up = (mag + TIP_ROOM).max(m.icon * model::ATTENTION_HOP.1 + 8.0);
         let half = total / 2.0 + m.pad + SIDE + ex;
         let mon = primary();
-        let cx = (mon.left + mon.right) / 2;
         let hw = (half * s).ceil() as i32;
-        RECT { left: (cx - hw).max(mon.left), right: (cx + hw).min(mon.right), top: self.floor - ((m.h + MARGIN + SIDE + up) * s).ceil() as i32, bottom: self.floor }
+        let deep = ((m.h + MARGIN + SIDE + up) * s).ceil() as i32;
+        match self.opts.edge {
+            Edge::Bottom => { let cx = (mon.left + mon.right) / 2; RECT { left: (cx - hw).max(mon.left), right: (cx + hw).min(mon.right), top: self.floor - deep, bottom: self.floor } }
+            // A un lado, el nombre sale al costado del icono: hace falta sitio para el más largo
+            e => {
+                let cy = (mon.top + mon.bottom) / 2;
+                let deep = deep + (TIP_SIDE * s).ceil() as i32;
+                let (top, bottom) = ((cy - hw).max(mon.top), (cy + hw).min(mon.bottom));
+                if e == Edge::Left { RECT { left: self.floor, right: self.floor + deep, top, bottom } } else { RECT { left: self.floor - deep, right: self.floor, top, bottom } }
+            }
+        }
     }
 
     /// Colocación de este momento (DIP de la ventana). Para pintar se usa la x suavizada del ratón;
@@ -482,10 +533,9 @@ impl Dock {
 
     fn layout_full(&self, mx: Option<f32>, amount: f32) -> (Metrics, D2D_RECT_F, Vec<Placed>, f32) {
         let s = self.s();
+        let _ = s;
         let m = self.metrics();
-        let mon = primary();
-        let cx = ((mon.left + mon.right) as f32 / 2.0 - self.rect.left as f32) / s;
-        let floor = (self.floor - self.rect.top) as f32 / s;
+        let (cx, floor) = self.axis();
         let k = self.shown.x.clamp(0.0, 1.0);
         let slide = (1.0 - k) * (m.h + MARGIN + 6.0);
         let (slab, placed, base) = place(&self.cells(false), &m, cx, floor, slide, mx, amount);
@@ -494,15 +544,12 @@ impl Dock {
 
     /// Ratón en DIP de la ventana.
     fn mouse_dip(&self) -> Option<(f32, f32)> {
-        let s = self.s();
-        self.mouse.map(|p| ((p.x - self.rect.left) as f32 / s, (p.y - self.rect.top) as f32 / s))
+        self.mouse.map(|p| self.to_log(p))
     }
 
     /// ¿Está ese punto de pantalla sobre el Dock (la placa o los iconos ampliados)?
     fn over_pt(&self, pt: POINT) -> bool {
-        let s = self.s();
-        let x = (pt.x - self.rect.left) as f32 / s;
-        let y = (pt.y - self.rect.top) as f32 / s;
+        let (x, y) = self.to_log(pt);
         let (m, slab, _, _) = self.layout();
         let top = slab.top - m.icon * self.amount() - 6.0;
         x >= slab.left - 3.0 && x <= slab.right + 3.0 && y >= top && y <= slab.bottom + MARGIN + 1.0
@@ -513,9 +560,7 @@ impl Dock {
 
     /// Elemento bajo un punto de pantalla (lo usa también el arrastre OLE).
     fn hit_pt(&self, pt: POINT) -> Option<usize> {
-        let s = self.s();
-        let x = (pt.x - self.rect.left) as f32 / s;
-        let y = (pt.y - self.rect.top) as f32 / s;
+        let (x, y) = self.to_log(pt);
         let (m, slab, placed, base) = self.layout_with(Some(x));
         if y > slab.bottom + MARGIN + 1.0 { return None; }
         placed.iter().find_map(|p| match p.of {
@@ -534,13 +579,13 @@ impl Dock {
         if self.expanded || self.drag.is_some() || self.drop.is_some() || self.busy || preview::showing() { return None; }
         let s = self.s();
         let m = self.metrics_full();
-        let mon = primary();
-        let cx = ((mon.left + mon.right) as f32 / 2.0 - self.rect.left as f32) / s;
-        let floor = (self.floor - self.rect.top) as f32 / s;
+        let (cx, floor) = self.axis();
         let (slab, _, _) = place(&self.cells(true), &m, cx, floor, 0.0, None, 0.0);
         let px = |v: f32| (v * s).round() as i32;
         let (w, h) = (self.rect.right - self.rect.left, self.rect.bottom - self.rect.top);
-        Some(RECT { left: px(slab.left - SIDE).max(0), top: px(slab.top - SIDE).max(0), right: px(slab.right + SIDE).min(w), bottom: h })
+        // (hasta el borde de la pantalla)
+        let q = self.view().rect([slab.left - SIDE, slab.top - SIDE, slab.right + SIDE, floor]);
+        Some(RECT { left: px(q[0]).max(0), top: px(q[1]).max(0), right: px(q[2]).min(w), bottom: px(q[3]).min(h) })
     }
 
     /// La vista previa de las ventanas del elemento `i` (si es una app con ventanas): dónde va y qué lleva.
@@ -559,9 +604,9 @@ impl Dock {
     fn anchor_of(&self, i: usize) -> Option<(i32, i32)> {
         let (m, _, placed, base) = self.layout();
         let p = placed.iter().find(|p| p.of == Of::Item(i))?;
-        let s = self.s();
         let top = base - m.icon * (1.0 + if self.mag_on() { MAG } else { 0.0 }) - preview::LIFT;
-        Some((self.rect.left + ((p.left + p.width / 2.0) * s).round() as i32, self.rect.top + (top * s).round() as i32))
+        let a = self.to_scr(p.left + p.width / 2.0, top);
+        Some((a.x, a.y))
     }
 
     /// Lo que la tarjeta toma del Dock en cada fotograma: el sitio de su icono, el tema y el estilo.
@@ -668,8 +713,7 @@ impl Dock {
         // ¿Hay una ventana detrás del Dock? (entonces el cristal no finge el fondo)
         if unsafe { IsWindowVisible(self.hwnd).as_bool() } {
             let (_, slab, _, _) = self.layout();
-            let s = self.s();
-            let r = RECT { left: self.rect.left + (slab.left * s) as i32, top: self.rect.top + (slab.top * s) as i32, right: self.rect.left + (slab.right * s) as i32, bottom: self.rect.top + (slab.bottom * s) as i32 };
+            let r = self.rect_scr(slab);
             self.covered = shell::covered(r);
         }
     }
@@ -698,7 +742,7 @@ impl Dock {
         // (hasta que alcanza al ratón hay que seguir pintando: si no, se quedaba a medio camino al pararse;
         // y si la ola no se ve, se pone ya donde está el ratón en vez de venir barriendo desde donde estuvo)
         if let Some(pt) = self.mouse {
-            let x = (pt.x - self.rect.left) as f32 / self.s();
+            let x = self.to_log(pt).0;
             let a = 1.0 - (-dt / 0.06f32).exp();
             let v = match self.mag_x {
                 Some(v) if !reduced && self.mag.x > 0.02 => v + (x - v) * a,
@@ -814,7 +858,8 @@ impl Dock {
         let (_, slab, _, base) = self.layout();
         let s = self.s();
         let x = slab.left + (slab.right - slab.left) * (0.5 + 0.47 * (t * 0.8).sin());
-        self.mouse = Some(POINT { x: self.rect.left + (x * s) as i32, y: self.rect.top + ((base - 20.0) * s) as i32 });
+        let _ = s;
+        self.mouse = Some(self.to_scr(x, base - 20.0));
         self.expanded = true;
         self.hover = self.hit();
         let n = self.items.len();
@@ -912,7 +957,7 @@ impl Dock {
         let t = &self.tip;
         let tip = (t.alpha > 0.004 && !t.now.is_empty()).then(|| paint::TipView { now: t.now.clone(), was: t.was.clone(), mix: t.mix, cx: t.x.x, bottom: t.y.x, alpha: t.alpha });
         // (al esconderse solo se desliza, sin desvanecerse: como en macOS)
-        Scene { m, slab, seps, tiles, tip, light: self.light, covered: self.covered, alpha: 1.0, crisp: false, clear: self.clear_k, floor: (self.floor - self.rect.top) as f32 / s }
+        Scene { m, slab, seps, tiles, tip, light: self.light, covered: self.covered, alpha: 1.0, crisp: false, clear: self.clear_k, floor: self.axis().1, view: self.view() }
     }
 
     /// Un fotograma (`dt`: su paso de tiempo; 0 para pintar lo de ahora sin avanzar). true mientras algo
@@ -1078,9 +1123,9 @@ impl Dock {
         let item = d.item;
         let off = d.off;
         let s = self.s();
+        let _ = s;
         let m = self.metrics();
-        let mon = primary();
-        let cx = ((mon.left + mon.right) as f32 / 2.0 - self.rect.left as f32) / s;
+        let cx = self.axis().0;
         // Centros de lo anclado sin lo arrastrado, con la fila del mismo ancho que tiene (con el hueco)
         let mut cells = self.cells(false);
         cells.retain(|c| c.1 != Of::Gap);
@@ -1136,7 +1181,13 @@ enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), 
 
 /// Menú (el propio, `popmenu`, como los de la barra) que sale hacia arriba, centrado en `pt`.
 fn popup_menu(items: &[(String, bool, bool, Option<MAct>)], pt: POINT) -> Option<MAct> {
-    let at = crate::popmenu::Place { x: pt.x, y: pt.y, align: crate::popmenu::Align::Center, up: true, alt_y: None };
+    use crate::popmenu::{Align, Place};
+    // Abajo, encima del icono; a un lado, a su costado y bajando desde su altura
+    let at = match opts().edge {
+        Edge::Bottom => Place { x: pt.x, y: pt.y, align: Align::Center, up: true, alt_y: None },
+        Edge::Left => Place { x: pt.x, y: pt.y - 20, align: Align::Left, up: false, alt_y: None },
+        Edge::Right => Place { x: pt.x, y: pt.y - 20, align: Align::Right, up: false, alt_y: None },
+    };
     let o = crate::popmenu::Opts { at, ..crate::popmenu::Opts::at_point(bar_hwnd(), pt) };
     match crate::popmenu::run(menu_rows(items), o) { crate::popmenu::Pick::Id(i) => items.get(i).and_then(|x| x.3.clone()), _ => None }
 }
@@ -1187,7 +1238,7 @@ fn open() {
             bmps: HashMap::new(), bmp_dev: None, missing: HashMap::new(), trash_at: Instant::now(),
             mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: model::Tip::default(), tip_at: None, pressed: None, down: None, rdown: None, drag: None, drop: None, zone: None,
             shown: model::Spring::at(if o.autohide { 0.0 } else { 1.0 }), show_to: !o.autohide, hide_at: None, expanded: false, reserved: false, covered: false,
-            light: popup::light_theme(), floor: mon.bottom, rect: RECT::default(), notes: Vec::new(), busy: false,
+            light: popup::light_theme(), floor: mon.bottom, edge_reserved: o.edge, rect: RECT::default(), notes: Vec::new(), busy: false,
             t: 0.0, dirty: true, light_k: if popup::light_theme() { 1.0 } else { 0.0 }, clear_k: if o.clear { 1.0 } else { 0.0 },
             shell_msg: RegisterWindowMessageW(w!("SHELLHOOK")), en: i18n::en(),
         }));
@@ -1265,20 +1316,30 @@ fn place_appbar() {
         (d.hwnd, !d.opts.autohide, d.reserved, ((m.h + 2.0 * MARGIN) * d.s()).round() as i32)
     }) else { return };
     let mon = primary();
-    let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h, uCallbackMessage: WM_DOCK_APPBAR, uEdge: ABE_BOTTOM, ..Default::default() };
+    let edge = opts().edge;
+    let ue = match edge { Edge::Bottom => ABE_BOTTOM, Edge::Left => ABE_LEFT, Edge::Right => ABE_RIGHT };
+    let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h, uCallbackMessage: WM_DOCK_APPBAR, uEdge: ue, ..Default::default() };
     let floor = if want {
         if !reserved { crate::appbar(ABM_NEW, &mut abd); }
         abd.rc = mon;
         crate::appbar(ABM_QUERYPOS, &mut abd);
-        abd.rc.top = abd.rc.bottom - band;
+        match edge {
+            Edge::Bottom => abd.rc.top = abd.rc.bottom - band,
+            Edge::Left => abd.rc.right = abd.rc.left + band,
+            Edge::Right => abd.rc.left = abd.rc.right - band,
+        }
         crate::appbar(ABM_SETPOS, &mut abd);
-        abd.rc.bottom
-    } else {
+        match edge { Edge::Bottom => abd.rc.bottom, Edge::Left => abd.rc.left, Edge::Right => abd.rc.right }    } else {
         if reserved { crate::appbar(ABM_REMOVE, &mut abd); }
         let wa = crate::pantallas::dock().work();
-        if wa.bottom > wa.top { wa.bottom.min(mon.bottom) } else { mon.bottom }
+        let ok = wa.bottom > wa.top && wa.right > wa.left;
+        match edge {
+            Edge::Bottom => if ok { wa.bottom.min(mon.bottom) } else { mon.bottom },
+            Edge::Left => if ok { wa.left.max(mon.left) } else { mon.left },
+            Edge::Right => if ok { wa.right.min(mon.right) } else { mon.right },
+        }
     };
-    with(|d| { d.reserved = want; d.floor = floor; });
+    with(|d| { d.reserved = want; d.edge_reserved = edge; d.floor = floor; });
     sync_window();
 }
 
@@ -1291,8 +1352,9 @@ fn sync_window() {
         // Lo que se guarda en coordenadas de la ventana sigue en el mismo sitio de la pantalla (si no, la
         // ola y la cápsula se corrían de golpe al llegar o irse una app)
         let s = d.s();
-        let dx = (cur.left - want.left) as f32 / s;
-        let dy = (cur.top - want.top) as f32 / s;
+        let (x0, y0) = to_log_in(cur, s, d.opts.edge, 0.0, 0.0);
+        let (x1, y1) = to_log_in(want, s, d.opts.edge, 0.0, 0.0);
+        let (dx, dy) = (x1 - x0, y1 - y0);
         if cur.right > cur.left {
             if let Some(x) = &mut d.mag_x { *x += dx; }
             d.tip.x.x += dx;
@@ -1530,7 +1592,7 @@ fn prueba_soltar_run() {
     let pts = with(|d| {
         let (_, _, placed, base) = d.layout();
         let s = d.s();
-        let at = |i: usize| placed.iter().find(|p| p.of == Of::Item(i)).map(|p| POINT { x: d.rect.left + ((p.left + p.width / 2.0) * s) as i32, y: d.rect.top + ((base - 10.0) * s) as i32 });
+        let at = |i: usize| placed.iter().find(|p| p.of == Of::Item(i)).map(|p| { let _ = s; d.to_scr(p.left + p.width / 2.0, base - 10.0) });
         let app = (0..d.items.len()).find(|&i| d.items[i].kind == Kind::Pin && !d.items[i].wins.is_empty()).or_else(|| (0..d.items.len()).find(|&i| d.items[i].kind == Kind::Pin));
         let trash = (0..d.items.len()).find(|&i| d.items[i].kind == Kind::Trash);
         for it in &d.items { log += &format!("abrir con «{}»: {:?}\n", it.name, if it.kind == Kind::Trash { None } else { shell::opener(it.target.as_ref(), &it.id) }); }
@@ -1575,8 +1637,14 @@ fn peek() {
         let r = d.want_rect();
         if !d.show_to {
             let in_x = pt.x >= r.left - 20 && pt.x <= r.right + 20;
-            // (en la pantalla principal: con otra debajo, pasearse por ella no lo saca)
-            if pt.y >= mon.bottom - 2 && pt.y < mon.bottom && in_x && !crate::fullscreen() { d.show_to = true; d.hide_at = None; return Some(true); }
+            let in_y = pt.y >= r.top - 20 && pt.y <= r.bottom + 20;
+            // (en su pantalla: con otra al lado, pasearse por ella no lo saca)
+            let at_edge = match d.opts.edge {
+                Edge::Bottom => pt.y >= mon.bottom - 2 && pt.y < mon.bottom && in_x,
+                Edge::Left => pt.x >= mon.left && pt.x < mon.left + 2 && in_y,
+                Edge::Right => pt.x >= mon.right - 2 && pt.x < mon.right && in_y,
+            };
+            if at_edge && !crate::fullscreen() { d.show_to = true; d.hide_at = None; return Some(true); }
             return None;
         }
         // (dentro de lo que recibe el ratón: la ventana ya no encoge, en reposo cuenta solo la placa)
@@ -1606,7 +1674,12 @@ fn tick() {
     // El hueco puede perderse (al suspender, al reiniciarse el Explorador…): se vuelve a pedir
     let lost = with(|d| d.reserved && {
         let wa = crate::pantallas::dock().work();
-        wa.bottom > d.floor - ((Metrics::of(d.opts.icon()).h + 2.0 * MARGIN) * d.s()) as i32 + 2
+        let band = ((Metrics::of(d.opts.icon()).h + 2.0 * MARGIN) * d.s()) as i32;
+        match d.opts.edge {
+            Edge::Bottom => wa.bottom > d.floor - band + 2,
+            Edge::Left => wa.left < d.floor + band - 2,
+            Edge::Right => wa.right > d.floor - band + 2,
+        }
     }).unwrap_or(false);
     if lost { with(|d| d.reserved = false); place_appbar(); }
     sync_window();
@@ -1788,11 +1861,12 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     let i = d.hit();
                     let (_, slab, placed, base) = d.layout();
                     let s = d.s();
-                    let x = i.and_then(|i| placed.iter().find(|p| p.of == Of::Item(i))).map(|p| p.left + p.width / 2.0).unwrap_or((pt.x - d.rect.left) as f32 / s);
+                    let _ = s;
+                    let x = i.and_then(|i| placed.iter().find(|p| p.of == Of::Item(i))).map(|p| p.left + p.width / 2.0).unwrap_or(d.to_log(pt).0);
                     let top = i.map(|i| base - d.metrics().icon * placed.iter().find(|p| p.of == Of::Item(i)).map(|p| p.scale).unwrap_or(1.0)).unwrap_or(slab.top);
                     d.busy = true;
                     d.hover = i;
-                    (d.menu(i), POINT { x: d.rect.left + (x * s) as i32, y: d.rect.top + ((top - 8.0) * s) as i32 }, i.map(|i| d.items[i].key.clone()))
+                    (d.menu(i), d.to_scr(x, top - 8.0), i.map(|i| d.items[i].key.clone()))
                 }) else { return LRESULT(0) };
                 let fg = GetForegroundWindow();
                 let chosen = popup_menu(&items, at);

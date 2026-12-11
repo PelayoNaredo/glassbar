@@ -373,7 +373,11 @@ impl Pv {
     fn target(&self) -> (f32, f32, f32, f32) {
         let Some(i) = &self.info else { return (0.0, 0.0, 1.0, 1.0) };
         let (w, h) = ((self.lay.w * i.s).round() as i32, (self.lay.h * i.s).round() as i32);
-        let (x, y) = model::place_card(i.anchor.0, i.anchor.1, w, h, work_area(i.anchor), (EDGE * i.s) as i32);
+        // (con el Dock a un lado, la tarjeta sale a su costado)
+        let (x, y) = match super::opts().edge {
+            model::Edge::Bottom => model::place_card(i.anchor.0, i.anchor.1, w, h, work_area(i.anchor), (EDGE * i.s) as i32),
+            e => model::place_card_side(i.anchor.0, i.anchor.1, w, h, work_area(i.anchor), (EDGE * i.s) as i32, e == model::Edge::Left),
+        };
         let sink = if self.alpha_to <= 0.0 && !crate::deskv3::reduced() { SINK * i.s } else { 0.0 };
         (x as f32 + w as f32 / 2.0, (y + h) as f32 + sink, w as f32, h as f32)
     }

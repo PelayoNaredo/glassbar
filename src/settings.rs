@@ -96,7 +96,7 @@ enum Row {
     // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
     WpSave, WpName, WpItem(usize),
     // ---- Dock
-    DockOn, DockTaskbar, DockMagnify, DockAuto, DockSize, DockStyle, DockRunning, DockTrash,
+    DockOn, DockTaskbar, DockEdge, DockMagnify, DockAuto, DockSize, DockStyle, DockRunning, DockTrash,
     // ---- barra de menús: cómo se ve la batería, cada elemento (su posición en `baritems::Item::ALL`) y volver a la de siempre
     BarBat, BarItem(usize), BarReset,
     /// Asistentes de IA: qué cifra va junto a cada uno y los avisos de uso
@@ -156,7 +156,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Dock => vec![
             (None, vec![DockOn]),
             (Some("Barra de tareas de Windows"), vec![DockTaskbar]),
-            (Some("Aspecto"), vec![DockStyle, DockSize, DockMagnify, DockAuto]),
+            (Some("Aspecto"), vec![DockEdge, DockStyle, DockSize, DockMagnify, DockAuto]),
             (Some("Contenido"), vec![DockRunning, DockTrash]),
         ],
         Sec::Tools => vec![
@@ -461,6 +461,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockOn if sub == 0 => Act::Dock(crate::dock::Set::On(!st.dock.on)),
         DockTaskbar if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Taskbar(!st.dock.hide_taskbar)),
         DockMagnify if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Magnify(!st.dock.magnify)),
+        DockEdge if st.dock.on => match pick(3) { Some(i) if crate::dock::model::Edge::ALL[i as usize] != st.dock.edge => Act::Dock(crate::dock::Set::Edge(crate::dock::model::Edge::ALL[i as usize])), _ => Act::Nothing },
         DockAuto if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Auto(!st.dock.autohide)),
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
@@ -633,7 +634,8 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         DockSize => (t("Tamaño de los iconos"), String::new(), seg(&["Pequeño", "Mediano", "Grande"], Some(st.dock.size as usize)), st.dock.on),
         DockStyle => (t("Estilo"), String::new(), seg(&["Cristal", "Transparente"], Some(st.dock.clear as usize)), st.dock.on),
         DockMagnify => (t("Ampliación al pasar el ratón"), t("Nunca con «Reducir movimiento» de Windows"), Ctl::Switch(st.dock.magnify && st.dock.on), st.dock.on),
-        DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón al borde de abajo"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
+        DockEdge => (t("Posición en la pantalla"), String::new(), seg(&["Izquierda", "Abajo", "Derecha"], crate::dock::model::Edge::ALL.iter().position(|e| *e == st.dock.edge)), st.dock.on),
+        DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón a su borde"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
         DockRunning => (t("Mostrar las apps abiertas"), t("Las que no están ancladas, tras un separador"), Ctl::Switch(st.dock.running && st.dock.on), st.dock.on),
         DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
         BarBat => (t("Batería"), t("El porcentaje a la vista, sin tener que pulsar"), seg(&["Icono", "Icono y %", "Solo %"], baritems::Bat::ALL.iter().position(|b| *b == st.bat)), true),

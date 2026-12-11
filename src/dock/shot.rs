@@ -361,7 +361,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
     let crisp = st.amount == 0.0 && st.drag.is_none() && st.hops.is_empty() && st.appear.is_empty();
     if let Some(t) = &st.tipv { tip = Some(t.clone()); }
     let clear_k = st.clear_k.unwrap_or(if p.clear { 1.0 } else { 0.0 });
-    let sc = Scene { m, slab, seps, tiles, tip, light: p.light, covered: p.back == Back::Window, alpha: 1.0, crisp, clear: clear_k, floor: ch };
+    let sc = Scene { m, slab, seps, tiles, tip, light: p.light, covered: p.back == Back::Window, alpha: 1.0, crisp, clear: clear_k, floor: ch, view: model::View::default() };
     let target = bitmap(dc, pw, ph, 96.0 * S, D2D1_BITMAP_OPTIONS_TARGET)?;
     let p2 = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s: S };
     unsafe {

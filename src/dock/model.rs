@@ -57,10 +57,57 @@ pub(crate) struct Opts {
     pub trash: bool,
     /// Estilo transparente: sin placa de cristal, los iconos sobre el escritorio con una sombra leve
     pub clear: bool,
+    /// Borde de la pantalla donde va: abajo (de serie), a la izquierda o a la derecha
+    pub edge: Edge,
+}
+
+/// Borde de la pantalla del Dock (como «Posición en la pantalla» de macOS).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Edge { Left, #[default] Bottom, Right }
+
+impl Edge {
+    /// En el orden de Configuración (el de macOS): izquierda, abajo, derecha
+    pub const ALL: [Edge; 3] = [Edge::Left, Edge::Bottom, Edge::Right];
+    pub fn key(self) -> &'static str { match self { Edge::Left => "izquierda", Edge::Bottom => "abajo", Edge::Right => "derecha" } }
+    pub fn vertical(self) -> bool { self != Edge::Bottom }
+}
+
+/// Paso entre las coordenadas del Dock y las de su ventana (DIP). El Dock se coloca siempre como si
+/// estuviera abajo (x a lo largo de la fila, y creciendo hacia el borde de la pantalla) y aquí se gira:
+/// a la izquierda, la fila baja de arriba abajo y el borde queda a la izquierda; a la derecha, igual con
+/// el borde a la derecha. Así la ampliación, los saltos, el arrastre y la ocultación son los mismos en
+/// los tres bordes. `w` es el ancho de la ventana.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub(crate) struct View { pub edge: Edge, pub w: f32 }
+
+impl View {
+    /// De coordenadas del Dock a la ventana.
+    pub fn pt(self, x: f32, y: f32) -> (f32, f32) {
+        match self.edge { Edge::Bottom => (x, y), Edge::Left => (self.w - y, x), Edge::Right => (y, x) }
+    }
+    /// De la ventana a coordenadas del Dock.
+    pub fn back(self, x: f32, y: f32) -> (f32, f32) {
+        match self.edge { Edge::Bottom => (x, y), Edge::Left => (y, self.w - x), Edge::Right => (y, x) }
+    }
+    /// Un rectángulo (izquierda, arriba, derecha, abajo) del Dock en la ventana.
+    pub fn rect(self, r: [f32; 4]) -> [f32; 4] {
+        let (a, b) = (self.pt(r[0], r[1]), self.pt(r[2], r[3]));
+        [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)]
+    }
+}
+
+/// Sitio de la tarjeta de las ventanas con el Dock a un lado: junto al icono (x es el borde de la
+/// tarjeta que da al Dock) y centrada en su altura, sin salirse del área de trabajo.
+pub(crate) fn place_card_side(ax: i32, ay: i32, w: i32, h: i32, work: (i32, i32, i32, i32), margin: i32, left: bool) -> (i32, i32) {
+    let (l, t, r, b) = work;
+    let x = if left { ax } else { ax - w };
+    let x = x.clamp(l + margin, (r - margin - w).max(l + margin));
+    let y = (ay - h / 2).clamp(t + margin, (b - margin - h).max(t + margin));
+    (x, y)
 }
 
 impl Default for Opts {
-    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false } }
+    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false, edge: Edge::Bottom } }
 }
 
 impl Opts {
@@ -90,6 +137,7 @@ pub(crate) fn parse(txt: &str) -> (Opts, Option<Vec<Target>>) {
             "abiertas" => if let Some(b) = yes(v) { o.running = b },
             "papelera" => if let Some(b) = yes(v) { o.trash = b },
             "estilo" => match v.to_lowercase().as_str() { "cristal" => o.clear = false, "transparente" => o.clear = true, _ => {} },
+            "posicion" => if let Some(e) = Edge::ALL.into_iter().find(|e| e.key() == v.to_lowercase()) { o.edge = e },
             "tamano" => if let Some(i) = SIZE_KEYS.iter().position(|s| *s == v.to_lowercase()) { o.size = i as u8 },
             "anclas" => saved = yes(v).unwrap_or(false) || saved,
             "anclada" => if let Some(t) = Target::from_ini(v) {
@@ -107,6 +155,7 @@ pub(crate) fn write(o: &Opts, pins: Option<&[Target]>) -> String {
     let mut s = String::from("; Dock de Glassbar (se cambia desde Configuración > Dock)\n");
     s += &format!("activado = {}\nocultar_barra_windows = {}\nampliacion = {}\nocultar_solo = {}\n", b(o.on), b(o.hide_taskbar), b(o.magnify), b(o.autohide));
     s += &format!("tamano = {}\nabiertas = {}\npapelera = {}\nestilo = {}\n", SIZE_KEYS[(o.size as usize).min(2)], b(o.running), b(o.trash), if o.clear { "transparente" } else { "cristal" });
+    s += &format!("posicion = {}\n", o.edge.key());
     if let Some(p) = pins {
         s += "anclas = 1\n";
         for t in p { s += &format!("anclada = {}\n", t.to_ini()); }
@@ -805,6 +854,32 @@ pub(crate) fn explorer_args(p: &str, dir: bool) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn el_dock_a_un_lado_gira_sus_coordenadas_y_vuelve() {
+        // A la izquierda, el borde de la pantalla (y del Dock = w) cae en x = 0 y la fila baja de arriba abajo
+        let l = View { edge: Edge::Left, w: 120.0 };
+        assert_eq!(l.pt(30.0, 120.0), (0.0, 30.0));
+        assert_eq!(l.pt(30.0, 0.0), (120.0, 30.0));
+        // A la derecha, el borde cae en x = w
+        let r = View { edge: Edge::Right, w: 120.0 };
+        assert_eq!(r.pt(30.0, 120.0), (120.0, 30.0));
+        for v in [l, r, View { edge: Edge::Bottom, w: 120.0 }] {
+            let (a, b) = v.pt(17.0, 44.0);
+            assert_eq!(v.back(a, b), (17.0, 44.0));
+        }
+        assert_eq!(l.rect([10.0, 20.0, 50.0, 120.0]), [0.0, 10.0, 100.0, 50.0]);
+    }
+
+    #[test]
+    fn la_posicion_del_dock_se_guarda_y_se_lee() {
+        let o = Opts { edge: Edge::Right, ..Opts::default() };
+        assert_eq!(parse(&write(&o, None)).0.edge, Edge::Right);
+        assert_eq!(parse("activado = 1").0.edge, Edge::Bottom);
+        // A un lado, la tarjeta sale al costado del icono y no se sale del área de trabajo
+        assert_eq!(place_card_side(100, 500, 300, 200, (0, 40, 1920, 1080), 8, true), (100, 400));
+        assert_eq!(place_card_side(1800, 60, 300, 200, (0, 40, 1920, 1080), 8, false), (1500, 48));
+    }
+
     fn w(h: isize, exe: &str, aumid: Option<&str>) -> Win { Win { hwnd: h, exe: norm(exe), aumid: aumid.map(norm), title: String::new(), min: false } }
 
     #[test]
@@ -815,7 +890,7 @@ mod tests {
         assert!(!o.on && !o.hide_taskbar);
         assert!(p.is_none());
         let pins = vec![Target::Path("C:\\Windows\\explorer.exe".into()), Target::App("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into())];
-        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true };
+        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true, edge: Edge::Left };
         let txt = write(&o2, Some(&pins));
         let (o3, p3) = parse(&txt);
         assert_eq!(o3, o2);

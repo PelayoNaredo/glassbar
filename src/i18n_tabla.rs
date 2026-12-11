@@ -967,4 +967,6 @@ pub static EN: &[(&str, &str)] = &[
     ("Mucho", "A lot"),
     ("Poco", "A little"),
     ("12 h", "12 h"),
+    ("Posición en la pantalla", "Position on screen"),
+    ("Sale al llevar el ratón a su borde", "Shows when the pointer reaches its edge"),
 ];
