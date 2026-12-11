@@ -121,13 +121,16 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 
 /// Lo que se cambia desde Configuración.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Set { Edge(Edge), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool) }
+pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool) }
 
 /// Aplica un cambio de Configuración (y lo guarda).
 pub(crate) fn set(v: Set) {
     let mut o = opts();
     match v {
         Set::Edge(e) => o.edge = e,
+        Set::MagSize(n) => o.mag_size = n.min(2),
+        Set::Dots(b) => o.dots = b,
+        Set::Bounce(b) => o.bounce = b,
         Set::On(b) => o.on = b,
         Set::Taskbar(b) => o.hide_taskbar = b,
         Set::Magnify(b) => o.magnify = b,
@@ -430,7 +433,9 @@ impl Dock {
     }
     fn mag_on(&self) -> bool { self.opts.magnify && !crate::deskv3::reduced() }
     /// Ampliación de este momento (cuánto crece el icono de debajo del ratón).
-    fn amount(&self) -> f32 { if self.mag_on() { MAG * self.mag.x.max(0.0) } else { 0.0 } }
+    fn amount(&self) -> f32 { if self.mag_on() { self.mag_k() * self.mag.x.max(0.0) } else { 0.0 } }
+    /// Lo que crece el icono bajo el ratón (lo elegido en Configuración).
+    fn mag_k(&self) -> f32 { model::MAG_SIZES[(self.opts.mag_size as usize).min(2)] }
     /// Segundos del reloj de las animaciones.
     fn now(&self) -> f32 { self.t as f32 }
     /// ¿Hay algún icono saltando?
@@ -506,7 +511,7 @@ impl Dock {
         let m = self.metrics_full();
         let slots: Vec<Slot> = self.cells(true).iter().map(|c| c.0).collect();
         let (_, total) = model::rest(&slots, &m);
-        let mag = if self.mag_on() { m.icon * MAG } else { 0.0 };
+        let mag = if self.mag_on() { m.icon * self.mag_k() } else { 0.0 };
         let ex = mag * 1.7 + 70.0;
         let up = (mag + TIP_ROOM).max(m.icon * model::ATTENTION_HOP.1 + 8.0);
         let half = total / 2.0 + m.pad + SIDE + ex;
@@ -604,7 +609,7 @@ impl Dock {
     fn anchor_of(&self, i: usize) -> Option<(i32, i32)> {
         let (m, _, placed, base) = self.layout();
         let p = placed.iter().find(|p| p.of == Of::Item(i))?;
-        let top = base - m.icon * (1.0 + if self.mag_on() { MAG } else { 0.0 }) - preview::LIFT;
+        let top = base - m.icon * (1.0 + if self.mag_on() { self.mag_k() } else { 0.0 }) - preview::LIFT;
         let a = self.to_scr(p.left + p.width / 2.0, top);
         Some((a.x, a.y))
     }
@@ -882,7 +887,7 @@ impl Dock {
         // (al lado que tiene ahora: más pequeño si el Dock no cabía en la pantalla)
         let icon = self.icon_at(true);
         let px = (icon * s).round().clamp(16.0, 256.0) as u32;
-        let big = self.mag_on().then(|| (icon * (1.0 + MAG) * s).ceil().clamp(16.0, 256.0) as u32);
+        let big = self.mag_on().then(|| (icon * (1.0 + self.mag_k()) * s).ceil().clamp(16.0, 256.0) as u32);
         let mut done = 0;
         let mut left = false;
         let upload = |v: Vec<u8>, px: u32| unsafe {
@@ -941,7 +946,7 @@ impl Dock {
                     // Saltos al abrir o pidiendo atención (sin ellos con «Reducir movimiento»)
                     let hop = if reduced { 0.0 } else { it.hops.and_then(|h| h.height(now)).unwrap_or(0.0) * m.icon };
                     tiles.push(Tile { cx: cx + an.fx.x + dx, bottom: base - hop + an.fy.x + dy, size, icon: self.bmps.get(&it.key).map(|b| b.pick(size * s)), letter: it.name.chars().next().unwrap_or('?'),
-                        dot_a: an.dot, dot_x: cx + dx, badge: an.badge_n, badge_k: an.badge.x, alpha: p.appear.min(1.0), press: it.press, lifted: false, target: it.well });
+                        dot_a: if self.opts.dots { an.dot } else { 0.0 }, dot_x: cx + dx, badge: an.badge_n, badge_k: an.badge.x, alpha: p.appear.min(1.0), press: it.press, lifted: false, target: it.well });
                 }
             }
         }
@@ -1020,7 +1025,7 @@ impl Dock {
                 let t = it.target.clone()?;
                 it.launch = Some(Instant::now());
                 // Salta mientras arranca (hasta que sale su ventana)
-                if !reduced { it.hops = Some(model::Hops::launch(now)); self.expanded = true; }
+                if !reduced && self.opts.bounce { it.hops = Some(model::Hops::launch(now)); self.expanded = true; }
                 Some(Box::new(move || shell::launch(&t)))
             }
             model::Click::Activate(h) => Some(Box::new(move || shell::activate(h))),
@@ -1039,7 +1044,7 @@ impl Dock {
         let t = match &it.target { Some(t) => t.clone(), None => shell::pin_target(exe.as_deref().unwrap_or(""), it.id.aumid.as_deref())? };
         if it.wins.is_empty() {
             it.launch = Some(Instant::now());
-            if !reduced { it.hops = Some(model::Hops::launch(now)); self.expanded = true; }
+            if !reduced && self.opts.bounce { it.hops = Some(model::Hops::launch(now)); self.expanded = true; }
         }
         Some(Box::new(move || shell::new_window(&t, exe.as_deref())))
     }
@@ -1556,7 +1561,7 @@ pub(crate) fn drop_files(pt: POINT, allowed: u32, paths: Vec<String>) -> u32 {
                 // Lo acepta: un latido del icono (como cuando macOS recoge lo que se le suelta)
                 if !reduced { it.an.bump.v = BUMP_KICK; }
                 // Si no estaba abierta, salta mientras arranca (como al hacer clic)
-                if it.wins.is_empty() { it.launch = Some(Instant::now()); if !reduced { it.hops = Some(model::Hops::launch(now)); } d.expanded = true; }
+                if it.wins.is_empty() { it.launch = Some(Instant::now()); if !reduced && d.opts.bounce { it.hops = Some(model::Hops::launch(now)); } d.expanded = true; }
                 Some(Job::Open(o))
             }
             model::DropAt::Nothing => None,

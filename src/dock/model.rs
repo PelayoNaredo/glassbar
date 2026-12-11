@@ -59,7 +59,17 @@ pub(crate) struct Opts {
     pub clear: bool,
     /// Borde de la pantalla donde va: abajo (de serie), a la izquierda o a la derecha
     pub edge: Edge,
+    /// Cuánto crece el icono bajo el ratón (índice de `MAG_SIZES`)
+    pub mag_size: u8,
+    /// Punto bajo las apps abiertas
+    pub dots: bool,
+    /// Las apps saltan mientras se abren
+    pub bounce: bool,
 }
+
+/// Lo que crece el icono bajo el ratón: poco, medio (el de siempre) o mucho
+pub(crate) const MAG_SIZES: [f32; 3] = [0.25, 0.40, 0.65];
+const MAG_KEYS: [&str; 3] = ["poca", "media", "mucha"];
 
 /// Borde de la pantalla del Dock (como «Posición en la pantalla» de macOS).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -107,7 +117,7 @@ pub(crate) fn place_card_side(ax: i32, ay: i32, w: i32, h: i32, work: (i32, i32,
 }
 
 impl Default for Opts {
-    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false, edge: Edge::Bottom } }
+    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false, edge: Edge::Bottom, mag_size: 1, dots: true, bounce: true } }
 }
 
 impl Opts {
@@ -137,6 +147,9 @@ pub(crate) fn parse(txt: &str) -> (Opts, Option<Vec<Target>>) {
             "abiertas" => if let Some(b) = yes(v) { o.running = b },
             "papelera" => if let Some(b) = yes(v) { o.trash = b },
             "estilo" => match v.to_lowercase().as_str() { "cristal" => o.clear = false, "transparente" => o.clear = true, _ => {} },
+            "ampliacion_tamano" => if let Some(i) = MAG_KEYS.iter().position(|s| *s == v.to_lowercase()) { o.mag_size = i as u8 },
+            "indicadores" => if let Some(b) = yes(v) { o.dots = b },
+            "rebote_al_abrir" => if let Some(b) = yes(v) { o.bounce = b },
             "posicion" => if let Some(e) = Edge::ALL.into_iter().find(|e| e.key() == v.to_lowercase()) { o.edge = e },
             "tamano" => if let Some(i) = SIZE_KEYS.iter().position(|s| *s == v.to_lowercase()) { o.size = i as u8 },
             "anclas" => saved = yes(v).unwrap_or(false) || saved,
@@ -155,7 +168,7 @@ pub(crate) fn write(o: &Opts, pins: Option<&[Target]>) -> String {
     let mut s = String::from("; Dock de Glassbar (se cambia desde Configuración > Dock)\n");
     s += &format!("activado = {}\nocultar_barra_windows = {}\nampliacion = {}\nocultar_solo = {}\n", b(o.on), b(o.hide_taskbar), b(o.magnify), b(o.autohide));
     s += &format!("tamano = {}\nabiertas = {}\npapelera = {}\nestilo = {}\n", SIZE_KEYS[(o.size as usize).min(2)], b(o.running), b(o.trash), if o.clear { "transparente" } else { "cristal" });
-    s += &format!("posicion = {}\n", o.edge.key());
+    s += &format!("posicion = {}\nampliacion_tamano = {}\nindicadores = {}\nrebote_al_abrir = {}\n", o.edge.key(), MAG_KEYS[(o.mag_size as usize).min(2)], b(o.dots), b(o.bounce));
     if let Some(p) = pins {
         s += "anclas = 1\n";
         for t in p { s += &format!("anclada = {}\n", t.to_ini()); }
@@ -890,7 +903,7 @@ mod tests {
         assert!(!o.on && !o.hide_taskbar);
         assert!(p.is_none());
         let pins = vec![Target::Path("C:\\Windows\\explorer.exe".into()), Target::App("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into())];
-        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true, edge: Edge::Left };
+        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true, edge: Edge::Left, mag_size: 2, dots: false, bounce: false };
         let txt = write(&o2, Some(&pins));
         let (o3, p3) = parse(&txt);
         assert_eq!(o3, o2);

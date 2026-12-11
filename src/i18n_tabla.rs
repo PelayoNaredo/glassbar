@@ -814,7 +814,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Falta el precio", "The price is missing"),
     ("Di si sube (>) o baja (<)", "Say whether it rises (>) or falls (<)"),
     // ---- dock
-    ("Apps ancladas y ventanas abiertas abajo, como en macOS", "Pinned apps and open windows at the bottom, like on macOS"),
+    ("Apps ancladas y ventanas abiertas, como en macOS", "Pinned apps and open windows, like on macOS"),
     ("Barra de tareas de Windows", "Windows taskbar"),
     ("Ocultar la barra de tareas de Windows", "Hide the Windows taskbar"),
     ("Vuelve sola al salir de Glassbar o al apagar esta opción", "It comes back on its own when Glassbar quits or this is turned off"),
@@ -969,4 +969,12 @@ pub static EN: &[(&str, &str)] = &[
     ("12 h", "12 h"),
     ("Posición en la pantalla", "Position on screen"),
     ("Sale al llevar el ratón a su borde", "Shows when the pointer reaches its edge"),
+    ("Tamaño de la ampliación", "Magnification size"),
+    ("Poca", "Small"),
+    ("Media", "Medium"),
+    ("Mucha", "Large"),
+    ("Puntos de las apps abiertas", "Indicators for open apps"),
+    ("Bajo cada app que tiene ventanas", "Under every app with windows"),
+    ("Saltar al abrir apps", "Animate opening apps"),
+    ("Mientras arrancan; los avisos de atención saltan siempre", "While they start; attention requests always bounce"),
 ];
