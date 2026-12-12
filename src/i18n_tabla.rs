@@ -1022,4 +1022,6 @@ pub static EN: &[(&str, &str)] = &[
     ("Un clic enseña lo más reciente", "A click shows the most recent items"),
     ("{} terminado", "{} finished"),
     ("{} falló", "{} failed"),
+    ("{} necesita tu permiso", "{} needs your permission"),
+    ("{} ha terminado", "{} has finished"),
 ];

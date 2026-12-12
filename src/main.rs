@@ -104,7 +104,7 @@ enum Mode { Idle, Media, Timer, Shelf, Call, Dl, Act, Hud(live::Hud) }
 impl Mode {
     fn key(&self) -> u8 {
         match self {
-            Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 15, Mode::Call => 38, Mode::Dl => 40, Mode::Act => 48, Mode::Hud(live::Hud::ActFin(_)) => 47,
+            Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 15, Mode::Call => 38, Mode::Dl => 40, Mode::Act => 48, Mode::Hud(live::Hud::ActFin(_)) => 47, Mode::Hud(live::Hud::Agente(..)) => 49,
             Mode::Hud(live::Hud::Copied) => 16, Mode::Hud(live::Hud::Shelf) => 17,
             Mode::Hud(live::Hud::Volume(..)) => 3, Mode::Hud(live::Hud::Bright(_)) => 4,
             Mode::Hud(live::Hud::Power(..)) => 5, Mode::Hud(live::Hud::TimerDone) => 6,
@@ -186,6 +186,10 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Arrange(_) => ("\u{E7A7}", i18n::t("Orden deshecho").into(), false),
         // Aviso de precio: «SAN.MC sube de 7,20 € · 7,23 €» (▲▼ como en el widget, sin color)
         ActFin(ok) => (if ok { "\u{E73E}" } else { "\u{E783}" }, trunc(&i18n::tf(if ok { "{} terminado" } else { "{} falló" }, &[&actividad::FIN.lock().unwrap().0]), 44), false),
+        Agente(ia, permiso) => {
+            let n = ["Claude", "Codex", "Gemini", "OpenCode"][(ia as usize).min(3)];
+            (if permiso { "\u{E72E}" } else { "\u{E73E}" }, trunc(&i18n::tf(if permiso { "{} necesita tu permiso" } else { "{} ha terminado" }, &[&n]), 44), false)
+        }
         Novedades => ("\u{E789}", trunc(&i18n::tf("Glassbar {} · clic para ver las novedades", &[&env!("CARGO_PKG_VERSION")]), 44), false),
         Update => ("\u{E896}", trunc(&i18n::tf("Glassbar {} disponible · clic para ver", &[&actualizar::nueva().unwrap_or_default()]), 44), false),
         Stock(up) => (if up { "\u{E70E}" } else { "\u{E70D}" }, trunc(&stocks::ALERT_NOTE.lock().unwrap(), 44), false),
@@ -1365,6 +1369,12 @@ fn run(a: Act) {
                 (Some(live::Hud::Bt(..)), _) => sys::open("ms-settings:bluetooth"),
                 (Some(live::Hud::Stock(_)), _) => stocks::open_alert(),
                 (Some(live::Hud::Update), _) => settings::open_at_about(),
+                (Some(live::Hud::Agente(ia, _)), _) => {
+                    live::dismiss();
+                    let h = HWND(actividad::AGENTE.lock().unwrap().2 as *mut _);
+                    if !h.0.is_null() && unsafe { IsWindow(Some(h)).as_bool() } { sys::activate(h); }
+                    else { let _ = asistentes::traer(asistentes::Ia::ALL[(ia as usize).min(3)]); }
+                }
                 (Some(live::Hud::Novedades), _) => { live::dismiss(); sys::open(&diagnostico::url_novedades()); }
                 // Recién ordenados: el clic deshace el orden
                 (Some(live::Hud::Arrange(0 | 3 | 5)), _) => { live::dismiss(); desk::arrange::undo(); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } return; }

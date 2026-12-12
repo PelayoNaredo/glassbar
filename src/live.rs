@@ -43,7 +43,9 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     /// Primera vez que arranca una versión nueva: un clic abre sus novedades
     Novedades,
     /// Una actividad de `glassbar activity` terminó (true) o falló; el título está en `actividad::FIN`
-    ActFin(bool) }
+    ActFin(bool),
+    /// Un asistente de IA (`asistentes::Ia` como número) terminó (false) o pide permiso (true)
+    Agente(u8, bool) }
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));

@@ -3,6 +3,10 @@
 //! `glassbar activity --title Build --progress 0.4` (o `actividad --titulo … --progreso 40%`),
 //! `--done` / `--hecho`, `--failed` / `--fallo` y `--clear` / `--quitar`. La orden busca el Glassbar
 //! abierto y le manda el texto con `WM_COPYDATA`; sale con 0 si lo recibió y 1 si no.
+//!
+//! `glassbar agent --name claude --event done` (o `--event input`): lo llaman los ganchos de los
+//! asistentes de IA cuando terminan o piden permiso. La isla lo dice y un clic lleva a su ventana (la
+//! de la terminal desde la que se lanzó la orden).
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -18,7 +22,9 @@ const CADUCA: Duration = Duration::from_secs(15 * 60);
 const MAX_TITULO: usize = 60;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Orden { Progreso { titulo: String, progreso: Option<f32> }, Fin { titulo: String, ok: bool }, Quitar }
+pub enum Orden { Progreso { titulo: String, progreso: Option<f32> }, Fin { titulo: String, ok: bool }, Quitar,
+    /// Un asistente (`asistentes::Ia` como número) terminó (false) o pide permiso (true); ventana de la que viene
+    Agente { ia: u8, permiso: bool, hwnd: isize } }
 
 /// Actividad en curso: título, progreso (0..1, o sin final conocido) y última noticia.
 static ACT: Mutex<Option<(String, Option<f32>, Instant)>> = Mutex::new(None);
@@ -26,7 +32,45 @@ static ACT: Mutex<Option<(String, Option<f32>, Instant)>> = Mutex::new(None);
 pub static FIN: Mutex<(String, bool)> = Mutex::new((String::new(), true));
 
 /// ¿Es una orden de actividad? (`glassbar activity …` o `glassbar actividad …`)
-pub fn es_orden(args: &[String]) -> bool { args.get(1).is_some_and(|a| a == "activity" || a == "actividad") }
+pub fn es_orden(args: &[String]) -> bool { args.get(1).is_some_and(|a| matches!(a.as_str(), "activity" | "actividad" | "agent" | "agente")) }
+
+/// Asistente que avisó por última vez: cuál, si pide permiso y su ventana.
+pub static AGENTE: Mutex<(u8, bool, isize)> = Mutex::new((0, false, 0));
+
+/// `--name claude --event input` → (asistente, pide permiso). Codex añade un JSON al final: se ignora.
+pub fn leer_agente(args: &[String]) -> Result<(u8, bool), String> {
+    let (mut ia, mut permiso) = (None, false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--name" | "--nombre" | "-n" => {
+                let n = it.next().ok_or("falta el nombre")?.to_lowercase();
+                ia = Some(match n.as_str() { "claude" => 0, "codex" => 1, "gemini" => 2, "opencode" => 3, _ => return Err(format!("no conozco «{n}»")) });
+            }
+            "--event" | "--evento" | "-e" => {
+                let e = it.next().ok_or("falta el evento")?.to_lowercase();
+                permiso = match e.as_str() { "done" | "stop" | "terminado" | "hecho" => false, "input" | "permission" | "permiso" | "notification" => true, _ => return Err(format!("no conozco «{e}»")) };
+            }
+            o if o.starts_with('{') => {}
+            o => return Err(format!("no sé qué es «{o}»")),
+        }
+    }
+    Ok((ia.ok_or("falta --name")?, permiso))
+}
+
+/// La ventana desde la que se lanzó la orden: subiendo por los padres hasta uno que tenga ventana
+/// (la terminal o la app del asistente).
+fn ventana_del_padre() -> isize {
+    let padre = crate::asistentes::padres();
+    let mut p = std::process::id();
+    for _ in 0..12 {
+        let Some(&pp) = padre.get(&p) else { break };
+        if pp == 0 || pp == p { break; }
+        if let Some(h) = crate::sys::windows_of(pp).into_iter().next() { return h.0 as isize; }
+        p = pp;
+    }
+    0
+}
 
 fn limpia(s: &str) -> String {
     let t: String = s.chars().filter(|c| !c.is_control()).collect();
@@ -69,6 +113,7 @@ fn a_texto(o: &Orden) -> String {
         Orden::Progreso { titulo, progreso } => format!("p\n{titulo}\n{}", progreso.map(|p| p.to_string()).unwrap_or_default()),
         Orden::Fin { titulo, ok } => format!("{}\n{titulo}\n", if *ok { "h" } else { "f" }),
         Orden::Quitar => "q\n\n".into(),
+        Orden::Agente { ia, permiso, hwnd } => format!("a\n{ia}\n{}{hwnd}", if *permiso { "+" } else { "-" }),
     }
 }
 
@@ -80,13 +125,25 @@ fn de_texto(s: &str) -> Option<Orden> {
         "h" => Orden::Fin { titulo, ok: true },
         "f" => Orden::Fin { titulo, ok: false },
         "q" => Orden::Quitar,
+        "a" => {
+            let ia: u8 = titulo.parse().ok().filter(|i| *i < 4)?;
+            let hwnd = p.get(1..).and_then(|h| h.parse().ok()).unwrap_or(0);
+            return Some(Orden::Agente { ia, permiso: p.starts_with('+'), hwnd });
+        }
         _ => return None,
     })
 }
 
 /// La orden desde la línea de comandos: código de salida.
 pub fn cli(args: &[String]) -> i32 {
-    let Ok(orden) = leer_args(&args[2.min(args.len())..]) else { return 2 };
+    let resto = &args[2.min(args.len())..];
+    let orden = if args.get(1).is_some_and(|a| a == "agent" || a == "agente") {
+        let Ok((ia, permiso)) = leer_agente(resto) else { return 2 };
+        Orden::Agente { ia, permiso, hwnd: ventana_del_padre() }
+    } else {
+        let Ok(o) = leer_args(resto) else { return 2 };
+        o
+    };
     let txt = a_texto(&orden);
     unsafe {
         let Ok(h) = FindWindowW(w!("GlassbarWindow"), None) else { return 1 };
@@ -116,6 +173,13 @@ fn aplicar(o: Orden) {
             crate::live::show(crate::live::Hud::ActFin(ok), 3500);
         }
         Orden::Quitar => *ACT.lock().unwrap() = None,
+        Orden::Agente { ia, permiso, hwnd } => {
+            // Si ya estás mirando esa ventana, no hace falta decir nada
+            let fg = unsafe { GetForegroundWindow() }.0 as isize;
+            if hwnd != 0 && fg == hwnd { return; }
+            *AGENTE.lock().unwrap() = (ia, permiso, hwnd);
+            crate::live::show(crate::live::Hud::Agente(ia, permiso), if permiso { 9000 } else { 5000 });
+        }
     }
     unsafe { let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(crate::bar_hwnd()), None, false); }
 }
@@ -163,6 +227,11 @@ mod tests {
                   Orden::Fin { titulo: "Build".into(), ok: false }, Orden::Quitar] {
             assert_eq!(de_texto(&a_texto(&o)), Some(o));
         }
+        assert_eq!(leer_agente(&v(&["--name", "claude", "--event", "input"])), Ok((0, true)));
+        assert_eq!(leer_agente(&v(&["--name", "Codex", "--event", "done", "{\"type\":\"agent-turn-complete\"}"])), Ok((1, false)));
+        assert!(leer_agente(&v(&["--event", "done"])).is_err() && leer_agente(&v(&["--name", "otro"])).is_err());
+        for o in [Orden::Agente { ia: 2, permiso: true, hwnd: 0x1234 }, Orden::Agente { ia: 0, permiso: false, hwnd: 0 }] { assert_eq!(de_texto(&a_texto(&o)), Some(o)); }
+        assert!(es_orden(&v(&["glassbar.exe", "agent"])));
         assert!(es_orden(&v(&["glassbar.exe", "activity"])) && !es_orden(&v(&["glassbar.exe", "--nota"])));
     }
 }

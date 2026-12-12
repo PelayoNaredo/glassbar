@@ -313,7 +313,7 @@ fn escanear(cache: &mut HashMap<u32, (String, Option<Ia>)>) -> Vec<(Ia, u32)> {
 fn es_servicio(cmd: &str) -> bool { cmd.split_whitespace().any(|a| a.trim_matches('"') == "serve") }
 
 /// Padre de cada proceso (una foto nueva: solo hace falta al hacer clic).
-fn padres() -> HashMap<u32, u32> {
+pub(crate) fn padres() -> HashMap<u32, u32> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     let mut out = HashMap::new();

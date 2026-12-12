@@ -206,6 +206,28 @@ glassbar activity --clear
 ```
 
 Without `--progress` the bar runs without an end. The island shows the percentage, and the title and bar when you hover it; `--done` and `--failed` show a short notice. An activity with no news for 15 minutes goes away by itself. The command exits with 0 if Glassbar got it and 1 if Glassbar isn't running. Spanish works too: `glassbar actividad --titulo Copia --progreso 40%`.
+### Notices when an AI agent finishes or needs you
+
+The island can tell you when Claude Code or Codex finishes a turn or asks for permission, and a click on the notice takes you to the terminal it runs in. If that window is already in front, nothing is shown. Hook the agent up once (use the full path to `glassbar.exe` if it isn't on your PATH, for example `%LOCALAPPDATA%\Programs\Glassbar\glassbar.exe`):
+
+Claude Code, in `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "glassbar agent --name claude --event done" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "glassbar agent --name claude --event input" }] }]
+  }
+}
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+notify = ["glassbar", "agent", "--name", "codex", "--event", "done"]
+```
+
+Any other tool that can run a command works the same way (`--name gemini` or `--name opencode`).
 ### Settings
 
 Open them from Glassbar's icon among the hidden tray icons, from the bar's right-click menu (*Configuración…*) or by searching `settings`. Everything is there: bar (position top/bottom, hide automatically, solid bar, Bluetooth icon), island and card (open on click/hover, glance, which notices to show), desktop and widgets (on/off, size, design, style), News, Stocks, weather location, profiles and themes, and *Iniciar con Windows*.
