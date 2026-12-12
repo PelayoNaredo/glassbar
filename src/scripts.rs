@@ -126,7 +126,7 @@ pub fn leer_salida(txt: &str) -> Salida {
 
 // ---------------------------------------------------------------- ejecución
 /// Programa y argumentos para ejecutar un script según su extensión.
-fn orden(ruta: &str) -> (String, Vec<String>) {
+pub(crate) fn orden(ruta: &str) -> (String, Vec<String>) {
     let ext = ruta.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
         "ps1" => ("powershell.exe".into(), vec!["-NoProfile".into(), "-ExecutionPolicy".into(), "Bypass".into(), "-File".into(), ruta.into()]),
@@ -138,7 +138,10 @@ fn orden(ruta: &str) -> (String, Vec<String>) {
 }
 
 /// Ejecuta sin ventana y devuelve lo que escribe (hasta 64 KB, como mucho 30 s).
-fn ejecutar(prog: &str, args: &[String], dir: &str) -> Result<String, String> {
+pub(crate) fn ejecutar(prog: &str, args: &[String], dir: &str) -> Result<String, String> { ejecutar_con(prog, args, dir, 30) }
+
+/// Igual, con otro límite de tiempo (en segundos).
+pub(crate) fn ejecutar_con(prog: &str, args: &[String], dir: &str, limite: u64) -> Result<String, String> {
     let mut c = std::process::Command::new(prog);
     c.args(args).current_dir(dir).creation_flags(NO_WINDOW)
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
@@ -149,10 +152,10 @@ fn ejecutar(prog: &str, args: &[String], dir: &str) -> Result<String, String> {
     loop {
         if let Ok(Some(st)) = h.try_wait() {
             let b = lector.join().unwrap_or_default();
-            let t = String::from_utf8(b.clone()).unwrap_or_else(|_| b.iter().map(|&c| c as char).collect());
+            let t = String::from_utf8(b.clone()).unwrap_or_else(|_| oem(&b));
             return if st.success() || !t.trim().is_empty() { Ok(t) } else { Err(format!("código {}", st.code().unwrap_or(-1))) };
         }
-        if ini.elapsed() > Duration::from_secs(30) { let _ = h.kill(); return Err(i18n::t("Tardó más de 30 s").into()); }
+        if ini.elapsed() > Duration::from_secs(limite) { let _ = h.kill(); return Err(i18n::tf("Tardó más de {} s", &[&limite])); }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -302,5 +305,17 @@ mod tests {
         assert!(s.menu[3].sep);
         assert_eq!((s.menu[5].texto.as_str(), s.menu[5].nivel, s.menu[5].off), ("Dentro", 1, true));
         assert_eq!(leer_salida("solo título").titulo, "solo título");
+    }
+}
+
+/// Texto en la página de códigos de la consola (lo que escriben `cmd` y muchos programas si no es UTF-8).
+fn oem(b: &[u8]) -> String {
+    use windows::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
+    unsafe {
+        let n = MultiByteToWideChar(CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), b, None);
+        if n <= 0 { return String::from_utf8_lossy(b).into(); }
+        let mut w = vec![0u16; n as usize];
+        MultiByteToWideChar(CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), b, Some(&mut w));
+        String::from_utf16_lossy(&w)
     }
 }

@@ -600,7 +600,7 @@ pub fn iso_to_unix(s: &str) -> u64 {
 }
 
 /// Valor de un campo de texto JSON en un trozo (sin anidamiento).
-fn jstr(obj: &str, key: &str) -> Option<String> {
+pub(crate) fn jstr(obj: &str, key: &str) -> Option<String> {
     let k = format!("\"{key}\":");
     let i = obj.find(&k)? + k.len();
     let rest = obj[i..].trim_start();
@@ -647,7 +647,7 @@ fn json_unescape(s: &str) -> (String, usize) {
 }
 
 /// Trocea un array JSON de objetos (respetando llaves y cadenas).
-fn json_objects(s: &str) -> Vec<&str> {
+pub(crate) fn json_objects(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut depth, mut start, mut in_str, mut esc) = (0i32, 0usize, false, false);
     for (i, c) in s.char_indices() {

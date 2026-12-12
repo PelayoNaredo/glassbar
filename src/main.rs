@@ -44,6 +44,7 @@ mod actualizar;
 mod eventos;
 mod avisos_win;
 mod scripts;
+mod buscador_ext;
 mod atajos;
 mod ocultar;
 mod diagnostico;

@@ -19,16 +19,16 @@ const ICON_PX: u32 = 64;
 const ID_ROW0: u32 = 100;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Cat { App, File, Folder, Setting, Web, Calc, Clip, Link, Win, Cmd, Emoji, Color }
+enum Cat { App, File, Folder, Setting, Web, Calc, Clip, Link, Win, Cmd, Emoji, Color, Ext }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Sec { Calc, Best, Recent, Clip, Win, Cmd, Emoji, Apps, Settings, Files, Web }
+enum Sec { Calc, Best, Recent, Clip, Win, Cmd, Emoji, Apps, Settings, Files, Web, Ext }
 
 impl Sec {
     fn label(self) -> &'static str {
         i18n::t(match self {
             Sec::Calc => "Calculadora", Sec::Best => "Mejor resultado", Sec::Recent => "Recientes", Sec::Clip => "Portapapeles", Sec::Win => "Ventana", Sec::Cmd => "Comandos", Sec::Emoji => "Emojis",
-            Sec::Apps => "Aplicaciones", Sec::Settings => "Configuración", Sec::Files => "Archivos y carpetas", Sec::Web => "Web",
+            Sec::Apps => "Aplicaciones", Sec::Settings => "Configuración", Sec::Files => "Archivos y carpetas", Sec::Web => "Web", Sec::Ext => "Extensión",
         })
     }
 }
@@ -206,7 +206,7 @@ fn settings_for(q: &str) -> Vec<Item> {
 // ---------------------------------------------------------------- recientes
 fn recent_path() -> String { sys::config_dir() + "\\search_recent.txt" }
 
-fn cat_code(c: Cat) -> char { match c { Cat::App => 'a', Cat::File => 'f', Cat::Folder => 'd', Cat::Setting => 's', Cat::Web => 'w', Cat::Calc => 'c', Cat::Clip => 'p', Cat::Link => 'l', Cat::Win => 'v', Cat::Cmd => 'k', Cat::Emoji => 'e', Cat::Color => 'o' } }
+fn cat_code(c: Cat) -> char { match c { Cat::App => 'a', Cat::File => 'f', Cat::Folder => 'd', Cat::Setting => 's', Cat::Web => 'w', Cat::Calc => 'c', Cat::Clip => 'p', Cat::Link => 'l', Cat::Win => 'v', Cat::Cmd => 'k', Cat::Emoji => 'e', Cat::Color => 'o', Cat::Ext => 'x' } }
 fn code_cat(c: &str) -> Option<Cat> { Some(match c { "a" => Cat::App, "f" => Cat::File, "d" => Cat::Folder, "s" => Cat::Setting, _ => return None }) }
 
 fn load_recent() -> Vec<(Cat, String, String)> {
@@ -218,7 +218,7 @@ fn load_recent() -> Vec<(Cat, String, String)> {
 }
 
 fn remember(it: &Item) {
-    if matches!(it.cat, Cat::Web | Cat::Calc | Cat::Clip | Cat::Link | Cat::Win | Cat::Cmd | Cat::Emoji | Cat::Color) { return; }
+    if matches!(it.cat, Cat::Web | Cat::Calc | Cat::Clip | Cat::Link | Cat::Win | Cat::Cmd | Cat::Emoji | Cat::Color | Cat::Ext) { return; }
     let mut v = load_recent();
     v.retain(|(_, _, t)| *t != it.target);
     v.insert(0, (it.cat, it.title.clone(), it.target.clone()));
@@ -602,6 +602,7 @@ impl SearchPanel {
         let o = OUT.lock().unwrap();
         let q = self.query.trim().to_string();
         let mut list: Vec<(Item, Sec)> = Vec::new();
+        let mut ext_busy = false;
         if let Some(c) = &self.calc {
             list.push((Item { cat: Cat::Calc, title: format!("= {c}"), sub: i18n::t("Intro para copiar el resultado").into(), target: c.clone(), icon: None, score: 0 }, Sec::Calc));
         }
@@ -616,6 +617,18 @@ impl SearchPanel {
                 list.push((Item { cat: Cat::Emoji, title: format!("{e}   {name}"), sub: i18n::t("Intro para copiar").into(), target: e.to_string(), icon: None, score: 0 }, Sec::Emoji));
             }
         } else {
+            // «gh glassbar»: lo que devuelve la extensión «gh» del usuario, lo primero
+            if let Some(e) = crate::buscador_ext::resultados(&q) {
+                ext_busy = e.buscando;
+                for r in e.res {
+                    let target = if r.abrir { format!("o:{}", r.arg) } else { format!("c:{}", r.arg) };
+                    let sub = if r.sub.is_empty() { i18n::t(if r.abrir { "Intro para abrir" } else { "Intro para copiar" }).to_string() } else { r.sub };
+                    list.push((Item { cat: Cat::Ext, title: r.title, sub, target, icon: None, score: 0 }, Sec::Ext));
+                }
+                if let Some(err) = e.error {
+                    list.push((Item { cat: Cat::Ext, title: i18n::tf("No se pudo ejecutar: {}", &[&err]), sub: crate::buscador_ext::carpeta(), target: String::new(), icon: None, score: 0 }, Sec::Ext));
+                }
+            }
             // Temporizador («5 min») y color («#FF8800»): van arriba del todo
             if let Some(s) = search_extra::timer_secs(&q) {
                 list.push((Item { cat: Cat::Cmd, title: i18n::tf("Temporizador de {}", &[&live::mmss(s)]), sub: i18n::t("Intro para empezar").into(), target: format!("timer:{s}"), icon: None, score: 0 }, Sec::Best));
@@ -664,7 +677,7 @@ impl SearchPanel {
             if q.chars().count() >= 2 { for it in clip_items(&q).into_iter().take(3) { list.push((it, Sec::Clip)); } }
             list.push((Item { cat: Cat::Web, title: i18n::tf("Buscar «{}» en la web", &[&trunc(&q, 40)]), sub: "Google".into(), target: q.clone(), icon: None, score: 0 }, Sec::Web));
         }
-        self.files_pending = !q.is_empty() && !(o.ver == self.ver && o.files_done);
+        self.files_pending = (!q.is_empty() && !(o.ver == self.ver && o.files_done)) || ext_busy;
         drop(o);
         // Las filas que ya estaban no vuelven a entrar; las nuevas, en cascada
         let first_open = self.opened.elapsed().as_secs_f32() < 0.2;
@@ -721,6 +734,7 @@ impl SearchPanel {
                 Cat::Calc | Cat::Clip | Cat::Emoji | Cat::Color => deskw::copy_text(&it.target),
                 Cat::Cmd => search_extra::run_cmd(&it.target),
                 Cat::Link => sys::open(&it.target),
+                Cat::Ext => crate::buscador_ext::usar(&it.target),
                 Cat::Win => search_extra::win_apply(&it.target, last_fg()),
             }
         }))
@@ -737,7 +751,7 @@ impl SearchPanel {
 }
 
 fn glyph_of(c: Cat) -> &'static str {
-    match c { Cat::App => "\u{E737}", Cat::File => "\u{E8A5}", Cat::Folder => "\u{E8B7}", Cat::Setting => "\u{E713}", Cat::Web => "\u{E774}", Cat::Calc => "\u{E8EF}", Cat::Clip => "\u{E77F}", Cat::Link => "\u{E71B}", Cat::Win => "\u{E737}", Cat::Cmd => "\u{E756}", Cat::Emoji => "\u{E76E}", Cat::Color => "\u{E790}" }
+    match c { Cat::App => "\u{E737}", Cat::File => "\u{E8A5}", Cat::Folder => "\u{E8B7}", Cat::Setting => "\u{E713}", Cat::Web => "\u{E774}", Cat::Calc => "\u{E8EF}", Cat::Clip => "\u{E77F}", Cat::Link => "\u{E71B}", Cat::Win => "\u{E737}", Cat::Cmd => "\u{E756}", Cat::Emoji => "\u{E76E}", Cat::Color => "\u{E790}", Cat::Ext => "\u{E943}" }
 }
 
 impl Content for SearchPanel {

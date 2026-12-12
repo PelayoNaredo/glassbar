@@ -209,6 +209,15 @@ Like xbar or SwiftBar on the Mac. Put a script in `%APPDATA%\glassbar\scripts` (
 ```
 
 `href=` opens web and mail links, `shell=` (with `param1=`, `param2=`…) runs a command without a window, `refresh=true` runs the script again afterwards, `disabled=true` greys an item out, and lines starting with `--` go into a submenu. Up to 8 scripts; each one gets 30 seconds. Glassbar only runs what you put in that folder.
+### Search extensions
+
+Put a script named after a keyword in `%APPDATA%\glassbar\buscador` (*Configuración → Herramientas → Extensiones del buscador*), for example `gh.ps1`. Typing `gh glassbar` in the search runs it with `glassbar` as its argument, and the results it prints as JSON show up first:
+
+```json
+{"items": [{"title": "glassbar", "subtitle": "Rust · 12 stars", "arg": "https://github.com/PelayoNaredo/glassbar"}]}
+```
+
+Pressing Enter on a result opens `arg` if it's a web or mail address and copies it otherwise (`"action": "copy"` forces a copy). This is Alfred's Script Filter format, so many existing ones work as they are. Each run gets 5 seconds.
 ### Windows notifications in the island
 
 Turn on *Configuración → Isla y tarjeta → Notificaciones de Windows* and notifications from your apps also show briefly in the island, with the app's name and the text. Click it to open the notification's link (web or mail only) or the app. Do not disturb, full-screen apps and presentation mode are respected; phone notifications keep their own notice. Glassbar only reads Windows' notification store and never changes it. Replying or pressing a notification's buttons from the island isn't possible, because only the app that sent the notification can do that.
