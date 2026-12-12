@@ -1020,4 +1020,6 @@ pub static EN: &[(&str, &str)] = &[
     ("Carpeta Descargas", "Downloads folder"),
     ("Carpeta Documentos", "Documents folder"),
     ("Un clic enseña lo más reciente", "A click shows the most recent items"),
+    ("{} terminado", "{} finished"),
+    ("{} falló", "{} failed"),
 ];

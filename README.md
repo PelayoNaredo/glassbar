@@ -194,6 +194,18 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
 | **Profiles and themes** | *Configuración → Perfiles y temas*: Work / Leisure / Personal, accent colour, export/import `.glassbartema` |
 
+### Activities from your own scripts
+
+Any script can show its progress in the island, like a build or a backup:
+
+```powershell
+glassbar activity --title Build --progress 0.4
+glassbar activity --title Build --progress 85%
+glassbar activity --title Build --done      # or --failed
+glassbar activity --clear
+```
+
+Without `--progress` the bar runs without an end. The island shows the percentage, and the title and bar when you hover it; `--done` and `--failed` show a short notice. An activity with no news for 15 minutes goes away by itself. The command exits with 0 if Glassbar got it and 1 if Glassbar isn't running. Spanish works too: `glassbar actividad --titulo Copia --progreso 40%`.
 ### Settings
 
 Open them from Glassbar's icon among the hidden tray icons, from the bar's right-click menu (*Configuración…*) or by searching `settings`. Everything is there: bar (position top/bottom, hide automatically, solid bar, Bluetooth icon), island and card (open on click/hover, glance, which notices to show), desktop and widgets (on/off, size, design, style), News, Stocks, weather location, profiles and themes, and *Iniciar con Windows*.

@@ -39,6 +39,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 mod basket;
 mod bienvenida;
+mod actividad;
 mod actualizar;
 mod atajos;
 mod ocultar;
@@ -98,12 +99,12 @@ use std::collections::HashMap;
 
 /// Contenido de la isla central. Cada modo entra con un fundido y la isla cambia de ancho con un muelle.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Mode { Idle, Media, Timer, Shelf, Call, Dl, Hud(live::Hud) }
+enum Mode { Idle, Media, Timer, Shelf, Call, Dl, Act, Hud(live::Hud) }
 
 impl Mode {
     fn key(&self) -> u8 {
         match self {
-            Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 15, Mode::Call => 38, Mode::Dl => 40,
+            Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 15, Mode::Call => 38, Mode::Dl => 40, Mode::Act => 48, Mode::Hud(live::Hud::ActFin(_)) => 47,
             Mode::Hud(live::Hud::Copied) => 16, Mode::Hud(live::Hud::Shelf) => 17,
             Mode::Hud(live::Hud::Volume(..)) => 3, Mode::Hud(live::Hud::Bright(_)) => 4,
             Mode::Hud(live::Hud::Power(..)) => 5, Mode::Hud(live::Hud::TimerDone) => 6,
@@ -184,6 +185,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Arrange(5) => ("\u{F0E2}", i18n::t("Perfil de widgets aplicado · clic para deshacer").into(), false),
         Arrange(_) => ("\u{E7A7}", i18n::t("Orden deshecho").into(), false),
         // Aviso de precio: «SAN.MC sube de 7,20 € · 7,23 €» (▲▼ como en el widget, sin color)
+        ActFin(ok) => (if ok { "\u{E73E}" } else { "\u{E783}" }, trunc(&i18n::tf(if ok { "{} terminado" } else { "{} falló" }, &[&actividad::FIN.lock().unwrap().0]), 44), false),
         Novedades => ("\u{E789}", trunc(&i18n::tf("Glassbar {} · clic para ver las novedades", &[&env!("CARGO_PKG_VERSION")]), 44), false),
         Update => ("\u{E896}", trunc(&i18n::tf("Glassbar {} disponible · clic para ver", &[&actualizar::nueva().unwrap_or_default()]), 44), false),
         Stock(up) => (if up { "\u{E70E}" } else { "\u{E70D}" }, trunc(&stocks::ALERT_NOTE.lock().unwrap(), 44), false),
@@ -1991,6 +1993,7 @@ fn paint(hwnd: HWND) {
             let timer = live::timer_left();
             let call = live::CALL.lock().unwrap().clone();
             let dl = live::DL.lock().unwrap().clone();
+            let act = actividad::actual();
             // El temporizador (y la llamada) repintan cada segundo mientras corren
             if (timer.is_some() || call.is_some()) != g.count_on {
                 g.count_on = timer.is_some() || call.is_some();
@@ -2005,6 +2008,8 @@ fn paint(hwnd: HWND) {
                 (Some(hh), _, _) => Mode::Hud(hh),
                 // Una llamada manda sobre la música y el temporizador (como en el iPhone)
                 _ if call.is_some() => Mode::Call,
+                // Una actividad (`glassbar activity`) la ha pedido alguien a propósito: va antes que la música
+                _ if act.is_some() => Mode::Act,
                 (None, Some(_), _) => Mode::Media,
                 (None, None, Some(_)) => Mode::Timer,
                 // Descarga en curso: cuando no hay música ni temporizador (al empezar se avisa siempre)
@@ -2104,6 +2109,11 @@ fn paint(hwnd: HWND) {
             let dl_info = dl.as_ref().map(|d| format!("{} · {}/s", trunc(&d.0, 26), live::human_bytes(d.2 as f64))).unwrap_or_default();
             let dl_compact = 12.0 + 16.0 + 10.0 + p.width_num(&g.f.title, &dl_amt) + 14.0;
             let dl_full = (dl_compact + p.width_num(&g.f.small, &dl_info) + 16.0).max(dl_compact + 120.0);
+            // Actividad: el porcentaje (o el título si no se sabe); al pasar el ratón, el título y su barra
+            let act_amt = act.as_ref().map(|a| a.1.map(|p| format!("{}%", (p * 100.0).round() as u32)).unwrap_or_else(|| trunc(&a.0, 18))).unwrap_or_default();
+            let act_info = act.as_ref().filter(|a| a.1.is_some()).map(|a| trunc(&a.0, 30)).unwrap_or_default();
+            let act_compact = 12.0 + 16.0 + 10.0 + p.width_num(&g.f.title, &act_amt) + 14.0;
+            let act_full = (act_compact + p.width(&g.f.small, &act_info) + 16.0).max(act_compact + 120.0);
             let hud_dots = |h: live::Hud| match h { live::Hud::Desk(_, t) => 14.0 + t as f32 * 12.0, live::Hud::Face(_) => 14.0 + 2.0 * 12.0, live::Hud::Mem(_) | live::Hud::Cpu(_) => 26.0, _ => 0.0 };
             // Partes del aviso con el texto recortado con «…» si no cabe en el sitio de la isla
             let hud_fit = |h: live::Hud| -> (&'static str, String, bool) {
@@ -2113,7 +2123,7 @@ fn paint(hwnd: HWND) {
                 (gl, l, bar)
             };
             let mode_size = |m: Mode| -> (f32, f32) {
-                let (c, f) = match m { Mode::Idle => (0.0, 0.0), Mode::Shelf => (shelf_compact, shelf_full), Mode::Call => (call_compact, call_full), Mode::Dl => (dl_compact, dl_full), Mode::Media => (media_compact, media_full), Mode::Timer => (timer_compact, timer_full), Mode::Hud(h) => {
+                let (c, f) = match m { Mode::Idle => (0.0, 0.0), Mode::Shelf => (shelf_compact, shelf_full), Mode::Call => (call_compact, call_full), Mode::Dl => (dl_compact, dl_full), Mode::Act => (act_compact, act_full), Mode::Media => (media_compact, media_full), Mode::Timer => (timer_compact, timer_full), Mode::Hud(h) => {
                     let (_, l, bar) = hud_fit(h);
                     // Con barra: texto + hueco + barra (84) + hueco + porcentaje, para que nunca se pisen
                     let w = if bar { (38.0 + p.width(&g.f.title, &l) + 16.0 + 84.0 + 10.0 + p.width(&g.f.title, "100%") + 14.0).max(HUD_W) } else { (38.0 + p.width(&g.f.title, &l) + 18.0 + hud_dots(h)).max(170.0) }; (w, w) } };
@@ -2131,7 +2141,7 @@ fn paint(hwnd: HWND) {
             }
             let expanded = match mode {
                 Mode::Media => g.isl_hover || g.expand_until.is_some_and(|t| now < t),
-                Mode::Timer | Mode::Shelf | Mode::Call | Mode::Dl => g.isl_hover,
+                Mode::Timer | Mode::Shelf | Mode::Call | Mode::Dl | Mode::Act => g.isl_hover,
                 Mode::Hud(_) => true,
                 Mode::Idle => false,
             };
@@ -2164,7 +2174,7 @@ fn paint(hwnd: HWND) {
             let open_t = |m: Mode| { let (c, f) = mode_size(m); if f > c + 1.0 { ((iw - c) / (f - c)).clamp(0.0, 1.0) } else { 0.0 } };
             // La tarjeta copia la isla tal cual está: le apunta cuánto está desplegada
             card::ISL_OPEN.store(match mode { Mode::Media | Mode::Timer => open_t(mode), _ => 0.0 }.to_bits(), Ordering::Relaxed);
-            card::ISL_MODE.store(match mode { Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 3, Mode::Hud(_) => 4, Mode::Call => 5, Mode::Dl => 6 }, Ordering::Relaxed);
+            card::ISL_MODE.store(match mode { Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 3, Mode::Hud(_) => 4, Mode::Call => 5, Mode::Dl | Mode::Act => 6 }, Ordering::Relaxed);
             // Con la tarjeta abierta, la isla la pinta ella (aquí solo se sigue midiendo)
             let card_owns = card::owns_island();
             // Mientras cambia de ancho se estira un poco a lo alto (como la Dynamic Island al transformarse)
@@ -2349,6 +2359,34 @@ fn paint(hwnd: HWND) {
                             rt.PopAxisAlignedClip();
                         }
                         if live { hits.push((ir, Act::DlOpen)); }
+                    }
+                    Mode::Act => {
+                        let t = open_t(Mode::Act);
+                        let acc = profiles::accent(1.0);
+                        let prog = act.as_ref().and_then(|a| a.1);
+                        p.glyph(&g.f.icon_s, "\u{E9F5}", ix + 12.0, 16.0, &p.brush(acc), None);
+                        let aw = p.width_num(&g.f.title, &act_amt);
+                        let (x_c, x_o) = (ix + iw - 14.0 - aw, ix + 12.0 + 16.0 + 10.0);
+                        p.text(&g.f.title, &act_amt, x_c + (x_o - x_c) * t, &white, None);
+                        if t > 0.3 {
+                            let k = ((t - 0.3) / 0.7).clamp(0.0, 1.0);
+                            p.text(&g.f.small, &act_info, x_o + aw + 10.0, &p.brush(rgba(1.0, 1.0, 1.0, 0.6 * k)), None);
+                            let (bl, br, yb) = (x_o, ix + iw - 12.0, pb - 5.0);
+                            rt.FillRoundedRectangle(&rrect(rect(bl, yb - 1.0, br, yb + 1.0), 1.0), &p.brush(rgba(1.0, 1.0, 1.0, 0.14 * k)));
+                            match prog {
+                                Some(pr) => rt.FillRoundedRectangle(&rrect(rect(bl, yb - 1.0, bl + (br - bl) * pr, yb + 1.0), 1.0), &p.brush(rgba(acc.r, acc.g, acc.b, k))),
+                                None => {
+                                    // Sin final conocido: un tramo de luz que la recorre (quieto con movimiento reducido)
+                                    if live && !reduced { animating_cell.set(true); }
+                                    let ph = if reduced { 0.36 } else { (g.t0.elapsed().as_secs_f32() * 0.7).fract() };
+                                    let seg = (br - bl) * 0.28;
+                                    let sx = bl - seg + (br - bl + seg) * ph;
+                                    rt.PushAxisAlignedClip(&rect(bl, yb - 2.0, br, yb + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                                    rt.FillRoundedRectangle(&rrect(rect(sx, yb - 1.0, sx + seg, yb + 1.0), 1.0), &p.brush(rgba(acc.r, acc.g, acc.b, k)));
+                                    rt.PopAxisAlignedClip();
+                                }
+                            }
+                        }
                     }
                     Mode::Call => {
                         let t = open_t(Mode::Call);
@@ -3253,6 +3291,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             faces::WM_FACE => { if wp.0 == 2 { faces::on_dblclick(lp); } else { faces::on_face_msg(wp); } LRESULT(0) }
+            WM_COPYDATA if actividad::recibir(lp) => LRESULT(1),
             WM_HOTKEY if wp.0 as i32 == faces::HOTKEY_ID => { faces::toggle(); LRESULT(0) }
             WM_HOTKEY if wp.0 as i32 >= atajos::ID0 => { atajos::pulsado(wp.0 as i32); LRESULT(0) }
             WM_CARDTEST => { match wp.0 { 1 => card::open(card::Origin::Click), 2 => card::test_hover(Some(lp.0 as u8)), 3 => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)), 4 => card::test_switch(card::Tab::Media), 5 => card::test_switch(card::Tab::Timer), 6 => card::open_tab(card::Origin::Click, Some(card::Tab::Shelf)), 7 => card::drop_hover(lp.0 == 1), 8 => card::open_tab(card::Origin::Click, Some(card::Tab::Glance)), 9 => card::open_tab(card::Origin::Click, Some(card::Tab::Call)), 10 => card::test_switch(card::Tab::Audio), _ => card::close(card::Why::Toggle) } LRESULT(0) }
@@ -3630,6 +3669,8 @@ fn bienvenida_al_arrancar(forzar: bool) -> bool {
 }
 
 fn main() {
+    // `glassbar activity --title … --progress …`: se lo dice al Glassbar abierto y sale
+    { let args: Vec<String> = std::env::args().collect(); if actividad::es_orden(&args) { std::process::exit(actividad::cli(&args)); } }
     if std::env::args().any(|a| a == "--statusline") { statusline_mode(); return; }
     // Prueba del cuentagotas: `glassbar --picker` lo abre y escribe el color elegido (nada si se cancela)
     if std::env::args().any(|a| a == "--picker") { if let Some((r, g, b)) = picker::pick() { println!("#{r:02X}{g:02X}{b:02X}"); } return; }

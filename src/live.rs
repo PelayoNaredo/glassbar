@@ -41,7 +41,9 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     /// Hay una versión nueva de Glassbar (`actualizar::nueva`)
     Update,
     /// Primera vez que arranca una versión nueva: un clic abre sus novedades
-    Novedades }
+    Novedades,
+    /// Una actividad de `glassbar activity` terminó (true) o falló; el título está en `actividad::FIN`
+    ActFin(bool) }
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
