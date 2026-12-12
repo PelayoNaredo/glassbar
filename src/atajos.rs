@@ -19,13 +19,14 @@ const WIN: u32 = 8;
 
 /// Qué hace un atajo.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Que { Buscar, Ajustes, Control, Orden(u32), Ventana(&'static str) }
+pub enum Que { Buscar, Ajustes, Control, Mision, Orden(u32), Ventana(&'static str) }
 
-/// (id de config.ini, nombre, atajo de fábrica, qué hace). Los 8 primeros son de Glassbar; el resto, ventanas.
+/// (id de config.ini, nombre, atajo de fábrica, qué hace). Los 9 primeros son de Glassbar; el resto, ventanas.
 pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("buscador", "Buscador", "Alt+Space", Que::Buscar),
     ("ajustes", "Configuración", "", Que::Ajustes),
     ("control", "Centro de control", "", Que::Control),
+    ("mision", "Mission Control", "Ctrl+Win+Up", Que::Mision),
     ("cafeina", "Cafeína", "", Que::Orden(crate::BAR_CAFFEINE)),
     ("pomodoro", "Pomodoro", "", Que::Orden(crate::BAR_POMODORO)),
     ("cuentagotas", "Cuentagotas de color", "", Que::Orden(crate::BAR_PICKER)),
@@ -44,7 +45,7 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("v_dostercios2", "Dos tercios a la derecha", "", Que::Ventana("r23")),
 ];
 /// Cuántos de `TODOS` son de Glassbar (los demás colocan ventanas).
-pub const PROPIOS: usize = 8;
+pub const PROPIOS: usize = 9;
 
 /// Teclas con nombre (el que se guarda en config.ini).
 const TECLAS: &[(&str, u16)] = &[
@@ -196,6 +197,7 @@ pub fn pulsado(id: i32) {
         Que::Buscar => crate::search::toggle(),
         Que::Ajustes => crate::settings::open(),
         Que::Control => crate::ccenter::toggle(crate::bar_hwnd()),
+        Que::Mision => crate::mision::alternar(),
         Que::Orden(c) => crate::bar_action(crate::bar_hwnd(), c),
         Que::Ventana(code) => { let h = unsafe { GetForegroundWindow() }; if colocable(h) { crate::search_extra::win_apply(code, h); } }
     }

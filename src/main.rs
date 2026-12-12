@@ -77,6 +77,7 @@ mod i18n_tabla;
 mod instalar;
 mod live;
 mod menus;
+mod mision;
 mod net;
 mod news;
 mod news_img;
@@ -3815,6 +3816,7 @@ fn main() {
         std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(3)); panic!("fallo de prueba"); });
     }
     if let Ok(q) = std::env::var("MACBAR_SEARCHTEST") { search::selftest(&q); return; }
+    if std::env::var("MACBAR_MISIONTEST").is_ok() { mision::prueba(); return; }
     if std::env::var("MACBAR_PHONETEST").is_ok() { phone::selftest(); return; }
     if let Ok(t) = std::env::var("MACBAR_AVISOSTEST") { avisos_win::prueba_lectura(&t); return; }
     if let Some(pid) = std::env::var("MACBAR_SALIDATEST").ok().and_then(|v| v.parse().ok()) { audioout::prueba_salida(pid); return; }

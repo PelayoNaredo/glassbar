@@ -657,6 +657,19 @@ pub fn desktop_id() -> Option<String> {
     Some(guid_of(&cur).trim_matches(|c| c == '{' || c == '}').to_lowercase())
 }
 
+/// Escritorios virtuales en orden: (nombre, ¿es el actual?). Con uno solo (o si Windows no lo dice), uno.
+pub fn escritorios() -> Vec<(String, bool)> {
+    const VD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
+    let uno = || vec![(crate::i18n::tf("Escritorio {}", &[&1]), true)];
+    let (Some(cur), Some(ids)) = (reg_bin(VD, "CurrentVirtualDesktop"), reg_bin(VD, "VirtualDesktopIDs")) else { return uno() };
+    if ids.len() < 16 { return uno(); }
+    ids.chunks(16).filter(|c| c.len() == 16).enumerate().map(|(i, c)| {
+        let name = reg_sz(&format!("{VD}\\Desktops\\{}", guid_of(c)), "Name").filter(|s| !s.is_empty())
+            .unwrap_or_else(|| crate::i18n::tf("Escritorio {}", &[&(i + 1)]));
+        (name, c == cur.as_slice())
+    }).collect()
+}
+
 /// (índice desde 1, total) del escritorio virtual actual; None con un solo escritorio.
 fn desktop_now() -> Option<(u8, u8, String)> {
     const VD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
