@@ -83,15 +83,26 @@ fn leer_duracion(v: &str) -> Option<i64> {
 // ---------------------------------------------------------------- enlaces para unirse (puro)
 /// El primer enlace de reunión (Teams, Meet, Zoom, Webex) que haya en el texto.
 pub fn enlace_reunion(texto: &str) -> Option<String> {
-    const SITIOS: [&str; 5] = ["teams.microsoft.com/l/meetup-join", "teams.live.com/meet", "meet.google.com/", "zoom.us/", "webex.com/"];
+    // (dominio, ¿valen subdominios?, principio de la ruta). Se compara el host EXACTO: «https://malo.com/?meet.google.com/»
+    // o «https://meet.google.com@malo.com/» no son una reunión
+    const SITIOS: [(&str, bool, &str); 5] = [
+        ("teams.microsoft.com", false, "/l/meetup-join"), ("teams.live.com", false, "/meet"),
+        ("meet.google.com", false, "/"), ("zoom.us", true, "/"), ("webex.com", true, "/"),
+    ];
     let t = texto.replace("\\n", " ").replace("\\,", ",").replace("\\;", ";");
     let mut desde = 0;
     while let Some(i) = t[desde..].find("https://") {
         let ini = desde + i;
         let fin = t[ini..].find(|c: char| c.is_whitespace() || matches!(c, '"' | '<' | '>' | ')' | ']')).map(|k| ini + k).unwrap_or(t.len());
         let url = t[ini..fin].trim_end_matches(['.', ',', ';']);
-        let host = url["https://".len()..].split('/').next().unwrap_or("");
-        if SITIOS.iter().any(|s| url.contains(s)) && (host.ends_with("zoom.us") || !url.contains("zoom.us/")) { return Some(url.to_string()); }
+        let resto = &url["https://".len()..];
+        let corte = resto.find(['/', '?', '#']).unwrap_or(resto.len());
+        let (autoridad, ruta) = resto.split_at(corte);
+        let host = autoridad.to_ascii_lowercase();
+        let ok = !autoridad.contains('@') && !autoridad.contains(':') && SITIOS.iter().any(|(d, sub, p)| {
+            (host == *d || (*sub && host.ends_with(&format!(".{d}")))) && ruta.starts_with(p)
+        });
+        if ok { return Some(url.to_string()); }
         desde = fin.max(ini + 1);
     }
     None
@@ -398,6 +409,12 @@ mod tests {
         assert_eq!(enlace_reunion("Mapa https://maps.google.com/x y luego https://us02web.zoom.us/j/123?pwd=z.").as_deref(), Some("https://us02web.zoom.us/j/123?pwd=z"));
         // Un enlace que solo menciona zoom.us en la ruta no cuenta
         assert_eq!(enlace_reunion("https://ejemplo.com/zoom.us/j/1"), None);
+        // Ni el nombre en la consulta, ni un usuario delante, ni un dominio que solo lo termina
+        assert_eq!(enlace_reunion("https://malo.com/?meet.google.com/abc"), None);
+        assert_eq!(enlace_reunion("https://meet.google.com@malo.com/abc"), None);
+        assert_eq!(enlace_reunion("https://malozoom.us/j/1"), None);
+        assert_eq!(enlace_reunion("https://meet.google.com.malo.com/abc"), None);
+        assert_eq!(enlace_reunion("https://teams.microsoft.com/otra/cosa"), None);
         assert_eq!(enlace_reunion("Sala 3, segunda planta"), None);
     }
 
