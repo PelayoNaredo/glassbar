@@ -123,6 +123,38 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool) }
 
+/// Carpetas que Configuración ofrece poner en el Dock: 0 Descargas, 1 Documentos.
+pub(crate) fn folder(which: u8) -> Option<String> {
+    use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads};
+    crate::live::known_folder(if which == 0 { &FOLDERID_Downloads } else { &FOLDERID_Documents })
+}
+
+/// ¿Está esa carpeta en el Dock? (con el Dock apagado, no)
+pub(crate) fn has_folder(which: u8) -> bool {
+    let Some(p) = folder(which) else { return false };
+    let k = Target::Path(p).key();
+    with(|d| d.items.iter().any(|it| it.kind == Kind::Pin && it.key == k && !it.leaving)).unwrap_or(false)
+}
+
+/// Pone o quita esa carpeta del Dock (al final de lo anclado).
+pub(crate) fn toggle_folder(which: u8) {
+    let Some(p) = folder(which) else { return };
+    let t = Target::Path(p);
+    let k = t.key();
+    with(|d| {
+        if let Some(i) = d.items.iter().position(|it| it.kind == Kind::Pin && it.key == k && !it.leaving) { d.unpin(i); return; }
+        // (si aún se estaba yendo, se quita ya: no puede haber dos con la misma clave)
+        d.items.retain(|it| it.key != k);
+        let at = d.items.iter().rposition(|x| x.kind == Kind::Pin).map(|p| p + 1).unwrap_or(0);
+        d.items.insert(at, Item::pinned(t.clone()));
+        d.pins.push(t);
+        save(&d.opts, Some(&d.pins));
+        d.hover = None; d.tip_at = None; d.pressed = None;
+        d.refresh();
+    });
+    poke();
+}
+
 /// Aplica un cambio de Configuración (y lo guarda).
 pub(crate) fn set(v: Set) {
     let mut o = opts();
@@ -376,6 +408,11 @@ fn initial_pins() -> Vec<Target> {
 }
 
 impl Item {
+    /// Si es una carpeta anclada, su ruta.
+    fn folder(&self) -> Option<String> {
+        match (&self.kind, &self.target) { (Kind::Pin, Some(Target::Path(p))) if std::path::Path::new(p).is_dir() => Some(p.clone()), _ => None }
+    }
+
     fn pinned(t: Target) -> Item {
         let id = shell::ident(&t);
         // Un acceso directo: el icono del propio acceso; y si no, el de su ejecutable
@@ -1017,6 +1054,12 @@ impl Dock {
         let (now, reduced) = (self.now(), crate::deskv3::reduced());
         let it = self.items.get_mut(i)?;
         if it.kind == Kind::Trash { return Some(Box::new(|| sys::open("shell:RecycleBinFolder"))); }
+        // Una carpeta: enseña lo último que hay dentro, encima de su icono
+        if let Some(dir) = it.folder() {
+            let name = it.name.clone();
+            let at = self.menu_point(i);
+            return Some(Box::new(move || open_stack(&dir, &name, at)));
+        }
         let wins: Vec<(isize, bool)> = it.wins.iter().map(|w| (w.hwnd, w.min)).collect();
         match model::click(&wins, shell::foreground()) {
             model::Click::Launch => {
@@ -1030,6 +1073,15 @@ impl Dock {
             }
             model::Click::Activate(h) => Some(Box::new(move || shell::activate(h))),
             model::Click::Minimize(h) => Some(Box::new(move || shell::minimize(h))),
+        }
+    }
+
+    /// Punto de la pantalla del que cuelga el menú del elemento `i` (justo encima de su icono).
+    fn menu_point(&self, i: usize) -> POINT {
+        let (_, slab, placed, base) = self.layout();
+        match placed.iter().find(|p| p.of == Of::Item(i)) {
+            Some(p) => self.to_scr(p.left + p.width / 2.0, base - self.metrics().icon * p.scale - 8.0),
+            None => self.to_scr((slab.left + slab.right) / 2.0, slab.top - 8.0),
         }
     }
 
@@ -1152,6 +1204,12 @@ impl Dock {
                 v.push((t("Abrir"), false, true, Some(MAct::OpenTrash)));
                 v.push((t("Vaciar la Papelera…"), false, !shell::trash_empty(), Some(MAct::EmptyTrash)));
             }
+            Some((_, it)) if it.folder().is_some() => {
+                v.push((it.name.clone(), false, false, None));
+                v.push((String::new(), false, false, None));
+                v.push((t("Abrir en el Explorador"), false, true, it.folder().map(MAct::Open)));
+                v.push((t("Quitar del Dock"), false, true, Some(MAct::Unpin(it.key.clone()))));
+            }
             Some((_, it)) => {
                 v.push((it.name.clone(), false, false, None));
                 if !it.wins.is_empty() {
@@ -1182,7 +1240,7 @@ impl Dock {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings }
+enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), Open(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings }
 
 /// Menú (el propio, `popmenu`, como los de la barra) que sale hacia arriba, centrado en `pt`.
 fn popup_menu(items: &[(String, bool, bool, Option<MAct>)], pt: POINT) -> Option<MAct> {
@@ -1195,6 +1253,41 @@ fn popup_menu(items: &[(String, bool, bool, Option<MAct>)], pt: POINT) -> Option
     };
     let o = crate::popmenu::Opts { at, ..crate::popmenu::Opts::at_point(bar_hwnd(), pt) };
     match crate::popmenu::run(menu_rows(items), o) { crate::popmenu::Pick::Id(i) => items.get(i).and_then(|x| x.3.clone()), _ => None }
+}
+
+/// Lo que enseña una carpeta del Dock al hacer clic: lo más reciente y «Abrir en el Explorador».
+fn stack_items(dir: &str, name: &str) -> Vec<(String, bool, bool, Option<MAct>)> {
+    let t = |s: &'static str| i18n::t(s).to_string();
+    let entries: Vec<(String, u64, bool)> = std::fs::read_dir(dir).map(|rd| rd.flatten().filter_map(|e| {
+        let md = e.metadata().ok()?;
+        let secs = md.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+        Some((e.file_name().to_string_lossy().into_owned(), secs, md.is_dir()))
+    }).collect()).unwrap_or_default();
+    let (pick, fuera) = model::stack_pick(entries, model::STACK_MAX);
+    let base = dir.trim_end_matches('\\');
+    let mut v = vec![(name.to_string(), false, false, None)];
+    v.push((String::new(), false, false, None));
+    if pick.is_empty() { v.push((t("Carpeta vacía"), false, false, None)); }
+    for (n, es_dir) in pick {
+        let label = if es_dir { format!("{}  ›", crate::trunc(&n, 46)) } else { crate::trunc(&n, 48) };
+        v.push((label, false, true, Some(MAct::Open(format!("{base}\\{n}")))));
+    }
+    if fuera > 0 { v.push((i18n::tf("y {} más", &[&fuera]), false, false, None)); }
+    v.push((String::new(), false, false, None));
+    v.push((t("Abrir en el Explorador"), false, true, Some(MAct::Open(dir.to_string()))));
+    v
+}
+
+/// Clic en una carpeta del Dock: su menú, y abre lo elegido.
+fn open_stack(dir: &str, name: &str, at: POINT) {
+    cancel_preview();
+    let items = stack_items(dir, name);
+    with(|d| d.busy = true);
+    let fg = unsafe { GetForegroundWindow() };
+    let chosen = popup_menu(&items, at);
+    with(|d| { d.busy = false; d.mouse = None; d.hover = None; });
+    match chosen { Some(MAct::Open(p)) => sys::open(&p), _ => crate::give_back_focus(bar_hwnd(), fg) }
+    poke();
 }
 
 /// Las entradas del menú del Dock (texto, marcada, activa, acción) como filas del menú propio (cada una
@@ -1893,7 +1986,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     let _ = TrackMouseEvent(&mut tme);
                 }
                 sync_window();
-                let refocus = !matches!(chosen, Some(MAct::Win(_)) | Some(MAct::New(_)) | Some(MAct::OpenTrash) | Some(MAct::Settings));
+                let refocus = !matches!(chosen, Some(MAct::Win(_)) | Some(MAct::New(_)) | Some(MAct::Open(_)) | Some(MAct::OpenTrash) | Some(MAct::Settings));
                 match chosen {
                     Some(MAct::Win(w)) => shell::activate(w),
                     // (por su clave: mientras el menú estaba abierto la lista pudo cambiar)
@@ -1901,6 +1994,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     Some(MAct::Pin(k)) => { with(|d| if let Some(i) = d.index(&k) { d.pin(i); }); }
                     Some(MAct::Unpin(k)) => { with(|d| if let Some(i) = d.index(&k) { d.unpin(i); }); }
                     Some(MAct::Close(k)) => { for w in with(|d| d.index(&k).map(|i| d.items[i].wins.iter().map(|w| w.hwnd).collect::<Vec<_>>())).flatten().unwrap_or_default() { shell::close(w); } }
+                    Some(MAct::Open(p)) => sys::open(&p),
                     Some(MAct::OpenTrash) => sys::open("shell:RecycleBinFolder"),
                     Some(MAct::EmptyTrash) => shell::empty_trash(),
                     Some(MAct::Magnify) => set(Set::Magnify(!opts().magnify)),

@@ -1014,4 +1014,10 @@ pub static EN: &[(&str, &str)] = &[
     ("Inicio", "Home"),
     ("Fin", "End"),
     ("Sale al dejar el ratón en su borde; las ventanas usan toda la pantalla", "Shows when the pointer rests on its edge; windows use the whole screen"),
+    ("Quitar del Dock", "Remove from Dock"),
+    ("Carpeta vacía", "Empty folder"),
+    ("y {} más", "and {} more"),
+    ("Carpeta Descargas", "Downloads folder"),
+    ("Carpeta Documentos", "Documents folder"),
+    ("Un clic enseña lo más reciente", "A click shows the most recent items"),
 ];

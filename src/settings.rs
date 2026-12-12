@@ -100,7 +100,7 @@ enum Row {
     // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
     WpSave, WpName, WpItem(usize),
     // ---- Dock
-    DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash,
+    DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash, DockFolder(u8),
     // ---- barra de menús: cómo se ve la batería, cada elemento (su posición en `baritems::Item::ALL`) y volver a la de siempre
     BarBat, BarItem(usize), BarReset,
     /// Asistentes de IA: qué cifra va junto a cada uno y los avisos de uso
@@ -161,7 +161,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![DockOn]),
             (Some("Barra de tareas de Windows"), vec![DockTaskbar]),
             (Some("Aspecto"), vec![DockEdge, DockStyle, DockSize, DockMagnify, DockMagSize, DockAuto, DockBounce]),
-            (Some("Contenido"), vec![DockRunning, DockDots, DockTrash]),
+            (Some("Contenido"), vec![DockRunning, DockDots, DockFolder(0), DockFolder(1), DockTrash]),
         ],
         Sec::Shortcuts => vec![
             (Some("Glassbar"), (0..crate::atajos::PROPIOS).map(Hotkey).collect()),
@@ -340,6 +340,7 @@ enum Act {
     WhatsNew,
     Diag,
     HotkeyRec(usize),
+    DockFolder(u8),
     HotkeyClear(usize),
     Folder,
     EditConfig,
@@ -484,6 +485,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockBounce if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Bounce(!st.dock.bounce)),
         DockAuto if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Auto(!st.dock.autohide)),
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
+        DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
         DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
         DockStyle if st.dock.on => match pick(2) { Some(i) if (i == 1) != st.dock.clear => Act::Dock(crate::dock::Set::Clear(i == 1)), _ => Act::Nothing },
@@ -673,6 +675,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         DockBounce => (t("Saltar al abrir apps"), t("Mientras arrancan; los avisos de atención saltan siempre"), Ctl::Switch(st.dock.bounce && st.dock.on), st.dock.on),
         DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón a su borde"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
         DockRunning => (t("Mostrar las apps abiertas"), t("Las que no están ancladas, tras un separador"), Ctl::Switch(st.dock.running && st.dock.on), st.dock.on),
+        DockFolder(i) => (t(if i == 0 { "Carpeta Descargas" } else { "Carpeta Documentos" }), t("Un clic enseña lo más reciente"), Ctl::Switch(st.dock.on && crate::dock::has_folder(i)), st.dock.on),
         DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
         BarBat => (t("Batería"), t("El porcentaje a la vista, sin tener que pulsar"), seg(&["Icono", "Icono y %", "Solo %"], baritems::Bat::ALL.iter().position(|b| *b == st.bat)), true),
         BarItem(i) => {
@@ -931,6 +934,7 @@ impl Settings {
             Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostico::url_novedades()))),
             Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
             Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
+            Act::DockFolder(i) => Re::Run(Box::new(move || crate::dock::toggle_folder(i))),
             Act::HotkeyClear(i) => Re::Run(Box::new(move || { crate::atajos::dejar(); crate::atajos::poner(i, "") })),
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),
             Act::EditConfig => Re::CloseRun(Box::new(sys::edit_config)),

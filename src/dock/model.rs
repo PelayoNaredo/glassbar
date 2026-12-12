@@ -848,6 +848,22 @@ pub(crate) fn quote_args(paths: &[String], limit: usize) -> String {
     out
 }
 
+/// Cuántas entradas enseña una carpeta del Dock.
+pub(crate) const STACK_MAX: usize = 12;
+
+/// Lo que enseña una carpeta del Dock: de (nombre, modificado, es carpeta), lo más reciente primero,
+/// sin lo oculto ni lo que está a medio descargar. Devuelve las elegidas y cuántas se quedan fuera.
+pub(crate) fn stack_pick(mut v: Vec<(String, u64, bool)>, max: usize) -> (Vec<(String, bool)>, usize) {
+    v.retain(|(n, _, _)| {
+        let l = n.to_lowercase();
+        !(l.starts_with('.') || l.starts_with('~') || l == "desktop.ini" || l == "thumbs.db"
+            || [".tmp", ".crdownload", ".part", ".partial", ".download"].iter().any(|e| l.ends_with(e)))
+    });
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    let fuera = v.len().saturating_sub(max);
+    (v.into_iter().take(max).map(|(n, _, d)| (n, d)).collect(), fuera)
+}
+
 /// ¿Se puede mandar esta ruta a la Papelera? Solo rutas completas de archivos o carpetas (nunca la raíz
 /// de una unidad ni algo con comodines).
 pub(crate) fn recyclable(p: &str) -> bool {
@@ -1529,6 +1545,10 @@ mod tests {
         assert_eq!(quote_args(&v, 35), "\"C:\\uno.txt\" \"C:\\dos y tres.txt\"");
         assert_eq!(quote_args(&[], 100), "");
         // A la Papelera solo rutas completas, nunca una unidad entera
+        // Una carpeta del Dock: lo último primero, sin ocultos ni descargas a medias, y cuenta lo que no cabe
+        let v = vec![("viejo.txt".to_string(), 10, false), ("nuevo.pdf".into(), 30, false), ("desktop.ini".into(), 99, false), ("peli.mkv.crdownload".into(), 98, false), ("Fotos".into(), 20, true)];
+        assert_eq!(stack_pick(v.clone(), 12), (vec![("nuevo.pdf".to_string(), false), ("Fotos".into(), true), ("viejo.txt".into(), false)], 0));
+        assert_eq!(stack_pick(v, 2).1, 1);
         assert!(recyclable("C:\\Users\\x\\a.txt") && recyclable("C:\\Users\\x\\carpeta\\") && recyclable("\\\\srv\\recurso\\a.txt"));
         assert!(!recyclable("C:\\") && !recyclable("C:") && !recyclable("a.txt") && !recyclable("C:\\*.txt") && !recyclable("\\\\srv\\recurso") && !recyclable(""));
         // El Explorador: abre la carpeta o señala el archivo
