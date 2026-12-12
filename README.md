@@ -47,7 +47,7 @@
 - **AI assistants in the bar**: Claude, Codex, Gemini and OpenCode show up only while they are running, with their usage next to the icon.
 - **14 desktop widgets**, in 7 sizes with alternative designs: calendar, weather, music, system, storage, projects, phone, visualizer, photos, world clocks, to-do, countdown, news and stocks.
 - **Updates itself** from *Settings → About*, only when you click, after checking the file's size and SHA-256.
-- **Spanish and English**, following Windows or your choice.
+- **Spanish and English**, plus Portuguese, French, German, Chinese and Japanese translated by the community; it follows Windows or your choice.
 - **Native & tiny**: a single small `.exe`, Direct2D/DirectWrite rendering, per-monitor DPI aware, near-zero idle CPU.
 
 ### Island card
@@ -95,7 +95,7 @@ Large, animated widgets that sit on the desktop (under your windows), rendered w
 
 ## User guide
 
-> The interface is in Spanish or English (it follows Windows, or pick one in *Settings → General*). Labels below are given in English with the Spanish name in *italics* where it helps.
+> The interface is in Spanish, English, Portuguese, French, German, Chinese or Japanese (it follows Windows, or pick one in *Settings → General*). Labels below are given in English with the Spanish name in *italics* where it helps.
 
 ### The bar
 
@@ -357,6 +357,17 @@ cargo build --release
 Run it with `MACBAR_DEMO=1` to replace personal data (name, account picture, Wi‑Fi networks, city, PC name) with placeholders — handy for screenshots.
 
 The binary ends up in `target/release/glassbar.exe`. Needs a recent stable Rust toolchain (edition 2024) for `x86_64-pc-windows-msvc` or `-gnu`.
+
+## Translations
+
+Spanish is the original and English ships in the code. Every other language is one plain text file in [`idiomas/`](idiomas/) (`pt`, `fr`, `de`, `zh`, `ja`), so you can improve one without touching Rust:
+
+```
+# en: Calendar
+"Calendario" = "Calendário";
+```
+
+The left side is the Spanish text as it appears in the code; the `# en:` comment above gives the English. An empty translation falls back to English. Keep every `{}` (they are slots for numbers or names). To try your changes without building, copy the file to `%APPDATA%\glassbar\idiomas\` and pick the language in *Settings → General → More languages*. When new texts are added to the code, `cargo test -- --ignored plantillas_de_idiomas` updates all the files and keeps what is already translated; `cargo test` checks that every file is valid.
 
 ## FAQ
 

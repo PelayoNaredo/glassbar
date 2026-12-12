@@ -1061,4 +1061,8 @@ pub static EN: &[(&str, &str)] = &[
     ("¿Poner {} en Glassbar?", "Apply {} to Glassbar?"),
     ("Acento", "Accent"),
     ("Texto", "Text"),
+    ("{} % traducido · lo que falta sale en inglés", "{}% translated · the rest shows in English"),
+    ("Traducidos por la comunidad (carpeta idiomas del repositorio)", "Translated by the community (idiomas folder in the repository)"),
+    ("Más idiomas", "More languages"),
+    ("General", "General"),
 ];

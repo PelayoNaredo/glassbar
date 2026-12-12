@@ -919,7 +919,7 @@ fn dl_thread() {
 pub fn human_bytes(b: f64) -> String {
     let (v, u) = if b >= 1e9 { (b / 1e9, "GB") } else if b >= 1e6 { (b / 1e6, "MB") } else { (b / 1e3, "KB") };
     let s = if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {u}", if crate::i18n::en() { s } else { s.replace('.', ",") })
+    format!("{} {u}", if !crate::i18n::coma() { s } else { s.replace('.', ",") })
 }
 
 // ---------------------------------------------------------------- rueda sobre el notch = volumen

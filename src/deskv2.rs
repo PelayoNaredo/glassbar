@@ -528,7 +528,7 @@ fn drop_pose(e: f32) -> (f32, f32, f32, f32) {
 /// «14 marzo 2025» / «March 14, 2025».
 fn fmt_photo_date(y: i32, m: u32, d: u32) -> String {
     let mes = i18n::month(m.saturating_sub(1) as usize);
-    if i18n::en() { format!("{mes} {d}, {y}") } else { format!("{d} {mes} {y}") }
+    i18n::fecha(i18n::Patron::ConAnio, "", d, mes, y)
 }
 
 /// Minutos que la hora local va por delante de la UTC (redondeado al cuarto de hora).
@@ -547,7 +547,7 @@ fn photo_date(path: &str) -> (String, String) {
     let Some(s) = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) else { return (String::new(), String::new()) };
     let (y, m, d) = local_ymd(s.as_secs() as i64, local_offset_min());
     let mes = i18n::month_short(m.saturating_sub(1) as usize);
-    (fmt_photo_date(y, m, d), if i18n::en() { format!("{mes} {d}, {y}") } else { format!("{d} {mes} {y}") })
+    (fmt_photo_date(y, m, d), i18n::fecha(i18n::Patron::ConAnio, "", d, mes, y))
 }
 
 struct Snap { ver: u64, bmp: ID2D1Bitmap, w: f32, h: f32, path: String, date: (String, String), at: Instant }

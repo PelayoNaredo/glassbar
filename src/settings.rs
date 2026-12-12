@@ -73,7 +73,7 @@ impl Sec {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
-    Autostart, Lang, Position, Solid, BarHide, BtBar, Accent, Present,
+    Autostart, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
     ScreenAll, ScreenDim, ScreenBar, ScreenDock,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
@@ -126,7 +126,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
     use Row::*;
     match sec {
         Sec::General => vec![
-            (None, vec![Autostart, Lang]),
+            (None, vec![Autostart, Lang, LangMore]),
             (Some("Barra de menús"), vec![Position, BarHide, Solid]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock]),
             (Some("Aspecto"), vec![Accent, Present]),
@@ -420,6 +420,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
     match row {
         Autostart if sub == 0 => Act::Autostart(!st.autostart),
         Lang => match pick(3) { Some(i) if i as i8 != st.lang => Act::Bar(crate::BAR_LANG0 + i), _ => Act::Nothing },
+        LangMore => match pick(i18n::OTROS.len() as u32) { Some(i) if i as i8 + 3 != st.lang => Act::Bar(crate::BAR_LANG0 + 3 + i), _ => Act::Nothing },
         ScreenAll if sub == 0 && st.screens.0.len() > 1 => Act::ScreenAll(!st.screens_all),
         ScreenDim if st.screens_all && st.screens.0.len() > 1 => match pick(3) { Some(i) if i as usize != st.screens_dim => Act::ScreenDim(i as usize), _ => Act::Nothing },
         ClockHour => match pick(2) { Some(i) if baritems::Hora::ALL[i as usize] != st.hora => Act::ClockHour(baritems::Hora::ALL[i as usize]), _ => Act::Nothing },
@@ -572,7 +573,11 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
     let seg = |v: &[&'static str], sel: Option<usize>| Ctl::Seg(v.iter().map(|s| i18n::t(s).to_string()).collect(), sel);
     match row {
         Autostart => (t("Iniciar con Windows"), t("Abre Glassbar al iniciar sesión"), Ctl::Switch(st.autostart), true),
-        Lang => (t("Idioma"), String::new(), seg(&["Automático", "Español", "English"], Some(st.lang.clamp(0, 2) as usize)), true),
+        Lang => (t("Idioma"), String::new(), seg(&["Automático", "Español", "English"], (st.lang <= 2).then(|| st.lang.max(0) as usize)), true),
+        LangMore => {
+            let desc = match st.lang { l if l >= 3 => i18n::tf("{} % traducido · lo que falta sale en inglés", &[&i18n::cobertura(l as usize - 3)]), _ => t("Traducidos por la comunidad (carpeta idiomas del repositorio)").into() };
+            (t("Más idiomas"), desc, Ctl::Seg(i18n::OTROS.iter().map(|x| x.1.to_string()).collect(), (st.lang >= 3).then(|| st.lang as usize - 3)), true)
+        }
         ScreenAll => {
             let one = st.screens.0.len() < 2;
             (t("Barra en todas las pantallas"), t(if one { "Solo hay una pantalla conectada" } else { "La de donde trabajas, encendida; las demás, atenuadas" }), Ctl::Switch(st.screens_all), !one)
@@ -1562,6 +1567,8 @@ mod tests {
         assert_eq!(action(Row::Position, 2, &st), Act::BarClose(crate::BAR_POS_BOTTOM));
         assert_eq!(action(Row::Lang, 1, &st), Act::Nothing);
         assert_eq!(action(Row::Lang, 3, &st), Act::Bar(crate::BAR_LANG0 + 2));
+        assert_eq!(action(Row::LangMore, 1, &st), Act::Bar(crate::BAR_LANG0 + 3));
+        assert_eq!(action(Row::LangMore, 5, &st), Act::Bar(crate::BAR_LANG0 + 7));
         assert_eq!(action(Row::Style, 1, &st), Act::Nothing);
         assert_eq!(action(Row::Style, 2, &st), Act::Style);
         assert_eq!(action(Row::Cpu, 4, &st), Act::Cpu(3));

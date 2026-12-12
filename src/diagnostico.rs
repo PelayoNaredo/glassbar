@@ -20,7 +20,7 @@ pub fn texto() -> String {
     let d = crate::dock::opts();
     s += &format!("Bar: {} · solid {} · autohide {} · all displays {}\n", if crate::bar_bottom() { "bottom" } else { "top" }, b(crate::solid_bar()), b(crate::ocultar::activo()), b(crate::pantallas::en_todas()));
     s += &format!("Dock: {} · {} · autohide {} · magnify {} · hide taskbar {}\n", b(d.on), match d.edge { crate::dock::model::Edge::Left => "left", crate::dock::model::Edge::Bottom => "bottom", crate::dock::model::Edge::Right => "right" }, b(d.autohide), b(d.magnify), b(d.hide_taskbar));
-    s += &format!("Widgets: {} · language {} · reduced motion {}\n", b(crate::desk::enabled()), if i18n::en() { "en" } else { "es" }, b(crate::deskv3::reduced()));
+    s += &format!("Widgets: {} · language {} · reduced motion {}\n", b(crate::desk::enabled()), i18n::codigo(), b(crate::deskv3::reduced()));
     for (nombre, n) in [("crash.log", 3usize), ("graficos.log", 2), ("bloqueos.log", 2)] {
         let cola = cola(&(sys::config_dir() + "\\" + nombre), n);
         if !cola.is_empty() { s += &format!("{nombre}:\n{cola}"); }

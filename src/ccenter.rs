@@ -449,7 +449,7 @@ fn pretty_exe(exe: &str) -> String {
 
 fn mem_text(b: u64) -> String {
     let mb = b as f64 / 1048576.0;
-    if mb >= 1024.0 { format!("{:.1} GB", mb / 1024.0).replace('.', if i18n::en() { "." } else { "," }) } else { format!("{} MB", mb.round() as u64) }
+    if mb >= 1024.0 { format!("{:.1} GB", mb / 1024.0).replace('.', if !i18n::coma() { "." } else { "," }) } else { format!("{} MB", mb.round() as u64) }
 }
 
 fn procs_height(open: bool) -> f32 { if open { 4.0 + PROCS_N as f32 * PROC_H + 8.0 } else { 0.0 } }

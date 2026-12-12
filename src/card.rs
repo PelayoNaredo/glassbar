@@ -1154,7 +1154,7 @@ fn render() -> bool {
                         let hw = p.width_num(&c.f.clock, &hm);
                         txt(&p, &c.f.sub, &format!(":{:02}", t.wSecond), cl + 22.0 + hw, ct + 30.0 + lift(k1), 24.0, &wa(0.45 * k1));
                         let (wd, mo) = (i18n::weekday(t.wDayOfWeek as usize), i18n::month(t.wMonth as usize + 11));
-                        let date = if i18n::en() { format!("{wd}, {mo} {}", t.wDay) } else { format!("{wd}, {} de {mo}", t.wDay) };
+                        let date = format!("{wd}, {}", i18n::fecha(i18n::Patron::DiaMes, "", t.wDay as u32, mo, 0));
                         let date: String = date.chars().enumerate().map(|(i, ch)| if i == 0 { ch.to_uppercase().next().unwrap_or(ch) } else { ch }).collect();
                         let k2 = row(2.0);
                         // A la derecha: el tiempo, la batería y el uso semanal de Claude

@@ -144,7 +144,7 @@ pub fn fmt_num(v: f64) -> String {
         let t = format!("{v:.d$}");
         t.trim_end_matches('0').trim_end_matches('.').to_string()
     };
-    if i18n::en() { t } else { t.replace('.', ",") }
+    if !i18n::coma() { t } else { t.replace('.', ",") }
 }
 
 /// «10 km a mi», «5kg en lb», «30 c to f», «2,5 h en min» → «6,2137 mi».

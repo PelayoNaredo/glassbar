@@ -61,7 +61,7 @@ pub fn run(dir: &str) -> i32 {
     let env = |k: &str| std::env::var(k).unwrap_or_default().to_lowercase();
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     profiles::load_accent();
-    i18n::force(env("MACBAR_WIDGETSHOT_IDIOMA") == "en");
+    i18n::force_codigo(&env("MACBAR_WIDGETSHOT_IDIOMA"));
     let fl = env("MACBAR_WIDGETSHOT_ESTILO") != "tarjeta";
     FLOAT.store(fl as i8, Ordering::Relaxed);
     let ink = if env("MACBAR_WIDGETSHOT_TINTA") == "oscura" { 1.0 } else { 0.0 };

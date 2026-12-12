@@ -898,7 +898,7 @@ pub(crate) fn countdown_edit() {
 fn fmt_date_short(days: i64, today: i64) -> String {
     let (y, m, d) = civil_from_days(days);
     let mes = i18n::month_short((m - 1) as usize);
-    let base = if i18n::en() { format!("{mes} {d}") } else { format!("{d} {mes}") };
+    let base = i18n::fecha(i18n::Patron::Corta, "", d as u32, mes, 0);
     if y != civil_from_days(today).0 { format!("{base} {y}") } else { base }
 }
 

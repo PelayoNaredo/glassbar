@@ -30,7 +30,7 @@ pub fn run(dir: &str) -> i32 {
     let _ = std::fs::create_dir_all(dir);
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     profiles::load_accent();
-    i18n::force(std::env::var("MACBAR_PANELSHOT_IDIOMA").unwrap_or_default().eq_ignore_ascii_case("en"));
+    i18n::force_codigo(&std::env::var("MACBAR_PANELSHOT_IDIOMA").unwrap_or_default());
     let query = std::env::var("MACBAR_PANELSHOT_BUSCAR").unwrap_or_else(|_| "vis".into());
     let Some((dc, _dev)) = device() else { log(dir, "sin dispositivo de Direct2D"); return 2 };
     let rt: ID2D1RenderTarget = dc.cast().unwrap();

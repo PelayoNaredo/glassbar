@@ -66,7 +66,7 @@ impl Content for Calendar {
         ui.text(&ui.f.big, &hora, PAD + 2.0, y, 40.0, &ui.white);
         // "miércoles, 18 de noviembre de 2026" / "Wednesday, November 18, 2026"
         let (dia, mes) = (i18n::weekday(now.wDayOfWeek as usize), i18n::month((now.wMonth as usize + 11) % 12));
-        let fecha = if i18n::en() { format!("{dia}, {mes} {}, {}", now.wDay, now.wYear) } else { format!("{dia}, {} de {mes} de {}", now.wDay, now.wYear) };
+        let fecha = i18n::fecha(i18n::Patron::Larga, dia, now.wDay as u32, mes, now.wYear as i32);
         let mut f = fecha.chars();
         let fecha: String = f.next().map(|c| c.to_uppercase().collect::<String>() + f.as_str()).unwrap_or_default();
         ui.text(&ui.f.sub, &fecha, PAD + 3.0, y + 42.0, 18.0, &ui.dim);

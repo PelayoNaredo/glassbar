@@ -730,11 +730,11 @@ pub fn fmt_bytes(b: u64) -> String {
         else if b >= 1 << 20 { (b as f64 / (1u64 << 20) as f64, "MB") } else if b >= 1 << 10 { (b as f64 / 1024.0, "KB") } else { (b as f64, "B") };
     let s = if v >= 100.0 || u == "B" { format!("{v:.0}") } else { format!("{v:.1}") };
     // Coma decimal en español, punto en inglés
-    if i18n::en() { format!("{s} {u}") } else { format!("{} {u}", s.replace('.', ",")) }
+    if !i18n::coma() { format!("{s} {u}") } else { format!("{} {u}", s.replace('.', ",")) }
 }
 
 pub fn fmt_rate(bps: f32) -> String {
-    if bps >= 1e6 { let s = format!("{:.1} MB/s", bps / 1e6); if i18n::en() { s } else { s.replace('.', ",") } } else if bps >= 1e3 { format!("{:.0} KB/s", bps / 1e3) } else { format!("{:.0} B/s", bps) }
+    if bps >= 1e6 { let s = format!("{:.1} MB/s", bps / 1e6); if !i18n::coma() { s } else { s.replace('.', ",") } } else if bps >= 1e3 { format!("{:.0} KB/s", bps / 1e3) } else { format!("{:.0} B/s", bps) }
 }
 
 pub fn ago(unix: u64) -> String {

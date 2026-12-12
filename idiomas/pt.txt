@@ -1,0 +1,2074 @@
+# Glassbar · Português (pt)
+#
+# One line per text: "Spanish original" = "your translation";  The comment above each line is the English.
+# Empty = not translated yet (Glassbar shows the English). Keep every {}: they are slots for numbers or names, in the same order.
+# To try it without building: copy this file to %APPDATA%\glassbar\idiomas\pt.txt and pick the language in Settings.
+# After adding texts to the code: cargo test -- --ignored plantillas_de_idiomas (keeps what is translated).
+
+# Calendar: months and days separated by commas (days start on Sunday); initials separated by spaces, starting on Monday
+"@meses" = "janeiro, fevereiro, março, abril, maio, junho, julho, agosto, setembro, outubro, novembro, dezembro";
+"@meses_cortos" = "jan, fev, mar, abr, mai, jun, jul, ago, set, out, nov, dez";
+"@dias" = "domingo, segunda-feira, terça-feira, quarta-feira, quinta-feira, sexta-feira, sábado";
+"@dias_cortos" = "Dom, Seg, Ter, Qua, Qui, Sex, Sáb";
+"@iniciales" = "S T Q Q S S D";
+
+# Date formats. Slots: {dia} weekday, {d} day of the month, {mes} month, {a} year. Each comment shows the English.
+# en: {dia}, {mes} {d}, {a}
+"@fecha_larga" = "{dia}, {d} de {mes} de {a}";
+# en: {mes} {d}
+"@fecha_dia_mes" = "{d} de {mes}";
+# en: {mes} {d}
+"@fecha_corta" = "{d} {mes}";
+# en: {mes} {d}, {a}
+"@fecha_con_anio" = "{d} {mes} {a}";
+# Decimal comma (3,5 instead of 3.5): sí or no
+"@coma_decimal" = "sí";
+
+# en: Language
+"Idioma" = "Idioma";
+# en: Automatic (Windows language)
+"Automático (el de Windows)" = "Automático (idioma do Windows)";
+# en: Español
+"Español" = "Español";
+# en: English
+"English" = "English";
+# en: Sign out? All apps will be closed.
+"¿Cerrar la sesión? Se cerrarán todas las apps." = "Encerrar a sessão? Todos os aplicativos serão fechados.";
+# en: Restart the computer now?
+"¿Reiniciar el equipo ahora?" = "Reiniciar o computador agora?";
+# en: Shut down the computer now?
+"¿Apagar el equipo ahora?" = "Desligar o computador agora?";
+# en: About this PC
+"Acerca de este equipo" = "Sobre este computador";
+# en: Settings…	Win+I
+"Configuración…	Win+I" = "Configurações…	Win+I";
+# en: Recent items
+"Elementos recientes" = "Itens recentes";
+# en: Force quit…	Ctrl+Shift+Esc
+"Forzar salida…	Ctrl+Mayús+Esc" = "Forçar encerramento…	Ctrl+Shift+Esc";
+# en: Sleep
+"Suspender" = "Suspender";
+# en: Restart…
+"Reiniciar…" = "Reiniciar…";
+# en: Shut down…
+"Apagar…" = "Desligar…";
+# en: Lock screen	Win+L
+"Bloquear pantalla	Win+L" = "Bloquear tela	Win+L";
+# en: Sign out {}…
+"Cerrar sesión de {}…" = "Encerrar sessão de {}…";
+# en: Desktop
+"Escritorio" = "Área de trabalho";
+# en: Open File Explorer	Win+E
+"Abrir el Explorador	Win+E" = "Abrir o Explorador de Arquivos	Win+E";
+# en: Show all
+"Mostrar todo" = "Mostrar tudo";
+# en: Show {} in File Explorer
+"Mostrar {} en el Explorador" = "Mostrar {} no Explorador de Arquivos";
+# en: Open another {} window
+"Abrir otra ventana de {}" = "Abrir outra janela de {}";
+# en: Hide {}
+"Ocultar {}" = "Ocultar {}";
+# en: Hide others
+"Ocultar las demás" = "Ocultar outros";
+# en: Quit {}
+"Salir de {}" = "Encerrar {}";
+# en: Previous
+"Anterior" = "Anterior";
+# en: Pause
+"Pausa" = "Pausar";
+# en: Play
+"Reproducir" = "Reproduzir";
+# en: Next
+"Siguiente" = "Próxima";
+# en: Open player
+"Abrir el reproductor" = "Abrir o player";
+# en: Battery: {}%
+"Batería: {} %" = "Bateria: {} %";
+# en: Plugged in, fully charged
+"Conectado, carga completa" = "Conectado, carga completa";
+# en: Charging
+"Cargando" = "Carregando";
+# en: {} h {} min remaining
+"Quedan {} h {} min" = "Restam {} h {} min";
+# en: On battery
+"Con batería" = "Na bateria";
+# en: Battery saver…
+"Ahorro de batería…" = "Economia de bateria…";
+# en: Power & sleep…
+"Energía y suspensión…" = "Energia e suspensão…";
+# en: Weather
+"Tiempo" = "Clima";
+# en: Refresh now
+"Actualizar ahora" = "Atualizar agora";
+# en: Change city…
+"Cambiar ciudad…" = "Alterar cidade…";
+# en: Widgets panel	Win+W
+"Panel de widgets	Win+W" = "Painel de widgets	Win+W";
+# en: Your account…
+"Tu cuenta…" = "Sua conta…";
+# en: Sign-in options…
+"Opciones de inicio de sesión…" = "Opções de entrada…";
+# en: Lock	Win+L
+"Bloquear	Win+L" = "Bloquear	Win+L";
+# en: Sign out…
+"Cerrar sesión…" = "Encerrar sessão…";
+# en: Start with Windows
+"Iniciar con Windows" = "Iniciar com o Windows";
+# en: Desktop widgets
+"Widgets del escritorio" = "Widgets da área de trabalho";
+# en: Text based on wallpaper
+"Texto según el fondo" = "Texto conforme o papel de parede";
+# en: Dark text (light wallpapers)
+"Texto oscuro (fondos claros)" = "Texto escuro (papéis de parede claros)";
+# en: Light text (dark wallpapers)
+"Texto claro (fondos oscuros)" = "Texto claro (papéis de parede escuros)";
+# en: Edit configuration…
+"Editar configuración…" = "Editar configuração…";
+# en: Quit Glassbar
+"Salir de Glassbar" = "Encerrar o Glassbar";
+# en: An older version of this app (macbar) is open. Quit it from its menu (Quit macbar) and open Glassbar again.
+"Hay abierta una versión anterior de esta app (macbar). Ciérrala desde su menú (Salir de macbar) y vuelve a abrir Glassbar." = "Há uma versão anterior deste app (macbar) aberta. Feche-a pelo menu dela (Sair de macbar) e abra o Glassbar novamente.";
+# en: Muted
+"Silencio" = "Mudo";
+# en: Volume
+"Volumen" = "Volume";
+# en: Brightness
+"Brillo" = "Brilho";
+# en: Time's up
+"Se acabó el tiempo" = "O tempo acabou";
+# en: Connected to the internet
+"Conectado a internet" = "Conectado à internet";
+# en: No connection
+"Sin conexión" = "Sem conexão";
+# en: Low battery
+"Batería baja" = "Bateria fraca";
+# en: Caps Lock on
+"Bloq Mayús activado" = "Caps Lock ativado";
+# en: Caps Lock off
+"Bloq Mayús desactivado" = "Caps Lock desativado";
+# en: Weekly usage
+"Uso semanal" = "Uso semanal";
+# en: Screenshot saved
+"Captura guardada" = "Captura salva";
+# en: Copied  {}
+"Copiado  {}" = "Copiado  {}";
+# en: 1 file on the shelf
+"1 archivo en la bandeja" = "1 arquivo na bandeja";
+# en: {} files on the shelf
+"{} archivos en la bandeja" = "{} arquivos na bandeja";
+# en: Microphone muted
+"Micrófono silenciado" = "Microfone mudo";
+# en: Microphone on
+"Micrófono activado" = "Microfone ativado";
+# en: Num Lock on
+"Bloq Num activado" = "Num Lock ativado";
+# en: Num Lock off
+"Bloq Num desactivado" = "Num Lock desativado";
+# en: Memory almost full
+"Memoria casi llena" = "Memória quase cheia";
+# en: USB connected · {}:
+"USB conectado · {}:" = "USB conectado · {}:";
+# en: USB ejected
+"USB expulsado" = "USB ejetado";
+# en: File Explorer
+"Explorador" = "Explorador";
+# en: Clear
+"Despejado" = "Céu limpo";
+# en: Mostly clear
+"Casi despejado" = "Quase limpo";
+# en: Partly cloudy
+"Parcialmente nuboso" = "Parcialmente nublado";
+# en: Cloudy
+"Nublado" = "Nublado";
+# en: Fog
+"Niebla" = "Neblina";
+# en: Drizzle
+"Llovizna" = "Garoa";
+# en: Rain
+"Lluvia" = "Chuva";
+# en: Snow
+"Nieve" = "Neve";
+# en: Showers
+"Chubascos" = "Pancadas de chuva";
+# en: Snow showers
+"Chubascos de nieve" = "Pancadas de neve";
+# en: Thunderstorm
+"Tormenta" = "Tempestade";
+# en: Timer
+"Temporizador" = "Temporizador";
+# en: Week {} %
+"Semana {} %" = "Semana {} %";
+# en: Today
+"Hoy" = "Hoje";
+# en: Stop
+"Detener" = "Parar";
+# en: Notifications
+"Notificaciones" = "Notificações";
+# en: Date & time
+"Fecha y hora" = "Data e hora";
+# en: Desktop {}
+"Escritorio {}" = "Área de trabalho {}";
+# en: 1 file
+"1 archivo" = "1 arquivo";
+# en: {} files
+"{} archivos" = "{} arquivos";
+# en: Image
+"Imagen" = "Imagem";
+# en: On
+"Activado" = "Ativado";
+# en: Off
+"Desactivado" = "Desativado";
+# en: Unavailable
+"No disponible" = "Indisponível";
+# en: Dark mode
+"Modo oscuro" = "Modo escuro";
+# en: Disk
+"Disco" = "Disco";
+# en: Untitled
+"Sin nombre" = "Sem título";
+# en: No hidden icons
+"No hay iconos ocultos" = "Nenhum ícone oculto";
+# en: Your location
+"Tu ubicación" = "Sua localização";
+# en: H {}°  ·  L {}°
+"Máx {}°  ·  Mín {}°" = "Máx {}°  ·  Mín {}°";
+# en: Loading weather…
+"Cargando el tiempo…" = "Carregando o clima…";
+# en: Now
+"Ahora" = "Agora";
+# en: Updating…
+"Actualizando…" = "Atualizando…";
+# en: Updated just now
+"Actualizado ahora mismo" = "Atualizado agora mesmo";
+# en: Updated {} min ago
+"Actualizado hace {} min" = "Atualizado há {} min";
+# en: City…
+"Ciudad…" = "Cidade…";
+# en: Checking…
+"Comprobando…" = "Verificando…";
+# en: Not connected
+"Sin conectar" = "Não conectado";
+# en: Looking for networks
+"Buscando redes" = "Procurando redes";
+# en: No networks in range
+"No hay redes a la vista" = "Nenhuma rede ao alcance";
+# en: Connected
+"Conectada" = "Conectada";
+# en: Connecting
+"Conectando" = "Conectando";
+# en: Saved
+"Guardada" = "Salva";
+# en: Secured
+"Protegida" = "Protegida";
+# en: Open
+"Abierta" = "Aberta";
+# en: More networks…
+"Más redes…" = "Mais redes…";
+# en: Settings
+"Configuración" = "Configurações";
+# en: Calculator
+"Calculadora" = "Calculadora";
+# en: Top hit
+"Mejor resultado" = "Melhor resultado";
+# en: Recent
+"Recientes" = "Recentes";
+# en: Apps
+"Aplicaciones" = "Aplicativos";
+# en: Files and folders
+"Archivos y carpetas" = "Arquivos e pastas";
+# en: App
+"Aplicación" = "Aplicativo";
+# en: Enter to copy the result
+"Intro para copiar el resultado" = "Enter para copiar o resultado";
+# en: Search the web for “{}”
+"Buscar «{}» en la web" = "Pesquisar «{}» na web";
+# en: Search apps, files, settings and web
+"Buscar apps, archivos, ajustes y web" = "Pesquisar apps, arquivos, configurações e web";
+# en: Type to search · ↑↓ to choose · Enter to open
+"Escribe para buscar · ↑↓ para elegir · Intro para abrir" = "Digite para pesquisar · ↑↓ para escolher · Enter para abrir";
+# en: Network & internet
+"Red e Internet" = "Rede e Internet";
+# en: Airplane mode
+"Modo avión" = "Modo avião";
+# en: Bluetooth & devices
+"Bluetooth y dispositivos" = "Bluetooth e dispositivos";
+# en: Mouse
+"Ratón" = "Mouse";
+# en: Touchpad
+"Panel táctil" = "Touchpad";
+# en: Printers & scanners
+"Impresoras y escáneres" = "Impressoras e scanners";
+# en: Display
+"Pantalla" = "Tela";
+# en: Night light
+"Luz nocturna" = "Luz noturna";
+# en: Sound
+"Sonido" = "Som";
+# en: Power & battery
+"Energía y batería" = "Energia e bateria";
+# en: Storage
+"Almacenamiento" = "Armazenamento";
+# en: Multitasking
+"Multitarea" = "Multitarefas";
+# en: Clipboard
+"Portapapeles" = "Área de transferência";
+# en: Personalization
+"Personalización" = "Personalização";
+# en: Background
+"Fondo de escritorio" = "Tela de fundo";
+# en: Colors
+"Colores" = "Cores";
+# en: Themes
+"Temas" = "Temas";
+# en: Taskbar
+"Barra de tareas" = "Barra de tarefas";
+# en: Installed apps
+"Aplicaciones instaladas" = "Aplicativos instalados";
+# en: Default apps
+"Aplicaciones predeterminadas" = "Aplicativos padrão";
+# en: Startup apps
+"Aplicaciones de inicio" = "Aplicativos de inicialização";
+# en: Your info
+"Tu información" = "Suas informações";
+# en: Sign-in options
+"Opciones de inicio de sesión" = "Opções de entrada";
+# en: Language & region
+"Idioma y región" = "Idioma e região";
+# en: Gaming
+"Juegos" = "Jogos";
+# en: Accessibility
+"Accesibilidad" = "Acessibilidade";
+# en: Privacy & security
+"Privacidad y seguridad" = "Privacidade e segurança";
+# en: Windows Security
+"Seguridad de Windows" = "Segurança do Windows";
+# en: About
+"Acerca de" = "Sobre";
+# en: Calendar
+"Calendario" = "Calendário";
+# en: Music
+"Música" = "Música";
+# en: System
+"Sistema" = "Sistema";
+# en: Storage & Recycle Bin
+"Almacenamiento y papelera" = "Armazenamento e Lixeira";
+# en: Projects
+"Proyectos" = "Projetos";
+# en: Phone (Phone Link)
+"Móvil (Enlace Móvil)" = "Celular (Link para o Celular)";
+# en: Remove “{}”
+"Quitar «{}»" = "Remover «{}»";
+# en: With background
+"Con fondo" = "Com fundo";
+# en: No background (floating)
+"Sin fondo (flotantes)" = "Sem fundo (flutuantes)";
+# en: Add “{}”
+"Añadir «{}»" = "Adicionar «{}»";
+# en: Week {}
+"Semana {}" = "Semana {}";
+# en: Focus
+"Enfoque" = "Foco";
+# en: Stop
+"Parar" = "Parar";
+# en: Rain now {}%  ·  next 12 h {}%
+"Lluvia ahora {}%  ·  próximas 12 h {}%" = "Chuva agora {}%  ·  próximas 12 h {}%";
+# en: Tomorrow {}° / {}° · {}
+"Mañana {}° / {}° · {}" = "Amanhã {}° / {}° · {}";
+# en:  · {}% rain
+" · {}% lluvia" = " · {}% de chuva";
+# en: Nothing playing
+"Nada sonando" = "Nada tocando";
+# en: Play music in Spotify, YouTube Music or the browser
+"Pon música en Spotify, YouTube Music o el navegador" = "Toque música no Spotify, YouTube Music ou no navegador";
+# en: Playing on {}
+"Reproduciendo en {}" = "Tocando em {}";
+# en: FROM THE ALBUM
+"DEL ÁLBUM" = "DO ÁLBUM";
+# en: REMAINING
+"QUEDAN" = "RESTAM";
+# en: No more songs in the queue
+"Sin más temas en la cola" = "Sem mais faixas na fila";
+# en: The queue shows with YouTube Music
+"La cola sale con YouTube Music" = "A fila aparece com o YouTube Music";
+# en: UP NEXT
+"A CONTINUACIÓN" = "A SEGUIR";
+# en: Browser
+"Navegador" = "Navegador";
+# en: Media Player
+"Reproductor multimedia" = "Media Player";
+# en: Up {} d {} h
+"Encendido {} d {} h" = "Ligado há {} d {} h";
+# en: Up {} h {} min
+"Encendido {} h {} min" = "Ligado há {} h {} min";
+# en: Up {} min
+"Encendido {} min" = "Ligado há {} min";
+# en: Processor
+"Procesador" = "Processador";
+# en: Memory · {} of {}
+"Memoria · {} de {}" = "Memória · {} de {}";
+# en: Download
+"Bajada" = "Download";
+# en: Upload
+"Subida" = "Upload";
+# en: Memory
+"Memoria" = "Memória";
+# en: Last minute
+"Último minuto" = "Último minuto";
+# en: NETWORK
+"RED" = "REDE";
+# en: TOP APPS
+"LO QUE MÁS GASTA" = "O QUE MAIS CONSOME";
+# en: {} s ago
+"hace {} s" = "há {} s";
+# en: CPU {}% · Memory {}% · {}
+"CPU {}% · Memoria {}% · {}" = "CPU {}% · Memória {}% · {}";
+# en: 1 drive
+"1 unidad" = "1 unidade";
+# en: {} drives
+"{} unidades" = "{} unidades";
+# en: Disk ({})
+"Disco ({})" = "Disco ({})";
+# en: {} free of {}
+"{} libres de {}" = "{} livres de {}";
+# en: {}% used
+"{} % usado" = "{} % usado";
+# en: Recycle Bin
+"Papelera" = "Lixeira";
+# en: Empty
+"Vacía" = "Vazia";
+# en: 1 item · {}
+"1 elemento · {}" = "1 item · {}";
+# en: {} items · {}
+"{} elementos · {}" = "{} itens · {}";
+# en: Open
+"Abrir" = "Abrir";
+# en: Empty…
+"Vaciar…" = "Esvaziar…";
+# en: LARGEST
+"LO MÁS GRANDE" = "OS MAIORES";
+# en: Free up space
+"Liberar espacio" = "Liberar espaço";
+# en: {} free in total · Storage Sense
+"{} libres en total · Sensor de almacenamiento" = "{} livres no total · Sensor de Armazenamento";
+# en: Local
+"En local" = "Local";
+# en:  · clean
+" · limpio" = " · limpo";
+# en:  · 1 change
+" · 1 cambio" = " · 1 alteração";
+# en:  · {} changes
+" · {} cambios" = " · {} alterações";
+# en: Private
+"Privado" = "Privado";
+# en: Public
+"Público" = "Público";
+# en: No git projects on the Desktop or in the usual folders
+"No hay proyectos con git en el Escritorio ni en las carpetas habituales" = "Nenhum projeto git na Área de trabalho nem nas pastas habituais";
+# en: Looking for projects…
+"Buscando proyectos…" = "Procurando projetos…";
+# en: Loading your GitHub repos…
+"Cargando tus repos de GitHub…" = "Carregando seus repos do GitHub…";
+# en: Install GitHub CLI and sign in: gh auth login
+"Instala GitHub CLI e inicia sesión: gh auth login" = "Instale o GitHub CLI e entre: gh auth login";
+# en: You have no repos on GitHub
+"No tienes repos en GitHub" = "Você não tem repos no GitHub";
+# en: {}–{} of {}
+"{}–{} de {}" = "{}–{} de {}";
+# en: Right-click: more options
+"Clic derecho: más opciones" = "Clique direito: mais opções";
+# en: Open in File Explorer
+"Abrir en el Explorador" = "Abrir no Explorador de Arquivos";
+# en: Open in VS Code
+"Abrir en VS Code" = "Abrir no VS Code";
+# en: Open terminal here
+"Abrir terminal aquí" = "Abrir terminal aqui";
+# en: View on GitHub
+"Ver en GitHub" = "Ver no GitHub";
+# en: Copy path
+"Copiar ruta" = "Copiar caminho";
+# en: Open on GitHub
+"Abrir en GitHub" = "Abrir no GitHub";
+# en: Open local folder
+"Abrir la carpeta local" = "Abrir a pasta local";
+# en: Copy URL
+"Copiar URL" = "Copiar URL";
+# en: Wallpaper
+"Fondo" = "Papel de parede";
+# en: Your phone
+"Tu móvil" = "Seu celular";
+# en: Connected
+"Conectado" = "Conectado";
+# en: Battery seen {}
+"Batería vista {}" = "Bateria vista {}";
+# en: RECENT PHOTOS
+"FOTOS RECIENTES" = "FOTOS RECENTES";
+# en: NOTIFICATIONS
+"NOTIFICACIONES" = "NOTIFICAÇÕES";
+# en: To see your phone's notifications here,
+"Para ver aquí los avisos del móvil," = "Para ver aqui as notificações do celular,";
+# en: Glassbar needs to read notifications
+"Glassbar necesita leer las notificaciones" = "o Glassbar precisa ler as notificações";
+# en: Allow access
+"Dar permiso" = "Permitir acesso";
+# en: No phone notifications
+"Sin notificaciones del móvil" = "Sem notificações do celular";
+# en: just now
+"ahora" = "agora";
+# en: {} min ago
+"hace {} min" = "há {} min";
+# en: {} h ago
+"hace {} h" = "há {} h";
+# en: yesterday
+"ayer" = "ontem";
+# en: {} days ago
+"hace {} días" = "há {} dias";
+# en: 1 week ago
+"hace 1 semana" = "há 1 semana";
+# en: {} weeks ago
+"hace {} semanas" = "há {} semanas";
+# en: 1 month ago
+"hace 1 mes" = "há 1 mês";
+# en: {} months ago
+"hace {} meses" = "há {} meses";
+# en: {} years ago
+"hace {} años" = "há {} anos";
+# en: Desktop (DWM)
+"Escritorio (DWM)" = "Área de trabalho (DWM)";
+# en: Search
+"Búsqueda" = "Pesquisa";
+# en: Images
+"Imágenes" = "Imagens";
+# en: Phone wallpaper
+"Fondo del móvil" = "Papel de parede do celular";
+# en: 1 notification in Phone Link
+"1 notificación en Enlace Móvil" = "1 notificação no Link para o Celular";
+# en: {} notifications in Phone Link
+"{} notificaciones en Enlace Móvil" = "{} notificações no Link para o Celular";
+# en: Turn on its banners to see them here
+"Activa sus banners para verlas aquí" = "Ative as faixas dele para vê-las aqui";
+# en: Search “{}” on {}
+"Buscar «{}» en {}" = "Pesquisar «{}» em {}";
+# en: Open {}
+"Abrir {}" = "Abrir {}";
+# en: Apps
+"Apps" = "Apps";
+# en: Window
+"Ventana" = "Janela";
+# en: Window to left half
+"Ventana a la mitad izquierda" = "Janela na metade esquerda";
+# en: Window to right half
+"Ventana a la mitad derecha" = "Janela na metade direita";
+# en: Window to top half
+"Ventana a la mitad de arriba" = "Janela na metade superior";
+# en: Window to bottom half
+"Ventana a la mitad de abajo" = "Janela na metade inferior";
+# en: Window to top left
+"Ventana arriba a la izquierda" = "Janela no canto superior esquerdo";
+# en: Window to top right
+"Ventana arriba a la derecha" = "Janela no canto superior direito";
+# en: Window to bottom left
+"Ventana abajo a la izquierda" = "Janela no canto inferior esquerdo";
+# en: Window to bottom right
+"Ventana abajo a la derecha" = "Janela no canto inferior direito";
+# en: Maximize window
+"Maximizar ventana" = "Maximizar janela";
+# en: Almost maximize window
+"Ventana casi maximizada" = "Quase maximizar janela";
+# en: Center window
+"Centrar ventana" = "Centralizar janela";
+# en: Minimize window
+"Minimizar ventana" = "Minimizar janela";
+# en: Profiles
+"Perfiles" = "Perfis";
+# en: Work
+"Trabajo" = "Trabalho";
+# en: Leisure
+"Ocio" = "Lazer";
+# en: Personal
+"Personal" = "Pessoal";
+# en: {} (save current)
+"{} (guardar el actual)" = "{} (salvar o atual)";
+# en: Open profiles folder…
+"Abrir la carpeta de perfiles…" = "Abrir a pasta de perfis…";
+# en: Presentation mode (no alerts or widgets)
+"Modo presentación (sin avisos ni widgets)" = "Modo apresentação (sem alertas nem widgets)";
+# en: Presentation mode: no alerts
+"Modo presentación: sin avisos" = "Modo apresentação: sem alertas";
+# en: Presentation mode off
+"Modo presentación desactivado" = "Modo apresentação desativado";
+# en: Profile “{}” saved
+"Perfil «{}» guardado" = "Perfil «{}» salvo";
+# en: Accent color
+"Color de acento" = "Cor de destaque";
+# en: Blue
+"Azul" = "Azul";
+# en: Violet
+"Violeta" = "Violeta";
+# en: Pink
+"Rosa" = "Rosa";
+# en: Orange
+"Naranja" = "Laranja";
+# en: Green
+"Verde" = "Verde";
+# en: Red
+"Rojo" = "Vermelho";
+# en: Graphite
+"Grafito" = "Grafite";
+# en: Windows color
+"Color de Windows" = "Cor do Windows";
+# en: Export theme…
+"Exportar tema…" = "Exportar tema…";
+# en: Import theme…
+"Importar tema…" = "Importar tema…";
+# en: Export theme
+"Exportar tema" = "Exportar tema";
+# en: Import theme
+"Importar tema" = "Importar tema";
+# en: Glassbar theme
+"Tema de Glassbar" = "Tema do Glassbar";
+# en: Windows (dwm)
+"Ventanas (dwm)" = "Janelas (dwm)";
+# en: Windows Search
+"Búsqueda de Windows" = "Pesquisa do Windows";
+# en: Bar position
+"Posición de la barra" = "Posição da barra";
+# en: Top
+"Arriba" = "Em cima";
+# en: Bottom
+"Abajo" = "Embaixo";
+# en: Camera in use
+"La cámara se está usando" = "A câmera está em uso";
+# en: Microphone in use
+"El micrófono se está usando" = "O microfone está em uso";
+# en: Battery charged
+"Batería cargada" = "Bateria carregada";
+# en: Battery saver on
+"Ahorro de batería activado" = "Economia de bateria ativada";
+# en: Battery saver off
+"Ahorro de batería desactivado" = "Economia de bateria desativada";
+# en: Connected to {}
+"Conectado a {}" = "Conectado a {}";
+# en: Disk almost full
+"Disco casi lleno" = "Disco quase cheio";
+# en: Commands
+"Comandos" = "Comandos";
+# en: Emoji
+"Emojis" = "Emojis";
+# en: Enter to copy
+"Intro para copiar" = "Enter para copiar";
+# en: Enter to start
+"Intro para empezar" = "Enter para começar";
+# en: {} timer
+"Temporizador de {}" = "Temporizador de {}";
+# en: Lock the PC
+"Bloquear el equipo" = "Bloquear o computador";
+# en: Toggle light and dark mode
+"Cambiar entre modo claro y oscuro" = "Alternar entre modo claro e escuro";
+# en: Mute or unmute
+"Silenciar o activar el sonido" = "Ativar ou desativar o som";
+# en: Snip the screen
+"Recortar la pantalla" = "Recortar a tela";
+# en: Show the desktop
+"Mostrar el escritorio" = "Mostrar a área de trabalho";
+# en: Empty the recycle bin
+"Vaciar la papelera" = "Esvaziar a Lixeira";
+# en: Presentation mode
+"Modo presentación" = "Modo apresentação";
+# en: Task Manager
+"Administrador de tareas" = "Gerenciador de Tarefas";
+# en: Restart the PC…
+"Reiniciar el equipo…" = "Reiniciar o computador…";
+# en: Shut down the PC…
+"Apagar el equipo…" = "Desligar o computador…";
+# en: Focus · {} min
+"A concentrarse · {} min" = "Foco · {} min";
+# en: Break · {} min
+"Descanso · {} min" = "Pausa · {} min";
+# en: Caffeine: awake for {} min
+"Cafeína: despierto {} min" = "Cafeína: acordado por {} min";
+# en: Caffeine: the PC won't sleep
+"Cafeína: el equipo no se dormirá" = "Cafeína: o computador não vai suspender";
+# en: Caffeine off
+"Cafeína desactivada" = "Cafeína desativada";
+# en: {} copied
+"{} copiado" = "{} copiado";
+# en: Focus
+"Concentración" = "Foco";
+# en: Break
+"Descanso" = "Pausa";
+# en: Caffeine: keep the PC awake
+"Cafeína: mantener el equipo despierto" = "Cafeína: manter o computador acordado";
+# en: Pomodoro: 25 min of focus
+"Pomodoro: 25 min de concentración" = "Pomodoro: 25 min de foco";
+# en: Color picker: copy a color from the screen
+"Cuentagotas: copiar un color de la pantalla" = "Conta-gotas: copiar uma cor da tela";
+# en: Caffeine for {}
+"Cafeína durante {}" = "Cafeína por {}";
+# en: The PC won't sleep until then
+"El equipo no se dormirá hasta entonces" = "O computador não vai suspender até lá";
+# en: Caffeine (keep the PC awake)
+"Cafeína (no dejar que el equipo se duerma)" = "Cafeína (não deixar o computador suspender)";
+# en: Pomodoro (25 min of focus)
+"Pomodoro (25 min de concentración)" = "Pomodoro (25 min de foco)";
+# en: Color picker
+"Cuentagotas de color" = "Conta-gotas de cor";
+# en: {}-character password · not saved to history
+"Contraseña de {} caracteres · no se guarda en el historial" = "Senha de {} caracteres · não é salva no histórico";
+# en: Base64 decoded
+"Base64 decodificado" = "Base64 decodificado";
+# en: Timestamp date
+"Fecha del timestamp" = "Data do timestamp";
+# en: Current timestamp
+"Timestamp de ahora" = "Timestamp atual";
+# en: Local IP
+"IP local" = "IP local";
+# en: Placeholder text
+"Texto de relleno" = "Texto de preenchimento";
+# en: Paused
+"En pausa" = "Em pausa";
+# en: 1 block today
+"1 bloque hoy" = "1 bloco hoje";
+# en: {} blocks today
+"{} bloques hoy" = "{} blocos hoje";
+# en: Pick a duration
+"Elige cuánto tiempo" = "Escolha a duração";
+# en: of {}
+"de {}" = "de {}";
+# en: Repeat
+"Repetir" = "Repetir";
+# en: +1 min
+"+1 min" = "+1 min";
+# en: Skip
+"Saltar" = "Pular";
+# en: Pomodoro
+"Pomodoro" = "Pomodoro";
+# en: Shelf
+"Bandeja" = "Bandeja";
+# en: Clear
+"Vaciar" = "Limpar";
+# en: Share
+"Compartir" = "Compartilhar";
+# en: Drop to keep it here
+"Suelta para guardar aquí" = "Solte para guardar aqui";
+# en: Drag files here
+"Arrastra archivos aquí" = "Arraste arquivos para cá";
+# en: Show in folder
+"Mostrar en la carpeta" = "Mostrar na pasta";
+# en: Remove from shelf
+"Quitar de la bandeja" = "Remover da bandeja";
+# en: Island card
+"Tarjeta de la isla" = "Cartão da ilha";
+# en: Open with a click on the island
+"Abrir con un clic en la isla" = "Abrir com um clique na ilha";
+# en: Open when hovering
+"Abrir al dejar el ratón encima" = "Abrir ao passar o mouse";
+# en: Glance when the island is empty
+"Vistazo con la isla vacía" = "Prévia com a ilha vazia";
+# en: Caffeine
+"Cafeína" = "Cafeína";
+# en: Color
+"Color" = "Cor";
+# en: Capture
+"Captura" = "Captura";
+# en: CPU at {} %
+"Procesador al {} %" = "Processador a {} %";
+# en: Solid bar with maximized windows
+"Barra sólida con ventanas maximizadas" = "Barra sólida com janelas maximizadas";
+# en: Quick note (hidden when sharing the screen)
+"Nota rápida (no sale al compartir pantalla)" = "Nota rápida (oculta ao compartilhar a tela)";
+# en: Note
+"Nota" = "Nota";
+# en: hidden when sharing
+"oculta al compartir" = "oculta ao compartilhar";
+# en: ZIP ready in the shelf
+"ZIP listo en la bandeja" = "ZIP pronto na bandeja";
+# en: Converted to PNG
+"Convertida a PNG" = "Convertida para PNG";
+# en: Converted to JPG
+"Convertida a JPG" = "Convertida para JPG";
+# en: Text copied  {}
+"Texto copiado  {}" = "Texto copiado  {}";
+# en: Couldn't compress
+"No se pudo comprimir" = "Não foi possível compactar";
+# en: No text found
+"No se encontró texto" = "Nenhum texto encontrado";
+# en: Couldn't convert
+"No se pudo convertir" = "Não foi possível converter";
+# en: Convert to PNG
+"Convertir a PNG" = "Converter para PNG";
+# en: Convert to JPG
+"Convertir a JPG" = "Converter para JPG";
+# en: Copy text (OCR)
+"Copiar el texto (OCR)" = "Copiar o texto (OCR)";
+# en: Compress to ZIP
+"Comprimir en ZIP" = "Compactar em ZIP";
+# en: Compress all to ZIP
+"Comprimir todo en ZIP" = "Compactar tudo em ZIP";
+# en: Files
+"Archivos" = "Arquivos";
+# en: Drop here
+"Suelta aquí" = "Solte aqui";
+# en: Desktop icons
+"Iconos del escritorio" = "Ícones da área de trabalho";
+# en: Widgets
+"Widgets" = "Widgets";
+# en: Show widgets (Win+Alt+W)
+"Ver los widgets (Win+Alt+W)" = "Ver os widgets (Win+Alt+W)";
+# en: Show desktop icons (Win+Alt+W)
+"Ver los iconos del escritorio (Win+Alt+W)" = "Ver os ícones da área de trabalho (Win+Alt+W)";
+# en: Double-click the desktop to switch
+"Doble clic en el escritorio para cambiar" = "Clique duplo na área de trabalho para alternar";
+# en: Switch between widgets and desktop icons
+"Cambiar entre widgets e iconos del escritorio" = "Alternar entre widgets e ícones da área de trabalho";
+# en: Audio visualizer
+"Visualizador de audio" = "Visualizador de áudio";
+# en: Photo frame
+"Marco de fotos" = "Porta-retratos";
+# en: Play some music
+"Pon algo de música" = "Toque uma música";
+# en: Right-click to choose a photo folder
+"Clic derecho para elegir una carpeta de fotos" = "Clique direito para escolher uma pasta de fotos";
+# en: Photo frame folder
+"Carpeta del marco de fotos" = "Pasta do porta-retratos";
+# en: Unmute
+"Activar micro" = "Ativar microfone";
+# en: Mute
+"Silenciar" = "Silenciar";
+# en: Back to the call
+"Volver a la llamada" = "Voltar à chamada";
+# en: Audio output
+"Salida de audio" = "Saída de áudio";
+# en: Google Meet or web call
+"Google Meet o llamada web" = "Google Meet ou chamada web";
+# en: Web call
+"Llamada web" = "Chamada web";
+# en: Settings…
+"Configuración…" = "Configurações…";
+# en: Glassbar settings
+"Configuración de Glassbar" = "Configurações do Glassbar";
+# en: Island and card
+"Isla y tarjeta" = "Ilha e cartão";
+# en: Desktop & widgets
+"Escritorio y widgets" = "Área de trabalho e widgets";
+# en: Profiles and themes
+"Perfiles y temas" = "Perfis e temas";
+# en: Menu bar
+"Barra de menús" = "Barra de menus";
+# en: Appearance
+"Aspecto" = "Aparência";
+# en: Alerts
+"Avisos" = "Alertas";
+# en: Dual desktop
+"Doble escritorio" = "Área de trabalho dupla";
+# en: Theme
+"Tema" = "Tema";
+# en: Opens Glassbar when you sign in
+"Abre Glassbar al iniciar sesión" = "Abre o Glassbar ao entrar";
+# en: Automatic
+"Automático" = "Automático";
+# en: Glassbar restarts to move it
+"Glassbar se reinicia para colocarla" = "O Glassbar reinicia para posicioná-la";
+# en: Opaque when a window fills the screen
+"Fondo opaco cuando una ventana ocupa la pantalla" = "Fundo opaco quando uma janela ocupa a tela";
+# en: Custom (config.ini)
+"Personalizado (config.ini)" = "Personalizado (config.ini)";
+# en: No island alerts or widgets
+"Sin avisos en la isla ni widgets" = "Sem alertas na ilha nem widgets";
+# en: Otherwise a click pauses or resumes music
+"Si no, el clic pausa o reanuda la música" = "Senão, o clique pausa ou retoma a música";
+# en: The card opens by itself after a moment
+"La tarjeta sale sola tras un momento" = "O cartão abre sozinho após um instante";
+# en: The card shows a summary even with nothing playing
+"La tarjeta enseña un resumen aunque no suene nada" = "O cartão mostra um resumo mesmo sem nada tocando";
+# en: High CPU alert
+"Aviso de procesador alto" = "Alerta de CPU alta";
+# en: Above the limit for 2 minutes
+"Si pasa del umbral 2 minutos seguidos" = "Acima do limite por 2 minutos seguidos";
+# en: Off
+"Apagado" = "Desligado";
+# en: Calendar, weather, music, system and more
+"Calendario, tiempo, música, sistema y más" = "Calendário, clima, música, sistema e mais";
+# en: Style
+"Estilo" = "Estilo";
+# en: Floating without background, or glass cards
+"Flotantes sin fondo o tarjetas de cristal" = "Flutuantes sem fundo ou cartões de vidro";
+# en: Floating
+"Flotante" = "Flutuante";
+# en: Card
+"Tarjeta" = "Cartão";
+# en: Text color
+"Color del texto" = "Cor do texto";
+# en: Automatic: based on each widget's background
+"Automático: según el fondo de cada widget" = "Automático: conforme o fundo de cada widget";
+# en: Light
+"Claro" = "Claro";
+# en: Dark
+"Oscuro" = "Escuro";
+# en: Double-click the desktop
+"Doble clic en el escritorio" = "Clique duplo na área de trabalho";
+# en: Switches between widgets and icons
+"Cambia entre los widgets y los iconos" = "Alterna entre os widgets e os ícones";
+# en: Profile
+"Perfil" = "Perfil";
+# en: Switching restarts Glassbar
+"Cambiar reinicia Glassbar" = "Trocar reinicia o Glassbar";
+# en: Saves the current settings to “{}”
+"Guarda los ajustes de ahora en «{}»" = "Salva as configurações atuais em «{}»";
+# en: Choose a profile first
+"Elige antes un perfil" = "Escolha um perfil antes";
+# en: Save current profile
+"Guardar el perfil actual" = "Salvar o perfil atual";
+# en: Save
+"Guardar" = "Salvar";
+# en: Profiles folder
+"Carpeta de perfiles" = "Pasta de perfis";
+# en: A copy of config.ini and widgets.ini per profile
+"Una copia de config.ini y widgets.ini por perfil" = "Uma cópia de config.ini e widgets.ini por perfil";
+# en: Accent and style in a file
+"Guarda acento y estilo" = "Destaque e estilo em um arquivo";
+# en: Export…
+"Exportar…" = "Exportar…";
+# en: Import…
+"Importar…" = "Importar…";
+# en: City
+"Ciudad" = "Cidade";
+# en: lat and lon in config.ini take priority
+"lat y lon de config.ini tienen prioridad" = "lat e lon do config.ini têm prioridade";
+# en: For the bar, the panel and the weather widget
+"Para la barra, el panel y el widget del tiempo" = "Para a barra, o painel e o widget do clima";
+# en: Refresh weather
+"Actualizar el tiempo" = "Atualizar o clima";
+# en: Fetch it again now
+"Vuelve a pedirlo ahora" = "Buscar de novo agora";
+# en: Refresh
+"Actualizar" = "Atualizar";
+# en: Version
+"Versión" = "Versão";
+# en: Source code
+"Código fuente" = "Código-fonte";
+# en: Settings folder
+"Carpeta de configuración" = "Pasta de configurações";
+# en: Edit config.ini
+"Editar config.ini" = "Editar config.ini";
+# en: macOS-style menu bar for Windows 11
+"Barra de menús estilo macOS para Windows 11" = "Barra de menus estilo macOS para Windows 11";
+# en: Full in {}
+"Lleno en {}" = "Cheio em {}";
+# en: Downloading {}
+"Descargando {}" = "Baixando {}";
+# en: World clocks
+"Relojes del mundo" = "Relógios mundiais";
+# en: To-do
+"Tareas" = "Tarefas";
+# en: Countdown
+"Cuenta atrás" = "Contagem regressiva";
+# en: Same time
+"Misma hora" = "Mesma hora";
+# en: Unknown time zone
+"Zona desconocida" = "Fuso desconhecido";
+# en: Right-click to choose cities
+"Clic derecho para elegir ciudades" = "Clique direito para escolher cidades";
+# en: {} of {}
+"{} de {}" = "{} de {}";
+# en: Nothing to do
+"Nada pendiente" = "Nada pendente";
+# en: Press + to add a task
+"Pulsa + para añadir una tarea" = "Toque em + para adicionar uma tarefa";
+# en: Reply to Marta's email
+"Responder el correo de Marta" = "Responder o e-mail da Marta";
+# en: Review the slides
+"Revisar la presentación" = "Revisar a apresentação";
+# en: Buy bread and coffee
+"Comprar pan y café" = "Comprar pão e café";
+# en: Call the dentist
+"Llamar al dentista" = "Ligar para o dentista";
+# en: Prepare Monday's meeting
+"Preparar la reunión del lunes" = "Preparar a reunião de segunda";
+# en: New task
+"Nueva tarea" = "Nova tarefa";
+# en: Enter to add · Esc to cancel
+"Intro para añadir · Esc para cancelar" = "Enter para adicionar · Esc para cancelar";
+# en: Holidays
+"Vacaciones" = "Férias";
+# en: Concert
+"Concierto" = "Show";
+# en: New Year
+"Año nuevo" = "Ano-novo";
+# en: Right-click to add a date
+"Clic derecho para añadir una fecha" = "Clique direito para adicionar uma data";
+# en: No upcoming dates
+"No quedan fechas por llegar" = "Nenhuma data por vir";
+# en: Today!
+"¡Hoy!" = "Hoje!";
+# en: day
+"día" = "dia";
+# en: days
+"días" = "dias";
+# en: Tools
+"Herramientas" = "Ferramentas";
+# en: Showing now
+"Ahora se ve" = "Visível agora";
+# en: Win+Alt+W or double-click an empty spot on the desktop
+"Win+Alt+W o doble clic en un hueco del escritorio" = "Win+Alt+W ou clique duplo em um espaço vazio da área de trabalho";
+# en: Icons
+"Iconos" = "Ícones";
+# en: Keeps the PC awake
+"No deja que el equipo se duerma" = "Mantém o computador acordado";
+# en: 25 min of focus and 5 min breaks
+"25 min de concentración y descansos de 5" = "25 min de foco e pausas de 5";
+# en: Copies the color of any point on the screen
+"Copia el color de cualquier punto de la pantalla" = "Copia a cor de qualquer ponto da tela";
+# en: Pick a color
+"Elegir color" = "Escolher cor";
+# en: Quick note
+"Nota rápida" = "Nota rápida";
+# en: Hidden from screenshots and screen sharing
+"No sale en capturas ni al compartir pantalla" = "Não aparece em capturas nem ao compartilhar a tela";
+# en: Closes the bar, the island and the widgets
+"Cierra la barra, la isla y los widgets" = "Fecha a barra, a ilha e os widgets";
+# en: Quit
+"Salir" = "Sair";
+# en: Design
+"Diseño" = "Design";
+# en: «{}» design
+"Diseño «{}»" = "Design «{}»";
+# en: Classic
+"Clásico" = "Clássico";
+# en: Sky
+"Cielo" = "Céu";
+# en: Minimal
+"Mínimo" = "Mínimo";
+# en: Rings
+"Anillos" = "Anéis";
+# en: Cover
+"Carátula" = "Capa";
+# en: Vinyl
+"Vinilo" = "Vinil";
+# en: Poster
+"Póster" = "Pôster";
+# en: Polaroid
+"Polaroid" = "Polaroid";
+# en: Radial
+"Radial" = "Radial";
+# en: Flip
+"Paletas" = "Paletas";
+# en: hours
+"horas" = "horas";
+# en: Glass
+"Cristal" = "Vidro";
+# en: Transparent
+"Transparente" = "Transparente";
+# en: Orbit
+"Órbita" = "Órbita";
+# en: Eye
+"Ojo" = "Olho";
+# en: Cassette
+"Casete" = "Cassete";
+# en: Tubes
+"Tubos" = "Tubos";
+# en: Model
+"Modelo" = "Modelo";
+# en: Spec sheet
+"Ficha" = "Ficha técnica";
+# en: {} threads
+"{} hilos" = "{} threads";
+# en: uptime
+"encendido" = "tempo ligado";
+# en: OS
+"SO" = "SO";
+# en: Disk C:
+"Disco C:" = "Disco C:";
+# en: Battery
+"Batería" = "Bateria";
+# en: {} % · charging
+"{} % · cargando" = "{} % · carregando";
+# en: Playing
+"Sonando" = "Tocando";
+# en: live
+"en vivo" = "ao vivo";
+# en: low
+"graves" = "graves";
+# en: mid
+"medios" = "médios";
+# en: high
+"agudos" = "agudos";
+# en: {} free
+"{} libres" = "{} livres";
+# en: paused
+"en pausa" = "em pausa";
+# en: News
+"Noticias" = "Notícias";
+# en: Stocks
+"Bolsa" = "Bolsa";
+# en: Loading headlines…
+"Cargando titulares…" = "Carregando manchetes…";
+# en: Loading quotes…
+"Cargando cotizaciones…" = "Carregando cotações…";
+# en: News and stocks
+"Noticias y bolsa" = "Notícias e bolsa";
+# en: News sources
+"Fuentes de las noticias" = "Fontes das notícias";
+# en: RSS feeds: noticias_fuentes in widgets.ini
+"Feeds RSS: noticias_fuentes en widgets.ini" = "Feeds RSS: noticias_fuentes em widgets.ini";
+# en: Edit sources…
+"Editar fuentes…" = "Editar fontes…";
+# en: Stock symbols
+"Valores de la bolsa" = "Ativos da bolsa";
+# en: Yahoo Finance symbols: bolsa_simbolos
+"Símbolos de Yahoo Finance: bolsa_simbolos" = "Símbolos do Yahoo Finance: bolsa_simbolos";
+# en: Edit symbols…
+"Editar símbolos…" = "Editar símbolos…";
+# en: notification
+"notificación" = "notificação";
+# en: notifications
+"notificaciones" = "notificações";
+# en: Size
+"Tamaño" = "Tamanho";
+# en: Small
+"Pequeño" = "Pequeno";
+# en: Medium
+"Mediano" = "Médio";
+# en: Strip
+"Banda" = "Faixa";
+# en: Tall
+"Alto" = "Alto";
+# en: Large
+"Grande" = "Grande";
+# en: Column
+"Columna" = "Coluna";
+# en: Extra large
+"Extragrande" = "Extragrande";
+# en: Search: Santander, Apple, Bitcoin…
+"Buscar: Santander, Apple, Bitcoin…" = "Pesquisar: Santander, Apple, Bitcoin…";
+# en: Paste the URL of an RSS or Atom feed
+"Pega la URL de un RSS o Atom" = "Cole a URL de um feed RSS ou Atom";
+# en: Word or phrase
+"Palabra o frase" = "Palavra ou frase";
+# en: Outlet name
+"Nombre del medio" = "Nome do veículo";
+# en: Stock
+"Acción" = "Ação";
+# en: Index
+"Índice" = "Índice";
+# en: Crypto
+"Cripto" = "Cripto";
+# en: Currency
+"Divisa" = "Moeda";
+# en: Future
+"Futuro" = "Futuro";
+# en: Option
+"Opción" = "Opção";
+# en: It is already on the list
+"Ya está en la lista" = "Já está na lista";
+# en: {} custom sources at most
+"Como mucho {} fuentes propias" = "No máximo {} fontes próprias";
+# en: Searching…
+"Buscando…" = "Pesquisando…";
+# en: No results on Yahoo Finance
+"Sin resultados en Yahoo Finance" = "Sem resultados no Yahoo Finance";
+# en: Can't reach Yahoo Finance
+"Sin conexión con Yahoo Finance" = "Sem conexão com o Yahoo Finance";
+# en: {} symbols at most: remove one to add another
+"Como mucho {} valores: quita alguno para añadir otro" = "No máximo {} ativos: remova algum para adicionar outro";
+# en: No symbols yet: search for them above
+"Aún no hay valores: búscalos arriba" = "Ainda não há ativos: pesquise acima";
+# en: Add a symbol
+"Añadir un valor" = "Adicionar um ativo";
+# en: Your symbols ({})
+"Tus valores ({})" = "Seus ativos ({})";
+# en: Chart
+"Gráfica" = "Gráfico";
+# en: Period
+"Periodo" = "Período";
+# en: Also used for the change
+"También el de la variación" = "Também o da variação";
+# en: Show the chart
+"Mostrar la gráfica" = "Mostrar o gráfico";
+# en: Options
+"Opciones" = "Opções";
+# en: Change
+"Variación" = "Variação";
+# en: In %
+"En %" = "Em %";
+# en: In value
+"En importe" = "Em valor";
+# en: Refresh every
+"Actualizar cada" = "Atualizar a cada";
+# en: Spain
+"España" = "Espanha";
+# en: Mexico
+"México" = "México";
+# en: US
+"EE. UU." = "EUA";
+# en: UK
+"Reino Unido" = "Reino Unido";
+# en: Top stories
+"Portada" = "Destaques";
+# en: National
+"Nacional" = "Nacional";
+# en: World
+"Mundo" = "Mundo";
+# en: Business
+"Economía" = "Economia";
+# en: Technology
+"Tecnología" = "Tecnologia";
+# en: Science
+"Ciencia" = "Ciência";
+# en: Health
+"Salud" = "Saúde";
+# en: Sports
+"Deportes" = "Esportes";
+# en: Entertainment
+"Entretenimiento" = "Entretenimento";
+# en: With no topics or custom sources, top stories are shown
+"Sin temas ni fuentes propias se ve la portada" = "Sem temas nem fontes próprias, aparecem os destaques";
+# en: Add
+"Añadir" = "Adicionar";
+# en: Headlines with these words are hidden (case and accents don't matter)
+"Los titulares con estas palabras no salen (da igual mayúsculas o tildes)" = "Manchetes com estas palavras não aparecem (maiúsculas e acentos não importam)";
+# en: Showing now (tap to hide):
+"Salen ahora (toca para ocultar):" = "Aparecem agora (toque para ocultar):";
+# en: Google News topics
+"Temas de Google Noticias" = "Tópicos do Google Notícias";
+# en: Country and language
+"País e idioma" = "País e idioma";
+# en: Custom sources
+"Fuentes propias" = "Fontes próprias";
+# en: Muted words
+"Palabras a silenciar" = "Palavras silenciadas";
+# en: Hidden outlets
+"Medios a ocultar" = "Veículos ocultos";
+# en: Turn pages
+"Pasar de página" = "Virar página";
+# en: Source and time
+"Fuente y hora" = "Fonte e hora";
+# en: Above each headline
+"Encima de cada titular" = "Acima de cada manchete";
+# en: Headlines per page
+"Titulares por página" = "Manchetes por página";
+# en: At most what fits in the widget
+"Los que caben en el widget, como mucho" = "No máximo as que cabem no widget";
+# en: Added
+"Añadido" = "Adicionado";
+# en: Add \"{}\" as is
+"Añadir «{}» tal cual" = "Adicionar «{}» como está";
+# en: {} headlines
+"{} titulares" = "{} manchetes";
+# en: Day
+"Día" = "Dia";
+# en: 5 days
+"5 días" = "5 dias";
+# en: Month
+"Mes" = "Mês";
+# en: Year
+"Año" = "Ano";
+# en: Paris
+"París" = "Paris";
+# en: Frankfurt
+"Fráncfort" = "Frankfurt";
+# en: London
+"Londres" = "Londres";
+# en: Milan
+"Milán" = "Milão";
+# en: Amsterdam
+"Ámsterdam" = "Amsterdã";
+# en: Lisbon
+"Lisboa" = "Lisboa";
+# en: Switzerland
+"Suiza" = "Suíça";
+# en: Tokyo
+"Tokio" = "Tóquio";
+# en: Topics, custom sources and filters
+"Temas, fuentes propias y filtros" = "Tópicos, fontes próprias e filtros";
+# en: Symbols, chart and refresh
+"Valores, gráfica y refresco" = "Ativos, gráfico e atualização";
+# en: Set up…
+"Configurar…" = "Configurar…";
+# en: The address must start with https://
+"La dirección tiene que empezar por https://" = "O endereço precisa começar com https://";
+# en: The feed has no headlines
+"El feed no tiene titulares" = "O feed não tem manchetes";
+# en: It isn't an RSS or Atom feed
+"No es un feed RSS ni Atom" = "Não é um feed RSS nem Atom";
+# en: The address isn't valid
+"La dirección no es válida" = "O endereço não é válido";
+# en: No response (offline?)
+"No responde (¿sin conexión?)" = "Sem resposta (sem conexão?)";
+# en: Not found (error 404)
+"No existe (error 404)" = "Não encontrado (erro 404)";
+# en: The server returned an error ({})
+"El servidor contestó con un error ({})" = "O servidor respondeu com um erro ({})";
+# en: It's too large
+"Es demasiado grande" = "É grande demais";
+# en: today
+"hoy" = "hoje";
+# en: in {} days
+"en {} días" = "em {} dias";
+# en: UPCOMING DATES
+"PRÓXIMAS FECHAS" = "PRÓXIMAS DATAS";
+# en: THIS WEEK
+"ESTA SEMANA" = "ESTA SEMANA";
+# en: No dates coming up
+"Sin fechas a la vista" = "Nenhuma data à vista";
+# en: Add them in Countdown
+"Añádelas en Cuenta atrás" = "Adicione-as em Contagem regressiva";
+# en: No dates coming up · add them in Countdown
+"Sin fechas a la vista · añádelas en Cuenta atrás" = "Nenhuma data à vista · adicione-as em Contagem regressiva";
+# en: Rain {}%
+"Lluvia {}%" = "Chuva {}%";
+# en: RAIN
+"LLUVIA" = "CHUVA";
+# en: Up to {}% in 12 h
+"Hasta {} % en 12 h" = "Até {} % em 12 h";
+# en: SUN
+"SOL" = "SOL";
+# en: Sets at {}
+"Se pone a las {}" = "Põe-se às {}";
+# en: TOMORROW
+"MAÑANA" = "AMANHÃ";
+# en: NEXT 24 H
+"PRÓXIMAS 24 H" = "PRÓXIMAS 24 H";
+# en: High at {}:00
+"Máxima a las {}:00" = "Máxima às {}:00";
+# en: Disk {}
+"Disco {}" = "Disco {}";
+# en: Disk {} · {} free
+"Disco {} · {} libres" = "Disco {} · {} livres";
+# en: Battery {}%
+"Batería {} %" = "Bateria {} %";
+# en: Battery {}% · plugged in
+"Batería {} % · enchufado" = "Bateria {} % · na tomada";
+# en: {} used · {}%
+"{} usados · {} %" = "{} usados · {} %";
+# en: IN TOTAL
+"EN TOTAL" = "NO TOTAL";
+# en: PROJECTS
+"PROYECTOS" = "PROJETOS";
+# en: Clean
+"Limpio" = "Limpo";
+# en: 1 change
+"1 cambio" = "1 alteração";
+# en: {} changes
+"{} cambios" = "{} alterações";
+# en: NOTIFICATIONS
+"AVISOS" = "NOTIFICAÇÕES";
+# en: No notifications
+"Sin avisos" = "Sem notificações";
+# en: {} unread · open them in Phone Link
+"{} sin leer · ábrelos en Enlace Móvil" = "{} não lidas · abra-as no Link para o Celular";
+# en: No sound
+"Sin sonido" = "Sem som";
+# en: Right-click: folder
+"Clic derecho: carpeta" = "Clique direito: pasta";
+# en: Right-click: cities
+"Clic derecho: ciudades" = "Clique direito: cidades";
+# en: to do
+"pendiente" = "pendente";
+# en: to do
+"pendientes" = "pendentes";
+# en: All done
+"Todo hecho" = "Tudo feito";
+# en: Right-click: add
+"Clic derecho: añadir" = "Clique direito: adicionar";
+# en: Right-click the number to add more dates
+"Clic derecho en el número para añadir más fechas" = "Clique direito no número para adicionar mais datas";
+# en: Ana's birthday
+"Cumpleaños de Ana" = "Aniversário da Ana";
+# en: Trip to Lisbon
+"Viaje a Lisboa" = "Viagem a Lisboa";
+# en: Half marathon
+"Media maratón" = "Meia maratona";
+# en: End of term
+"Fin de curso" = "Fim do semestre";
+# en: All
+"Todos" = "Todos";
+# en: Open
+"Apertura" = "Abertura";
+# en: Period start
+"Inicio del periodo" = "Início do período";
+# en: Day high / low
+"Máx. / mín. del día" = "Máx. / mín. do dia";
+# en: Previous close
+"Cierre anterior" = "Fechamento anterior";
+# en: 52 weeks
+"52 semanas" = "52 semanas";
+# en: Book a table for Saturday
+"Reservar mesa para el sábado" = "Reservar mesa para sábado";
+# en: Pay the rent
+"Pagar el alquiler" = "Pagar o aluguel";
+# en: Return the library book
+"Devolver el libro a la biblioteca" = "Devolver o livro à biblioteca";
+# en: Send the quarterly report
+"Enviar el informe trimestral" = "Enviar o relatório trimestral";
+# en: Water the plants
+"Regar las plantas" = "Regar as plantas";
+# en: Buy Ana's present
+"Comprar el regalo de Ana" = "Comprar o presente da Ana";
+# en: Renew the travel pass
+"Renovar el abono de transporte" = "Renovar o passe de transporte";
+# en: Call mum
+"Llamar a mamá" = "Ligar para a mamãe";
+# en: Sort the trip photos
+"Ordenar las fotos del viaje" = "Organizar as fotos da viagem";
+# en: WEEK {}
+"SEMANA {}" = "SEMANA {}";
+# en: DAY {} OF {}
+"DÍA {} DE {}" = "DIA {} DE {}";
+# en: TOTAL
+"TOTAL" = "TOTAL";
+# en: LOCAL
+"EN LOCAL" = "LOCAL";
+# en: tomorrow
+"mañana" = "amanhã";
+# en: No forecast yet
+"Sin previsión por ahora" = "Sem previsão por enquanto";
+# en: Trying again in a few minutes
+"Se vuelve a pedir en unos minutos" = "Nova tentativa em alguns minutos";
+# en: H {}°  L {}°
+"Máx {}°  Mín {}°" = "Máx {}°  Mín {}°";
+# en: {} devices connected
+"{} dispositivos conectados" = "{} dispositivos conectados";
+# en: Devices
+"Dispositivos" = "Dispositivos";
+# en: No paired devices
+"No hay dispositivos emparejados" = "Nenhum dispositivo emparelhado";
+# en: Not connected
+"No conectado" = "Não conectado";
+# en: Add device…
+"Añadir dispositivo…" = "Adicionar dispositivo…";
+# en: {} · disconnected
+"{} · desconectado" = "{} · desconectado";
+# en: Show Bluetooth in the menu bar
+"Mostrar Bluetooth en la barra" = "Mostrar Bluetooth na barra";
+# en: Right of Wi-Fi, with its devices panel
+"A la derecha del Wi-Fi, con su panel de dispositivos" = "À direita do Wi-Fi, com seu painel de dispositivos";
+# en: Bluetooth notices
+"Avisos de Bluetooth" = "Avisos de Bluetooth";
+# en: When a paired device connects or disconnects
+"Al conectar o desconectar un dispositivo emparejado" = "Quando um dispositivo emparelhado conecta ou desconecta";
+# en: Arrange widgets
+"Ordenar widgets" = "Organizar widgets";
+# en: Undo arrange
+"Deshacer orden" = "Desfazer organização";
+# en: Widgets arranged · click to undo
+"Widgets ordenados · clic para deshacer" = "Widgets organizados · clique para desfazer";
+# en: Not all widgets fit: try smaller sizes
+"No caben todos los widgets: prueba tamaños más pequeños" = "Nem todos os widgets cabem: tente tamanhos menores";
+# en: Arrangement undone
+"Orden deshecho" = "Organização desfeita";
+# en: Arrange
+"Ordenar" = "Organizar";
+# en: Arrange now
+"Ordenar ahora" = "Organizar agora";
+# en: Undo
+"Deshacer" = "Desfazer";
+# en: Left
+"Izquierda" = "Esquerda";
+# en: Right
+"Derecha" = "Direita";
+# en: Arrange automatically
+"Ordenar solos" = "Organizar automaticamente";
+# en: Pin in place
+"Fijar en su sitio" = "Fixar no lugar";
+# en: Apply
+"Aplicar" = "Aplicar";
+# en: Another option
+"Otra opción" = "Outra opção";
+# en: Cancel
+"Cancelar" = "Cancelar";
+# en: Top left
+"Arriba a la izquierda" = "Superior esquerdo";
+# en: Top right
+"Arriba a la derecha" = "Superior direito";
+# en: Centre
+"Centro" = "Centro";
+# en: Bottom left
+"Abajo a la izquierda" = "Inferior esquerdo";
+# en: Bottom right
+"Abajo a la derecha" = "Inferior direito";
+# en: Compact
+"Lo justo" = "Compacto";
+# en: A third
+"Un tercio" = "Um terço";
+# en: Half
+"La mitad" = "Metade";
+# en: Whole screen
+"Toda la pantalla" = "Tela inteira";
+# en: All
+"Todo" = "Tudo";
+# en: Where
+"Dónde" = "Onde";
+# en: Use
+"Ocupar" = "Ocupar";
+# en: A preview with other options before anything moves
+"Antes de mover nada, una vista previa con otras opciones" = "Uma prévia com outras opções antes de mover qualquer coisa";
+# en: When a widget is added, removed or resized, and when the screen changes
+"Al poner, quitar o cambiar de tamaño un widget, y al cambiar de pantalla" = "Ao adicionar, remover ou redimensionar um widget, e ao mudar de tela";
+# en: Snap to the grid when moving
+"Ajustar a la rejilla al mover" = "Ajustar à grade ao mover";
+# en: When you drop a widget near a grid spot
+"Al soltar un widget cerca de su sitio en la rejilla" = "Ao soltar um widget perto de um lugar da grade";
+# en: Widget layouts
+"Perfiles de widgets" = "Layouts de widgets";
+# en: Save current layout as a profile…
+"Guardar disposición actual como perfil…" = "Salvar layout atual como perfil…";
+# en: Widgets rearranged · click to undo
+"Widgets recolocados · clic para deshacer" = "Widgets reorganizados · clique para desfazer";
+# en: Widget layout saved
+"Perfil de widgets guardado" = "Layout de widgets salvo";
+# en: Widget layout applied · click to undo
+"Perfil de widgets aplicado · clic para deshacer" = "Layout de widgets aplicado · clique para desfazer";
+# en: Essentials
+"Esencial" = "Essencial";
+# en: Productivity
+"Productividad" = "Produtividade";
+# en: Information
+"Información" = "Informação";
+# en: Full dashboard
+"Panel completo" = "Painel completo";
+# en: New
+"Nuevo" = "Novo";
+# en: Removed
+"Se quita" = "Removido";
+# en: Widget layout «{}»
+"Perfil de widgets «{}»" = "Layout de widgets «{}»";
+# en: Enter to preview
+"Intro para ver la vista previa" = "Enter para ver a prévia";
+# en: Layout name
+"Nombre del perfil" = "Nome do layout";
+# en: My layout
+"Mi disposición" = "Meu layout";
+# en: Delete the widget layout «{}»?
+"¿Borrar el perfil de widgets «{}»?" = "Excluir o layout de widgets «{}»?";
+# en: Which widgets, their size, design and place
+"Qué widgets, su tamaño, diseño y sitio" = "Quais widgets, seu tamanho, design e lugar";
+# en: Save current…
+"Guardar actual…" = "Salvar atual…";
+# en: {} widgets · yours
+"{} widgets · tuyo" = "{} widgets · seu";
+# en: Show images
+"Mostrar imágenes" = "Mostrar imagens";
+# en: Photos and icons: loading them contacts the outlets
+"Fotos e iconos: cargarlos contacta con los medios" = "Fotos e ícones: carregá-los contata os veículos";
+# en: Open
+"Abierto" = "Aberto";
+# en: Pre-market
+"Preapertura" = "Pré-mercado";
+# en: After hours
+"Fuera de horario" = "After-market";
+# en: Closed
+"Cerrado" = "Fechado";
+# en: 24 h
+"24 h" = "24 h";
+# en: Day range
+"Rango del día" = "Faixa do dia";
+# en: 24 h ago
+"Hace 24 h" = "Há 24 h";
+# en: pts
+"pts" = "pts";
+# en: {} rose above {}
+"{} sube de {}" = "{} subiu acima de {}";
+# en: {} fell below {}
+"{} baja de {}" = "{} caiu abaixo de {}";
+# en: Price alerts
+"Avisos de precio" = "Alertas de preço";
+# en: A notice in the island each time the price crosses the mark
+"Un aviso en la isla cada vez que el precio cruce la cifra" = "Um aviso na ilha cada vez que o preço cruzar o valor";
+# en: E.g. SAN.MC > 7.20  or  AAPL 250
+"Ej.: SAN.MC > 7,20  o  AAPL 250" = "Ex.: SAN.MC > 7,20  ou  AAPL 250";
+# en: {} alerts at most
+"Como mucho {} avisos" = "No máximo {} alertas";
+# en: Type the symbol and the price
+"Escribe el valor y el precio" = "Digite o ativo e o preço";
+# en: That symbol isn't in your list
+"Ese valor no está en tu lista" = "Esse ativo não está na sua lista";
+# en: The price is missing
+"Falta el precio" = "Falta o preço";
+# en: Say whether it rises (>) or falls (<)
+"Di si sube (>) o baja (<)" = "Diga se sobe (>) ou cai (<)";
+# en: Pinned apps and open windows, like on macOS
+"Apps ancladas y ventanas abiertas, como en macOS" = "Apps fixados e janelas abertas, como no macOS";
+# en: Windows taskbar
+"Barra de tareas de Windows" = "Barra de tarefas do Windows";
+# en: Hide the Windows taskbar
+"Ocultar la barra de tareas de Windows" = "Ocultar a barra de tarefas do Windows";
+# en: It comes back on its own when Glassbar quits or this is turned off
+"Vuelve sola al salir de Glassbar o al apagar esta opción" = "Ela volta sozinha ao sair do Glassbar ou ao desativar esta opção";
+# en: Content
+"Contenido" = "Conteúdo";
+# en: Icon size
+"Tamaño de los iconos" = "Tamanho dos ícones";
+# en: Magnify on hover
+"Ampliación al pasar el ratón" = "Ampliar ao passar o mouse";
+# en: Never when Windows animation effects are off
+"Nunca con «Reducir movimiento» de Windows" = "Nunca com os efeitos de animação do Windows desativados";
+# en: Automatically hide
+"Ocultar automáticamente" = "Ocultar automaticamente";
+# en: Shows up when the pointer reaches the bottom edge
+"Sale al llevar el ratón al borde de abajo" = "Aparece ao levar o mouse à borda inferior";
+# en: Show open apps
+"Mostrar las apps abiertas" = "Mostrar os apps abertos";
+# en: The ones that aren't pinned, after a divider
+"Las que no están ancladas, tras un separador" = "Os que não estão fixados, após um divisor";
+# en: At the end of the Dock
+"Al final del Dock" = "No fim do Dock";
+# en: Empty Recycle Bin…
+"Vaciar la Papelera…" = "Esvaziar a Lixeira…";
+# en: Open new window
+"Abrir nueva ventana" = "Abrir nova janela";
+# en: Open with {}
+"Abrir con {}" = "Abrir com {}";
+# en: Move to Trash
+"Mover a la Papelera" = "Mover para a Lixeira";
+# en: Minimized
+"Minimizada" = "Minimizada";
+# en: Untitled
+"Sin título" = "Sem título";
+# en: Unpin from Dock
+"Desanclar del Dock" = "Desafixar do Dock";
+# en: Pin to Dock
+"Anclar al Dock" = "Fixar no Dock";
+# en: Close
+"Cerrar" = "Fechar";
+# en: Close {} windows
+"Cerrar {} ventanas" = "Fechar {} janelas";
+# en: Magnification
+"Ampliación" = "Ampliação";
+# en: Dock settings…
+"Ajustes del Dock…" = "Configurações do Dock…";
+# en: Notepad
+"Bloc de notas" = "Bloco de Notas";
+# en: Photos
+"Fotos" = "Fotos";
+# en: Auto-brightness
+"Brillo automático" = "Brilho automático";
+# en: Follows the sun and learns from your changes, like Android
+"Sigue al sol y aprende de tus ajustes, como en Android" = "Segue o sol e aprende com seus ajustes, como no Android";
+# en: This display doesn't allow changing brightness from Windows
+"Esta pantalla no deja cambiar el brillo desde Windows" = "Esta tela não permite alterar o brilho pelo Windows";
+# en: Reset learning
+"Restablecer aprendizaje" = "Redefinir aprendizado";
+# en: Forgets your manual changes and goes back to the sun curve
+"Olvida los ajustes a mano y vuelve a la curva del sol" = "Esquece seus ajustes manuais e volta à curva do sol";
+# en: Reset
+"Restablecer" = "Redefinir";
+# en: Menu bar, Dynamic Island, widgets and Dock for Windows 11.
+"Barra de menús, isla dinámica, widgets y Dock para Windows 11." = "Barra de menus, Dynamic Island, widgets e Dock para Windows 11.";
+# en: Open when Windows starts
+"Abrir al iniciar Windows" = "Abrir ao iniciar o Windows";
+# en: Installs for your user only. No administrator rights needed.
+"Se instala solo para tu usuario, sin permisos de administrador." = "Instala só para o seu usuário, sem direitos de administrador.";
+# en: Try without installing
+"Probar sin instalar" = "Testar sem instalar";
+# en: Install
+"Instalar" = "Instalar";
+# en: Installing…
+"Instalando…" = "Instalando…";
+# en: Move Glassbar into place
+"Mueve Glassbar a su sitio" = "Mover o Glassbar para o lugar";
+# en: It gets a Start menu shortcut and you can uninstall it from Windows Settings.
+"Tendrá su acceso en el menú Inicio y podrás desinstalarla desde Configuración de Windows." = "Terá um atalho no menu Iniciar e você poderá desinstalá-lo pelas Configurações do Windows.";
+# en: Your settings don't change. You can delete this file afterwards.
+"Tus ajustes no cambian. Después puedes borrar este archivo." = "Suas configurações não mudam. Depois você pode excluir este arquivo.";
+# en: Not now
+"Ahora no" = "Agora não";
+# en: Move into place
+"Mover a su sitio" = "Mover para o lugar";
+# en: Moving…
+"Moviendo…" = "Movendo…";
+# en: Update Glassbar
+"Actualizar Glassbar" = "Atualizar o Glassbar";
+# en: This file has version {}.
+"Este archivo trae la versión {}." = "Este arquivo traz a versão {}.";
+# en: You have version {} and this file has {}.
+"Tienes la versión {} y este archivo trae la {}." = "Você tem a versão {} e este arquivo traz a {}.";
+# en: Glassbar will close for a moment and open again. Your settings stay as they are.
+"Glassbar se cerrará un momento y volverá a abrirse. Tus ajustes se quedan como están." = "O Glassbar vai fechar por um instante e abrir de novo. Suas configurações continuam como estão.";
+# en: Update to v{}
+"Actualizar a v{}" = "Atualizar para v{}";
+# en: You already have a newer version
+"Ya tienes una versión más nueva" = "Você já tem uma versão mais nova";
+# en: Installed: v{} · This file: v{}
+"Instalada: v{} · Este archivo: v{}" = "Instalada: v{} · Este arquivo: v{}";
+# en: An older version is never installed over a newer one.
+"No se instala una versión anterior encima de una más nueva." = "Uma versão anterior nunca é instalada sobre uma mais nova.";
+# en: Open v{}
+"Abrir la v{}" = "Abrir a v{}";
+# en: Opening…
+"Abriendo…" = "Abrindo…";
+# en: Uninstall Glassbar
+"Desinstalar Glassbar" = "Desinstalar o Glassbar";
+# en: Removes the app, its Start menu shortcut and its startup entry.
+"Se quitan la app, su acceso en Inicio y el arranque con Windows." = "Remove o app, seu atalho no menu Iniciar e a inicialização com o Windows.";
+# en: Also delete my settings
+"Borrar también mis ajustes" = "Excluir também minhas configurações";
+# en: Widgets, profiles and config.ini in %APPDATA%\\glassbar
+"Widgets, perfiles y config.ini de %APPDATA%\\glassbar" = "Widgets, perfis e config.ini em %APPDATA%\\glassbar";
+# en: Uninstall
+"Desinstalar" = "Desinstalar";
+# en: Uninstalling…
+"Desinstalando…" = "Desinstalando…";
+# en: Glassbar has been uninstalled
+"Glassbar se ha desinstalado" = "O Glassbar foi desinstalado";
+# en: Nothing of Glassbar is left on this PC.
+"No queda nada de Glassbar en este equipo." = "Não resta nada do Glassbar neste computador.";
+# en: Your settings stay in %APPDATA%\\glassbar in case you come back.
+"Tus ajustes siguen en %APPDATA%\\glassbar por si vuelves." = "Suas configurações continuam em %APPDATA%\\glassbar caso você volte.";
+# en: Couldn't finish: {}
+"No se pudo completar: {}" = "Não foi possível concluir: {}";
+# en: Try again
+"Reintentar" = "Tentar novamente";
+# en: Couldn't open the installed copy
+"No se pudo abrir la copia instalada" = "Não foi possível abrir a cópia instalada";
+# en: The file {} is in use
+"El archivo {} está en uso" = "O arquivo {} está em uso";
+# en: Install Glassbar
+"Instalar Glassbar" = "Instalar o Glassbar";
+# en: With a Start menu shortcut and uninstaller
+"Con acceso en Inicio y desinstalador" = "Com atalho no Iniciar e desinstalador";
+# en: On the left
+"A la izquierda" = "À esquerda";
+# en: On the right
+"A la derecha" = "À direita";
+# en: Show the percentage without clicking
+"El porcentaje a la vista, sin tener que pulsar" = "A porcentagem à vista, sem precisar clicar";
+# en: Icon
+"Icono" = "Ícone";
+# en: Icon and %
+"Icono y %" = "Ícone e %";
+# en: % only
+"Solo %" = "Só %";
+# en: If this PC has Bluetooth
+"Si el equipo tiene Bluetooth" = "Se o computador tiver Bluetooth";
+# en: When weather data is available
+"Cuando hay datos del tiempo" = "Quando houver dados do clima";
+# en: On PCs with a battery
+"En equipos con batería" = "Em computadores com bateria";
+# en: Default menu bar
+"Barra de siempre" = "Barra padrão";
+# en: Everything shown, in its usual place
+"Todo a la vista y en su sitio" = "Tudo à vista e no seu lugar";
+# en: Active app name
+"Nombre de la app activa" = "Nome do app ativo";
+# en: User
+"Usuario" = "Usuário";
+# en: Bluetooth
+"Bluetooth" = "Bluetooth";
+# en: Network
+"Red" = "Rede";
+# en: Hidden icons
+"Iconos ocultos" = "Ícones ocultos";
+# en: Search
+"Buscar" = "Pesquisar";
+# en: Claude
+"Claude" = "Claude";
+# en: Different on each virtual desktop
+"Distintos en cada escritorio virtual" = "Diferentes em cada área de trabalho virtual";
+# en: Each Windows desktop keeps its own widgets
+"Cada escritorio de Windows guarda sus propios widgets" = "Cada área de trabalho do Windows guarda seus próprios widgets";
+# en: Check for updates
+"Buscar actualizaciones" = "Verificar atualizações";
+# en: Only in the installed copy
+"Solo en la copia instalada" = "Só na cópia instalada";
+# en: Check now
+"Buscar ahora" = "Verificar agora";
+# en: Glassbar {} available
+"Glassbar {} disponible" = "Glassbar {} disponível";
+# en: Glassbar {} available · click to see
+"Glassbar {} disponible · clic para ver" = "Glassbar {} disponível · clique para ver";
+# en: Verified before it installs
+"Se verifica antes de instalarse" = "Verificado antes de instalar";
+# en: Updating
+"Actualizando" = "Atualizando";
+# en: Install update
+"Instalar actualización" = "Instalar atualização";
+# en: Downloading…
+"Descargando…" = "Baixando…";
+# en: You're up to date
+"Tienes la última versión" = "Você está atualizado";
+# en: Looks on GitHub for a new version
+"Mira en GitHub si hay una versión nueva" = "Procura no GitHub uma versão nova";
+# en: Check for updates daily
+"Buscar actualizaciones a diario" = "Verificar atualizações diariamente";
+# en: Never installs without asking
+"Nunca instala sin preguntar" = "Nunca instala sem perguntar";
+# en: Couldn't check
+"No se pudo comprobar" = "Não foi possível verificar";
+# en: The download was interrupted
+"Se cortó la descarga" = "O download foi interrompido";
+# en: The download is too large
+"La descarga es demasiado grande" = "O download é grande demais";
+# en: The download doesn't match the published file
+"La descarga no coincide con la publicada" = "O download não corresponde ao arquivo publicado";
+# en: Codex weekly usage
+"Uso semanal de Codex" = "Uso semanal do Codex";
+# en: AI assistants
+"Asistentes de IA" = "Assistentes de IA";
+# en: Claude usage
+"Uso de Claude" = "Uso do Claude";
+# en: Weekly % next to its icon
+"El % semanal junto a su icono" = "O % semanal ao lado do ícone";
+# en: Codex usage
+"Uso de Codex" = "Uso do Codex";
+# en: Read from its own sessions
+"Leído de sus propias sesiones" = "Lido das próprias sessões";
+# en: Week
+"Semana" = "Semana";
+# en: 5 hours
+"5 horas" = "5 horas";
+# en: None
+"Nada" = "Nada";
+# en: OpenCode tokens
+"Tokens de OpenCode" = "Tokens do OpenCode";
+# en: Today's, every 10 minutes
+"Los de hoy, cada 10 minutos" = "Os de hoje, a cada 10 minutos";
+# en: Usage alerts
+"Avisos de uso" = "Alertas de uso";
+# en: In the island at 50, 75 and 90 %
+"En la isla al pasar del 50, 75 y 90 %" = "Na ilha ao passar de 50, 75 e 90 %";
+# en: Only while it's open
+"Solo mientras está abierto" = "Só enquanto estiver aberto";
+# en: Displays
+"Pantallas" = "Telas";
+# en: Main
+"Principal" = "Principal";
+# en: Display {}
+"Pantalla {}" = "Tela {}";
+# en: Menu bar on
+"Barra en" = "Barra em";
+# en: Dock on
+"Dock en" = "Dock em";
+# en: Only one display is connected
+"Solo hay una pantalla conectada" = "Só há uma tela conectada";
+# en: Moves to the main one if disconnected
+"Si se desconecta, pasa a la principal" = "Se desconectada, passa para a principal";
+# en: With the menu bar by default
+"Por defecto, con la barra" = "Por padrão, com a barra";
+# en: When the Dock is on
+"Con el Dock encendido" = "Com o Dock ativado";
+# en: Menu bar on all displays
+"Barra en todas las pantallas" = "Barra em todas as telas";
+# en: Bright where you work, dimmed elsewhere
+"La de donde trabajas, encendida; las demás, atenuadas" = "A de onde você trabalha acesa; as demais, esmaecidas";
+# en: Main menu bar on
+"Barra principal en" = "Barra principal em";
+# en: Clock
+"Reloj" = "Relógio";
+# en: Time format
+"Formato de la hora" = "Formato da hora";
+# en: 24 h: 14:05 · 12 h: 2:05 PM
+"24 h: 14:05 · 12 h: 2:05 p. m." = "24 h: 14:05 · 12 h: 2:05 PM";
+# en: Date next to the time
+"Fecha junto a la hora" = "Data ao lado da hora";
+# en: Click the clock to see the calendar
+"Pulsa el reloj para ver el calendario" = "Clique no relógio para ver o calendário";
+# en: Day and date
+"Día y fecha" = "Dia e data";
+# en: Day only
+"Solo el día" = "Só o dia";
+# en: Dim the other bars
+"Atenuar las otras barras" = "Esmaecer as outras barras";
+# en: Where you are not working
+"Donde no estás trabajando" = "Onde você não está trabalhando";
+# en: A lot
+"Mucho" = "Muito";
+# en: A little
+"Poco" = "Pouco";
+# en: 12 h
+"12 h" = "12 h";
+# en: Position on screen
+"Posición en la pantalla" = "Posição na tela";
+# en: Shows when the pointer reaches its edge
+"Sale al llevar el ratón a su borde" = "Aparece ao levar o mouse à borda dele";
+# en: Magnification size
+"Tamaño de la ampliación" = "Tamanho da ampliação";
+# en: Small
+"Poca" = "Pouca";
+# en: Medium
+"Media" = "Média";
+# en: Large
+"Mucha" = "Muita";
+# en: Indicators for open apps
+"Puntos de las apps abiertas" = "Indicadores dos apps abertos";
+# en: Under every app with windows
+"Bajo cada app que tiene ventanas" = "Sob cada app que tem janelas";
+# en: Animate opening apps
+"Saltar al abrir apps" = "Animar ao abrir apps";
+# en: While they start; attention requests always bounce
+"Mientras arrancan; los avisos de atención saltan siempre" = "Enquanto iniciam; pedidos de atenção sempre saltam";
+# en: Glassbar {} · click to see what's new
+"Glassbar {} · clic para ver las novedades" = "Glassbar {} · clique para ver as novidades";
+# en: What's new in this version
+"Novedades de esta versión" = "Novidades desta versão";
+# en: Diagnostics
+"Diagnóstico" = "Diagnóstico";
+# en: Version, Windows, displays and options to paste into an issue; nothing personal
+"Versión, Windows, pantallas y opciones para pegar en una incidencia; nada personal" = "Versão, Windows, telas e opções para colar em uma issue; nada pessoal";
+# en: View
+"Ver" = "Ver";
+# en: Copy
+"Copiar" = "Copiar";
+# en: Keyboard shortcuts
+"Atajos de teclado" = "Atalhos de teclado";
+# en: Place the active window
+"Colocar la ventana activa" = "Posicionar a janela ativa";
+# en: Press the keys · Esc cancels · Backspace removes it
+"Pulsa la combinación · Esc cancela · Retroceso lo quita" = "Pressione as teclas · Esc cancela · Backspace remove";
+# en: In use by another app
+"En uso por otra app" = "Em uso por outro app";
+# en: Assign
+"Asignar" = "Atribuir";
+# en: Remove
+"Quitar" = "Remover";
+# en: Search
+"Buscador" = "Pesquisa";
+# en: Control Center
+"Centro de control" = "Central de controle";
+# en: Left half
+"Mitad izquierda" = "Metade esquerda";
+# en: Right half
+"Mitad derecha" = "Metade direita";
+# en: Top half
+"Mitad de arriba" = "Metade superior";
+# en: Bottom half
+"Mitad de abajo" = "Metade inferior";
+# en: Maximize
+"Maximizar" = "Maximizar";
+# en: Center
+"Centrar" = "Centralizar";
+# en: Left third
+"Tercio izquierdo" = "Terço esquerdo";
+# en: Center third
+"Tercio central" = "Terço central";
+# en: Right third
+"Tercio derecho" = "Terço direito";
+# en: Left two thirds
+"Dos tercios a la izquierda" = "Dois terços à esquerda";
+# en: Right two thirds
+"Dos tercios a la derecha" = "Dois terços à direita";
+# en: Window to the left third
+"Ventana al tercio izquierdo" = "Janela no terço esquerdo";
+# en: Window to the center third
+"Ventana al tercio central" = "Janela no terço central";
+# en: Window to the right third
+"Ventana al tercio derecho" = "Janela no terço direito";
+# en: Window to the left two thirds
+"Ventana a dos tercios a la izquierda" = "Janela em dois terços à esquerda";
+# en: Window to the right two thirds
+"Ventana a dos tercios a la derecha" = "Janela em dois terços à direita";
+# en: Space
+"Espacio" = "Espaço";
+# en: Enter
+"Intro" = "Enter";
+# en: Shift
+"Mayús" = "Shift";
+# en: Del
+"Supr" = "Del";
+# en: Home
+"Inicio" = "Home";
+# en: End
+"Fin" = "End";
+# en: Shows when the pointer rests on its edge; windows use the whole screen
+"Sale al dejar el ratón en su borde; las ventanas usan toda la pantalla" = "Aparece ao parar o mouse na borda; as janelas usam a tela inteira";
+# en: Remove from Dock
+"Quitar del Dock" = "Remover do Dock";
+# en: Empty folder
+"Carpeta vacía" = "Pasta vazia";
+# en: and {} more
+"y {} más" = "e mais {}";
+# en: Downloads folder
+"Carpeta Descargas" = "Pasta Downloads";
+# en: Documents folder
+"Carpeta Documentos" = "Pasta Documentos";
+# en: A click shows the most recent items
+"Un clic enseña lo más reciente" = "Um clique mostra os itens mais recentes";
+# en: {} finished
+"{} terminado" = "{} concluído";
+# en: {} failed
+"{} falló" = "{} falhou";
+# en: {} needs your permission
+"{} necesita tu permiso" = "{} precisa da sua permissão";
+# en: {} has finished
+"{} ha terminado" = "{} terminou";
+# en: Join
+"Unirse" = "Entrar";
+# en: {} starts now
+"{} empieza ahora" = "{} começa agora";
+# en: {} in 5 min
+"{} en 5 min" = "{} em 5 min";
+# en: Paste link
+"Pegar enlace" = "Colar link";
+# en: Paste the private iCal link from Google Calendar or Outlook
+"Pega el enlace iCal privado de Google Calendar u Outlook" = "Cole o link iCal privado do Google Agenda ou do Outlook";
+# en: Reading the calendar…
+"Leyendo el calendario…" = "Lendo o calendário…";
+# en: {} events in the next few days
+"{} eventos en los próximos días" = "{} eventos nos próximos dias";
+# en: Copy your calendar's iCal link first
+"Copia antes el enlace iCal de tu calendario" = "Copie antes o link iCal do seu calendário";
+# en: (No title)
+"(Sin título)" = "(Sem título)";
+# en: tomorrow {}
+"mañana {}" = "amanhã {}";
+# en: in {} min
+"en {} min" = "em {} min";
+# en: in {} h {} min
+"en {} h {} min" = "em {} h {} min";
+# en: in progress
+"en curso" = "em andamento";
+# en: in {} h
+"en {} h" = "em {} h";
+# en: Output for {}
+"Salida de {}" = "Saída de {}";
+# en: System default
+"Predeterminada del sistema" = "Padrão do sistema";
+# en: Windows notifications
+"Notificaciones de Windows" = "Notificações do Windows";
+# en: Your apps' ones, in the island too (Do not disturb is respected)
+"Las de tus apps, también en la isla (respetan «No molestar»)" = "As dos seus apps, também na ilha (respeita o «Não incomodar»)";
+# en: Windows has them turned off (System → Notifications)
+"Windows las tiene apagadas (Sistema → Notificaciones)" = "O Windows as desativou (Sistema → Notificações)";
+# en: Scripts
+"Scripts" = "Scripts";
+# en: Took more than {} s
+"Tardó más de {} s" = "Demorou mais de {} s";
+# en: Could not run: {}
+"No se pudo ejecutar: {}" = "Não foi possível executar: {}";
+# en: Open the scripts folder
+"Abrir la carpeta de scripts" = "Abrir a pasta de scripts";
+# en: Scripts in the bar
+"Scripts en la barra" = "Scripts na barra";
+# en: What name.5m.ps1 prints shows in the bar; after «---», its menu
+"Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú" = "O que nome.5m.ps1 imprime aparece na barra; após «---», seu menu";
+# en: Open folder
+"Abrir carpeta" = "Abrir pasta";
+# en: Custom widgets
+"Widgets propios" = "Widgets próprios";
+# en: Click to open its folder
+"Clic para abrir su carpeta" = "Clique para abrir a pasta";
+# en: Loading…
+"Leyendo…" = "Carregando…";
+# en: No «title» or «value» in what it returned
+"Sin «title» ni «value» en lo que devolvió" = "Sem «title» nem «value» no que retornou";
+# en: Manifests
+"Manifiestos" = "Manifestos";
+# en: One .json per widget: where its data comes from (script or address) and how often
+"Un .json por widget: de dónde salen sus datos (script o dirección) y cada cuánto" = "Um .json por widget: de onde vêm os dados (script ou endereço) e com que frequência";
+# en: This link is not a Glassbar theme.
+"Este enlace no es un tema de Glassbar." = "Este link não é um tema do Glassbar.";
+# en: this theme
+"este tema" = "este tema";
+# en: Apply {} to Glassbar?
+"¿Poner {} en Glassbar?" = "Aplicar {} ao Glassbar?";
+# en: Accent
+"Acento" = "Destaque";
+# en: Text
+"Texto" = "Texto";
+# en: {}% translated · the rest shows in English
+"{} % traducido · lo que falta sale en inglés" = "{}% traduzido · o que falta aparece em inglês";
+# en: Translated by the community (idiomas folder in the repository)
+"Traducidos por la comunidad (carpeta idiomas del repositorio)" = "Traduzidos pela comunidade (pasta idiomas do repositório)";
+# en: More languages
+"Más idiomas" = "Mais idiomas";
+# en: General
+"General" = "Geral";

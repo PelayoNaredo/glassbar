@@ -415,7 +415,7 @@ fn date_short(day: i64) -> String {
     let (y, m, d) = crate::deskw3::civil_from_days(day);
     let wd = i18n::weekday_short(calendar::weekday(y, m, d) as usize);
     let mes = i18n::month_short((m - 1) as usize);
-    if i18n::en() { format!("{wd} {mes} {d}") } else { format!("{wd} {d} {mes}") }
+    format!("{wd} {}", i18n::fecha(i18n::Patron::Corta, "", d as u32, mes, 0))
 }
 
 impl CalendarW {
@@ -525,7 +525,7 @@ impl CalendarW {
         let white = ui.white.clone();
         // "18 de noviembre" / "November 18"
         let mes = i18n::month((tm - 1) as usize);
-        let fecha = if i18n::en() { format!("{mes} {td}") } else { format!("{td} de {mes}") };
+        let fecha = i18n::fecha(i18n::Patron::DiaMes, "", td as u32, mes, 0);
         self.r_date.draw(ui, &d.big, &fecha, x0, PAD + 16.0, 34.0, &white, false);
         self.r_time.draw(ui, &d.big, &format!("{:02}:{:02}", now.wHour, now.wMinute), x1, PAD + 16.0, 34.0, &white, true);
         ui.text_r(&ui.f.sub, &i18n::tf("Semana {}", &[&iso_week(ty, tm, td)]), x1, PAD - 4.0, 18.0, &ui.dim);
@@ -731,7 +731,7 @@ impl Widget for CalendarW {
             Sz::Alto => {
                 let red = ui.brush(rgba(1.0, 0.42, 0.40, 1.0));
                 ui.text(&ui.f.lbl, &i18n::weekday(now.wDayOfWeek as usize).to_uppercase(), PAD, PAD - 4.0, 18.0, &red);
-                let fecha = if i18n::en() { format!("{} {}", i18n::month_short((now.wMonth - 1) as usize), now.wDay) } else { format!("{} {}", now.wDay, i18n::month_short((now.wMonth - 1) as usize)) };
+                let fecha = i18n::fecha(i18n::Patron::Corta, "", now.wDay as u32, i18n::month_short((now.wMonth - 1) as usize), 0);
                 let white = ui.white.clone();
                 self.r_date.draw(ui, &d.big, &fecha, PAD, PAD + 14.0, 34.0, &white, false);
                 self.month(ui, t, PAD, W - PAD, 76.0, 22.0, true, false);

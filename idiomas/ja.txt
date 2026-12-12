@@ -1,0 +1,2074 @@
+# Glassbar · 日本語 (ja)
+#
+# One line per text: "Spanish original" = "your translation";  The comment above each line is the English.
+# Empty = not translated yet (Glassbar shows the English). Keep every {}: they are slots for numbers or names, in the same order.
+# To try it without building: copy this file to %APPDATA%\glassbar\idiomas\ja.txt and pick the language in Settings.
+# After adding texts to the code: cargo test -- --ignored plantillas_de_idiomas (keeps what is translated).
+
+# Calendar: months and days separated by commas (days start on Sunday); initials separated by spaces, starting on Monday
+"@meses" = "1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月";
+"@meses_cortos" = "1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月";
+"@dias" = "日曜日,月曜日,火曜日,水曜日,木曜日,金曜日,土曜日";
+"@dias_cortos" = "日,月,火,水,木,金,土";
+"@iniciales" = "月 火 水 木 金 土 日";
+
+# Date formats. Slots: {dia} weekday, {d} day of the month, {mes} month, {a} year. Each comment shows the English.
+# en: {dia}, {mes} {d}, {a}
+"@fecha_larga" = "{a}年{mes}{d}日 {dia}";
+# en: {mes} {d}
+"@fecha_dia_mes" = "{mes}{d}日";
+# en: {mes} {d}
+"@fecha_corta" = "{mes}{d}日";
+# en: {mes} {d}, {a}
+"@fecha_con_anio" = "{a}年{mes}{d}日";
+# Decimal comma (3,5 instead of 3.5): sí or no
+"@coma_decimal" = "no";
+
+# en: Language
+"Idioma" = "言語";
+# en: Automatic (Windows language)
+"Automático (el de Windows)" = "自動 (Windows の言語)";
+# en: Español
+"Español" = "Español";
+# en: English
+"English" = "English";
+# en: Sign out? All apps will be closed.
+"¿Cerrar la sesión? Se cerrarán todas las apps." = "サインアウトしますか? すべてのアプリが閉じられます。";
+# en: Restart the computer now?
+"¿Reiniciar el equipo ahora?" = "今すぐ PC を再起動しますか?";
+# en: Shut down the computer now?
+"¿Apagar el equipo ahora?" = "今すぐ PC をシャットダウンしますか?";
+# en: About this PC
+"Acerca de este equipo" = "この PC について";
+# en: Settings…	Win+I
+"Configuración…	Win+I" = "設定…	Win+I";
+# en: Recent items
+"Elementos recientes" = "最近使った項目";
+# en: Force quit…	Ctrl+Shift+Esc
+"Forzar salida…	Ctrl+Mayús+Esc" = "強制終了…	Ctrl+Shift+Esc";
+# en: Sleep
+"Suspender" = "スリープ";
+# en: Restart…
+"Reiniciar…" = "再起動…";
+# en: Shut down…
+"Apagar…" = "シャットダウン…";
+# en: Lock screen	Win+L
+"Bloquear pantalla	Win+L" = "画面をロック	Win+L";
+# en: Sign out {}…
+"Cerrar sesión de {}…" = "{} をサインアウト…";
+# en: Desktop
+"Escritorio" = "デスクトップ";
+# en: Open File Explorer	Win+E
+"Abrir el Explorador	Win+E" = "エクスプローラーを開く	Win+E";
+# en: Show all
+"Mostrar todo" = "すべて表示";
+# en: Show {} in File Explorer
+"Mostrar {} en el Explorador" = "{} をエクスプローラーで表示";
+# en: Open another {} window
+"Abrir otra ventana de {}" = "{} のウィンドウをもう 1 つ開く";
+# en: Hide {}
+"Ocultar {}" = "{} を隠す";
+# en: Hide others
+"Ocultar las demás" = "ほかを隠す";
+# en: Quit {}
+"Salir de {}" = "{} を終了";
+# en: Previous
+"Anterior" = "前へ";
+# en: Pause
+"Pausa" = "一時停止";
+# en: Play
+"Reproducir" = "再生";
+# en: Next
+"Siguiente" = "次へ";
+# en: Open player
+"Abrir el reproductor" = "プレーヤーを開く";
+# en: Battery: {}%
+"Batería: {} %" = "バッテリー: {}%";
+# en: Plugged in, fully charged
+"Conectado, carga completa" = "電源接続中、充電完了";
+# en: Charging
+"Cargando" = "充電中";
+# en: {} h {} min remaining
+"Quedan {} h {} min" = "残り {} 時間 {} 分";
+# en: On battery
+"Con batería" = "バッテリー駆動";
+# en: Battery saver…
+"Ahorro de batería…" = "バッテリー節約機能…";
+# en: Power & sleep…
+"Energía y suspensión…" = "電源とスリープ…";
+# en: Weather
+"Tiempo" = "天気";
+# en: Refresh now
+"Actualizar ahora" = "今すぐ更新";
+# en: Change city…
+"Cambiar ciudad…" = "都市を変更…";
+# en: Widgets panel	Win+W
+"Panel de widgets	Win+W" = "ウィジェット パネル	Win+W";
+# en: Your account…
+"Tu cuenta…" = "アカウント…";
+# en: Sign-in options…
+"Opciones de inicio de sesión…" = "サインイン オプション…";
+# en: Lock	Win+L
+"Bloquear	Win+L" = "ロック	Win+L";
+# en: Sign out…
+"Cerrar sesión…" = "サインアウト…";
+# en: Start with Windows
+"Iniciar con Windows" = "Windows の起動時に開始";
+# en: Desktop widgets
+"Widgets del escritorio" = "デスクトップ ウィジェット";
+# en: Text based on wallpaper
+"Texto según el fondo" = "壁紙に合わせた文字色";
+# en: Dark text (light wallpapers)
+"Texto oscuro (fondos claros)" = "暗い文字 (明るい壁紙)";
+# en: Light text (dark wallpapers)
+"Texto claro (fondos oscuros)" = "明るい文字 (暗い壁紙)";
+# en: Edit configuration…
+"Editar configuración…" = "構成を編集…";
+# en: Quit Glassbar
+"Salir de Glassbar" = "Glassbar を終了";
+# en: An older version of this app (macbar) is open. Quit it from its menu (Quit macbar) and open Glassbar again.
+"Hay abierta una versión anterior de esta app (macbar). Ciérrala desde su menú (Salir de macbar) y vuelve a abrir Glassbar." = "このアプリの古いバージョン (macbar) が開いています。そのメニュー (macbar を終了) から終了してから、Glassbar をもう一度開いてください。";
+# en: Muted
+"Silencio" = "ミュート";
+# en: Volume
+"Volumen" = "音量";
+# en: Brightness
+"Brillo" = "明るさ";
+# en: Time's up
+"Se acabó el tiempo" = "時間になりました";
+# en: Connected to the internet
+"Conectado a internet" = "インターネットに接続済み";
+# en: No connection
+"Sin conexión" = "接続なし";
+# en: Low battery
+"Batería baja" = "バッテリー残量低下";
+# en: Caps Lock on
+"Bloq Mayús activado" = "Caps Lock オン";
+# en: Caps Lock off
+"Bloq Mayús desactivado" = "Caps Lock オフ";
+# en: Weekly usage
+"Uso semanal" = "週間使用状況";
+# en: Screenshot saved
+"Captura guardada" = "スクリーンショットを保存しました";
+# en: Copied  {}
+"Copiado  {}" = "コピーしました  {}";
+# en: 1 file on the shelf
+"1 archivo en la bandeja" = "シェルフに 1 個のファイル";
+# en: {} files on the shelf
+"{} archivos en la bandeja" = "シェルフに {} 個のファイル";
+# en: Microphone muted
+"Micrófono silenciado" = "マイクをミュートしました";
+# en: Microphone on
+"Micrófono activado" = "マイク オン";
+# en: Num Lock on
+"Bloq Num activado" = "Num Lock オン";
+# en: Num Lock off
+"Bloq Num desactivado" = "Num Lock オフ";
+# en: Memory almost full
+"Memoria casi llena" = "メモリがほぼいっぱいです";
+# en: USB connected · {}:
+"USB conectado · {}:" = "USB 接続 · {}:";
+# en: USB ejected
+"USB expulsado" = "USB を取り出しました";
+# en: File Explorer
+"Explorador" = "エクスプローラー";
+# en: Clear
+"Despejado" = "快晴";
+# en: Mostly clear
+"Casi despejado" = "晴れ";
+# en: Partly cloudy
+"Parcialmente nuboso" = "晴れ時々曇り";
+# en: Cloudy
+"Nublado" = "曇り";
+# en: Fog
+"Niebla" = "霧";
+# en: Drizzle
+"Llovizna" = "霧雨";
+# en: Rain
+"Lluvia" = "雨";
+# en: Snow
+"Nieve" = "雪";
+# en: Showers
+"Chubascos" = "にわか雨";
+# en: Snow showers
+"Chubascos de nieve" = "にわか雪";
+# en: Thunderstorm
+"Tormenta" = "雷雨";
+# en: Timer
+"Temporizador" = "タイマー";
+# en: Week {} %
+"Semana {} %" = "週 {} %";
+# en: Today
+"Hoy" = "今日";
+# en: Stop
+"Detener" = "停止";
+# en: Notifications
+"Notificaciones" = "通知";
+# en: Date & time
+"Fecha y hora" = "日付と時刻";
+# en: Desktop {}
+"Escritorio {}" = "デスクトップ {}";
+# en: 1 file
+"1 archivo" = "1 個のファイル";
+# en: {} files
+"{} archivos" = "{} 個のファイル";
+# en: Image
+"Imagen" = "画像";
+# en: On
+"Activado" = "オン";
+# en: Off
+"Desactivado" = "オフ";
+# en: Unavailable
+"No disponible" = "利用不可";
+# en: Dark mode
+"Modo oscuro" = "ダーク モード";
+# en: Disk
+"Disco" = "ディスク";
+# en: Untitled
+"Sin nombre" = "無題";
+# en: No hidden icons
+"No hay iconos ocultos" = "隠れているアイコンはありません";
+# en: Your location
+"Tu ubicación" = "現在地";
+# en: H {}°  ·  L {}°
+"Máx {}°  ·  Mín {}°" = "最高 {}°  ·  最低 {}°";
+# en: Loading weather…
+"Cargando el tiempo…" = "天気を読み込み中…";
+# en: Now
+"Ahora" = "現在";
+# en: Updating…
+"Actualizando…" = "更新中…";
+# en: Updated just now
+"Actualizado ahora mismo" = "たった今更新";
+# en: Updated {} min ago
+"Actualizado hace {} min" = "{} 分前に更新";
+# en: City…
+"Ciudad…" = "都市…";
+# en: Checking…
+"Comprobando…" = "確認中…";
+# en: Not connected
+"Sin conectar" = "未接続";
+# en: Looking for networks
+"Buscando redes" = "ネットワークを検索中";
+# en: No networks in range
+"No hay redes a la vista" = "範囲内にネットワークがありません";
+# en: Connected
+"Conectada" = "接続済み";
+# en: Connecting
+"Conectando" = "接続中";
+# en: Saved
+"Guardada" = "保存済み";
+# en: Secured
+"Protegida" = "セキュリティ保護あり";
+# en: Open
+"Abierta" = "オープン";
+# en: More networks…
+"Más redes…" = "その他のネットワーク…";
+# en: Settings
+"Configuración" = "設定";
+# en: Calculator
+"Calculadora" = "電卓";
+# en: Top hit
+"Mejor resultado" = "最も一致する検索結果";
+# en: Recent
+"Recientes" = "最近";
+# en: Apps
+"Aplicaciones" = "アプリ";
+# en: Files and folders
+"Archivos y carpetas" = "ファイルとフォルダー";
+# en: App
+"Aplicación" = "アプリ";
+# en: Enter to copy the result
+"Intro para copiar el resultado" = "Enter で結果をコピー";
+# en: Search the web for “{}”
+"Buscar «{}» en la web" = "「{}」を Web で検索";
+# en: Search apps, files, settings and web
+"Buscar apps, archivos, ajustes y web" = "アプリ、ファイル、設定、Web を検索";
+# en: Type to search · ↑↓ to choose · Enter to open
+"Escribe para buscar · ↑↓ para elegir · Intro para abrir" = "入力して検索 · ↑↓ で選択 · Enter で開く";
+# en: Network & internet
+"Red e Internet" = "ネットワークとインターネット";
+# en: Airplane mode
+"Modo avión" = "機内モード";
+# en: Bluetooth & devices
+"Bluetooth y dispositivos" = "Bluetooth とデバイス";
+# en: Mouse
+"Ratón" = "マウス";
+# en: Touchpad
+"Panel táctil" = "タッチパッド";
+# en: Printers & scanners
+"Impresoras y escáneres" = "プリンターとスキャナー";
+# en: Display
+"Pantalla" = "ディスプレイ";
+# en: Night light
+"Luz nocturna" = "夜間モード";
+# en: Sound
+"Sonido" = "サウンド";
+# en: Power & battery
+"Energía y batería" = "電源とバッテリー";
+# en: Storage
+"Almacenamiento" = "ストレージ";
+# en: Multitasking
+"Multitarea" = "マルチタスク";
+# en: Clipboard
+"Portapapeles" = "クリップボード";
+# en: Personalization
+"Personalización" = "個人用設定";
+# en: Background
+"Fondo de escritorio" = "背景";
+# en: Colors
+"Colores" = "色";
+# en: Themes
+"Temas" = "テーマ";
+# en: Taskbar
+"Barra de tareas" = "タスクバー";
+# en: Installed apps
+"Aplicaciones instaladas" = "インストールされているアプリ";
+# en: Default apps
+"Aplicaciones predeterminadas" = "既定のアプリ";
+# en: Startup apps
+"Aplicaciones de inicio" = "スタートアップ アプリ";
+# en: Your info
+"Tu información" = "ユーザーの情報";
+# en: Sign-in options
+"Opciones de inicio de sesión" = "サインイン オプション";
+# en: Language & region
+"Idioma y región" = "時刻と言語";
+# en: Gaming
+"Juegos" = "ゲーム";
+# en: Accessibility
+"Accesibilidad" = "アクセシビリティ";
+# en: Privacy & security
+"Privacidad y seguridad" = "プライバシーとセキュリティ";
+# en: Windows Security
+"Seguridad de Windows" = "Windows セキュリティ";
+# en: About
+"Acerca de" = "バージョン情報";
+# en: Calendar
+"Calendario" = "カレンダー";
+# en: Music
+"Música" = "ミュージック";
+# en: System
+"Sistema" = "システム";
+# en: Storage & Recycle Bin
+"Almacenamiento y papelera" = "ストレージとごみ箱";
+# en: Projects
+"Proyectos" = "プロジェクト";
+# en: Phone (Phone Link)
+"Móvil (Enlace Móvil)" = "スマートフォン (スマートフォン連携)";
+# en: Remove “{}”
+"Quitar «{}»" = "「{}」を削除";
+# en: With background
+"Con fondo" = "背景あり";
+# en: No background (floating)
+"Sin fondo (flotantes)" = "背景なし (フローティング)";
+# en: Add “{}”
+"Añadir «{}»" = "「{}」を追加";
+# en: Week {}
+"Semana {}" = "第 {} 週";
+# en: Focus
+"Enfoque" = "集中モード";
+# en: Stop
+"Parar" = "停止";
+# en: Rain now {}%  ·  next 12 h {}%
+"Lluvia ahora {}%  ·  próximas 12 h {}%" = "現在の降水確率 {}%  ·  今後 12 時間 {}%";
+# en: Tomorrow {}° / {}° · {}
+"Mañana {}° / {}° · {}" = "明日 {}° / {}° · {}";
+# en:  · {}% rain
+" · {}% lluvia" = " · 降水確率 {}%";
+# en: Nothing playing
+"Nada sonando" = "再生中の曲はありません";
+# en: Play music in Spotify, YouTube Music or the browser
+"Pon música en Spotify, YouTube Music o el navegador" = "Spotify、YouTube Music、ブラウザーで音楽を再生してください";
+# en: Playing on {}
+"Reproduciendo en {}" = "{} で再生中";
+# en: FROM THE ALBUM
+"DEL ÁLBUM" = "アルバム";
+# en: REMAINING
+"QUEDAN" = "残り";
+# en: No more songs in the queue
+"Sin más temas en la cola" = "キューに曲はありません";
+# en: The queue shows with YouTube Music
+"La cola sale con YouTube Music" = "キューは YouTube Music で表示されます";
+# en: UP NEXT
+"A CONTINUACIÓN" = "次の曲";
+# en: Browser
+"Navegador" = "ブラウザー";
+# en: Media Player
+"Reproductor multimedia" = "メディア プレーヤー";
+# en: Up {} d {} h
+"Encendido {} d {} h" = "稼働時間 {} 日 {} 時間";
+# en: Up {} h {} min
+"Encendido {} h {} min" = "稼働時間 {} 時間 {} 分";
+# en: Up {} min
+"Encendido {} min" = "稼働時間 {} 分";
+# en: Processor
+"Procesador" = "プロセッサ";
+# en: Memory · {} of {}
+"Memoria · {} de {}" = "メモリ · {} / {}";
+# en: Download
+"Bajada" = "ダウンロード";
+# en: Upload
+"Subida" = "アップロード";
+# en: Memory
+"Memoria" = "メモリ";
+# en: Last minute
+"Último minuto" = "直近 1 分";
+# en: NETWORK
+"RED" = "ネットワーク";
+# en: TOP APPS
+"LO QUE MÁS GASTA" = "上位アプリ";
+# en: {} s ago
+"hace {} s" = "{} 秒前";
+# en: CPU {}% · Memory {}% · {}
+"CPU {}% · Memoria {}% · {}" = "CPU {}% · メモリ {}% · {}";
+# en: 1 drive
+"1 unidad" = "1 台のドライブ";
+# en: {} drives
+"{} unidades" = "{} 台のドライブ";
+# en: Disk ({})
+"Disco ({})" = "ディスク ({})";
+# en: {} free of {}
+"{} libres de {}" = "空き {} / {}";
+# en: {}% used
+"{} % usado" = "{}% 使用";
+# en: Recycle Bin
+"Papelera" = "ごみ箱";
+# en: Empty
+"Vacía" = "空";
+# en: 1 item · {}
+"1 elemento · {}" = "1 個の項目 · {}";
+# en: {} items · {}
+"{} elementos · {}" = "{} 個の項目 · {}";
+# en: Open
+"Abrir" = "開く";
+# en: Empty…
+"Vaciar…" = "空にする…";
+# en: LARGEST
+"LO MÁS GRANDE" = "最大のもの";
+# en: Free up space
+"Liberar espacio" = "空き領域を増やす";
+# en: {} free in total · Storage Sense
+"{} libres en total · Sensor de almacenamiento" = "合計空き容量 {} · ストレージ センサー";
+# en: Local
+"En local" = "ローカル";
+# en:  · clean
+" · limpio" = " · クリーン";
+# en:  · 1 change
+" · 1 cambio" = " · 1 件の変更";
+# en:  · {} changes
+" · {} cambios" = " · {} 件の変更";
+# en: Private
+"Privado" = "プライベート";
+# en: Public
+"Público" = "パブリック";
+# en: No git projects on the Desktop or in the usual folders
+"No hay proyectos con git en el Escritorio ni en las carpetas habituales" = "デスクトップや通常のフォルダーに git プロジェクトがありません";
+# en: Looking for projects…
+"Buscando proyectos…" = "プロジェクトを検索中…";
+# en: Loading your GitHub repos…
+"Cargando tus repos de GitHub…" = "GitHub のリポジトリを読み込み中…";
+# en: Install GitHub CLI and sign in: gh auth login
+"Instala GitHub CLI e inicia sesión: gh auth login" = "GitHub CLI をインストールしてサインインしてください: gh auth login";
+# en: You have no repos on GitHub
+"No tienes repos en GitHub" = "GitHub にリポジトリがありません";
+# en: {}–{} of {}
+"{}–{} de {}" = "{}–{} / {}";
+# en: Right-click: more options
+"Clic derecho: más opciones" = "右クリック: その他のオプション";
+# en: Open in File Explorer
+"Abrir en el Explorador" = "エクスプローラーで開く";
+# en: Open in VS Code
+"Abrir en VS Code" = "VS Code で開く";
+# en: Open terminal here
+"Abrir terminal aquí" = "ここでターミナルを開く";
+# en: View on GitHub
+"Ver en GitHub" = "GitHub で表示";
+# en: Copy path
+"Copiar ruta" = "パスをコピー";
+# en: Open on GitHub
+"Abrir en GitHub" = "GitHub で開く";
+# en: Open local folder
+"Abrir la carpeta local" = "ローカル フォルダーを開く";
+# en: Copy URL
+"Copiar URL" = "URL をコピー";
+# en: Wallpaper
+"Fondo" = "壁紙";
+# en: Your phone
+"Tu móvil" = "スマートフォン";
+# en: Connected
+"Conectado" = "接続済み";
+# en: Battery seen {}
+"Batería vista {}" = "バッテリー (確認: {})";
+# en: RECENT PHOTOS
+"FOTOS RECIENTES" = "最近の写真";
+# en: NOTIFICATIONS
+"NOTIFICACIONES" = "通知";
+# en: To see your phone's notifications here,
+"Para ver aquí los avisos del móvil," = "スマートフォンの通知をここに表示するには、";
+# en: Glassbar needs to read notifications
+"Glassbar necesita leer las notificaciones" = "Glassbar に通知の読み取りを許可する必要があります";
+# en: Allow access
+"Dar permiso" = "アクセスを許可";
+# en: No phone notifications
+"Sin notificaciones del móvil" = "スマートフォンの通知はありません";
+# en: just now
+"ahora" = "たった今";
+# en: {} min ago
+"hace {} min" = "{} 分前";
+# en: {} h ago
+"hace {} h" = "{} 時間前";
+# en: yesterday
+"ayer" = "昨日";
+# en: {} days ago
+"hace {} días" = "{} 日前";
+# en: 1 week ago
+"hace 1 semana" = "1 週間前";
+# en: {} weeks ago
+"hace {} semanas" = "{} 週間前";
+# en: 1 month ago
+"hace 1 mes" = "1 か月前";
+# en: {} months ago
+"hace {} meses" = "{} か月前";
+# en: {} years ago
+"hace {} años" = "{} 年前";
+# en: Desktop (DWM)
+"Escritorio (DWM)" = "デスクトップ (DWM)";
+# en: Search
+"Búsqueda" = "検索";
+# en: Images
+"Imágenes" = "画像";
+# en: Phone wallpaper
+"Fondo del móvil" = "スマートフォンの壁紙";
+# en: 1 notification in Phone Link
+"1 notificación en Enlace Móvil" = "スマートフォン連携に 1 件の通知";
+# en: {} notifications in Phone Link
+"{} notificaciones en Enlace Móvil" = "スマートフォン連携に {} 件の通知";
+# en: Turn on its banners to see them here
+"Activa sus banners para verlas aquí" = "ここに表示するには、バナーをオンにしてください";
+# en: Search “{}” on {}
+"Buscar «{}» en {}" = "「{}」を {} で検索";
+# en: Open {}
+"Abrir {}" = "{} を開く";
+# en: Apps
+"Apps" = "アプリ";
+# en: Window
+"Ventana" = "ウィンドウ";
+# en: Window to left half
+"Ventana a la mitad izquierda" = "ウィンドウを左半分に";
+# en: Window to right half
+"Ventana a la mitad derecha" = "ウィンドウを右半分に";
+# en: Window to top half
+"Ventana a la mitad de arriba" = "ウィンドウを上半分に";
+# en: Window to bottom half
+"Ventana a la mitad de abajo" = "ウィンドウを下半分に";
+# en: Window to top left
+"Ventana arriba a la izquierda" = "ウィンドウを左上に";
+# en: Window to top right
+"Ventana arriba a la derecha" = "ウィンドウを右上に";
+# en: Window to bottom left
+"Ventana abajo a la izquierda" = "ウィンドウを左下に";
+# en: Window to bottom right
+"Ventana abajo a la derecha" = "ウィンドウを右下に";
+# en: Maximize window
+"Maximizar ventana" = "ウィンドウを最大化";
+# en: Almost maximize window
+"Ventana casi maximizada" = "ウィンドウをほぼ最大化";
+# en: Center window
+"Centrar ventana" = "ウィンドウを中央に配置";
+# en: Minimize window
+"Minimizar ventana" = "ウィンドウを最小化";
+# en: Profiles
+"Perfiles" = "プロファイル";
+# en: Work
+"Trabajo" = "仕事";
+# en: Leisure
+"Ocio" = "レジャー";
+# en: Personal
+"Personal" = "個人";
+# en: {} (save current)
+"{} (guardar el actual)" = "{} (現在の状態を保存)";
+# en: Open profiles folder…
+"Abrir la carpeta de perfiles…" = "プロファイル フォルダーを開く…";
+# en: Presentation mode (no alerts or widgets)
+"Modo presentación (sin avisos ni widgets)" = "プレゼンテーション モード (通知とウィジェットなし)";
+# en: Presentation mode: no alerts
+"Modo presentación: sin avisos" = "プレゼンテーション モード: 通知なし";
+# en: Presentation mode off
+"Modo presentación desactivado" = "プレゼンテーション モード オフ";
+# en: Profile “{}” saved
+"Perfil «{}» guardado" = "プロファイル「{}」を保存しました";
+# en: Accent color
+"Color de acento" = "アクセント カラー";
+# en: Blue
+"Azul" = "青";
+# en: Violet
+"Violeta" = "紫";
+# en: Pink
+"Rosa" = "ピンク";
+# en: Orange
+"Naranja" = "オレンジ";
+# en: Green
+"Verde" = "緑";
+# en: Red
+"Rojo" = "赤";
+# en: Graphite
+"Grafito" = "グラファイト";
+# en: Windows color
+"Color de Windows" = "Windows の色";
+# en: Export theme…
+"Exportar tema…" = "テーマのエクスポート…";
+# en: Import theme…
+"Importar tema…" = "テーマのインポート…";
+# en: Export theme
+"Exportar tema" = "テーマのエクスポート";
+# en: Import theme
+"Importar tema" = "テーマのインポート";
+# en: Glassbar theme
+"Tema de Glassbar" = "Glassbar テーマ";
+# en: Windows (dwm)
+"Ventanas (dwm)" = "ウィンドウ (dwm)";
+# en: Windows Search
+"Búsqueda de Windows" = "Windows Search";
+# en: Bar position
+"Posición de la barra" = "バーの位置";
+# en: Top
+"Arriba" = "上";
+# en: Bottom
+"Abajo" = "下";
+# en: Camera in use
+"La cámara se está usando" = "カメラを使用中";
+# en: Microphone in use
+"El micrófono se está usando" = "マイクを使用中";
+# en: Battery charged
+"Batería cargada" = "充電完了";
+# en: Battery saver on
+"Ahorro de batería activado" = "バッテリー節約機能オン";
+# en: Battery saver off
+"Ahorro de batería desactivado" = "バッテリー節約機能オフ";
+# en: Connected to {}
+"Conectado a {}" = "{} に接続済み";
+# en: Disk almost full
+"Disco casi lleno" = "ディスクがほぼいっぱいです";
+# en: Commands
+"Comandos" = "コマンド";
+# en: Emoji
+"Emojis" = "絵文字";
+# en: Enter to copy
+"Intro para copiar" = "Enter でコピー";
+# en: Enter to start
+"Intro para empezar" = "Enter で開始";
+# en: {} timer
+"Temporizador de {}" = "{} のタイマー";
+# en: Lock the PC
+"Bloquear el equipo" = "PC をロック";
+# en: Toggle light and dark mode
+"Cambiar entre modo claro y oscuro" = "ライト モードとダーク モードを切り替え";
+# en: Mute or unmute
+"Silenciar o activar el sonido" = "ミュート / ミュート解除";
+# en: Snip the screen
+"Recortar la pantalla" = "画面の領域切り取り";
+# en: Show the desktop
+"Mostrar el escritorio" = "デスクトップを表示";
+# en: Empty the recycle bin
+"Vaciar la papelera" = "ごみ箱を空にする";
+# en: Presentation mode
+"Modo presentación" = "プレゼンテーション モード";
+# en: Task Manager
+"Administrador de tareas" = "タスク マネージャー";
+# en: Restart the PC…
+"Reiniciar el equipo…" = "PC を再起動…";
+# en: Shut down the PC…
+"Apagar el equipo…" = "PC をシャットダウン…";
+# en: Focus · {} min
+"A concentrarse · {} min" = "集中 · {} 分";
+# en: Break · {} min
+"Descanso · {} min" = "休憩 · {} 分";
+# en: Caffeine: awake for {} min
+"Cafeína: despierto {} min" = "カフェイン: {} 分間スリープしません";
+# en: Caffeine: the PC won't sleep
+"Cafeína: el equipo no se dormirá" = "カフェイン: PC はスリープしません";
+# en: Caffeine off
+"Cafeína desactivada" = "カフェイン オフ";
+# en: {} copied
+"{} copiado" = "{} をコピーしました";
+# en: Focus
+"Concentración" = "集中";
+# en: Break
+"Descanso" = "休憩";
+# en: Caffeine: keep the PC awake
+"Cafeína: mantener el equipo despierto" = "カフェイン: PC をスリープさせない";
+# en: Pomodoro: 25 min of focus
+"Pomodoro: 25 min de concentración" = "ポモドーロ: 25 分間集中";
+# en: Color picker: copy a color from the screen
+"Cuentagotas: copiar un color de la pantalla" = "カラー ピッカー: 画面から色をコピー";
+# en: Caffeine for {}
+"Cafeína durante {}" = "カフェイン ({})";
+# en: The PC won't sleep until then
+"El equipo no se dormirá hasta entonces" = "それまで PC はスリープしません";
+# en: Caffeine (keep the PC awake)
+"Cafeína (no dejar que el equipo se duerma)" = "カフェイン (PC をスリープさせない)";
+# en: Pomodoro (25 min of focus)
+"Pomodoro (25 min de concentración)" = "ポモドーロ (25 分間集中)";
+# en: Color picker
+"Cuentagotas de color" = "カラー ピッカー";
+# en: {}-character password · not saved to history
+"Contraseña de {} caracteres · no se guarda en el historial" = "{} 文字のパスワード · 履歴には保存されません";
+# en: Base64 decoded
+"Base64 decodificado" = "Base64 デコード結果";
+# en: Timestamp date
+"Fecha del timestamp" = "タイムスタンプの日付";
+# en: Current timestamp
+"Timestamp de ahora" = "現在のタイムスタンプ";
+# en: Local IP
+"IP local" = "ローカル IP";
+# en: Placeholder text
+"Texto de relleno" = "ダミー テキスト";
+# en: Paused
+"En pausa" = "一時停止中";
+# en: 1 block today
+"1 bloque hoy" = "今日 1 ブロック";
+# en: {} blocks today
+"{} bloques hoy" = "今日 {} ブロック";
+# en: Pick a duration
+"Elige cuánto tiempo" = "時間を選択";
+# en: of {}
+"de {}" = "/ {}";
+# en: Repeat
+"Repetir" = "繰り返し";
+# en: +1 min
+"+1 min" = "+1 分";
+# en: Skip
+"Saltar" = "スキップ";
+# en: Pomodoro
+"Pomodoro" = "ポモドーロ";
+# en: Shelf
+"Bandeja" = "シェルフ";
+# en: Clear
+"Vaciar" = "クリア";
+# en: Share
+"Compartir" = "共有";
+# en: Drop to keep it here
+"Suelta para guardar aquí" = "ドロップしてここに保管";
+# en: Drag files here
+"Arrastra archivos aquí" = "ここにファイルをドラッグ";
+# en: Show in folder
+"Mostrar en la carpeta" = "フォルダーに表示";
+# en: Remove from shelf
+"Quitar de la bandeja" = "シェルフから削除";
+# en: Island card
+"Tarjeta de la isla" = "アイランド カード";
+# en: Open with a click on the island
+"Abrir con un clic en la isla" = "アイランドのクリックで開く";
+# en: Open when hovering
+"Abrir al dejar el ratón encima" = "ポインターを合わせると開く";
+# en: Glance when the island is empty
+"Vistazo con la isla vacía" = "アイランドが空のときに概要を表示";
+# en: Caffeine
+"Cafeína" = "カフェイン";
+# en: Color
+"Color" = "色";
+# en: Capture
+"Captura" = "キャプチャ";
+# en: CPU at {} %
+"Procesador al {} %" = "CPU 使用率 {} %";
+# en: Solid bar with maximized windows
+"Barra sólida con ventanas maximizadas" = "ウィンドウ最大化時はバーを不透明に";
+# en: Quick note (hidden when sharing the screen)
+"Nota rápida (no sale al compartir pantalla)" = "クイック メモ (画面共有時は非表示)";
+# en: Note
+"Nota" = "メモ";
+# en: hidden when sharing
+"oculta al compartir" = "共有時は非表示";
+# en: ZIP ready in the shelf
+"ZIP listo en la bandeja" = "ZIP をシェルフに用意しました";
+# en: Converted to PNG
+"Convertida a PNG" = "PNG に変換しました";
+# en: Converted to JPG
+"Convertida a JPG" = "JPG に変換しました";
+# en: Text copied  {}
+"Texto copiado  {}" = "テキストをコピーしました  {}";
+# en: Couldn't compress
+"No se pudo comprimir" = "圧縮できませんでした";
+# en: No text found
+"No se encontró texto" = "テキストが見つかりませんでした";
+# en: Couldn't convert
+"No se pudo convertir" = "変換できませんでした";
+# en: Convert to PNG
+"Convertir a PNG" = "PNG に変換";
+# en: Convert to JPG
+"Convertir a JPG" = "JPG に変換";
+# en: Copy text (OCR)
+"Copiar el texto (OCR)" = "テキストをコピー (OCR)";
+# en: Compress to ZIP
+"Comprimir en ZIP" = "ZIP に圧縮";
+# en: Compress all to ZIP
+"Comprimir todo en ZIP" = "すべて ZIP に圧縮";
+# en: Files
+"Archivos" = "ファイル";
+# en: Drop here
+"Suelta aquí" = "ここにドロップ";
+# en: Desktop icons
+"Iconos del escritorio" = "デスクトップ アイコン";
+# en: Widgets
+"Widgets" = "ウィジェット";
+# en: Show widgets (Win+Alt+W)
+"Ver los widgets (Win+Alt+W)" = "ウィジェットを表示 (Win+Alt+W)";
+# en: Show desktop icons (Win+Alt+W)
+"Ver los iconos del escritorio (Win+Alt+W)" = "デスクトップ アイコンを表示 (Win+Alt+W)";
+# en: Double-click the desktop to switch
+"Doble clic en el escritorio para cambiar" = "デスクトップをダブルクリックして切り替え";
+# en: Switch between widgets and desktop icons
+"Cambiar entre widgets e iconos del escritorio" = "ウィジェットとデスクトップ アイコンを切り替え";
+# en: Audio visualizer
+"Visualizador de audio" = "オーディオ ビジュアライザー";
+# en: Photo frame
+"Marco de fotos" = "フォト フレーム";
+# en: Play some music
+"Pon algo de música" = "音楽を再生してください";
+# en: Right-click to choose a photo folder
+"Clic derecho para elegir una carpeta de fotos" = "右クリックで写真フォルダーを選択";
+# en: Photo frame folder
+"Carpeta del marco de fotos" = "フォト フレームのフォルダー";
+# en: Unmute
+"Activar micro" = "ミュート解除";
+# en: Mute
+"Silenciar" = "ミュート";
+# en: Back to the call
+"Volver a la llamada" = "通話に戻る";
+# en: Audio output
+"Salida de audio" = "オーディオ出力";
+# en: Google Meet or web call
+"Google Meet o llamada web" = "Google Meet または Web 通話";
+# en: Web call
+"Llamada web" = "Web 通話";
+# en: Settings…
+"Configuración…" = "設定…";
+# en: Glassbar settings
+"Configuración de Glassbar" = "Glassbar の設定";
+# en: Island and card
+"Isla y tarjeta" = "アイランドとカード";
+# en: Desktop & widgets
+"Escritorio y widgets" = "デスクトップとウィジェット";
+# en: Profiles and themes
+"Perfiles y temas" = "プロファイルとテーマ";
+# en: Menu bar
+"Barra de menús" = "メニュー バー";
+# en: Appearance
+"Aspecto" = "外観";
+# en: Alerts
+"Avisos" = "通知";
+# en: Dual desktop
+"Doble escritorio" = "デュアル デスクトップ";
+# en: Theme
+"Tema" = "テーマ";
+# en: Opens Glassbar when you sign in
+"Abre Glassbar al iniciar sesión" = "サインイン時に Glassbar を開きます";
+# en: Automatic
+"Automático" = "自動";
+# en: Glassbar restarts to move it
+"Glassbar se reinicia para colocarla" = "移動するには Glassbar を再起動します";
+# en: Opaque when a window fills the screen
+"Fondo opaco cuando una ventana ocupa la pantalla" = "ウィンドウが画面全体を占めると不透明になります";
+# en: Custom (config.ini)
+"Personalizado (config.ini)" = "カスタム (config.ini)";
+# en: No island alerts or widgets
+"Sin avisos en la isla ni widgets" = "アイランドの通知とウィジェットなし";
+# en: Otherwise a click pauses or resumes music
+"Si no, el clic pausa o reanuda la música" = "オフの場合、クリックで音楽を一時停止 / 再開します";
+# en: The card opens by itself after a moment
+"La tarjeta sale sola tras un momento" = "少し待つとカードが自動で開きます";
+# en: The card shows a summary even with nothing playing
+"La tarjeta enseña un resumen aunque no suene nada" = "何も再生していなくてもカードに概要を表示します";
+# en: High CPU alert
+"Aviso de procesador alto" = "CPU 高負荷の通知";
+# en: Above the limit for 2 minutes
+"Si pasa del umbral 2 minutos seguidos" = "しきい値を 2 分間超えた場合";
+# en: Off
+"Apagado" = "オフ";
+# en: Calendar, weather, music, system and more
+"Calendario, tiempo, música, sistema y más" = "カレンダー、天気、音楽、システムなど";
+# en: Style
+"Estilo" = "スタイル";
+# en: Floating without background, or glass cards
+"Flotantes sin fondo o tarjetas de cristal" = "背景なしのフローティング、またはガラスのカード";
+# en: Floating
+"Flotante" = "フローティング";
+# en: Card
+"Tarjeta" = "カード";
+# en: Text color
+"Color del texto" = "文字色";
+# en: Automatic: based on each widget's background
+"Automático: según el fondo de cada widget" = "自動: 各ウィジェットの背景に合わせる";
+# en: Light
+"Claro" = "ライト";
+# en: Dark
+"Oscuro" = "ダーク";
+# en: Double-click the desktop
+"Doble clic en el escritorio" = "デスクトップをダブルクリック";
+# en: Switches between widgets and icons
+"Cambia entre los widgets y los iconos" = "ウィジェットとアイコンを切り替えます";
+# en: Profile
+"Perfil" = "プロファイル";
+# en: Switching restarts Glassbar
+"Cambiar reinicia Glassbar" = "切り替えると Glassbar が再起動します";
+# en: Saves the current settings to “{}”
+"Guarda los ajustes de ahora en «{}»" = "現在の設定を「{}」に保存します";
+# en: Choose a profile first
+"Elige antes un perfil" = "先にプロファイルを選択してください";
+# en: Save current profile
+"Guardar el perfil actual" = "現在のプロファイルを保存";
+# en: Save
+"Guardar" = "保存";
+# en: Profiles folder
+"Carpeta de perfiles" = "プロファイル フォルダー";
+# en: A copy of config.ini and widgets.ini per profile
+"Una copia de config.ini y widgets.ini por perfil" = "プロファイルごとの config.ini と widgets.ini のコピー";
+# en: Accent and style in a file
+"Guarda acento y estilo" = "アクセントとスタイルをファイルに保存";
+# en: Export…
+"Exportar…" = "エクスポート…";
+# en: Import…
+"Importar…" = "インポート…";
+# en: City
+"Ciudad" = "都市";
+# en: lat and lon in config.ini take priority
+"lat y lon de config.ini tienen prioridad" = "config.ini の lat と lon が優先されます";
+# en: For the bar, the panel and the weather widget
+"Para la barra, el panel y el widget del tiempo" = "バー、パネル、天気ウィジェット用";
+# en: Refresh weather
+"Actualizar el tiempo" = "天気を更新";
+# en: Fetch it again now
+"Vuelve a pedirlo ahora" = "今すぐ再取得します";
+# en: Refresh
+"Actualizar" = "更新";
+# en: Version
+"Versión" = "バージョン";
+# en: Source code
+"Código fuente" = "ソース コード";
+# en: Settings folder
+"Carpeta de configuración" = "設定フォルダー";
+# en: Edit config.ini
+"Editar config.ini" = "config.ini を編集";
+# en: macOS-style menu bar for Windows 11
+"Barra de menús estilo macOS para Windows 11" = "Windows 11 用の macOS 風メニュー バー";
+# en: Full in {}
+"Lleno en {}" = "あと {} で満杯";
+# en: Downloading {}
+"Descargando {}" = "{} をダウンロード中";
+# en: World clocks
+"Relojes del mundo" = "世界時計";
+# en: To-do
+"Tareas" = "To Do";
+# en: Countdown
+"Cuenta atrás" = "カウントダウン";
+# en: Same time
+"Misma hora" = "同じ時刻";
+# en: Unknown time zone
+"Zona desconocida" = "不明なタイム ゾーン";
+# en: Right-click to choose cities
+"Clic derecho para elegir ciudades" = "右クリックで都市を選択";
+# en: {} of {}
+"{} de {}" = "{} / {}";
+# en: Nothing to do
+"Nada pendiente" = "やることはありません";
+# en: Press + to add a task
+"Pulsa + para añadir una tarea" = "+ を押してタスクを追加";
+# en: Reply to Marta's email
+"Responder el correo de Marta" = "田中さんのメールに返信";
+# en: Review the slides
+"Revisar la presentación" = "スライドを確認";
+# en: Buy bread and coffee
+"Comprar pan y café" = "パンとコーヒーを買う";
+# en: Call the dentist
+"Llamar al dentista" = "歯医者に電話";
+# en: Prepare Monday's meeting
+"Preparar la reunión del lunes" = "月曜日の会議の準備";
+# en: New task
+"Nueva tarea" = "新しいタスク";
+# en: Enter to add · Esc to cancel
+"Intro para añadir · Esc para cancelar" = "Enter で追加 · Esc でキャンセル";
+# en: Holidays
+"Vacaciones" = "休暇";
+# en: Concert
+"Concierto" = "コンサート";
+# en: New Year
+"Año nuevo" = "お正月";
+# en: Right-click to add a date
+"Clic derecho para añadir una fecha" = "右クリックで日付を追加";
+# en: No upcoming dates
+"No quedan fechas por llegar" = "今後の予定はありません";
+# en: Today!
+"¡Hoy!" = "今日!";
+# en: day
+"día" = "日";
+# en: days
+"días" = "日";
+# en: Tools
+"Herramientas" = "ツール";
+# en: Showing now
+"Ahora se ve" = "現在の表示";
+# en: Win+Alt+W or double-click an empty spot on the desktop
+"Win+Alt+W o doble clic en un hueco del escritorio" = "Win+Alt+W またはデスクトップの空いている場所をダブルクリック";
+# en: Icons
+"Iconos" = "アイコン";
+# en: Keeps the PC awake
+"No deja que el equipo se duerma" = "PC をスリープさせません";
+# en: 25 min of focus and 5 min breaks
+"25 min de concentración y descansos de 5" = "25 分集中と 5 分休憩";
+# en: Copies the color of any point on the screen
+"Copia el color de cualquier punto de la pantalla" = "画面上の任意の点の色をコピーします";
+# en: Pick a color
+"Elegir color" = "色を選択";
+# en: Quick note
+"Nota rápida" = "クイック メモ";
+# en: Hidden from screenshots and screen sharing
+"No sale en capturas ni al compartir pantalla" = "スクリーンショットや画面共有に表示されません";
+# en: Closes the bar, the island and the widgets
+"Cierra la barra, la isla y los widgets" = "バー、アイランド、ウィジェットを閉じます";
+# en: Quit
+"Salir" = "終了";
+# en: Design
+"Diseño" = "デザイン";
+# en: «{}» design
+"Diseño «{}»" = "「{}」デザイン";
+# en: Classic
+"Clásico" = "クラシック";
+# en: Sky
+"Cielo" = "空";
+# en: Minimal
+"Mínimo" = "ミニマル";
+# en: Rings
+"Anillos" = "リング";
+# en: Cover
+"Carátula" = "カバー";
+# en: Vinyl
+"Vinilo" = "レコード";
+# en: Poster
+"Póster" = "ポスター";
+# en: Polaroid
+"Polaroid" = "ポラロイド";
+# en: Radial
+"Radial" = "放射状";
+# en: Flip
+"Paletas" = "パタパタ";
+# en: hours
+"horas" = "時間";
+# en: Glass
+"Cristal" = "ガラス";
+# en: Transparent
+"Transparente" = "透明";
+# en: Orbit
+"Órbita" = "軌道";
+# en: Eye
+"Ojo" = "目";
+# en: Cassette
+"Casete" = "カセット";
+# en: Tubes
+"Tubos" = "真空管";
+# en: Model
+"Modelo" = "モデル";
+# en: Spec sheet
+"Ficha" = "スペック表";
+# en: {} threads
+"{} hilos" = "{} スレッド";
+# en: uptime
+"encendido" = "稼働時間";
+# en: OS
+"SO" = "OS";
+# en: Disk C:
+"Disco C:" = "ディスク C:";
+# en: Battery
+"Batería" = "バッテリー";
+# en: {} % · charging
+"{} % · cargando" = "{} % · 充電中";
+# en: Playing
+"Sonando" = "再生中";
+# en: live
+"en vivo" = "ライブ";
+# en: low
+"graves" = "低音";
+# en: mid
+"medios" = "中音";
+# en: high
+"agudos" = "高音";
+# en: {} free
+"{} libres" = "空き {}";
+# en: paused
+"en pausa" = "一時停止中";
+# en: News
+"Noticias" = "ニュース";
+# en: Stocks
+"Bolsa" = "株価";
+# en: Loading headlines…
+"Cargando titulares…" = "見出しを読み込み中…";
+# en: Loading quotes…
+"Cargando cotizaciones…" = "株価を読み込み中…";
+# en: News and stocks
+"Noticias y bolsa" = "ニュースと株価";
+# en: News sources
+"Fuentes de las noticias" = "ニュース ソース";
+# en: RSS feeds: noticias_fuentes in widgets.ini
+"Feeds RSS: noticias_fuentes en widgets.ini" = "RSS フィード: widgets.ini の noticias_fuentes";
+# en: Edit sources…
+"Editar fuentes…" = "ソースを編集…";
+# en: Stock symbols
+"Valores de la bolsa" = "銘柄";
+# en: Yahoo Finance symbols: bolsa_simbolos
+"Símbolos de Yahoo Finance: bolsa_simbolos" = "Yahoo Finance のシンボル: bolsa_simbolos";
+# en: Edit symbols…
+"Editar símbolos…" = "銘柄を編集…";
+# en: notification
+"notificación" = "件の通知";
+# en: notifications
+"notificaciones" = "件の通知";
+# en: Size
+"Tamaño" = "サイズ";
+# en: Small
+"Pequeño" = "小";
+# en: Medium
+"Mediano" = "中";
+# en: Strip
+"Banda" = "帯";
+# en: Tall
+"Alto" = "縦長";
+# en: Large
+"Grande" = "大";
+# en: Column
+"Columna" = "列";
+# en: Extra large
+"Extragrande" = "特大";
+# en: Search: Santander, Apple, Bitcoin…
+"Buscar: Santander, Apple, Bitcoin…" = "検索: トヨタ、Apple、Bitcoin…";
+# en: Paste the URL of an RSS or Atom feed
+"Pega la URL de un RSS o Atom" = "RSS または Atom フィードの URL を貼り付け";
+# en: Word or phrase
+"Palabra o frase" = "単語またはフレーズ";
+# en: Outlet name
+"Nombre del medio" = "メディア名";
+# en: Stock
+"Acción" = "株式";
+# en: Index
+"Índice" = "指数";
+# en: Crypto
+"Cripto" = "暗号資産";
+# en: Currency
+"Divisa" = "通貨";
+# en: Future
+"Futuro" = "先物";
+# en: Option
+"Opción" = "オプション";
+# en: It is already on the list
+"Ya está en la lista" = "既にリストにあります";
+# en: {} custom sources at most
+"Como mucho {} fuentes propias" = "カスタム ソースは最大 {} 件です";
+# en: Searching…
+"Buscando…" = "検索中…";
+# en: No results on Yahoo Finance
+"Sin resultados en Yahoo Finance" = "Yahoo Finance に結果がありません";
+# en: Can't reach Yahoo Finance
+"Sin conexión con Yahoo Finance" = "Yahoo Finance に接続できません";
+# en: {} symbols at most: remove one to add another
+"Como mucho {} valores: quita alguno para añadir otro" = "銘柄は最大 {} 件です: 追加するにはどれかを削除してください";
+# en: No symbols yet: search for them above
+"Aún no hay valores: búscalos arriba" = "銘柄はまだありません: 上で検索してください";
+# en: Add a symbol
+"Añadir un valor" = "銘柄を追加";
+# en: Your symbols ({})
+"Tus valores ({})" = "登録銘柄 ({})";
+# en: Chart
+"Gráfica" = "チャート";
+# en: Period
+"Periodo" = "期間";
+# en: Also used for the change
+"También el de la variación" = "変動の計算にも使用";
+# en: Show the chart
+"Mostrar la gráfica" = "チャートを表示";
+# en: Options
+"Opciones" = "オプション";
+# en: Change
+"Variación" = "変動";
+# en: In %
+"En %" = "% で表示";
+# en: In value
+"En importe" = "金額で表示";
+# en: Refresh every
+"Actualizar cada" = "更新間隔";
+# en: Spain
+"España" = "スペイン";
+# en: Mexico
+"México" = "メキシコ";
+# en: US
+"EE. UU." = "米国";
+# en: UK
+"Reino Unido" = "英国";
+# en: Top stories
+"Portada" = "トップ ニュース";
+# en: National
+"Nacional" = "国内";
+# en: World
+"Mundo" = "国際";
+# en: Business
+"Economía" = "ビジネス";
+# en: Technology
+"Tecnología" = "テクノロジー";
+# en: Science
+"Ciencia" = "科学";
+# en: Health
+"Salud" = "健康";
+# en: Sports
+"Deportes" = "スポーツ";
+# en: Entertainment
+"Entretenimiento" = "エンターテインメント";
+# en: With no topics or custom sources, top stories are shown
+"Sin temas ni fuentes propias se ve la portada" = "トピックやカスタム ソースがない場合はトップ ニュースを表示します";
+# en: Add
+"Añadir" = "追加";
+# en: Headlines with these words are hidden (case and accents don't matter)
+"Los titulares con estas palabras no salen (da igual mayúsculas o tildes)" = "これらの語を含む見出しは非表示になります (大文字小文字やアクセントは区別しません)";
+# en: Showing now (tap to hide):
+"Salen ahora (toca para ocultar):" = "現在表示中 (タップで非表示):";
+# en: Google News topics
+"Temas de Google Noticias" = "Google ニュースのトピック";
+# en: Country and language
+"País e idioma" = "国と言語";
+# en: Custom sources
+"Fuentes propias" = "カスタム ソース";
+# en: Muted words
+"Palabras a silenciar" = "ミュートする語";
+# en: Hidden outlets
+"Medios a ocultar" = "非表示にするメディア";
+# en: Turn pages
+"Pasar de página" = "ページをめくる";
+# en: Source and time
+"Fuente y hora" = "ソースと時刻";
+# en: Above each headline
+"Encima de cada titular" = "各見出しの上に表示";
+# en: Headlines per page
+"Titulares por página" = "1 ページあたりの見出し数";
+# en: At most what fits in the widget
+"Los que caben en el widget, como mucho" = "ウィジェットに収まる数まで";
+# en: Added
+"Añadido" = "追加済み";
+# en: Add \"{}\" as is
+"Añadir «{}» tal cual" = "「{}」をそのまま追加";
+# en: {} headlines
+"{} titulares" = "{} 件の見出し";
+# en: Day
+"Día" = "日";
+# en: 5 days
+"5 días" = "5 日";
+# en: Month
+"Mes" = "月";
+# en: Year
+"Año" = "年";
+# en: Paris
+"París" = "パリ";
+# en: Frankfurt
+"Fráncfort" = "フランクフルト";
+# en: London
+"Londres" = "ロンドン";
+# en: Milan
+"Milán" = "ミラノ";
+# en: Amsterdam
+"Ámsterdam" = "アムステルダム";
+# en: Lisbon
+"Lisboa" = "リスボン";
+# en: Switzerland
+"Suiza" = "スイス";
+# en: Tokyo
+"Tokio" = "東京";
+# en: Topics, custom sources and filters
+"Temas, fuentes propias y filtros" = "トピック、カスタム ソース、フィルター";
+# en: Symbols, chart and refresh
+"Valores, gráfica y refresco" = "銘柄、チャート、更新";
+# en: Set up…
+"Configurar…" = "設定…";
+# en: The address must start with https://
+"La dirección tiene que empezar por https://" = "アドレスは https:// で始まる必要があります";
+# en: The feed has no headlines
+"El feed no tiene titulares" = "フィードに見出しがありません";
+# en: It isn't an RSS or Atom feed
+"No es un feed RSS ni Atom" = "RSS または Atom フィードではありません";
+# en: The address isn't valid
+"La dirección no es válida" = "アドレスが無効です";
+# en: No response (offline?)
+"No responde (¿sin conexión?)" = "応答がありません (オフライン?)";
+# en: Not found (error 404)
+"No existe (error 404)" = "見つかりません (エラー 404)";
+# en: The server returned an error ({})
+"El servidor contestó con un error ({})" = "サーバーがエラーを返しました ({})";
+# en: It's too large
+"Es demasiado grande" = "サイズが大きすぎます";
+# en: today
+"hoy" = "今日";
+# en: in {} days
+"en {} días" = "{} 日後";
+# en: UPCOMING DATES
+"PRÓXIMAS FECHAS" = "今後の予定";
+# en: THIS WEEK
+"ESTA SEMANA" = "今週";
+# en: No dates coming up
+"Sin fechas a la vista" = "今後の予定はありません";
+# en: Add them in Countdown
+"Añádelas en Cuenta atrás" = "カウントダウンで追加してください";
+# en: No dates coming up · add them in Countdown
+"Sin fechas a la vista · añádelas en Cuenta atrás" = "今後の予定はありません · カウントダウンで追加してください";
+# en: Rain {}%
+"Lluvia {}%" = "雨 {}%";
+# en: RAIN
+"LLUVIA" = "雨";
+# en: Up to {}% in 12 h
+"Hasta {} % en 12 h" = "12 時間以内に最大 {}%";
+# en: SUN
+"SOL" = "太陽";
+# en: Sets at {}
+"Se pone a las {}" = "日の入り {}";
+# en: TOMORROW
+"MAÑANA" = "明日";
+# en: NEXT 24 H
+"PRÓXIMAS 24 H" = "今後 24 時間";
+# en: High at {}:00
+"Máxima a las {}:00" = "最高気温は {}:00";
+# en: Disk {}
+"Disco {}" = "ディスク {}";
+# en: Disk {} · {} free
+"Disco {} · {} libres" = "ディスク {} · 空き {}";
+# en: Battery {}%
+"Batería {} %" = "バッテリー {}%";
+# en: Battery {}% · plugged in
+"Batería {} % · enchufado" = "バッテリー {}% · 電源接続中";
+# en: {} used · {}%
+"{} usados · {} %" = "{} 使用 · {}%";
+# en: IN TOTAL
+"EN TOTAL" = "合計";
+# en: PROJECTS
+"PROYECTOS" = "プロジェクト";
+# en: Clean
+"Limpio" = "クリーン";
+# en: 1 change
+"1 cambio" = "1 件の変更";
+# en: {} changes
+"{} cambios" = "{} 件の変更";
+# en: NOTIFICATIONS
+"AVISOS" = "通知";
+# en: No notifications
+"Sin avisos" = "通知はありません";
+# en: {} unread · open them in Phone Link
+"{} sin leer · ábrelos en Enlace Móvil" = "未読 {} 件 · スマートフォン連携で開いてください";
+# en: No sound
+"Sin sonido" = "サウンドなし";
+# en: Right-click: folder
+"Clic derecho: carpeta" = "右クリック: フォルダー";
+# en: Right-click: cities
+"Clic derecho: ciudades" = "右クリック: 都市";
+# en: to do
+"pendiente" = "件の未完了";
+# en: to do
+"pendientes" = "件の未完了";
+# en: All done
+"Todo hecho" = "すべて完了";
+# en: Right-click: add
+"Clic derecho: añadir" = "右クリック: 追加";
+# en: Right-click the number to add more dates
+"Clic derecho en el número para añadir más fechas" = "数字を右クリックして日付を追加";
+# en: Ana's birthday
+"Cumpleaños de Ana" = "花子さんの誕生日";
+# en: Trip to Lisbon
+"Viaje a Lisboa" = "リスボン旅行";
+# en: Half marathon
+"Media maratón" = "ハーフマラソン";
+# en: End of term
+"Fin de curso" = "学期末";
+# en: All
+"Todos" = "すべて";
+# en: Open
+"Apertura" = "始値";
+# en: Period start
+"Inicio del periodo" = "期間の開始";
+# en: Day high / low
+"Máx. / mín. del día" = "当日の高値 / 安値";
+# en: Previous close
+"Cierre anterior" = "前日終値";
+# en: 52 weeks
+"52 semanas" = "52 週";
+# en: Book a table for Saturday
+"Reservar mesa para el sábado" = "土曜日のテーブルを予約";
+# en: Pay the rent
+"Pagar el alquiler" = "家賃を払う";
+# en: Return the library book
+"Devolver el libro a la biblioteca" = "図書館の本を返す";
+# en: Send the quarterly report
+"Enviar el informe trimestral" = "四半期レポートを送る";
+# en: Water the plants
+"Regar las plantas" = "植物に水をやる";
+# en: Buy Ana's present
+"Comprar el regalo de Ana" = "花子さんのプレゼントを買う";
+# en: Renew the travel pass
+"Renovar el abono de transporte" = "定期券を更新";
+# en: Call mum
+"Llamar a mamá" = "母に電話";
+# en: Sort the trip photos
+"Ordenar las fotos del viaje" = "旅行の写真を整理";
+# en: WEEK {}
+"SEMANA {}" = "第 {} 週";
+# en: DAY {} OF {}
+"DÍA {} DE {}" = "{} 日目 / {}";
+# en: TOTAL
+"TOTAL" = "合計";
+# en: LOCAL
+"EN LOCAL" = "ローカル";
+# en: tomorrow
+"mañana" = "明日";
+# en: No forecast yet
+"Sin previsión por ahora" = "予報はまだありません";
+# en: Trying again in a few minutes
+"Se vuelve a pedir en unos minutos" = "数分後に再試行します";
+# en: H {}°  L {}°
+"Máx {}°  Mín {}°" = "最高 {}°  最低 {}°";
+# en: {} devices connected
+"{} dispositivos conectados" = "{} 台のデバイスが接続済み";
+# en: Devices
+"Dispositivos" = "デバイス";
+# en: No paired devices
+"No hay dispositivos emparejados" = "ペアリング済みのデバイスはありません";
+# en: Not connected
+"No conectado" = "未接続";
+# en: Add device…
+"Añadir dispositivo…" = "デバイスの追加…";
+# en: {} · disconnected
+"{} · desconectado" = "{} · 切断";
+# en: Show Bluetooth in the menu bar
+"Mostrar Bluetooth en la barra" = "メニュー バーに Bluetooth を表示";
+# en: Right of Wi-Fi, with its devices panel
+"A la derecha del Wi-Fi, con su panel de dispositivos" = "Wi-Fi の右、デバイス パネル付き";
+# en: Bluetooth notices
+"Avisos de Bluetooth" = "Bluetooth の通知";
+# en: When a paired device connects or disconnects
+"Al conectar o desconectar un dispositivo emparejado" = "ペアリング済みのデバイスの接続時と切断時";
+# en: Arrange widgets
+"Ordenar widgets" = "ウィジェットを整列";
+# en: Undo arrange
+"Deshacer orden" = "整列を元に戻す";
+# en: Widgets arranged · click to undo
+"Widgets ordenados · clic para deshacer" = "ウィジェットを整列しました · クリックで元に戻す";
+# en: Not all widgets fit: try smaller sizes
+"No caben todos los widgets: prueba tamaños más pequeños" = "すべてのウィジェットが収まりません: 小さいサイズをお試しください";
+# en: Arrangement undone
+"Orden deshecho" = "整列を元に戻しました";
+# en: Arrange
+"Ordenar" = "整列";
+# en: Arrange now
+"Ordenar ahora" = "今すぐ整列";
+# en: Undo
+"Deshacer" = "元に戻す";
+# en: Left
+"Izquierda" = "左";
+# en: Right
+"Derecha" = "右";
+# en: Arrange automatically
+"Ordenar solos" = "自動で整列";
+# en: Pin in place
+"Fijar en su sitio" = "位置を固定";
+# en: Apply
+"Aplicar" = "適用";
+# en: Another option
+"Otra opción" = "別の案";
+# en: Cancel
+"Cancelar" = "キャンセル";
+# en: Top left
+"Arriba a la izquierda" = "左上";
+# en: Top right
+"Arriba a la derecha" = "右上";
+# en: Centre
+"Centro" = "中央";
+# en: Bottom left
+"Abajo a la izquierda" = "左下";
+# en: Bottom right
+"Abajo a la derecha" = "右下";
+# en: Compact
+"Lo justo" = "コンパクト";
+# en: A third
+"Un tercio" = "3 分の 1";
+# en: Half
+"La mitad" = "半分";
+# en: Whole screen
+"Toda la pantalla" = "画面全体";
+# en: All
+"Todo" = "すべて";
+# en: Where
+"Dónde" = "場所";
+# en: Use
+"Ocupar" = "使用範囲";
+# en: A preview with other options before anything moves
+"Antes de mover nada, una vista previa con otras opciones" = "移動する前に、ほかの案と合わせてプレビューを表示";
+# en: When a widget is added, removed or resized, and when the screen changes
+"Al poner, quitar o cambiar de tamaño un widget, y al cambiar de pantalla" = "ウィジェットの追加・削除・サイズ変更時、および画面の変更時";
+# en: Snap to the grid when moving
+"Ajustar a la rejilla al mover" = "移動時にグリッドに合わせる";
+# en: When you drop a widget near a grid spot
+"Al soltar un widget cerca de su sitio en la rejilla" = "ウィジェットをグリッドの位置の近くにドロップしたとき";
+# en: Widget layouts
+"Perfiles de widgets" = "ウィジェットのレイアウト";
+# en: Save current layout as a profile…
+"Guardar disposición actual como perfil…" = "現在のレイアウトをプロファイルとして保存…";
+# en: Widgets rearranged · click to undo
+"Widgets recolocados · clic para deshacer" = "ウィジェットを再配置しました · クリックで元に戻す";
+# en: Widget layout saved
+"Perfil de widgets guardado" = "ウィジェットのレイアウトを保存しました";
+# en: Widget layout applied · click to undo
+"Perfil de widgets aplicado · clic para deshacer" = "ウィジェットのレイアウトを適用しました · クリックで元に戻す";
+# en: Essentials
+"Esencial" = "基本";
+# en: Productivity
+"Productividad" = "生産性";
+# en: Information
+"Información" = "情報";
+# en: Full dashboard
+"Panel completo" = "フル ダッシュボード";
+# en: New
+"Nuevo" = "新規";
+# en: Removed
+"Se quita" = "削除";
+# en: Widget layout «{}»
+"Perfil de widgets «{}»" = "ウィジェットのレイアウト「{}」";
+# en: Enter to preview
+"Intro para ver la vista previa" = "Enter でプレビュー";
+# en: Layout name
+"Nombre del perfil" = "レイアウト名";
+# en: My layout
+"Mi disposición" = "マイ レイアウト";
+# en: Delete the widget layout «{}»?
+"¿Borrar el perfil de widgets «{}»?" = "ウィジェットのレイアウト「{}」を削除しますか?";
+# en: Which widgets, their size, design and place
+"Qué widgets, su tamaño, diseño y sitio" = "表示するウィジェット、サイズ、デザイン、位置";
+# en: Save current…
+"Guardar actual…" = "現在の状態を保存…";
+# en: {} widgets · yours
+"{} widgets · tuyo" = "{} 個のウィジェット · ユーザー作成";
+# en: Show images
+"Mostrar imágenes" = "画像を表示";
+# en: Photos and icons: loading them contacts the outlets
+"Fotos e iconos: cargarlos contacta con los medios" = "写真とアイコン: 読み込み時にメディアのサーバーに接続します";
+# en: Open
+"Abierto" = "取引中";
+# en: Pre-market
+"Preapertura" = "プレマーケット";
+# en: After hours
+"Fuera de horario" = "時間外取引";
+# en: Closed
+"Cerrado" = "取引終了";
+# en: 24 h
+"24 h" = "24 時間";
+# en: Day range
+"Rango del día" = "当日の値幅";
+# en: 24 h ago
+"Hace 24 h" = "24 時間前";
+# en: pts
+"pts" = "pts";
+# en: {} rose above {}
+"{} sube de {}" = "{} が {} を上回りました";
+# en: {} fell below {}
+"{} baja de {}" = "{} が {} を下回りました";
+# en: Price alerts
+"Avisos de precio" = "価格アラート";
+# en: A notice in the island each time the price crosses the mark
+"Un aviso en la isla cada vez que el precio cruce la cifra" = "価格が指定値をまたぐたびにアイランドに通知します";
+# en: E.g. SAN.MC > 7.20  or  AAPL 250
+"Ej.: SAN.MC > 7,20  o  AAPL 250" = "例: SAN.MC > 7.20  または  AAPL 250";
+# en: {} alerts at most
+"Como mucho {} avisos" = "アラートは最大 {} 件です";
+# en: Type the symbol and the price
+"Escribe el valor y el precio" = "銘柄と価格を入力してください";
+# en: That symbol isn't in your list
+"Ese valor no está en tu lista" = "その銘柄はリストにありません";
+# en: The price is missing
+"Falta el precio" = "価格が入力されていません";
+# en: Say whether it rises (>) or falls (<)
+"Di si sube (>) o baja (<)" = "上昇 (>) か下落 (<) かを指定してください";
+# en: Pinned apps and open windows, like on macOS
+"Apps ancladas y ventanas abiertas, como en macOS" = "macOS のように、ピン留めしたアプリと開いているウィンドウを表示";
+# en: Windows taskbar
+"Barra de tareas de Windows" = "Windows のタスクバー";
+# en: Hide the Windows taskbar
+"Ocultar la barra de tareas de Windows" = "Windows のタスクバーを隠す";
+# en: It comes back on its own when Glassbar quits or this is turned off
+"Vuelve sola al salir de Glassbar o al apagar esta opción" = "Glassbar の終了時やこの設定をオフにすると自動で元に戻ります";
+# en: Content
+"Contenido" = "内容";
+# en: Icon size
+"Tamaño de los iconos" = "アイコンのサイズ";
+# en: Magnify on hover
+"Ampliación al pasar el ratón" = "ポインターを合わせると拡大";
+# en: Never when Windows animation effects are off
+"Nunca con «Reducir movimiento» de Windows" = "Windows のアニメーション効果がオフのときは拡大しません";
+# en: Automatically hide
+"Ocultar automáticamente" = "自動的に隠す";
+# en: Shows up when the pointer reaches the bottom edge
+"Sale al llevar el ratón al borde de abajo" = "ポインターを画面の下端に移動すると表示されます";
+# en: Show open apps
+"Mostrar las apps abiertas" = "開いているアプリを表示";
+# en: The ones that aren't pinned, after a divider
+"Las que no están ancladas, tras un separador" = "ピン留めされていないアプリを区切り線の後に表示";
+# en: At the end of the Dock
+"Al final del Dock" = "Dock の末尾";
+# en: Empty Recycle Bin…
+"Vaciar la Papelera…" = "ごみ箱を空にする…";
+# en: Open new window
+"Abrir nueva ventana" = "新しいウィンドウを開く";
+# en: Open with {}
+"Abrir con {}" = "{} で開く";
+# en: Move to Trash
+"Mover a la Papelera" = "ごみ箱に移動";
+# en: Minimized
+"Minimizada" = "最小化済み";
+# en: Untitled
+"Sin título" = "無題";
+# en: Unpin from Dock
+"Desanclar del Dock" = "Dock からピン留めを外す";
+# en: Pin to Dock
+"Anclar al Dock" = "Dock にピン留め";
+# en: Close
+"Cerrar" = "閉じる";
+# en: Close {} windows
+"Cerrar {} ventanas" = "{} 個のウィンドウを閉じる";
+# en: Magnification
+"Ampliación" = "拡大";
+# en: Dock settings…
+"Ajustes del Dock…" = "Dock の設定…";
+# en: Notepad
+"Bloc de notas" = "メモ帳";
+# en: Photos
+"Fotos" = "フォト";
+# en: Auto-brightness
+"Brillo automático" = "明るさの自動調整";
+# en: Follows the sun and learns from your changes, like Android
+"Sigue al sol y aprende de tus ajustes, como en Android" = "Android のように、日照に合わせ、手動の調整から学習します";
+# en: This display doesn't allow changing brightness from Windows
+"Esta pantalla no deja cambiar el brillo desde Windows" = "このディスプレイは Windows から明るさを変更できません";
+# en: Reset learning
+"Restablecer aprendizaje" = "学習をリセット";
+# en: Forgets your manual changes and goes back to the sun curve
+"Olvida los ajustes a mano y vuelve a la curva del sol" = "手動の調整を忘れ、日照カーブに戻します";
+# en: Reset
+"Restablecer" = "リセット";
+# en: Menu bar, Dynamic Island, widgets and Dock for Windows 11.
+"Barra de menús, isla dinámica, widgets y Dock para Windows 11." = "Windows 11 用のメニュー バー、ダイナミック アイランド、ウィジェット、Dock。";
+# en: Open when Windows starts
+"Abrir al iniciar Windows" = "Windows の起動時に開く";
+# en: Installs for your user only. No administrator rights needed.
+"Se instala solo para tu usuario, sin permisos de administrador." = "現在のユーザーにのみインストールします。管理者権限は不要です。";
+# en: Try without installing
+"Probar sin instalar" = "インストールせずに試す";
+# en: Install
+"Instalar" = "インストール";
+# en: Installing…
+"Instalando…" = "インストール中…";
+# en: Move Glassbar into place
+"Mueve Glassbar a su sitio" = "Glassbar を所定の場所に移動";
+# en: It gets a Start menu shortcut and you can uninstall it from Windows Settings.
+"Tendrá su acceso en el menú Inicio y podrás desinstalarla desde Configuración de Windows." = "スタート メニューにショートカットが作成され、Windows の設定からアンインストールできます。";
+# en: Your settings don't change. You can delete this file afterwards.
+"Tus ajustes no cambian. Después puedes borrar este archivo." = "設定は変わりません。このファイルは後で削除できます。";
+# en: Not now
+"Ahora no" = "後で";
+# en: Move into place
+"Mover a su sitio" = "所定の場所に移動";
+# en: Moving…
+"Moviendo…" = "移動中…";
+# en: Update Glassbar
+"Actualizar Glassbar" = "Glassbar を更新";
+# en: This file has version {}.
+"Este archivo trae la versión {}." = "このファイルのバージョンは {} です。";
+# en: You have version {} and this file has {}.
+"Tienes la versión {} y este archivo trae la {}." = "現在のバージョンは {} で、このファイルは {} です。";
+# en: Glassbar will close for a moment and open again. Your settings stay as they are.
+"Glassbar se cerrará un momento y volverá a abrirse. Tus ajustes se quedan como están." = "Glassbar はいったん閉じてから再び開きます。設定はそのまま残ります。";
+# en: Update to v{}
+"Actualizar a v{}" = "v{} に更新";
+# en: You already have a newer version
+"Ya tienes una versión más nueva" = "既に新しいバージョンがあります";
+# en: Installed: v{} · This file: v{}
+"Instalada: v{} · Este archivo: v{}" = "インストール済み: v{} · このファイル: v{}";
+# en: An older version is never installed over a newer one.
+"No se instala una versión anterior encima de una más nueva." = "新しいバージョンの上に古いバージョンをインストールすることはありません。";
+# en: Open v{}
+"Abrir la v{}" = "v{} を開く";
+# en: Opening…
+"Abriendo…" = "開いています…";
+# en: Uninstall Glassbar
+"Desinstalar Glassbar" = "Glassbar のアンインストール";
+# en: Removes the app, its Start menu shortcut and its startup entry.
+"Se quitan la app, su acceso en Inicio y el arranque con Windows." = "アプリ、スタート メニューのショートカット、スタートアップ エントリを削除します。";
+# en: Also delete my settings
+"Borrar también mis ajustes" = "設定も削除する";
+# en: Widgets, profiles and config.ini in %APPDATA%\\glassbar
+"Widgets, perfiles y config.ini de %APPDATA%\\glassbar" = "%APPDATA%\\glassbar のウィジェット、プロファイル、config.ini";
+# en: Uninstall
+"Desinstalar" = "アンインストール";
+# en: Uninstalling…
+"Desinstalando…" = "アンインストール中…";
+# en: Glassbar has been uninstalled
+"Glassbar se ha desinstalado" = "Glassbar をアンインストールしました";
+# en: Nothing of Glassbar is left on this PC.
+"No queda nada de Glassbar en este equipo." = "この PC に Glassbar は何も残っていません。";
+# en: Your settings stay in %APPDATA%\\glassbar in case you come back.
+"Tus ajustes siguen en %APPDATA%\\glassbar por si vuelves." = "戻ってきたときのために、設定は %APPDATA%\\glassbar に残ります。";
+# en: Couldn't finish: {}
+"No se pudo completar: {}" = "完了できませんでした: {}";
+# en: Try again
+"Reintentar" = "再試行";
+# en: Couldn't open the installed copy
+"No se pudo abrir la copia instalada" = "インストール済みのコピーを開けませんでした";
+# en: The file {} is in use
+"El archivo {} está en uso" = "ファイル {} は使用中です";
+# en: Install Glassbar
+"Instalar Glassbar" = "Glassbar のインストール";
+# en: With a Start menu shortcut and uninstaller
+"Con acceso en Inicio y desinstalador" = "スタート メニューのショートカットとアンインストーラー付き";
+# en: On the left
+"A la izquierda" = "左側";
+# en: On the right
+"A la derecha" = "右側";
+# en: Show the percentage without clicking
+"El porcentaje a la vista, sin tener que pulsar" = "クリックせずにパーセンテージを表示";
+# en: Icon
+"Icono" = "アイコン";
+# en: Icon and %
+"Icono y %" = "アイコンと %";
+# en: % only
+"Solo %" = "% のみ";
+# en: If this PC has Bluetooth
+"Si el equipo tiene Bluetooth" = "この PC に Bluetooth がある場合";
+# en: When weather data is available
+"Cuando hay datos del tiempo" = "天気データがある場合";
+# en: On PCs with a battery
+"En equipos con batería" = "バッテリー搭載の PC";
+# en: Default menu bar
+"Barra de siempre" = "既定のメニュー バー";
+# en: Everything shown, in its usual place
+"Todo a la vista y en su sitio" = "すべてを通常の位置に表示";
+# en: Active app name
+"Nombre de la app activa" = "アクティブなアプリの名前";
+# en: User
+"Usuario" = "ユーザー";
+# en: Bluetooth
+"Bluetooth" = "Bluetooth";
+# en: Network
+"Red" = "ネットワーク";
+# en: Hidden icons
+"Iconos ocultos" = "隠れているアイコン";
+# en: Search
+"Buscar" = "検索";
+# en: Claude
+"Claude" = "Claude";
+# en: Different on each virtual desktop
+"Distintos en cada escritorio virtual" = "仮想デスクトップごとに別々";
+# en: Each Windows desktop keeps its own widgets
+"Cada escritorio de Windows guarda sus propios widgets" = "Windows の各デスクトップが独自のウィジェットを保持します";
+# en: Check for updates
+"Buscar actualizaciones" = "更新プログラムの確認";
+# en: Only in the installed copy
+"Solo en la copia instalada" = "インストール済みのコピーのみ";
+# en: Check now
+"Buscar ahora" = "今すぐ確認";
+# en: Glassbar {} available
+"Glassbar {} disponible" = "Glassbar {} を利用できます";
+# en: Glassbar {} available · click to see
+"Glassbar {} disponible · clic para ver" = "Glassbar {} を利用できます · クリックして表示";
+# en: Verified before it installs
+"Se verifica antes de instalarse" = "インストール前に検証します";
+# en: Updating
+"Actualizando" = "更新中";
+# en: Install update
+"Instalar actualización" = "更新をインストール";
+# en: Downloading…
+"Descargando…" = "ダウンロード中…";
+# en: You're up to date
+"Tienes la última versión" = "最新の状態です";
+# en: Looks on GitHub for a new version
+"Mira en GitHub si hay una versión nueva" = "GitHub で新しいバージョンを確認します";
+# en: Check for updates daily
+"Buscar actualizaciones a diario" = "毎日更新を確認";
+# en: Never installs without asking
+"Nunca instala sin preguntar" = "確認なしにインストールすることはありません";
+# en: Couldn't check
+"No se pudo comprobar" = "確認できませんでした";
+# en: The download was interrupted
+"Se cortó la descarga" = "ダウンロードが中断されました";
+# en: The download is too large
+"La descarga es demasiado grande" = "ダウンロードが大きすぎます";
+# en: The download doesn't match the published file
+"La descarga no coincide con la publicada" = "ダウンロードが公開ファイルと一致しません";
+# en: Codex weekly usage
+"Uso semanal de Codex" = "Codex の週間使用状況";
+# en: AI assistants
+"Asistentes de IA" = "AI アシスタント";
+# en: Claude usage
+"Uso de Claude" = "Claude の使用状況";
+# en: Weekly % next to its icon
+"El % semanal junto a su icono" = "アイコンの横に週間の % を表示";
+# en: Codex usage
+"Uso de Codex" = "Codex の使用状況";
+# en: Read from its own sessions
+"Leído de sus propias sesiones" = "自身のセッションから読み取り";
+# en: Week
+"Semana" = "週";
+# en: 5 hours
+"5 horas" = "5 時間";
+# en: None
+"Nada" = "なし";
+# en: OpenCode tokens
+"Tokens de OpenCode" = "OpenCode のトークン";
+# en: Today's, every 10 minutes
+"Los de hoy, cada 10 minutos" = "今日の分、10 分ごと";
+# en: Usage alerts
+"Avisos de uso" = "使用状況アラート";
+# en: In the island at 50, 75 and 90 %
+"En la isla al pasar del 50, 75 y 90 %" = "50%、75%、90% を超えたらアイランドに表示";
+# en: Only while it's open
+"Solo mientras está abierto" = "開いている間のみ";
+# en: Displays
+"Pantallas" = "ディスプレイ";
+# en: Main
+"Principal" = "メイン";
+# en: Display {}
+"Pantalla {}" = "ディスプレイ {}";
+# en: Menu bar on
+"Barra en" = "メニュー バーの表示先";
+# en: Dock on
+"Dock en" = "Dock の表示先";
+# en: Only one display is connected
+"Solo hay una pantalla conectada" = "接続されているディスプレイは 1 台のみです";
+# en: Moves to the main one if disconnected
+"Si se desconecta, pasa a la principal" = "切断されるとメインに移動します";
+# en: With the menu bar by default
+"Por defecto, con la barra" = "既定ではメニュー バーと同じ";
+# en: When the Dock is on
+"Con el Dock encendido" = "Dock がオンのとき";
+# en: Menu bar on all displays
+"Barra en todas las pantallas" = "すべてのディスプレイにメニュー バー";
+# en: Bright where you work, dimmed elsewhere
+"La de donde trabajas, encendida; las demás, atenuadas" = "作業中の画面は明るく、ほかは暗く";
+# en: Main menu bar on
+"Barra principal en" = "メインのメニュー バーの表示先";
+# en: Clock
+"Reloj" = "時計";
+# en: Time format
+"Formato de la hora" = "時刻の形式";
+# en: 24 h: 14:05 · 12 h: 2:05 PM
+"24 h: 14:05 · 12 h: 2:05 p. m." = "24 時間: 14:05 · 12 時間: 午後 2:05";
+# en: Date next to the time
+"Fecha junto a la hora" = "時刻の横に日付";
+# en: Click the clock to see the calendar
+"Pulsa el reloj para ver el calendario" = "時計をクリックしてカレンダーを表示";
+# en: Day and date
+"Día y fecha" = "曜日と日付";
+# en: Day only
+"Solo el día" = "曜日のみ";
+# en: Dim the other bars
+"Atenuar las otras barras" = "ほかのバーを暗くする";
+# en: Where you are not working
+"Donde no estás trabajando" = "作業していない画面";
+# en: A lot
+"Mucho" = "強";
+# en: A little
+"Poco" = "弱";
+# en: 12 h
+"12 h" = "12 時間";
+# en: Position on screen
+"Posición en la pantalla" = "画面上の位置";
+# en: Shows when the pointer reaches its edge
+"Sale al llevar el ratón a su borde" = "ポインターを端に移動すると表示されます";
+# en: Magnification size
+"Tamaño de la ampliación" = "拡大のサイズ";
+# en: Small
+"Poca" = "小";
+# en: Medium
+"Media" = "中";
+# en: Large
+"Mucha" = "大";
+# en: Indicators for open apps
+"Puntos de las apps abiertas" = "開いているアプリのインジケーター";
+# en: Under every app with windows
+"Bajo cada app que tiene ventanas" = "ウィンドウのある各アプリの下";
+# en: Animate opening apps
+"Saltar al abrir apps" = "アプリ起動時にアニメーション";
+# en: While they start; attention requests always bounce
+"Mientras arrancan; los avisos de atención saltan siempre" = "起動中にバウンス。注意を求める通知は常にバウンスします";
+# en: Glassbar {} · click to see what's new
+"Glassbar {} · clic para ver las novedades" = "Glassbar {} · クリックして新機能を表示";
+# en: What's new in this version
+"Novedades de esta versión" = "このバージョンの新機能";
+# en: Diagnostics
+"Diagnóstico" = "診断";
+# en: Version, Windows, displays and options to paste into an issue; nothing personal
+"Versión, Windows, pantallas y opciones para pegar en una incidencia; nada personal" = "issue に貼り付けるためのバージョン、Windows、ディスプレイ、オプション。個人情報は含みません";
+# en: View
+"Ver" = "表示";
+# en: Copy
+"Copiar" = "コピー";
+# en: Keyboard shortcuts
+"Atajos de teclado" = "キーボード ショートカット";
+# en: Place the active window
+"Colocar la ventana activa" = "アクティブなウィンドウを配置";
+# en: Press the keys · Esc cancels · Backspace removes it
+"Pulsa la combinación · Esc cancela · Retroceso lo quita" = "キーを押してください · Esc でキャンセル · Backspace で削除";
+# en: In use by another app
+"En uso por otra app" = "別のアプリが使用中";
+# en: Assign
+"Asignar" = "割り当て";
+# en: Remove
+"Quitar" = "削除";
+# en: Search
+"Buscador" = "検索";
+# en: Control Center
+"Centro de control" = "コントロール センター";
+# en: Left half
+"Mitad izquierda" = "左半分";
+# en: Right half
+"Mitad derecha" = "右半分";
+# en: Top half
+"Mitad de arriba" = "上半分";
+# en: Bottom half
+"Mitad de abajo" = "下半分";
+# en: Maximize
+"Maximizar" = "最大化";
+# en: Center
+"Centrar" = "中央";
+# en: Left third
+"Tercio izquierdo" = "左 3 分の 1";
+# en: Center third
+"Tercio central" = "中央 3 分の 1";
+# en: Right third
+"Tercio derecho" = "右 3 分の 1";
+# en: Left two thirds
+"Dos tercios a la izquierda" = "左 3 分の 2";
+# en: Right two thirds
+"Dos tercios a la derecha" = "右 3 分の 2";
+# en: Window to the left third
+"Ventana al tercio izquierdo" = "ウィンドウを左 3 分の 1 に";
+# en: Window to the center third
+"Ventana al tercio central" = "ウィンドウを中央 3 分の 1 に";
+# en: Window to the right third
+"Ventana al tercio derecho" = "ウィンドウを右 3 分の 1 に";
+# en: Window to the left two thirds
+"Ventana a dos tercios a la izquierda" = "ウィンドウを左 3 分の 2 に";
+# en: Window to the right two thirds
+"Ventana a dos tercios a la derecha" = "ウィンドウを右 3 分の 2 に";
+# en: Space
+"Espacio" = "Space";
+# en: Enter
+"Intro" = "Enter";
+# en: Shift
+"Mayús" = "Shift";
+# en: Del
+"Supr" = "Delete";
+# en: Home
+"Inicio" = "Home";
+# en: End
+"Fin" = "End";
+# en: Shows when the pointer rests on its edge; windows use the whole screen
+"Sale al dejar el ratón en su borde; las ventanas usan toda la pantalla" = "ポインターを端に置くと表示されます。ウィンドウは画面全体を使用します";
+# en: Remove from Dock
+"Quitar del Dock" = "Dock から削除";
+# en: Empty folder
+"Carpeta vacía" = "空のフォルダー";
+# en: and {} more
+"y {} más" = "ほか {} 件";
+# en: Downloads folder
+"Carpeta Descargas" = "ダウンロード フォルダー";
+# en: Documents folder
+"Carpeta Documentos" = "ドキュメント フォルダー";
+# en: A click shows the most recent items
+"Un clic enseña lo más reciente" = "クリックで最新の項目を表示";
+# en: {} finished
+"{} terminado" = "{} が完了しました";
+# en: {} failed
+"{} falló" = "{} が失敗しました";
+# en: {} needs your permission
+"{} necesita tu permiso" = "{} に許可が必要です";
+# en: {} has finished
+"{} ha terminado" = "{} が終了しました";
+# en: Join
+"Unirse" = "参加";
+# en: {} starts now
+"{} empieza ahora" = "{} が今から始まります";
+# en: {} in 5 min
+"{} en 5 min" = "{} まであと 5 分";
+# en: Paste link
+"Pegar enlace" = "リンクを貼り付け";
+# en: Paste the private iCal link from Google Calendar or Outlook
+"Pega el enlace iCal privado de Google Calendar u Outlook" = "Google カレンダーまたは Outlook の非公開 iCal リンクを貼り付けてください";
+# en: Reading the calendar…
+"Leyendo el calendario…" = "カレンダーを読み込み中…";
+# en: {} events in the next few days
+"{} eventos en los próximos días" = "今後数日間の予定 {} 件";
+# en: Copy your calendar's iCal link first
+"Copia antes el enlace iCal de tu calendario" = "先にカレンダーの iCal リンクをコピーしてください";
+# en: (No title)
+"(Sin título)" = "(タイトルなし)";
+# en: tomorrow {}
+"mañana {}" = "明日 {}";
+# en: in {} min
+"en {} min" = "{} 分後";
+# en: in {} h {} min
+"en {} h {} min" = "{} 時間 {} 分後";
+# en: in progress
+"en curso" = "進行中";
+# en: in {} h
+"en {} h" = "{} 時間後";
+# en: Output for {}
+"Salida de {}" = "{} の出力先";
+# en: System default
+"Predeterminada del sistema" = "システムの既定";
+# en: Windows notifications
+"Notificaciones de Windows" = "Windows の通知";
+# en: Your apps' ones, in the island too (Do not disturb is respected)
+"Las de tus apps, también en la isla (respetan «No molestar»)" = "アプリの通知をアイランドにも表示 (応答不可を尊重)";
+# en: Windows has them turned off (System → Notifications)
+"Windows las tiene apagadas (Sistema → Notificaciones)" = "Windows でオフになっています (システム → 通知)";
+# en: Scripts
+"Scripts" = "スクリプト";
+# en: Took more than {} s
+"Tardó más de {} s" = "{} 秒以上かかりました";
+# en: Could not run: {}
+"No se pudo ejecutar: {}" = "実行できませんでした: {}";
+# en: Open the scripts folder
+"Abrir la carpeta de scripts" = "スクリプト フォルダーを開く";
+# en: Scripts in the bar
+"Scripts en la barra" = "バーのスクリプト";
+# en: What name.5m.ps1 prints shows in the bar; after «---», its menu
+"Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú" = "name.5m.ps1 の出力がバーに表示され、「---」以降がメニューになります";
+# en: Open folder
+"Abrir carpeta" = "フォルダーを開く";
+# en: Custom widgets
+"Widgets propios" = "カスタム ウィジェット";
+# en: Click to open its folder
+"Clic para abrir su carpeta" = "クリックしてフォルダーを開く";
+# en: Loading…
+"Leyendo…" = "読み込み中…";
+# en: No «title» or «value» in what it returned
+"Sin «title» ni «value» en lo que devolvió" = "返された内容に「title」も「value」もありません";
+# en: Manifests
+"Manifiestos" = "マニフェスト";
+# en: One .json per widget: where its data comes from (script or address) and how often
+"Un .json por widget: de dónde salen sus datos (script o dirección) y cada cuánto" = "ウィジェットごとに 1 つの .json: データの取得元 (スクリプトまたはアドレス) と頻度";
+# en: This link is not a Glassbar theme.
+"Este enlace no es un tema de Glassbar." = "このリンクは Glassbar のテーマではありません。";
+# en: this theme
+"este tema" = "このテーマ";
+# en: Apply {} to Glassbar?
+"¿Poner {} en Glassbar?" = "{} を Glassbar に適用しますか?";
+# en: Accent
+"Acento" = "アクセント";
+# en: Text
+"Texto" = "テキスト";
+# en: {}% translated · the rest shows in English
+"{} % traducido · lo que falta sale en inglés" = "{}% 翻訳済み · 残りは英語で表示されます";
+# en: Translated by the community (idiomas folder in the repository)
+"Traducidos por la comunidad (carpeta idiomas del repositorio)" = "コミュニティによる翻訳 (リポジトリの idiomas フォルダー)";
+# en: More languages
+"Más idiomas" = "その他の言語";
+# en: General
+"General" = "全般";

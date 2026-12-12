@@ -223,7 +223,7 @@ pub const BAR_WIDGETS: u32 = 8;
 pub const BAR_WIDGET0: u32 = 20;
 /// Modo del texto de los widgets (auto, oscuro, claro): 40..42
 pub const BAR_INK0: u32 = 40;
-/// Idioma (automático, español, inglés): 50..52
+/// Idioma (automático, español, inglés y los de archivo, ver i18n::OTROS): 50..57
 pub const BAR_LANG0: u32 = 50;
 /// Color de acento: 60..67; tema: exportar 70, importar 71; perfiles 80..82, su carpeta 84; presentación 85
 pub const BAR_ACCENT0: u32 = 60;
@@ -1324,7 +1324,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_POMODORO => if live::POMO.load(Ordering::Relaxed) != 0 { live::timer_stop() } else { live::pomodoro_start() },
         BAR_POS_TOP => set_bar_bottom(false),
         BAR_POS_BOTTOM => set_bar_bottom(true),
-        i if (BAR_LANG0..BAR_LANG0 + 3).contains(&i) => { i18n::set_mode((i - BAR_LANG0) as i8); desk::repaint_all(); unsafe { let _ = InvalidateRect(Some(hwnd), None, false); } }
+        i if (BAR_LANG0..BAR_LANG0 + 3 + i18n::OTROS.len() as u32).contains(&i) => { i18n::set_mode((i - BAR_LANG0) as i8); desk::repaint_all(); unsafe { let _ = InvalidateRect(Some(hwnd), None, false); } }
         _ => {}
     }
 }
