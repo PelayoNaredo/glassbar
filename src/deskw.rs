@@ -158,7 +158,7 @@ pub(crate) fn recent(v: &[f32], n: usize) -> f32 {
 }
 
 /// Transformación actual del lienzo (para componer escalas locales encima).
-fn cur_transform(ui: &Ui) -> Matrix3x2 { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m }
+pub(crate) fn cur_transform(ui: &Ui) -> Matrix3x2 { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m }
 
 /// Botón de texto que se hunde un poco al pulsarlo (envuelve `Ui::button`).
 fn pbutton(ui: &mut Ui, r: D2D_RECT_F, glyph: Option<&str>, label: &str, id: u32, active: bool) {
@@ -196,6 +196,7 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::Countdown => Box::new(crate::deskw3::CountdownW::default()),
         Kind::News => Box::new(crate::news::NewsW::default()),
         Kind::Stocks => Box::new(crate::stocks::StocksW::default()),
+        Kind::Custom => Box::new(crate::widgets_propios::PropiosW::default()),
     }
 }
 
@@ -1235,7 +1236,7 @@ struct MusicW {
 }
 
 /// a · b (primero a, luego b) para transformaciones 2D de Direct2D.
-fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
+pub(crate) fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     Matrix3x2 {
         M11: a.M11 * b.M11 + a.M12 * b.M21, M12: a.M11 * b.M12 + a.M12 * b.M22,
         M21: a.M21 * b.M11 + a.M22 * b.M21, M22: a.M21 * b.M12 + a.M22 * b.M22,

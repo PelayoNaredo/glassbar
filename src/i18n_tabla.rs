@@ -1050,4 +1050,10 @@ pub static EN: &[(&str, &str)] = &[
     ("Scripts en la barra", "Scripts in the bar"),
     ("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú", "What name.5m.ps1 prints shows in the bar; after «---», its menu"),
     ("Abrir carpeta", "Open folder"),
+    ("Widgets propios", "Custom widgets"),
+    ("Clic para abrir su carpeta", "Click to open its folder"),
+    ("Leyendo…", "Loading…"),
+    ("Sin «title» ni «value» en lo que devolvió", "No «title» or «value» in what it returned"),
+    ("Manifiestos", "Manifests"),
+    ("Un .json por widget: de dónde salen sus datos (script o dirección) y cada cuánto", "One .json per widget: where its data comes from (script or address) and how often"),
 ];

@@ -209,6 +209,23 @@ Like xbar or SwiftBar on the Mac. Put a script in `%APPDATA%\glassbar\scripts` (
 ```
 
 `href=` opens web and mail links, `shell=` (with `param1=`, `param2=`…) runs a command without a window, `refresh=true` runs the script again afterwards, `disabled=true` greys an item out, and lines starting with `--` go into a submenu. Up to 8 scripts; each one gets 30 seconds. Glassbar only runs what you put in that folder.
+### Custom widgets
+
+The *Widgets propios* desktop widget (off by default; turn it on from the widgets menu) shows whatever your own scripts or URLs return. Each widget is a manifest in `%APPDATA%\glassbar\widgets` (*Configuración → Escritorio → Widgets propios*):
+
+```json
+{"titulo": "Builds", "script": "ci.ps1", "cada": "1m"}
+{"titulo": "My server", "url": "https://example.com/status.json", "cada": "5m"}
+```
+
+The script (in the same folder) or the URL returns the data as JSON; everything is optional except `value` or `title`:
+
+```json
+{"title": "main", "value": "12/12", "subtitle": "3 min ago", "progress": 0.8,
+ "link": "https://…", "items": [{"title": "tests", "value": 284}]}
+```
+
+With several manifests the widget shows one at a time (scroll or the dots to switch; they rotate every 10 s). Clicking opens `link` when it's a web address.
 ### Search extensions
 
 Put a script named after a keyword in `%APPDATA%\glassbar\buscador` (*Configuración → Herramientas → Extensiones del buscador*), for example `gh.ps1`. Typing `gh glassbar` in the search runs it with `glassbar` as its argument, and the results it prints as JSON show up first:
