@@ -1,6 +1,6 @@
 # Glassbar — macOS-style menu bar for Windows 11
 
-**Glassbar** is a lightweight, native **macOS-style top menu bar for Windows 11**, written in **Rust** with **Win32 + Direct2D** (no Electron, no WebView). It adds a translucent top bar with app menus, a Dynamic Island–style media pill, a Control Center, Wi‑Fi and weather panels, a calendar, a system tray and its own Spotlight-like search, plus large animated **desktop widgets** rendered on the GPU — all using almost no CPU when idle.
+**Glassbar** is a lightweight, native **macOS-style top menu bar for Windows 11**, written in **Rust** with **Win32 + Direct2D** (no Electron, no WebView). It adds a translucent top bar with app menus, a Dynamic Island–style pill, a **Dock** with magnification, a Control Center, Wi‑Fi and weather panels, a calendar, a system tray and its own Spotlight-like search, plus 14 animated **desktop widgets** rendered on the GPU. It works across several displays and uses almost no CPU when idle.
 
 ![Glassbar: macOS-like menu bar on Windows 11](docs/glassbar-menu-bar-windows-11.png)
 
@@ -18,7 +18,13 @@
   <img src="docs/glassbar-tray-icons.png" alt="Glassbar system tray icons drop-down" width="220">
 </p>
 
-> 🇪🇸 Barra superior estilo macOS para Windows 11, nativa y ligera, hecha en Rust. La interfaz está en español.
+<p align="center">
+  <img src="docs/glassbar-dock-magnification.gif" alt="Glassbar Dock for Windows 11 with macOS-style magnification" width="735">
+</p>
+
+> 🇪🇸 Barra superior y Dock estilo macOS para Windows 11, nativos y ligeros, hechos en Rust. En español y en inglés.
+
+**[Download the latest release](https://github.com/PelayoNaredo/glassbar/releases/latest)** · one small .exe, no admin rights, installs or runs in place.
 
 ## Features
 
@@ -36,6 +42,12 @@
 - **Bluetooth** icon next to Wi‑Fi with a devices panel and an island notice when a device connects.
 - **Cascading entrance animations** in the panels.
 - **Auto-hides with fullscreen apps** (games, video, F11) and comes back afterwards.
+- **Dock** (optional): pinned and open apps on real glass, magnification, live window previews, drag to reorder, file drops, and a position at the **bottom, left or right** of the screen.
+- **Several displays**: a menu bar on every display (the one you work on stays lit, the others dim), and you choose which display gets the main bar and the Dock.
+- **AI assistants in the bar**: Claude, Codex, Gemini and OpenCode show up only while they are running, with their usage next to the icon.
+- **14 desktop widgets**, in 7 sizes with alternative designs: calendar, weather, music, system, storage, projects, phone, visualizer, photos, world clocks, to-do, countdown, news and stocks.
+- **Updates itself** from *Settings → About*, only when you click, after checking the file's size and SHA-256.
+- **Spanish and English**, following Windows or your choice.
 - **Native & tiny**: a single small `.exe`, Direct2D/DirectWrite rendering, per-monitor DPI aware, near-zero idle CPU.
 
 ### Island card
@@ -83,7 +95,7 @@ Large, animated widgets that sit on the desktop (under your windows), rendered w
 
 ## User guide
 
-> The interface is in Spanish (English if Windows is in English). Labels below are given in English with the Spanish name in *italics* where it helps.
+> The interface is in Spanish or English (it follows Windows, or pick one in *Settings → General*). Labels below are given in English with the Spanish name in *italics* where it helps.
 
 ### The bar
 
@@ -157,13 +169,15 @@ Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link)
 
 ### Dock
 
-An optional macOS-style Dock at the bottom of the primary monitor, **off by default** (turn it on in *Configuración → Dock*). It sits on real glass that bends your actual wallpaper at its edge (with an animated wallpaper the glass is simply clear; with a window behind it, it turns solid instead of faking the wallpaper).
+![Glassbar Dock on Windows 11: pinned apps on glass with magnification and the app name](docs/glassbar-dock-windows-11.png)
+
+An optional macOS-style Dock at the bottom, left or right of the display you choose, **off by default** (turn it on in *Configuración → Dock*). It sits on real glass that bends your actual wallpaper at its edge (with an animated wallpaper the glass is simply clear; with a window behind it, it turns solid instead of faking the wallpaper).
 
 - **What's in it**: your pinned apps (the first time, the ones pinned to the Windows taskbar; if they can't be read, File Explorer, your default browser, Terminal and Settings), then open apps that aren't pinned after a thin divider, and the Recycle Bin at the end. Real app icons, a small dot under open apps (the active app's dot uses your accent colour) and pending notifications from the notification centre as a small neutral count (only if Glassbar already has notification access, which the Phone widget asks for).
 - **Click**: opens the app; if it's open, brings it to the front; if it's already in front, minimizes it. With several windows, each click switches to the next one. **Middle-click**: new window. **Right-click**: its windows (pick one), *Abrir nueva ventana*, *Anclar al Dock* / *Desanclar del Dock*, *Cerrar*; on an empty spot, magnification, auto-hide and *Ajustes del Dock…*.
 - **Drag** pinned icons to reorder them.
 - **Hover**: the app name, and magnification if it's on (never with Windows animation effects off).
-- **Options** (*Configuración → Dock*): icon size, magnification, auto-hide (shows when the pointer touches the bottom edge), open apps on/off, Recycle Bin on/off, and **Ocultar la barra de tareas de Windows** (off by default). When the Dock doesn't auto-hide it reserves its space like the taskbar, so maximized windows stop above it.
+- **Options** (*Configuración → Dock*): position on screen (left, bottom, right), icon size, magnification and its size, indicators for open apps, bounce while apps open, auto-hide (shows when the pointer touches its edge), open apps on/off, Recycle Bin on/off, and **Ocultar la barra de tareas de Windows** (off by default). When the Dock doesn't auto-hide it reserves its space like the taskbar, so maximized windows stop above it.
 - **Hiding the Windows taskbar** is always reversible: Glassbar sets the taskbar to auto-hide and hides it on every monitor, after writing down how it was in `%APPDATA%\glassbar\barra_windows_oculta.ini`. It's put back when you turn the option or the Dock off, quit Glassbar, sign out or shut down, or if Glassbar crashes; if Glassbar was killed, it's fixed the next time it starts.
 
 Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
@@ -202,6 +216,12 @@ Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/gl
 - **Scripts:** `--instalar --silencioso` (`--sin-arranque` to skip startup) and `--desinstalar --silencioso` (`--borrar-ajustes`).
 
 If you were already using a loose `glassbar.exe`, the first run offers once to move it into place; Start with Windows follows the installed copy.
+
+With [Scoop](https://scoop.sh) (portable, no installer):
+
+```powershell
+scoop install https://raw.githubusercontent.com/PelayoNaredo/glassbar/main/packaging/scoop/glassbar.json
+```
 
 Requirements: Windows 11 (Windows 10 may work but is untested), x64.
 
@@ -252,6 +272,8 @@ The binary ends up in `target/release/glassbar.exe`. Needs a recent stable Rust 
 **Is it heavy?** No. It is plain Win32 + Direct2D and only redraws while something is animating. Widgets pause when your windows cover the desktop.
 
 **Does the search replace Windows Search?** It opens from Glassbar's magnifier; Win+S still opens Windows' own search.
+
+**Something looks wrong. What do I send?** Open *Settings → About → Diagnostics* and press **Copy**: it puts the version, Windows build, displays and options on the clipboard (nothing personal) so you can paste it into a [new issue](https://github.com/PelayoNaredo/glassbar/issues/new).
 
 ## Disclaimer
 

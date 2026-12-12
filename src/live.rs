@@ -39,7 +39,9 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     /// El uso semanal de Codex cruzó el 50, 75 o 90 %
     Codex(u8),
     /// Hay una versión nueva de Glassbar (`actualizar::nueva`)
-    Update }
+    Update,
+    /// Primera vez que arranca una versión nueva: un clic abre sus novedades
+    Novedades }
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));

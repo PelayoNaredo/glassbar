@@ -23,6 +23,8 @@ const RADIUS: f32 = 8.0;
 const BLUR: f32 = 16.0;
 
 fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\panelshot.txt"), format!("{s}\n")); }
+/// El diagnóstico, tal como se copiaría (para revisarlo sin abrir Configuración)
+fn diag(dir: &str) { let _ = std::fs::write(format!("{dir}\\diagnostico.txt"), crate::diagnostico::texto()); }
 
 pub fn run(dir: &str) -> i32 {
     let _ = std::fs::create_dir_all(dir);
@@ -59,6 +61,7 @@ pub fn run(dir: &str) -> i32 {
         // «Acerca de» enseña esa versión disponible; si no, «Tienes la última versión»)
         crate::actualizar::fingir(std::env::var("MACBAR_PANELSHOT_ACTUALIZACION").ok().as_deref());
         crate::pantallas::fingir_dos();
+        diag(&dir);
         for (name, sec) in settings::SHOT_SECS {
             let mut c = popup::shot_content(popup::Kind::Settings);
             c.shown();

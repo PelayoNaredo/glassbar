@@ -587,7 +587,7 @@ impl Lens {
 struct SysInfo { user: String, pc: String, os: String, cpu: String, model: String }
 
 /// Valor de texto del registro de Windows.
-fn reg_sz(root: windows::Win32::System::Registry::HKEY, key: &str, val: &str) -> Option<String> {
+pub(crate) fn reg_sz(root: windows::Win32::System::Registry::HKEY, key: &str, val: &str) -> Option<String> {
     use windows::Win32::System::Registry::*;
     unsafe {
         let mut buf = vec![0u16; 256];

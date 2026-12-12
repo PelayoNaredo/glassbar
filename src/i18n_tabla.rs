@@ -977,4 +977,10 @@ pub static EN: &[(&str, &str)] = &[
     ("Bajo cada app que tiene ventanas", "Under every app with windows"),
     ("Saltar al abrir apps", "Animate opening apps"),
     ("Mientras arrancan; los avisos de atención saltan siempre", "While they start; attention requests always bounce"),
+    ("Glassbar {} · clic para ver las novedades", "Glassbar {} · click to see what's new"),
+    ("Novedades de esta versión", "What's new in this version"),
+    ("Diagnóstico", "Diagnostics"),
+    ("Versión, Windows, pantallas y opciones para pegar en una incidencia; nada personal", "Version, Windows, displays and options to paste into an issue; nothing personal"),
+    ("Ver", "View"),
+    ("Copiar", "Copy"),
 ];

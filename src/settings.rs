@@ -85,6 +85,8 @@ enum Row {
     Profile, ProfileSave, ProfileDir, Theme,
     City, Refresh,
     Version, Repo, Folder, Quit,
+    /// Novedades de esta versión y diagnóstico para pegar en una issue
+    WhatsNew, Diag,
     /// «Instalar Glassbar» (solo si este exe no es la copia instalada)
     Install,
     Face, Caffeine, Pomodoro, Picker, Note,
@@ -170,7 +172,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Weather => vec![(None, vec![City, Refresh])],
         // Las dibuja `feeds` (no son filas de las de aquí)
         Sec::News | Sec::Stocks => vec![],
-        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Update, UpdateAuto, Repo, Folder]).collect()), (None, vec![Quit])],
+        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Update, UpdateAuto, WhatsNew, Repo, Folder, Diag]).collect()), (None, vec![Quit])],
     }
 }
 
@@ -329,6 +331,8 @@ enum Act {
     AutoBrightReset,
     SaveProfile,
     Url,
+    WhatsNew,
+    Diag,
     Folder,
     EditConfig,
     EditCity,
@@ -449,6 +453,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         City if sub == 2 => Act::SaveCity,
         Refresh if sub == 1 => Act::Bar(crate::BAR_WEATHER_NOW),
         Repo if sub == 1 => Act::Url,
+        WhatsNew if sub == 1 => Act::WhatsNew,
+        Diag if sub == 1 => Act::Diag,
         Folder if sub == 1 => Act::Folder,
         Folder if sub == 2 => Act::EditConfig,
         Face => match pick(2) { Some(i) if (i == 1) != st.away => Act::Bar(crate::BAR_FACE), _ => Act::Nothing },
@@ -624,6 +630,8 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Refresh => (t("Actualizar el tiempo"), t("Vuelve a pedirlo ahora"), Ctl::Buttons(vec![("\u{E72C}", t("Actualizar"))]), true),
         Version => (t("Versión"), String::new(), Ctl::Value(env!("CARGO_PKG_VERSION").to_string()), true),
         Install => (t("Instalar Glassbar"), t("Con acceso en Inicio y desinstalador"), Ctl::Buttons(vec![("\u{E896}", t("Instalar"))]), true),
+        WhatsNew => (t("Novedades de esta versión"), String::new(), Ctl::Buttons(vec![("\u{E8A7}", t("Ver"))]), true),
+        Diag => (t("Diagnóstico"), t("Versión, Windows, pantallas y opciones para pegar en una incidencia; nada personal"), Ctl::Buttons(vec![("\u{E8C8}", t("Copiar"))]), true),
         Repo => (t("Código fuente"), "github.com/PelayoNaredo/glassbar".to_string(), Ctl::Buttons(vec![("\u{E8A7}", t("Abrir"))]), true),
         Face => (t("Ahora se ve"), t("Win+Alt+W o doble clic en un hueco del escritorio"), seg(&["Widgets", "Iconos"], Some(st.away as usize)), true),
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
@@ -898,6 +906,8 @@ impl Settings {
             Act::AutoBrightReset => Re::Run(Box::new(crate::brillo::restablecer)),
             Act::SaveProfile => Re::Run(Box::new(profiles::save_active)),
             Act::Url => Re::CloseRun(Box::new(|| sys::open(REPO))),
+            Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostico::url_novedades()))),
+            Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),
             Act::EditConfig => Re::CloseRun(Box::new(sys::edit_config)),
             Act::Dock(v) => Re::Run(Box::new(move || crate::dock::set(v))),
