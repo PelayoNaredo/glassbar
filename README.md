@@ -194,6 +194,21 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
 | **Profiles and themes** | *Configuración → Perfiles y temas*: Work / Leisure / Personal, accent colour, export/import `.glassbartema` |
 
+### Your own scripts in the bar
+
+Like xbar or SwiftBar on the Mac. Put a script in `%APPDATA%\glassbar\scripts` (*Configuración → Barra de menús → Scripts → Abrir carpeta*), named `name.<every>.<ext>`, for example `ci.30s.ps1` or `bitcoin.5m.py` (`s`, `m`, `h` or `d`; `.ps1`, `.cmd`, `.bat`, `.py`, `.js` or `.exe`). The first line it prints shows in the bar; whatever comes after `---` is its menu:
+
+```powershell
+"CI 12/12"
+"---"
+"Open the dashboard | href=https://github.com/you/repo/actions"
+"Run again | shell=C:\tools\rerun.cmd param1=--fast refresh=true"
+"---"
+"Details"
+"--build: 2 min"
+```
+
+`href=` opens web and mail links, `shell=` (with `param1=`, `param2=`…) runs a command without a window, `refresh=true` runs the script again afterwards, `disabled=true` greys an item out, and lines starting with `--` go into a submenu. Up to 8 scripts; each one gets 30 seconds. Glassbar only runs what you put in that folder.
 ### Windows notifications in the island
 
 Turn on *Configuración → Isla y tarjeta → Notificaciones de Windows* and notifications from your apps also show briefly in the island, with the app's name and the text. Click it to open the notification's link (web or mail only) or the app. Do not disturb, full-screen apps and presentation mode are respected; phone notifications keep their own notice. Glassbar only reads Windows' notification store and never changes it. Replying or pressing a notification's buttons from the island isn't possible, because only the app that sent the notification can do that.

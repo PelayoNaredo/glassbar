@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode }
+pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts }
 
 impl Item {
-    pub const ALL: [Item; 14] = [Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode];
+    pub const ALL: [Item; 15] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -20,6 +20,7 @@ impl Item {
             Item::Desktop => "escritorio", Item::Bluetooth => "bluetooth", Item::Wifi => "red", Item::Battery => "bateria",
             Item::Tray => "ocultos", Item::Search => "buscar", Item::Claude => "claude",
             Item::Codex => "codex", Item::Gemini => "gemini", Item::OpenCode => "opencode",
+            Item::Scripts => "scripts",
         }
     }
     fn from_key(s: &str) -> Option<Item> { Item::ALL.into_iter().find(|i| i.key().eq_ignore_ascii_case(s.trim())) }
@@ -31,6 +32,7 @@ impl Item {
             Item::Weather => "Tiempo", Item::Desktop => "Mostrar el escritorio", Item::Bluetooth => "Bluetooth",
             Item::Wifi => "Red", Item::Battery => "Batería", Item::Tray => "Iconos ocultos", Item::Search => "Buscar",
             Item::Claude => "Claude", Item::Codex => "Codex", Item::Gemini => "Gemini", Item::OpenCode => "OpenCode",
+            Item::Scripts => "Scripts",
         }
     }
 }
@@ -50,7 +52,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         use Item::*;
-        Layout { left: vec![App], right: vec![Claude, Codex, Gemini, OpenCode, Search, Tray, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![] }
+        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, Search, Tray, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![] }
     }
 }
 

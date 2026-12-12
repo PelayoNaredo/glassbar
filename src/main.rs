@@ -43,6 +43,7 @@ mod actividad;
 mod actualizar;
 mod eventos;
 mod avisos_win;
+mod scripts;
 mod atajos;
 mod ocultar;
 mod diagnostico;
@@ -497,19 +498,19 @@ enum Act {
     // Abren un panel propio
     Logo, Weather, Tray, Wifi, Bluetooth, Clock,
     // Acción directa
-    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen,
+    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen,
 }
 
 impl Act {
     fn is_menu(self) -> bool { matches!(self, Act::AppMenu | Act::Battery | Act::User) }
     fn is_panel(self) -> bool { matches!(self, Act::Logo | Act::Weather | Act::Tray | Act::Wifi | Act::Bluetooth | Act::Clock) }
     /// Menús y paneles se abren al pulsar (como en macOS); el resto, al soltar.
-    fn on_press(self) -> bool { self.is_menu() || self.is_panel() }
+    fn on_press(self) -> bool { self.is_menu() || self.is_panel() || matches!(self, Act::Script(_)) }
     /// Botones dentro de la isla: su resaltado es un círculo pequeño, no una píldora de la barra.
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
     /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
     fn on_bar(self) -> bool {
-        matches!(self, Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine)
+        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine)
     }
     /// El asistente de IA de este botón de la barra.
     fn ia(self) -> Option<asistentes::Ia> {
@@ -1511,6 +1512,21 @@ fn click(hwnd: HWND, a: Act) {
         if !matches!(keep, Act::Clock | Act::Weather | Act::Wifi | Act::Bluetooth) { popup::hide_all(); }
     };
     match a {
+        Act::Script(n) => {
+            close_others(a);
+            // Bajo su título, alineado por el lado que da al borde (como los menús de la barra)
+            let r = GFX.with(|g| g.borrow().as_ref().and_then(|g| g.hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r)));
+            if let Some(r) = r {
+                let s = scale_of(hwnd);
+                let mut wr = RECT::default();
+                unsafe { let _ = GetWindowRect(hwnd, &mut wr); }
+                let derecha = (r.left + r.right) / 2.0 > (wr.right - wr.left) as f32 / s / 2.0;
+                let x = wr.left + (if derecha { r.right } else { r.left } * s) as i32;
+                set_open(hwnd, Some(a));
+                scripts::menu(n as usize, x, wr.top + ((BAR_H - 2.0) * s) as i32, hwnd, derecha);
+                set_open(hwnd, None);
+            }
+        }
         Act::Logo => { close_others(a); ccenter::toggle(hwnd); }
         Act::Tray => { close_others(a); trayhost::mark_seen(); tray::toggle(anchor_right(hwnd, a, 40.0)); }
         Act::Wifi => { close_others(a); popup::toggle(popup::Kind::Wifi, anchor_right(hwnd, a, 60.0)); }
@@ -2663,7 +2679,9 @@ fn paint(hwnd: HWND) {
             // Los asistentes de IA solo se ven mientras están abiertos
             let ia_of = |i: It| match i { It::Claude => Some(asistentes::Ia::Claude), It::Codex => Some(asistentes::Ia::Codex), It::Gemini => Some(asistentes::Ia::Gemini), It::OpenCode => Some(asistentes::Ia::OpenCode), _ => None };
             let ia_txt = |ia: asistentes::Ia| -> Option<String> { if ia == asistentes::Ia::Claude { usage_txt.clone().filter(|_| asistentes::opciones().claude_uso) } else { asistentes::texto(ia) } };
-            let avail = |i: It| lay.shown(i) && match i { It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
+            // Scripts de la barra: sus títulos (vacío si no hay)
+            let stit = scripts::titulos();
+            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
             let clock = clock_text();
             let user = g.user.clone();
@@ -2674,6 +2692,7 @@ fn paint(hwnd: HWND) {
                     Slot::Caffeine => (s, 34.0, 0.0, 1.0),
                     Slot::It(i) => match i {
                         It::App => (s, p.width(&g.f.app, &app), 18.0, 1.0),
+                        It::Scripts => (s, stit.iter().filter(|t| !t.is_empty()).map(|t| p.width(&g.f.bold, t) + 20.0).sum::<f32>() - 4.0, 4.0, 1.0),
                         It::Clock => (s, p.width_num(&g.f.bold, &clock), 26.0, 1.0),
                         It::User => (s, 28.0 + p.width(&g.f.mid, &user), 22.0, 1.0),
                         It::Weather => {
@@ -2798,6 +2817,18 @@ fn paint(hwnd: HWND) {
                             rt.PopLayer();
                             rt.PopAxisAlignedClip();
                             hits.push((rect(lx, sy, lx + iw, sb), Act::Weather));
+                            continue;
+                        }
+                        It::Scripts => {
+                            // Uno detrás de otro, cada uno con su resaltado y su menú
+                            let mut x = lx;
+                            for (n, t) in stit.iter().enumerate() {
+                                if t.is_empty() { continue; }
+                                let tw = p.width(&g.f.bold, t);
+                                p.text(&g.f.bold, t, x + 8.0, &white, sh);
+                                hits.push((rect(x, sy, x + tw + 16.0, sb), Act::Script(n as u8)));
+                                x += tw + 20.0;
+                            }
                             continue;
                         }
                         It::Desktop => Act::Desktop,
@@ -3826,6 +3857,7 @@ fn main() {
         diagnostico::novedades_al_arrancar();
         eventos::empezar();
         avisos_win::empezar();
+        scripts::empezar();
         // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 

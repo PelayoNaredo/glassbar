@@ -1043,4 +1043,11 @@ pub static EN: &[(&str, &str)] = &[
     ("Notificaciones de Windows", "Windows notifications"),
     ("Las de tus apps, también en la isla (respetan «No molestar»)", "Your apps' ones, in the island too (Do not disturb is respected)"),
     ("Windows las tiene apagadas (Sistema → Notificaciones)", "Windows has them turned off (System → Notifications)"),
+    ("Scripts", "Scripts"),
+    ("Tardó más de 30 s", "Took more than 30 s"),
+    ("No se pudo ejecutar: {}", "Could not run: {}"),
+    ("Abrir la carpeta de scripts", "Open the scripts folder"),
+    ("Scripts en la barra", "Scripts in the bar"),
+    ("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú", "What name.5m.ps1 prints shows in the bar; after «---», its menu"),
+    ("Abrir carpeta", "Open folder"),
 ];

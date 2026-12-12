@@ -80,6 +80,8 @@ enum Row {
     ClockHour, ClockDate,
     /// Enlace iCal del calendario (próximo evento y «Unirse»)
     CalIcs,
+    /// Carpeta de los scripts de la barra
+    ScriptsDir,
     /// Brillo automático según el sol y su «Restablecer aprendizaje»
     AutoBright, AutoBrightReset,
     CardClick, CardHover, CardGlance, Cpu, BtHud, WinNotif,
@@ -136,6 +138,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
                 (Some("Asistentes de IA"), vec![IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos]),
                 (Some("A la izquierda"), l.left.iter().map(idx).collect()),
                 (Some("A la derecha"), l.right.iter().map(idx).collect()),
+                (Some("Scripts"), vec![ScriptsDir]),
                 (None, vec![BarReset]),
             ]
         }
@@ -346,6 +349,7 @@ enum Act {
     Diag,
     HotkeyRec(usize),
     DockFolder(u8),
+    ScriptsDir,
     CalPaste,
     CalClear,
     HotkeyClear(usize),
@@ -473,6 +477,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Repo if sub == 1 => Act::Url,
         WhatsNew if sub == 1 => Act::WhatsNew,
         Diag if sub == 1 => Act::Diag,
+        ScriptsDir if sub == 1 => Act::ScriptsDir,
         Folder if sub == 1 => Act::Folder,
         Folder if sub == 2 => Act::EditConfig,
         Face => match pick(2) { Some(i) if (i == 1) != st.away => Act::Bar(crate::BAR_FACE), _ => Act::Nothing },
@@ -685,6 +690,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         DockBounce => (t("Saltar al abrir apps"), t("Mientras arrancan; los avisos de atención saltan siempre"), Ctl::Switch(st.dock.bounce && st.dock.on), st.dock.on),
         DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón a su borde"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
         DockRunning => (t("Mostrar las apps abiertas"), t("Las que no están ancladas, tras un separador"), Ctl::Switch(st.dock.running && st.dock.on), st.dock.on),
+        ScriptsDir => (t("Scripts en la barra"), t("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
         CalIcs => (t("Calendario"), crate::eventos::estado(), Ctl::Buttons(if crate::eventos::enlace().is_some() { vec![("\u{E711}", t("Quitar"))] } else { vec![("\u{E77F}", t("Pegar enlace"))] }), true),
         DockFolder(i) => (t(if i == 0 { "Carpeta Descargas" } else { "Carpeta Documentos" }), t("Un clic enseña lo más reciente"), Ctl::Switch(st.dock.on && crate::dock::has_folder(i)), st.dock.on),
         DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
@@ -950,6 +956,7 @@ impl Settings {
             Act::CalClear => Re::Run(Box::new(|| crate::eventos::set_enlace(None))),
             Act::DockFolder(i) => Re::Run(Box::new(move || crate::dock::toggle_folder(i))),
             Act::HotkeyClear(i) => Re::Run(Box::new(move || { crate::atajos::dejar(); crate::atajos::poner(i, "") })),
+            Act::ScriptsDir => Re::CloseRun(Box::new(crate::scripts::abrir_carpeta)),
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),
             Act::EditConfig => Re::CloseRun(Box::new(sys::edit_config)),
             Act::Dock(v) => Re::Run(Box::new(move || crate::dock::set(v))),
@@ -1485,8 +1492,8 @@ mod tests {
         // Batería: lo que ya está no hace nada
         assert_eq!(action(Row::BarBat, 1, &st), Act::Nothing);
         assert_eq!(action(Row::BarBat, 3, &st), Act::BarBat(2));
-        // Claude es el primero de la derecha: no sube; sí baja, cambia de lado y se oculta
-        let c = ix(Item::Claude);
+        // Los scripts son los primeros de la derecha: no suben; sí bajan, cambian de lado y se ocultan
+        let c = ix(Item::Scripts);
         assert_eq!(action(Row::BarItem(c), 1, &st), Act::Nothing);
         assert_eq!(action(Row::BarItem(c), 2, &st), Act::BarMove(c, 1));
         assert_eq!(action(Row::BarItem(c), 3, &st), Act::BarSwap(c));
