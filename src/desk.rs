@@ -32,10 +32,10 @@ const NEW_OFF_V2: [Kind; 2] = [Kind::Visual, Kind::Photos];
 const NEW_OFF_V3: [Kind; 5] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown];
 
 impl Kind {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self { Kind::Calendar => "calendario", Kind::Weather => "tiempo", Kind::Music => "musica", Kind::System => "sistema", Kind::Storage => "almacenamiento", Kind::Projects => "proyectos", Kind::Phone => "movil", Kind::Visual => "visualizador", Kind::Photos => "fotos", Kind::Clocks => "relojes", Kind::Todo => "tareas", Kind::Countdown => "cuentaatras", Kind::News => "noticias", Kind::Stocks => "bolsa", Kind::Custom => "propios" }
     }
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         i18n::t(match self { Kind::Calendar => "Calendario", Kind::Weather => "Tiempo", Kind::Music => "Música", Kind::System => "Sistema", Kind::Storage => "Almacenamiento y papelera", Kind::Projects => "Proyectos", Kind::Phone => "Móvil (Enlace Móvil)", Kind::Visual => "Visualizador de audio", Kind::Photos => "Marco de fotos", Kind::Clocks => "Relojes del mundo", Kind::Todo => "Tareas", Kind::Countdown => "Cuenta atrás", Kind::News => "Noticias", Kind::Stocks => "Bolsa", Kind::Custom => "Widgets propios" })
     }
 }
@@ -395,6 +395,20 @@ pub fn toggle() {
         let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().map(|w| w.hwnd).collect());
         for h in all { retire(h); }
     }
+}
+
+/// ¿Está puesto el widget `i` de `ALL`?
+pub fn puesto(i: usize) -> bool { ALL.get(i).is_some_and(|k| shown(*k)) }
+
+/// Pone el widget `i` (si no estaba) con su centro en el punto de pantalla (x, y): lo soltado desde la
+/// galería. Cae en la rejilla y sin pisar a otro, como al moverlo a mano.
+pub fn soltar(i: usize, x: i32, y: i32) {
+    let Some(&k) = ALL.get(i) else { return };
+    if shown(k) { return; }
+    let (_, ms) = monitor_at(x, y);
+    let (w, h) = grid::size_px(sz(k), ms);
+    set_ini_value(&pos_key(k), &format!("{},{}", x - w / 2, y - h / 2));
+    toggle_kind(i);
 }
 
 /// Pone o quita un widget concreto (menú de la barra o clic derecho en el widget).

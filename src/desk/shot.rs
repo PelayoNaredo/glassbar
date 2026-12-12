@@ -86,6 +86,18 @@ pub fn run(dir: &str) -> i32 {
     let kinds: Vec<Kind> = ALL.iter().copied().filter(|k| solo.is_empty() || solo.iter().any(|s| s == k.key())).collect();
     if let Ok(tag) = std::env::var("MACBAR_WIDGETSHOT_REJILLA") { return rejilla(&dc, &rt, &dw, &f, &d, dir, &tag, ink); }
     if std::env::var_os("MACBAR_WIDGETSHOT_ESCRITORIO").is_some() { return escritorio(&dc, &rt, &dw, &f, &d, dir, fl, ink); }
+    if std::env::var_os("MACBAR_WIDGETSHOT_GALERIA").is_some() {
+        // Para la galería de widgets: uno por widget (su primer diseño, a su tamaño de siempre) como <clave>.png
+        // y «listo» al acabar (lo espera la galería)
+        for k in &kinds { let s = nearest(legacy_size(*k, 0), sizes(*k, 0)); let _ = render(&dc, &rt, &dw, &f, &d, *k, 0, s, px_s, mon, fl, ink, 0.2, None); }
+        std::thread::sleep(Duration::from_millis(2500));
+        for k in &kinds {
+            let s = nearest(legacy_size(*k, 0), sizes(*k, 0));
+            if let Some(sh) = render(&dc, &rt, &dw, &f, &d, *k, 0, s, px_s, mon, fl, ink, T_END, None) { let _ = save_png(&format!("{dir}\\{}.png", k.key()), sh.w, sh.h, &sh.px); }
+        }
+        let _ = std::fs::write(format!("{dir}\\listo"), "");
+        return 0;
+    }
 
     // Primera vuelta: cada widget se crea y se pinta una vez, así arrancan sus datos (fotos, móvil, bolsa,
     // noticias, cola…) y les da tiempo a llegar antes de las capturas de verdad

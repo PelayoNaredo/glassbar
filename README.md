@@ -214,6 +214,10 @@ Like xbar or SwiftBar on the Mac. Put a script in `%APPDATA%\glassbar\scripts` (
 
 The website has a [theme gallery](https://glassbar.pages.dev/themes/): an accent, the ink of the desktop widgets and their style. **Install** opens a `glassbar://tema?…` link, which the installed Glassbar handles: it shows what will change, asks, applies the theme and restarts the bar. Each theme can also be downloaded as a `.glassbartema` file for *Configuración → Perfiles → Importar tema*. To share yours, add an entry to [`web/src/config/themes.ts`](web/src/config/themes.ts) and open a pull request.
 
+### Widget gallery
+
+Right-click the bar → *Galería de widgets…* opens a window with a live-looking preview of every widget (rendered with demo data the first time, then cached). Click a card to add or remove that widget, or drag it out of the window and drop it where you want it on the desktop: it lands on the grid without covering another one.
+
 ### Custom widgets
 
 The *Widgets propios* desktop widget (off by default; turn it on from the widgets menu) shows whatever your own scripts or URLs return. Each widget is a manifest in `%APPDATA%\glassbar\widgets` (*Configuración → Escritorio → Widgets propios*):

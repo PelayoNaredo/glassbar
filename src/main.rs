@@ -78,6 +78,7 @@ mod instalar;
 mod live;
 mod menus;
 mod mision;
+mod galeria;
 mod net;
 mod news;
 mod news_img;
@@ -248,6 +249,8 @@ pub const BAR_ARRANGE: u32 = 98;
 pub const BAR_ARRANGE_UNDO: u32 = 99;
 /// Ocultar la barra automáticamente (sí/no)
 pub const BAR_AUTOHIDE: u32 = 100;
+/// Galería de widgets
+pub const BAR_GALLERY: u32 = 101;
 /// Perfiles de widgets: vista previa del perfil i (300 + i) y «Guardar disposición actual como perfil…»
 pub const BAR_WPROFILE0: u32 = 300;
 pub const BAR_WPROFILE_SAVE: u32 = 299;
@@ -1300,6 +1303,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_NEXT => media(Cmd::Next),
         BAR_PLAYER => run(Act::OpenPlayer),
         BAR_WIDGETS => desk::toggle(),
+        BAR_GALLERY => galeria::abrir(),
         i if (BAR_WIDGET0..BAR_WIDGET0 + desk::ALL.len() as u32).contains(&i) => desk::toggle_kind((i - BAR_WIDGET0) as usize),
         i if (BAR_INK0..BAR_INK0 + 3).contains(&i) => desk::set_ink_mode((i - BAR_INK0) as i8),
         i if (BAR_ACCENT0..BAR_ACCENT0 + profiles::ACCENTS.len() as u32).contains(&i) => profiles::set_accent((i - BAR_ACCENT0) as usize),
@@ -3816,7 +3820,9 @@ fn main() {
         std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(3)); panic!("fallo de prueba"); });
     }
     if let Ok(q) = std::env::var("MACBAR_SEARCHTEST") { search::selftest(&q); return; }
+    if std::env::var("MACBAR_MISIONTEST").is_ok() || std::env::var("MACBAR_GALERIATEST").is_ok() { unsafe { let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } }
     if std::env::var("MACBAR_MISIONTEST").is_ok() { mision::prueba(); return; }
+    if let Ok(p) = std::env::var("MACBAR_GALERIATEST") { galeria::prueba(&p); return; }
     if std::env::var("MACBAR_PHONETEST").is_ok() { phone::selftest(); return; }
     if let Ok(t) = std::env::var("MACBAR_AVISOSTEST") { avisos_win::prueba_lectura(&t); return; }
     if let Some(pid) = std::env::var("MACBAR_SALIDATEST").ok().and_then(|v| v.parse().ok()) { audioout::prueba_salida(pid); return; }

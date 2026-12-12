@@ -295,6 +295,7 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
     let mut m = Menu::default();
     m.item(t("Configuración…"), A::Settings).sep();
     m.check(t("Widgets del escritorio"), widgets, A::Bar(crate::BAR_WIDGETS));
+    m.item(t("Galería de widgets…"), A::Bar(crate::BAR_GALLERY));
     if widgets {
         let away = crate::faces::AWAY.load(std::sync::atomic::Ordering::Relaxed);
         m.item(if away { t("Ver los widgets (Win+Alt+W)") } else { t("Ver los iconos del escritorio (Win+Alt+W)") }, A::Bar(crate::BAR_FACE));
