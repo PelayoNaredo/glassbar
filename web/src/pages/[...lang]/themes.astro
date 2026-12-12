@@ -1,0 +1,93 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHead from '../../components/PageHead.astro';
+import { useT, langFromParam, localeStaticPaths, localizePath, fmt } from '../../i18n';
+import { breadcrumbs } from '../../lib/schema';
+import { THEMES, themeLink, swatch } from '../../config/themes';
+import { REPO_URL } from '../../config/site';
+
+export const getStaticPaths = () => localeStaticPaths();
+const lang = langFromParam(Astro.params.lang);
+const t = useT(lang);
+const T = t.themes;
+const jsonLd = [breadcrumbs([{ name: t.feature.breadcrumbHome, path: localizePath('/', lang) }, { name: T.h1, path: localizePath('/themes', lang) }])];
+const ink = { auto: T.inkAuto, claro: T.inkLight, oscuro: T.inkDark } as const;
+// Ink on the preview: light text on dark wallpapers, dark on light ones (auto picks from the wallpaper)
+const inkColor = (th: (typeof THEMES)[number]) => (th.ink === 'oscuro' ? 'rgba(12,12,16,0.88)' : 'rgba(255,255,255,0.94)');
+---
+<Base lang={lang} path="/themes" title={t.meta.themes.title} description={t.meta.themes.description} og="themes" jsonLd={jsonLd}>
+  <PageHead crumbs={[{ name: t.feature.breadcrumbHome, href: localizePath('/', lang) }, { name: T.h1 }]} title={T.h1} lead={T.lead} />
+
+  <div class="container th">
+    <ul class="th-grid">
+      {THEMES.map((th) => (
+        <li class="th-card">
+          <div class="th-prev" style={`background:${th.preview};--a:${swatch(th)};--ink:${inkColor(th)}`} aria-hidden="true">
+            <div class="th-bar">
+              <span class="th-logo"></span><span class="th-app">Glassbar</span>
+              <span class="th-pill"><span class="th-dot"></span></span>
+              <span class="th-clock">9:41</span>
+            </div>
+            <div class:list={['th-w', th.style === 'tarjeta' && 'is-card']}>
+              <span class="th-w-t">Tuesday</span>
+              <span class="th-w-n">12</span>
+              <span class="th-w-bar"><span></span></span>
+            </div>
+          </div>
+          <div class="th-body">
+            <div class="th-head">
+              <h2 class="th-name">{th.name}</h2>
+              <span class="th-by">{fmt(T.by, { name: th.by })}</span>
+            </div>
+            <p class="th-meta">
+              <span class="th-sw" style={`background:${swatch(th)}`}></span>
+              <span>{th.accent === 'windows' ? T.windowsAccent : th.accent} · {ink[th.ink]} · {th.style === 'tarjeta' ? T.cards : T.floating}</span>
+            </p>
+            <div class="th-actions">
+              <a class="btn btn-primary" href={themeLink(th)}>{T.install}</a>
+              <a class="link" href={`/themes/${th.id}.glassbartema`} download={`${th.id}.glassbartema`}>{T.file}</a>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
+    <p class="th-note">{T.noLink}</p>
+
+    <section class="th-share">
+      <h2>{T.submitTitle}</h2>
+      <p>{T.submit}</p>
+      <a class="link" href={`${REPO_URL}/blob/main/web/src/config/themes.ts`} rel="noopener">{T.submitCta}</a>
+    </section>
+  </div>
+</Base>
+
+<style>
+  .th { margin-bottom: clamp(96px, 12vw, 160px); }
+  .th-grid { list-style: none; padding: 0; margin: 0; display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .th-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-elev); overflow: hidden; display: flex; flex-direction: column; }
+  .th-prev { position: relative; aspect-ratio: 16 / 9; overflow: hidden; }
+  .th-bar { position: absolute; inset: 0 0 auto 0; height: 22px; display: flex; align-items: center; gap: 7px; padding: 0 10px; font: 600 10px/1 var(--app-font, var(--font-sans)); color: var(--ink); }
+  .th-logo { width: 9px; height: 9px; border-radius: 2px; background: currentColor; opacity: 0.9; }
+  .th-app { margin-right: auto; }
+  .th-pill { position: absolute; left: 50%; translate: -50% 0; top: 4px; width: 62px; height: 14px; border-radius: 7px; background: #000; display: flex; align-items: center; justify-content: flex-end; padding-right: 5px; }
+  .th-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--a); }
+  .th-clock { font-weight: 600; }
+  .th-w { position: absolute; right: 14px; bottom: 14px; width: 38%; padding: 10px 12px; border-radius: 12px; color: var(--ink); display: grid; gap: 2px; font-family: var(--app-font, var(--font-sans)); }
+  .th-w.is-card { background: rgba(20, 20, 26, 0.55); border: 1px solid rgba(255, 255, 255, 0.12); backdrop-filter: blur(10px); color: rgba(255, 255, 255, 0.94); }
+  .th-w-t { font-size: 10px; font-weight: 600; opacity: 0.7; }
+  .th-w-n { font-size: 26px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; }
+  .th-w-bar { height: 3px; border-radius: 2px; background: color-mix(in oklab, currentColor 22%, transparent); }
+  .th-w-bar span { display: block; width: 62%; height: 100%; border-radius: 2px; background: var(--a); }
+  .th-body { padding: 16px 18px 18px; display: grid; gap: 10px; }
+  .th-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .th-name { font-size: 1.1rem; letter-spacing: -0.02em; margin: 0; }
+  .th-by { font-size: 12px; color: var(--fg-subtle); }
+  .th-meta { margin: 0; font-size: 13px; line-height: 1.45; color: var(--fg-muted); display: flex; align-items: baseline; gap: 8px; }
+  .th-sw { width: 9px; height: 9px; border-radius: 50%; flex: none; translate: 0 1px; }
+  .th-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
+  .th-actions .link { font-size: 13px; }
+  .th-note { margin: 28px 0 0; font-size: 13px; color: var(--fg-subtle); max-width: 70ch; }
+  .th-share { margin-top: clamp(56px, 8vw, 96px); padding-top: 32px; border-top: 1px solid var(--line); max-width: 70ch; }
+  .th-share h2 { font-size: 1.4rem; letter-spacing: -0.03em; margin: 0 0 8px; }
+  .th-share p { color: var(--fg-muted); margin: 0 0 12px; }
+</style>

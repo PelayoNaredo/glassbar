@@ -47,12 +47,15 @@ pub struct Rutas {
     pub appdata: PathBuf,
     /// Clave base del registro bajo HKCU (la de Windows o la de prueba).
     pub reg: String,
+    /// Donde van las clases (el protocolo `glassbar://`) bajo HKCU.
+    pub clases: String,
 }
 
 impl Rutas {
     pub fn clave_desinstalar(&self) -> String { format!("{}\\Uninstall\\{NOMBRE}", self.reg) }
     pub fn clave_run(&self) -> String { format!("{}\\Run", self.reg) }
     pub fn clave_runonce(&self) -> String { format!("{}\\RunOnce", self.reg) }
+    pub fn clave_protocolo(&self) -> String { format!("{}\\glassbar", self.clases) }
 }
 
 /// Rutas de la instalación: las de Windows o, en modo de prueba, todas dentro de su carpeta.
@@ -60,15 +63,15 @@ pub fn rutas() -> Rutas { rutas_de(raiz_prueba()) }
 
 fn rutas_de(raiz: Option<PathBuf>) -> Rutas {
     let env = |k: &str| PathBuf::from(std::env::var_os(k).unwrap_or_default());
-    let (programas, inicio, appdata, reg) = match raiz {
-        Some(r) => (r.join("Programs"), r.join("StartMenu"), r.join("AppData"), "Software\\GlassbarPrueba".to_string()),
+    let (programas, inicio, appdata, reg, clases) = match raiz {
+        Some(r) => (r.join("Programs"), r.join("StartMenu"), r.join("AppData"), "Software\\GlassbarPrueba".to_string(), "Software\\GlassbarPrueba\\Classes".to_string()),
         None => {
             let appdata = env("APPDATA");
-            (env("LOCALAPPDATA").join("Programs"), appdata.join("Microsoft\\Windows\\Start Menu\\Programs"), appdata, "Software\\Microsoft\\Windows\\CurrentVersion".to_string())
+            (env("LOCALAPPDATA").join("Programs"), appdata.join("Microsoft\\Windows\\Start Menu\\Programs"), appdata, "Software\\Microsoft\\Windows\\CurrentVersion".to_string(), "Software\\Classes".to_string())
         }
     };
     let dir = programas.join(NOMBRE);
-    Rutas { exe: dir.join("glassbar.exe"), dir, acceso: inicio.join(format!("{NOMBRE}.lnk")), appdata, reg }
+    Rutas { exe: dir.join("glassbar.exe"), dir, acceso: inicio.join(format!("{NOMBRE}.lnk")), appdata, reg, clases }
 }
 
 /// Clave de `Run` (inicio con Windows) que usa `sys`: la real o la de prueba.
@@ -353,6 +356,23 @@ fn registrar(r: &Rutas) -> Result<(), String> {
     ])
 }
 
+/// Enlaces `glassbar://…` (los «Instalar» de la galería de temas): los abre el exe instalado.
+fn registrar_protocolo(r: &Rutas) -> Result<(), String> {
+    let exe = r.exe.to_string_lossy().to_string();
+    let base = r.clave_protocolo();
+    reg_escribir(&base, &[("", Valor::Texto("URL:Glassbar".into())), ("URL Protocol", Valor::Texto(String::new()))])?;
+    reg_escribir(&format!("{base}\\DefaultIcon"), &[("", Valor::Texto(format!("{},0", comillas(&exe))))])?;
+    reg_escribir(&format!("{base}\\shell\\open\\command"), &[("", Valor::Texto(format!("{} --enlace \"%1\"", comillas(&exe))))])
+}
+
+/// Al arrancar el exe instalado: si a la instalación le falta el protocolo (era de antes), se pone.
+pub fn asegurar_protocolo() {
+    let r = rutas();
+    if !misma_ruta(&exe_actual().to_string_lossy(), &r.exe.to_string_lossy()) { return; }
+    if reg_leer(&format!("{}\\shell\\open\\command", r.clave_protocolo()), "").is_some_and(|v| v.contains(&*r.exe.to_string_lossy())) { return; }
+    let _ = registrar_protocolo(&r);
+}
+
 /// Acceso directo del menú Inicio.
 fn crear_acceso(exe: &Path, lnk: &Path) -> Result<(), String> {
     use windows::core::Interface;
@@ -413,6 +433,7 @@ pub fn instalar(arranque: Option<bool>) -> Result<PathBuf, String> {
         }
         crear_acceso(&r.exe, &r.acceso)?;
         registrar(&r)?;
+        let _ = registrar_protocolo(&r);
         Ok(())
     })();
     if let Err(e) = res {
@@ -442,6 +463,7 @@ pub fn desinstalar(borrar_ajustes: bool) -> Result<(), String> {
     crate::sys::quitar_arranque_viejo();
     let _ = std::fs::remove_file(&r.acceso);
     unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(r.clave_desinstalar())); }
+    unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(r.clave_protocolo())); }
     if borrar_ajustes {
         for d in ["glassbar", "glassbar.migrando"] {
             let p = r.appdata.join(d);

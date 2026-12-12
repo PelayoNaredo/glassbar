@@ -3729,6 +3729,8 @@ fn main() {
     { let args: Vec<String> = std::env::args().collect(); if actividad::es_orden(&args) { std::process::exit(actividad::cli(&args)); } }
     if std::env::args().any(|a| a == "--statusline") { statusline_mode(); return; }
     // Prueba del cuentagotas: `glassbar --picker` lo abre y escribe el color elegido (nada si se cancela)
+    // Enlace «Instalar» de la galería de temas (glassbar://tema?…): pregunta, lo pone y reabre la barra
+    { let a: Vec<String> = std::env::args().collect(); if let Some(i) = a.iter().position(|x| x == "--enlace") { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } std::process::exit(profiles::instalar_enlace(a.get(i + 1).map(String::as_str).unwrap_or(""))); } }
     if std::env::args().any(|a| a == "--picker") { if let Some((r, g, b)) = picker::pick() { println!("#{r:02X}{g:02X}{b:02X}"); } return; }
     // Prueba de la nota: `glassbar --nota` la abre con un bucle de mensajes mínimo (sale al cerrarla)
     if std::env::args().any(|a| a == "--nota") {
@@ -3860,6 +3862,7 @@ fn main() {
         eventos::empezar();
         avisos_win::empezar();
         scripts::empezar();
+        if !sys::demo() { instalar::asegurar_protocolo(); }
         // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 

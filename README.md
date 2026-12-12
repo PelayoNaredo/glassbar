@@ -209,6 +209,11 @@ Like xbar or SwiftBar on the Mac. Put a script in `%APPDATA%\glassbar\scripts` (
 ```
 
 `href=` opens web and mail links, `shell=` (with `param1=`, `param2=`…) runs a command without a window, `refresh=true` runs the script again afterwards, `disabled=true` greys an item out, and lines starting with `--` go into a submenu. Up to 8 scripts; each one gets 30 seconds. Glassbar only runs what you put in that folder.
+
+### Theme gallery
+
+The website has a [theme gallery](https://glassbar.pages.dev/themes/): an accent, the ink of the desktop widgets and their style. **Install** opens a `glassbar://tema?…` link, which the installed Glassbar handles: it shows what will change, asks, applies the theme and restarts the bar. Each theme can also be downloaded as a `.glassbartema` file for *Configuración → Perfiles → Importar tema*. To share yours, add an entry to [`web/src/config/themes.ts`](web/src/config/themes.ts) and open a pull request.
+
 ### Custom widgets
 
 The *Widgets propios* desktop widget (off by default; turn it on from the widgets menu) shows whatever your own scripts or URLs return. Each widget is a manifest in `%APPDATA%\glassbar\widgets` (*Configuración → Escritorio → Widgets propios*):

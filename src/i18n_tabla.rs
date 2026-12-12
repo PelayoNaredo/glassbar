@@ -1056,4 +1056,9 @@ pub static EN: &[(&str, &str)] = &[
     ("Sin «title» ni «value» en lo que devolvió", "No «title» or «value» in what it returned"),
     ("Manifiestos", "Manifests"),
     ("Un .json por widget: de dónde salen sus datos (script o dirección) y cada cuánto", "One .json per widget: where its data comes from (script or address) and how often"),
+    ("Este enlace no es un tema de Glassbar.", "This link is not a Glassbar theme."),
+    ("este tema", "this theme"),
+    ("¿Poner {} en Glassbar?", "Apply {} to Glassbar?"),
+    ("Acento", "Accent"),
+    ("Texto", "Text"),
 ];

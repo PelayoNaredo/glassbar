@@ -32,6 +32,10 @@ const en = {
       title: 'Glassbar changelog: every release and what changed',
       description: 'Release notes for Glassbar, the native macOS-style menu bar for Windows 11: what changed in every version, from v0.1.0 to today.',
     },
+    themes: {
+      title: 'Glassbar themes: install an accent and widget style in one click',
+      description: 'A gallery of themes for Glassbar, the macOS-style menu bar for Windows 11. Click Install and Glassbar asks before applying the accent, widget ink and style.',
+    },
     privacy: {
       title: 'Privacy · Glassbar',
       description: 'Glassbar and this website collect no data: no analytics, no cookies, no accounts. What the app connects to, and why.',
@@ -48,6 +52,7 @@ const en = {
     menuDownload: 'Download',
     menuGuide: 'Guide',
     menuChangelog: 'Changelog',
+    menuThemes: 'Themes',
     menuGitHub: 'GitHub',
     features: {
       menubar: { label: 'Menu bar', hint: 'Your app, status and panels' },
@@ -436,6 +441,24 @@ const en = {
     unreleased: 'Unreleased',
     unreleasedNote: 'On main, coming in the next release. Build from source to try it now.',
     release: 'Release notes on GitHub',
+  },
+
+  themes: {
+    h1: 'Themes',
+    lead: 'An accent, the ink of the desktop widgets and their style. Install opens Glassbar, which shows what will change and asks first.',
+    install: 'Install',
+    file: 'Download .glassbartema',
+    by: 'by {name}',
+    inkAuto: 'Ink follows the wallpaper',
+    inkLight: 'Light ink',
+    inkDark: 'Dark ink',
+    floating: 'Floating widgets',
+    cards: 'Glass cards',
+    windowsAccent: 'Windows accent',
+    noLink: 'Install links need Glassbar 0.12 or later, installed (not the portable exe). With an older version, download the file and use Configuración → Perfiles → Importar tema.',
+    submitTitle: 'Share yours',
+    submit: 'A theme is one entry in web/src/config/themes.ts. Open a pull request with yours and it appears here.',
+    submitCta: 'Open the file on GitHub',
   },
 
   privacy: {

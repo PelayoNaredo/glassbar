@@ -220,9 +220,85 @@ pub fn import_theme() {
     });
 }
 
+// ---------------------------------------------------------------- temas por enlace (galería de la web)
+/// `%XX` → byte (y `+` → espacio), en UTF-8.
+fn desescapar(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit() => { out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap_or(b'?')); i += 2; }
+            b'+' => out.push(b' '),
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Un enlace `glassbar://tema?nombre=Rosa&acento=%23EC4899&texto=auto&estilo=flotante` → (nombre, claves
+/// válidas). Lo que no es del tema o no tiene un valor admitido se descarta; sin ninguna clave, None.
+pub fn leer_enlace(url: &str) -> Option<(String, Vec<(&'static str, String)>)> {
+    let resto = url.trim().trim_matches('"');
+    let l = resto.to_ascii_lowercase();
+    let q = if l.starts_with("glassbar://tema?") { &resto[16..] } else if l.starts_with("glassbar://tema/?") { &resto[17..] } else { return None };
+    let mut nombre = String::new();
+    let mut claves: Vec<(&'static str, String)> = Vec::new();
+    for par in q.split('&') {
+        let Some((k, v)) = par.split_once('=') else { continue };
+        let (k, v) = (desescapar(k), desescapar(v));
+        if k == "nombre" || k == "name" {
+            nombre = v.chars().filter(|c| !c.is_control()).take(40).collect::<String>().trim().to_string();
+            continue;
+        }
+        if let Some(&(kk, _)) = THEME_KEYS.iter().find(|x| x.0 == k) {
+            if valid(kk, &v) && !claves.iter().any(|c| c.0 == kk) { claves.push((kk, v)); }
+        }
+    }
+    (!claves.is_empty()).then_some((nombre, claves))
+}
+
+/// `glassbar.exe --enlace <url>`: pregunta y, si sí, pone el tema y reabre la barra (si estaba abierta).
+pub fn instalar_enlace(url: &str) -> i32 {
+    unsafe {
+        let Some((nombre, claves)) = leer_enlace(url) else {
+            MessageBoxW(None, &HSTRING::from(i18n::t("Este enlace no es un tema de Glassbar.")), w!("Glassbar"), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+            return 1;
+        };
+        let detalle: Vec<String> = claves.iter().map(|(k, v)| format!("{} {v}", i18n::t(match *k { "acento" => "Acento", "texto" => "Texto", _ => "Estilo" }))).collect();
+        let titulo = if nombre.is_empty() { i18n::t("este tema").to_string() } else { format!("«{nombre}»") };
+        let txt = format!("{}\n\n{}", i18n::tf("¿Poner {} en Glassbar?", &[&titulo]), detalle.join("\n"));
+        if MessageBoxW(None, &HSTRING::from(txt), w!("Glassbar"), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) != IDYES { return 0; }
+        let txt: String = claves.iter().map(|(k, v)| format!("{k} = {v}\n")).collect();
+        if !apply_theme(&txt) { return 1; }
+        // La barra abierta lee los ajustes al arrancar: se cierra y se vuelve a abrir con el tema puesto
+        let abiertas = crate::instalar::cerrar_instancias();
+        for exe in abiertas { crate::instalar::lanzar(&exe, true); }
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enlaces_de_tema() {
+        let (n, c) = leer_enlace("glassbar://tema?nombre=Rosa%20pastel&acento=%23EC4899&texto=claro&estilo=tarjeta").unwrap();
+        assert_eq!(n, "Rosa pastel");
+        assert_eq!(c, vec![("acento", "#EC4899".to_string()), ("texto", "claro".to_string()), ("estilo", "tarjeta".to_string())]);
+        // Con comillas y la barra que añaden algunos navegadores
+        assert_eq!(leer_enlace("\"glassbar://tema/?acento=windows\"").unwrap().1, vec![("acento", "windows".to_string())]);
+        // Lo ajeno al tema o con valores no admitidos no pasa
+        assert_eq!(leer_enlace("glassbar://tema?acento=%23EC4899&ciudad=Madrid&texto=rojo").unwrap().1.len(), 1);
+        assert_eq!(leer_enlace("glassbar://tema?ciudad=Madrid"), None);
+        assert_eq!(leer_enlace("glassbar://otra?acento=%23EC4899"), None);
+        assert_eq!(leer_enlace("https://tema?acento=%23EC4899"), None);
+        // Un % suelto al final no rompe nada
+        assert_eq!(leer_enlace("glassbar://tema?nombre=x%&acento=windows").unwrap().0, "x%");
+    }
+
     #[test]
     fn theme_values() {
         assert!(valid("acento", "#8B5CF6"));

@@ -31,6 +31,7 @@ const year = new Date().getFullYear();
           <ul>
             {GUIDE_LINKS.map((g) => <li><a href={L(g.href)}>{t.nav.guideItems[g.key]}</a></li>)}
             <li><a href={L(PAGES.changelog)}>{t.nav.menuChangelog}</a></li>
+            <li><a href={L(PAGES.themes)}>{t.nav.menuThemes}</a></li>
           </ul>
         </div>
         <div>
