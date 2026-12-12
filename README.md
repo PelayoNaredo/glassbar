@@ -235,6 +235,24 @@ The script (in the same folder) or the URL returns the data as JSON; everything 
 ```
 
 With several manifests the widget shows one at a time (scroll or the dots to switch; they rotate every 10 s). Clicking opens `link` when it's a web address.
+### Automations
+
+*Configuración → Herramientas → Automatizaciones → Editar* opens `%APPDATA%\glassbar\automatizaciones.txt`: one rule per line, `when => do`, several actions separated by `;`. Glassbar checks every 2 seconds and runs a rule when its condition becomes true (not while it stays true). Keywords work in Spanish or English:
+
+```text
+time 09:00 weekdays  => widget profile Work; notify Good morning
+open code.exe        => caffeine on
+close code.exe       => caffeine off
+wifi Office          => profile Trabajo
+unplug               => volume 30
+battery 20           => notify Plug in the laptop
+desktop 2            => presentation on
+displays 2           => arrange widgets
+startup              => open https://calendar.google.com
+```
+
+When: `time HH:MM [weekdays|weekend]`, `open`/`close <app.exe>`, `wifi <name>`, `plug`, `unplug`, `battery <percent>`, `desktop <n>`, `displays <n>`, `startup`. Do: `profile`, `widget profile`, `caffeine on|off|<minutes>`, `presentation on|off`, `volume <0-100>`, `notify <text>` (shown in the island), `open <path or URL>`, `run <command>`, `timer <minutes>`, `pomodoro`, `arrange widgets`. The Settings row says how many rules are active and which lines it could not understand.
+
 ### Search extensions
 
 Put a script named after a keyword in `%APPDATA%\glassbar\buscador` (*Configuración → Herramientas → Extensiones del buscador*), for example `gh.ps1`. Typing `gh glassbar` in the search runs it with `glassbar` as its argument, and the results it prints as JSON show up first:
