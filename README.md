@@ -235,6 +235,7 @@ The script (in the same folder) or the URL returns the data as JSON; everything 
 ```
 
 With several manifests the widget shows one at a time (scroll or the dots to switch; they rotate every 10 s). Clicking opens `link` when it's a web address.
+
 ### Automations
 
 *Configuración → Herramientas → Automatizaciones → Editar* opens `%APPDATA%\glassbar\automatizaciones.txt`: one rule per line, `when => do`, several actions separated by `;`. Glassbar checks every 2 seconds and runs a rule when its condition becomes true (not while it stays true). Keywords work in Spanish or English:

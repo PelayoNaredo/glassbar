@@ -2072,3 +2072,31 @@
 "Más idiomas" = "Weitere Sprachen";
 # en: General
 "General" = "Allgemein";
+# en: Mission Control
+"Mission Control" = "Mission Control";
+# en: Widget gallery
+"Galería de widgets" = "Widget-Galerie";
+# en: Widget gallery…
+"Galería de widgets…" = "Widget-Galerie…";
+# en: Preparing preview…
+"Preparando vista previa…" = "Vorschau wird vorbereitet…";
+# en: No preview
+"Sin vista previa" = "Keine Vorschau";
+# en: On the desktop
+"En el escritorio" = "Auf dem Desktop";
+# en: Click to add · or drag it
+"Clic para añadir · o arrástralo" = "Klicken zum Hinzufügen · oder ziehen";
+# en: Click to add or remove a widget, or drag it to its spot on the desktop
+"Clic para poner o quitar un widget, o arrástralo a su sitio en el escritorio" = "Klicken, um ein Widget hinzuzufügen oder zu entfernen, oder an seinen Platz auf dem Desktop ziehen";
+# en: Automations
+"Automatizaciones" = "Automationen";
+# en: When something happens, do something
+"Cuando pase algo, haz algo" = "Wenn etwas passiert, tu etwas";
+# en: {} rules · can't understand line {}
+"{} reglas · no se entiende la línea {}" = "{} Regeln · Zeile {} nicht verstanden";
+# en: “time 09:00 => profile Work”, “open code.exe => caffeine on”…
+"«hora 09:00 => perfil Trabajo», «abrir code.exe => cafeína sí»…" = "„time 09:00 => profile Trabajo“, „open code.exe => caffeine on“…";
+# en: {} active rules
+"{} reglas activas" = "{} aktive Regeln";
+# en: Edit
+"Editar" = "Bearbeiten";

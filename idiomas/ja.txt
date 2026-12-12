@@ -2072,3 +2072,31 @@
 "Más idiomas" = "その他の言語";
 # en: General
 "General" = "全般";
+# en: Mission Control
+"Mission Control" = "Mission Control";
+# en: Widget gallery
+"Galería de widgets" = "ウィジェット ギャラリー";
+# en: Widget gallery…
+"Galería de widgets…" = "ウィジェット ギャラリー…";
+# en: Preparing preview…
+"Preparando vista previa…" = "プレビューを準備中…";
+# en: No preview
+"Sin vista previa" = "プレビューなし";
+# en: On the desktop
+"En el escritorio" = "デスクトップに配置済み";
+# en: Click to add · or drag it
+"Clic para añadir · o arrástralo" = "クリックで追加 · またはドラッグ";
+# en: Click to add or remove a widget, or drag it to its spot on the desktop
+"Clic para poner o quitar un widget, o arrástralo a su sitio en el escritorio" = "クリックでウィジェットを追加または削除、またはデスクトップの好きな場所へドラッグ";
+# en: Automations
+"Automatizaciones" = "オートメーション";
+# en: When something happens, do something
+"Cuando pase algo, haz algo" = "何かが起きたら、何かをする";
+# en: {} rules · can't understand line {}
+"{} reglas · no se entiende la línea {}" = "{} 件のルール · {} 行目を解釈できません";
+# en: “time 09:00 => profile Work”, “open code.exe => caffeine on”…
+"«hora 09:00 => perfil Trabajo», «abrir code.exe => cafeína sí»…" = "「time 09:00 => profile Trabajo」「open code.exe => caffeine on」…";
+# en: {} active rules
+"{} reglas activas" = "{} 件のルールが有効";
+# en: Edit
+"Editar" = "編集";

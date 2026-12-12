@@ -2072,3 +2072,31 @@
 "Más idiomas" = "更多语言";
 # en: General
 "General" = "常规";
+# en: Mission Control
+"Mission Control" = "调度中心";
+# en: Widget gallery
+"Galería de widgets" = "小组件库";
+# en: Widget gallery…
+"Galería de widgets…" = "小组件库…";
+# en: Preparing preview…
+"Preparando vista previa…" = "正在准备预览…";
+# en: No preview
+"Sin vista previa" = "无预览";
+# en: On the desktop
+"En el escritorio" = "已在桌面上";
+# en: Click to add · or drag it
+"Clic para añadir · o arrástralo" = "点击添加 · 或拖动";
+# en: Click to add or remove a widget, or drag it to its spot on the desktop
+"Clic para poner o quitar un widget, o arrástralo a su sitio en el escritorio" = "点击添加或移除小组件，或将其拖到桌面上的位置";
+# en: Automations
+"Automatizaciones" = "自动化";
+# en: When something happens, do something
+"Cuando pase algo, haz algo" = "当某事发生时，执行某操作";
+# en: {} rules · can't understand line {}
+"{} reglas · no se entiende la línea {}" = "{} 条规则 · 无法理解第 {} 行";
+# en: “time 09:00 => profile Work”, “open code.exe => caffeine on”…
+"«hora 09:00 => perfil Trabajo», «abrir code.exe => cafeína sí»…" = "“time 09:00 => profile Trabajo”、“open code.exe => caffeine on”…";
+# en: {} active rules
+"{} reglas activas" = "{} 条规则生效";
+# en: Edit
+"Editar" = "编辑";
