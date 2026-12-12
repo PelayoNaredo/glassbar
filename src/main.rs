@@ -41,6 +41,7 @@ mod basket;
 mod bienvenida;
 mod actualizar;
 mod atajos;
+mod ocultar;
 mod diagnostico;
 mod asistentes;
 mod pantallas;
@@ -227,6 +228,8 @@ pub const BAR_FACE_DBL: u32 = 97;
 /// Ordenar los widgets en la rejilla y deshacer el último orden
 pub const BAR_ARRANGE: u32 = 98;
 pub const BAR_ARRANGE_UNDO: u32 = 99;
+/// Ocultar la barra automáticamente (sí/no)
+pub const BAR_AUTOHIDE: u32 = 100;
 /// Perfiles de widgets: vista previa del perfil i (300 + i) y «Guardar disposición actual como perfil…»
 pub const BAR_WPROFILE0: u32 = 300;
 pub const BAR_WPROFILE_SAVE: u32 = 299;
@@ -284,6 +287,12 @@ fn toggle_solid_bar() {
     SOLID.store(on as u8, Ordering::Relaxed);
     sys::set_config_value("barra_solida", if on { "si" } else { "no" });
     unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
+}
+
+/// Ocultar la barra automáticamente: cambia en todas las barras (con o sin hueco reservado).
+fn toggle_autohide() {
+    ocultar::set(!ocultar::activo());
+    for h in todas_las_barras() { ocultar::arrancar(h); con_gfx(h, || reserve(h)); }
 }
 
 /// Mira si la ventana activa está maximizada en el monitor de la barra; si cambia, repinta.
@@ -743,13 +752,20 @@ fn position_appbar(hwnd: HWND) {
         }
         let bottom = bar_bottom();
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: if bottom { ABE_BOTTOM } else { ABE_TOP }, ..Default::default() };
-        // En su pantalla (la principal, o la elegida si está conectada)
-        abd.rc = pantallas::de_ventana(hwnd).rc;
-        appbar(ABM_QUERYPOS, &mut abd);
-        if bottom { abd.rc.top = abd.rc.bottom - h; } else { abd.rc.bottom = abd.rc.top + h; }
-        appbar(ABM_SETPOS, &mut abd);
-        if bottom { abd.rc.top = abd.rc.bottom - h; windows_taskbar(false); }
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), abd.rc.left, abd.rc.top, abd.rc.right - abd.rc.left, h, SWP_NOACTIVATE);
+        if ocultar::activo() {
+            // Se oculta sola: sin hueco reservado, pegada a su borde con lo que lleve escondido
+            appbar(ABM_REMOVE, &mut abd);
+            if bottom { windows_taskbar(false); }
+            ocultar::colocar(hwnd, h, true);
+        } else {
+            // En su pantalla (la principal, o la elegida si está conectada)
+            abd.rc = pantallas::de_ventana(hwnd).rc;
+            appbar(ABM_QUERYPOS, &mut abd);
+            if bottom { abd.rc.top = abd.rc.bottom - h; } else { abd.rc.bottom = abd.rc.top + h; }
+            appbar(ABM_SETPOS, &mut abd);
+            if bottom { abd.rc.top = abd.rc.bottom - h; windows_taskbar(false); }
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), abd.rc.left, abd.rc.top, abd.rc.right - abd.rc.left, h, SWP_NOACTIVATE);
+        }
         // El lienzo se recrea solo si cambió el tamaño o el DPI. Antes se rehacía siempre, y esto corre con
         // cada WM_SETTINGCHANGE (cambiar el tema, el fondo, el área de trabajo…): la barra repintaba desde
         // cero y volvía a subir carátula y avatar sin necesidad
@@ -791,7 +807,7 @@ fn reserve(hwnd: HWND) {
 /// recoloca las que ya estaban maximizadas): se encajan de nuevo en el área de trabajo, sin desmaximizar.
 /// Devuelve cuántas se arreglaron.
 fn fix_maximized(bar: HWND) -> usize {
-    if FULLSCREEN.load(Ordering::Relaxed) { return 0; }
+    if FULLSCREEN.load(Ordering::Relaxed) || ocultar::activo() { return 0; }
     let mut fixed = 0;
     unsafe {
         let pm = pantallas::de_ventana(bar);
@@ -833,7 +849,7 @@ fn guard(hwnd: HWND) {
 
 /// ¿Sigue reservado el hueco? (el área de trabajo de su pantalla debe empezar bajo la barra)
 fn reserved_ok(hwnd: HWND) -> bool {
-    if FULLSCREEN.load(Ordering::Relaxed) { return true; }
+    if FULLSCREEN.load(Ordering::Relaxed) || ocultar::activo() { return true; }
     unsafe {
         let pm = pantallas::de_ventana(hwnd);
         let wa = pm.work();
@@ -1280,6 +1296,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_CARD_HOVER => card::toggle_opt(card::OPT_HOVER),
         BAR_CARD_GLANCE => card::toggle_opt(card::OPT_GLANCE),
         BAR_SOLID => toggle_solid_bar(),
+        BAR_AUTOHIDE => toggle_autohide(),
         BAR_NOTE => notes::toggle(),
         BAR_FACE => faces::toggle(),
         BAR_FACE_DBL => faces::toggle_dblclick(),
@@ -3160,6 +3177,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 }
                 if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); pantallas::invalidar(); otras_barras(); dock::revisar_pantalla(); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
                 if wp.0 == TIMER_GUARD { guard(hwnd); check_maxed(hwnd); return LRESULT(0); }
+                if wp.0 == ocultar::TIMER { ocultar::tic(hwnd, (BAR_H * scale_of(hwnd)).round() as i32); return LRESULT(0); }
                 if wp.0 == TIMER_COUNT {
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
@@ -3960,6 +3978,7 @@ fn main() {
         // Reloj, batería e idioma: un timer lento
         { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
         SetTimer(Some(hwnd), TIMER_GUARD, 2_000, None);
+        ocultar::arrancar(hwnd);
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -4257,6 +4276,7 @@ fn crear_otra(p: &pantallas::Pantalla) {
         }
         con_gfx(hwnd, || position_appbar(hwnd));
         SetTimer(Some(hwnd), TIMER_GUARD, 2_000, None);
+        ocultar::arrancar(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
 }
@@ -4266,6 +4286,7 @@ fn destruir_otra(h: HWND) {
     if bar_hwnd() == h { BAR_HWND.store(barra_principal().0 as isize, Ordering::Relaxed); }
     if EN_GFX.get() == h.0 as isize { cambiar_gfx(barra_principal().0 as isize, h.0 as isize); }
     pantallas::olvidar(h.0 as isize);
+    ocultar::olvidar(h);
     GFX_GUARDADOS.with(|o| o.borrow_mut().remove(&(h.0 as isize)));
     unsafe { let _ = DestroyWindow(h); }
     // La que queda deja de estar atenuada
@@ -4315,6 +4336,7 @@ unsafe extern "system" fn wndproc_otra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     unsafe {
         match msg {
             WM_TIMER if wp.0 == TIMER_GUARD => { guardia_otra(hwnd); LRESULT(0) }
+            WM_TIMER if wp.0 == ocultar::TIMER => { ocultar::tic(hwnd, (BAR_H * scale_of(hwnd)).round() as i32); LRESULT(0) }
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 con_gfx(hwnd, || position_appbar(hwnd));
                 DefWindowProcW(hwnd, msg, wp, lp)

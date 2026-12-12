@@ -1013,4 +1013,5 @@ pub static EN: &[(&str, &str)] = &[
     ("Supr", "Del"),
     ("Inicio", "Home"),
     ("Fin", "End"),
+    ("Sale al dejar el ratón en su borde; las ventanas usan toda la pantalla", "Shows when the pointer rests on its edge; windows use the whole screen"),
 ];

@@ -73,7 +73,7 @@ impl Sec {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
-    Autostart, Lang, Position, Solid, BtBar, Accent, Present,
+    Autostart, Lang, Position, Solid, BarHide, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
     ScreenAll, ScreenDim, ScreenBar, ScreenDock,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
@@ -119,7 +119,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
     match sec {
         Sec::General => vec![
             (None, vec![Autostart, Lang]),
-            (Some("Barra de menús"), vec![Position, Solid]),
+            (Some("Barra de menús"), vec![Position, BarHide, Solid]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock]),
             (Some("Aspecto"), vec![Accent, Present]),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
@@ -412,6 +412,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
             _ => Act::Nothing,
         },
         Solid if sub == 0 => Act::Bar(crate::BAR_SOLID),
+        BarHide if sub == 0 => Act::Bar(crate::BAR_AUTOHIDE),
         BtBar if sub == 0 => Act::BtBar(!st.bt_bar),
         BtHud if sub == 0 => Act::BtHud(!st.bt_hud),
         // Sin brillo por software (monitor de sobremesa) no se puede encender
@@ -560,6 +561,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t("Dock en"), t(if !st.dock.on { "Con el Dock encendido" } else if one { "Solo hay una pantalla conectada" } else { "Por defecto, con la barra" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.2)), !one && st.dock.on)
         }
         Position => (t("Posición de la barra"), t("Glassbar se reinicia para colocarla"), seg(&["Arriba", "Abajo"], Some(st.bottom as usize)), true),
+        BarHide => (t("Ocultar automáticamente"), t("Sale al dejar el ratón en su borde; las ventanas usan toda la pantalla"), Ctl::Switch(crate::ocultar::activo()), true),
         Solid => (t("Barra sólida con ventanas maximizadas"), t("Fondo opaco cuando una ventana ocupa la pantalla"), Ctl::Switch(st.solid), true),
         Accent => {
             let name = match st.accent { Some(i) => t(profiles::ACCENTS[i].0), None => t("Personalizado (config.ini)") };

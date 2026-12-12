@@ -820,6 +820,9 @@ impl St {
 }
 
 /// Abre el menú y espera a que se elija algo (o se cierre). Las filas se ordenan solas (`normalize`).
+/// ¿Hay un menú abierto?
+pub fn running() -> bool { RUNNING.with(|r| r.get()) }
+
 pub fn run(rows: Vec<Row>, o: Opts) -> Pick {
     if RUNNING.with(|r| r.replace(true)) { return Pick::Closed; }
     let out = run_inner(rows, o);
