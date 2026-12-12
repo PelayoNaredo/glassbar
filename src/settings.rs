@@ -78,6 +78,8 @@ enum Row {
     ScreenAll, ScreenDim, ScreenBar, ScreenDock,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
     ClockHour, ClockDate,
+    /// Enlace iCal del calendario (próximo evento y «Unirse»)
+    CalIcs,
     /// Brillo automático según el sol y su «Restablecer aprendizaje»
     AutoBright, AutoBrightReset,
     CardClick, CardHover, CardGlance, Cpu, BtHud,
@@ -130,7 +132,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             let idx = |i: &baritems::Item| BarItem(baritems::Item::ALL.iter().position(|x| x == i).unwrap_or(0));
             vec![
                 (None, vec![BarBat]),
-                (Some("Reloj"), vec![ClockHour, ClockDate]),
+                (Some("Reloj"), vec![ClockHour, ClockDate, CalIcs]),
                 (Some("Asistentes de IA"), vec![IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos]),
                 (Some("A la izquierda"), l.left.iter().map(idx).collect()),
                 (Some("A la derecha"), l.right.iter().map(idx).collect()),
@@ -341,6 +343,8 @@ enum Act {
     Diag,
     HotkeyRec(usize),
     DockFolder(u8),
+    CalPaste,
+    CalClear,
     HotkeyClear(usize),
     Folder,
     EditConfig,
@@ -486,6 +490,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockAuto if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Auto(!st.dock.autohide)),
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
+        CalIcs if sub == 1 => if crate::eventos::enlace().is_some() { Act::CalClear } else { Act::CalPaste },
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
         DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
         DockStyle if st.dock.on => match pick(2) { Some(i) if (i == 1) != st.dock.clear => Act::Dock(crate::dock::Set::Clear(i == 1)), _ => Act::Nothing },
@@ -675,6 +680,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         DockBounce => (t("Saltar al abrir apps"), t("Mientras arrancan; los avisos de atención saltan siempre"), Ctl::Switch(st.dock.bounce && st.dock.on), st.dock.on),
         DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón a su borde"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
         DockRunning => (t("Mostrar las apps abiertas"), t("Las que no están ancladas, tras un separador"), Ctl::Switch(st.dock.running && st.dock.on), st.dock.on),
+        CalIcs => (t("Calendario"), crate::eventos::estado(), Ctl::Buttons(if crate::eventos::enlace().is_some() { vec![("\u{E711}", t("Quitar"))] } else { vec![("\u{E77F}", t("Pegar enlace"))] }), true),
         DockFolder(i) => (t(if i == 0 { "Carpeta Descargas" } else { "Carpeta Documentos" }), t("Un clic enseña lo más reciente"), Ctl::Switch(st.dock.on && crate::dock::has_folder(i)), st.dock.on),
         DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
         BarBat => (t("Batería"), t("El porcentaje a la vista, sin tener que pulsar"), seg(&["Icono", "Icono y %", "Solo %"], baritems::Bat::ALL.iter().position(|b| *b == st.bat)), true),
@@ -934,6 +940,8 @@ impl Settings {
             Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostico::url_novedades()))),
             Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
             Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
+            Act::CalPaste => Re::Run(Box::new(crate::eventos::pegar)),
+            Act::CalClear => Re::Run(Box::new(|| crate::eventos::set_enlace(None))),
             Act::DockFolder(i) => Re::Run(Box::new(move || crate::dock::toggle_folder(i))),
             Act::HotkeyClear(i) => Re::Run(Box::new(move || { crate::atajos::dejar(); crate::atajos::poner(i, "") })),
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),

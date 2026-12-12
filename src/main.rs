@@ -41,6 +41,7 @@ mod basket;
 mod bienvenida;
 mod actividad;
 mod actualizar;
+mod eventos;
 mod atajos;
 mod ocultar;
 mod diagnostico;
@@ -104,7 +105,7 @@ enum Mode { Idle, Media, Timer, Shelf, Call, Dl, Act, Hud(live::Hud) }
 impl Mode {
     fn key(&self) -> u8 {
         match self {
-            Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 15, Mode::Call => 38, Mode::Dl => 40, Mode::Act => 48, Mode::Hud(live::Hud::ActFin(_)) => 47, Mode::Hud(live::Hud::Agente(..)) => 49,
+            Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 15, Mode::Call => 38, Mode::Dl => 40, Mode::Act => 48, Mode::Hud(live::Hud::ActFin(_)) => 47, Mode::Hud(live::Hud::Agente(..)) => 49, Mode::Hud(live::Hud::Evento(..)) => 50,
             Mode::Hud(live::Hud::Copied) => 16, Mode::Hud(live::Hud::Shelf) => 17,
             Mode::Hud(live::Hud::Volume(..)) => 3, Mode::Hud(live::Hud::Bright(_)) => 4,
             Mode::Hud(live::Hud::Power(..)) => 5, Mode::Hud(live::Hud::TimerDone) => 6,
@@ -189,6 +190,11 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Agente(ia, permiso) => {
             let n = ["Claude", "Codex", "Gemini", "OpenCode"][(ia as usize).min(3)];
             (if permiso { "\u{E72E}" } else { "\u{E73E}" }, trunc(&i18n::tf(if permiso { "{} necesita tu permiso" } else { "{} ha terminado" }, &[&n]), 44), false)
+        }
+        Evento(ya, unir) => {
+            let t = eventos::AVISO.lock().unwrap().as_ref().map(|e| e.titulo.clone()).unwrap_or_default();
+            let base = if ya { i18n::tf("{} empieza ahora", &[&trunc(&t, 26)]) } else { i18n::tf("{} en 5 min", &[&trunc(&t, 28)]) };
+            ("\u{E787}", trunc(&if unir { format!("{base} · {}", i18n::t("Unirse")) } else { base }, 46), false)
         }
         Novedades => ("\u{E789}", trunc(&i18n::tf("Glassbar {} · clic para ver las novedades", &[&env!("CARGO_PKG_VERSION")]), 44), false),
         Update => ("\u{E896}", trunc(&i18n::tf("Glassbar {} disponible · clic para ver", &[&actualizar::nueva().unwrap_or_default()]), 44), false),
@@ -1374,6 +1380,10 @@ fn run(a: Act) {
                     let h = HWND(actividad::AGENTE.lock().unwrap().2 as *mut _);
                     if !h.0.is_null() && unsafe { IsWindow(Some(h)).as_bool() } { sys::activate(h); }
                     else { let _ = asistentes::traer(asistentes::Ia::ALL[(ia as usize).min(3)]); }
+                }
+                (Some(live::Hud::Evento(..)), _) => {
+                    live::dismiss();
+                    match eventos::AVISO.lock().unwrap().as_ref().and_then(|e| e.unirse.clone()) { Some(u) => sys::open(&u), None => { popup::toggle(popup::Kind::Calendar, pantallas::barra().rc.right); } }
                 }
                 (Some(live::Hud::Novedades), _) => { live::dismiss(); sys::open(&diagnostico::url_novedades()); }
                 // Recién ordenados: el clic deshace el orden
@@ -3809,6 +3819,7 @@ fn main() {
         // Buscar actualizaciones (solo la copia instalada; una vez al día como mucho)
         actualizar::empezar();
         diagnostico::novedades_al_arrancar();
+        eventos::empezar();
         // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 

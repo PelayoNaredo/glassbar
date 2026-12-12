@@ -194,6 +194,9 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
 | **Profiles and themes** | *Configuración → Perfiles y temas*: Work / Leisure / Personal, accent colour, export/import `.glassbartema` |
 
+### Next event and "Join"
+
+Paste your calendar's private iCal link in *Configuración → Barra de menús → Calendario* (copy it first: in Google Calendar it's *Settings → your calendar → Secret address in iCal format*; in Outlook, *Settings → Calendar → Shared calendars → Publish a calendar → ICS*). Glassbar reads it every 10 minutes. The clock panel shows the next two events with a countdown, and the island tells you 5 minutes before and when it starts. If the event has a Teams, Google Meet, Zoom or Webex link, **Join** opens it. Repeating events, exceptions and cancellations are understood; times with a named time zone are read as your local time.
 ### Activities from your own scripts
 
 Any script can show its progress in the island, like a build or a backup:
