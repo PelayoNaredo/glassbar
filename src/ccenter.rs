@@ -14,7 +14,7 @@ const WM_CC_STATE: u32 = WM_USER + 20;
 const TIMER_STATS: usize = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Hit { User, Settings, Wifi, Bt, Dark, Mute, Bright, AutoBright, Vol, App(u8), Stats, Proc(u8), Lock, Sleep, Restart, Shutdown }
+enum Hit { User, Settings, Wifi, Bt, Dark, Mute, Bright, AutoBright, Vol, App(u8), AppName(u8), Stats, Proc(u8), Lock, Sleep, Restart, Shutdown }
 
 /// Estado que lee el hilo de trabajo (radios y brillo tardan; no pueden bloquear la interfaz).
 #[derive(Clone, Default)]
@@ -297,13 +297,18 @@ pub(crate) fn brillo_cambiado(v: f32) {
 
 // ---------------------------------------------------------------- mezclador por app
 /// Una app que suena: todas sus sesiones de audio (Chrome abre varias) y su volumen.
-struct AppVol { name: String, vols: Vec<windows::Win32::Media::Audio::ISimpleAudioVolume>, vol: f32 }
+struct AppVol { name: String, vols: Vec<windows::Win32::Media::Audio::ISimpleAudioVolume>, vol: f32, mute: bool, pids: Vec<u32>, salida: bool }
 const APP_H: f32 = 30.0;
 const APPS_MAX: usize = 4;
 const APP_TL: f32 = PAD + 118.0;
 
 /// Apps con sonido ahora mismo en la salida por defecto (sin los sonidos del sistema ni Glassbar).
 fn app_sessions() -> Vec<AppVol> {
+    // Capturas: dos apps de ejemplo (una con su propia salida, otra silenciada)
+    if sys::demo() && std::env::var_os("MACBAR_PANELSHOT").is_some() {
+        let ap = |n: &'static str, vol: f32, mute: bool, salida: bool| AppVol { name: i18n::t(n).to_string(), vols: Vec::new(), vol, mute, pids: Vec::new(), salida };
+        return vec![ap("Música", 0.7, false, true), ap("Navegador", 0.45, true, false)];
+    }
     use windows::Win32::Media::Audio::*;
     use windows::core::Interface;
     let mut out: Vec<AppVol> = Vec::new();
@@ -323,10 +328,16 @@ fn app_sessions() -> Vec<AppVol> {
             let Ok(sv) = ctl.cast::<ISimpleAudioVolume>() else { continue };
             let name = if sys::demo() { "App".to_string() } else { app_name(pid) };
             let v = sv.GetMasterVolume().unwrap_or(1.0);
-            match out.iter_mut().find(|a| a.name == name) { Some(a) => a.vols.push(sv), None => out.push(AppVol { name, vols: vec![sv], vol: v }) }
+            let m = sv.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+            match out.iter_mut().find(|a| a.name == name) {
+                Some(a) => { a.vols.push(sv); if !a.pids.contains(&pid) { a.pids.push(pid); } }
+                None => out.push(AppVol { name, vols: vec![sv], vol: v, mute: m, pids: vec![pid], salida: false }),
+            }
         }
     }
     out.truncate(APPS_MAX);
+    // ¿Alguna tiene su propia salida? (se marca con un punto junto al nombre)
+    for a in &mut out { a.salida = a.pids.iter().any(|&p| crate::audioout::de_app(p).is_some()); }
     out
 }
 
@@ -843,14 +854,23 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 y += 18.0;
                 for (i, a) in c.apps.iter().enumerate() {
                     let hit = Hit::App(i as u8);
-                    text_in(&c.f_sub, &trunc(&a.name, 16), PAD + 12.0, y, APP_H, &white);
+                    // Nombre: clic = silenciar; clic derecho = su salida de audio
+                    let nh = Hit::AppName(i as u8);
+                    let nk = ease_to(&mut anim, &format!("n{nh:?}"), if c.hover == Some(nh) { 1.0 } else { 0.0 }, 0.06, dt, &mut moving);
+                    if nk > 0.01 { rt.FillRoundedRectangle(&rrect(rect(PAD + 6.0, y + 3.0, APP_TL - 10.0, y + APP_H - 3.0), 6.0), &p.brush(popup::ink_color(ink, 0.07 * nk))); }
+                    let nombre = trunc(&a.name, if a.mute || a.salida { 13 } else { 16 });
+                    text_in(&c.f_sub, &nombre, PAD + 12.0, y, APP_H, if a.mute { &dim } else { &white });
+                    let nx = PAD + 12.0 + p.width(&c.f_sub, &nombre) + 5.0;
+                    if a.mute { glyph_in(&c.f_icon, "\u{E74F}", nx, y, 14.0, APP_H, &dim); }
+                    else if a.salida { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: nx + 3.0, Y: y + APP_H / 2.0 }, radiusX: 2.5, radiusY: 2.5 }, &on); }
+                    hits.push((rect(PAD + 6.0, y, APP_TL - 10.0, y + APP_H), nh));
                     let (tl, tr, ty, th) = (APP_TL, w - PAD - 14.0, y + APP_H / 2.0, 6.0);
                     let key = format!("v{hit:?}");
                     let val = if drag == Some(hit) { anim.insert(key, a.vol); a.vol } else { ease_to(&mut anim, &key, a.vol, 0.08, dt, &mut moving) };
                     let kk = ease_to(&mut anim, &format!("k{hit:?}"), if drag == Some(hit) { 1.0 } else if c.hover == Some(hit) { 0.5 } else { 0.0 }, 0.06, dt, &mut moving);
                     rt.FillRoundedRectangle(&rrect(rect(tl, ty - th / 2.0, tr, ty + th / 2.0), th / 2.0), &track);
                     let fx = tl + (tr - tl) * val.clamp(0.0, 1.0);
-                    if fx > tl + 1.0 { rt.FillRoundedRectangle(&rrect(rect(tl, ty - th / 2.0, fx.max(tl + th), ty + th / 2.0), th / 2.0), &white); }
+                    if fx > tl + 1.0 { rt.FillRoundedRectangle(&rrect(rect(tl, ty - th / 2.0, fx.max(tl + th), ty + th / 2.0), th / 2.0), if a.mute { &dim } else { &white }); }
                     let kr = 5.5 + 2.0 * kk;
                     rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: fx.clamp(tl + 5.5, tr - 5.5), Y: ty }, radiusX: kr, radiusY: kr }, &white);
                     hits.push((rect(tl - 6.0, y, tr + 6.0, y + APP_H), hit));
@@ -939,7 +959,8 @@ pub(crate) fn shot_prepare() -> (f32, f32) {
     cc.subtitle = format!("Desktop · Windows 11 {dv}").trim().to_string();
     cc.vol = 0.46; cc.mute = false; cc.dark = !popup::light_theme();
     cc.cpu = 8.0; cc.ram = 41.0; cc.disk = 63.0;
-    cc.height = layout_height(true);
+    cc.apps = app_sessions();
+    cc.height = layout_height(true) + apps_height(cc.apps.len());
     cc.opened = Instant::now() - Duration::from_secs(5);
     let size = (W_DIP, cc.height);
     CC.with(|c| *c.borrow_mut() = Some(cc));
@@ -993,6 +1014,12 @@ fn click(hit: Hit) {
         Hit::Restart => { hide(); if sys::ask(bar_hwnd(), i18n::t("¿Reiniciar el equipo ahora?")) { sys::restart(); } }
         Hit::Shutdown => { hide(); if sys::ask(bar_hwnd(), i18n::t("¿Apagar el equipo ahora?")) { sys::shutdown(); } }
         Hit::Bright | Hit::Vol | Hit::App(_) => {}
+        Hit::AppName(i) => CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() {
+            if let Some(a) = c.apps.get_mut(i as usize) {
+                a.mute = !a.mute;
+                for s in &a.vols { unsafe { let _ = s.SetMute(a.mute, std::ptr::null()); } }
+            }
+        }),
         Hit::AutoBright => crate::brillo::alternar(),
         Hit::Stats => {
             let hwnd = CC.with(|c| c.borrow_mut().as_mut().map(|c| { c.procs_open = !c.procs_open; if c.procs_open { c.procs.sample(); } c.hwnd }));
@@ -1092,6 +1119,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 LRESULT(0)
             }
+            WM_RBUTTONUP => {
+                if let Some((Hit::AppName(i), _)) = hit_at(hwnd, lp) { menu_salida(hwnd, i, lp); }
+                LRESULT(0)
+            }
             WM_LBUTTONUP => {
                 let drag = CC.with(|c| c.borrow_mut().as_mut().and_then(|c| c.drag.take()));
                 if drag.is_some() {
@@ -1105,4 +1136,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
+}
+
+/// Clic derecho en el nombre de una app del mezclador: a qué salida manda su sonido.
+fn menu_salida(hwnd: HWND, i: u8, lp: LPARAM) {
+    use crate::popmenu::{Opts, Pick, Row};
+    let Some((pids, nombre)) = CC.with(|c| c.borrow().as_ref().and_then(|c| c.apps.get(i as usize).map(|a| (a.pids.clone(), a.name.clone())))) else { return };
+    let salidas = crate::audioout::outputs();
+    let actual = pids.iter().find_map(|&p| crate::audioout::de_app(p));
+    let mut rows = vec![Row::Info(i18n::tf("Salida de {}", &[&nombre])), Row::item(i18n::t("Predeterminada del sistema"), 0, true, actual.is_none())];
+    if !salidas.is_empty() { rows.push(Row::Sep); }
+    for (k, o) in salidas.iter().enumerate() { rows.push(Row::item(&o.name, k + 1, true, actual.as_deref() == Some(o.id.as_str()))); }
+    let mut pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
+    unsafe { let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt); }
+    let Pick::Id(k) = crate::popmenu::run(rows, Opts::at_point(hwnd, pt)) else { return };
+    let id = if k == 0 { None } else { salidas.get(k - 1).map(|o| o.id.clone()) };
+    if k > 0 && id.is_none() { return; }
+    let ok = crate::audioout::poner_a_app(&pids, id.as_deref());
+    CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if let Some(a) = c.apps.get_mut(i as usize) { a.salida = ok && id.is_some(); } });
+    if !ok { crate::live::show(crate::live::Hud::Audio, 1); }
+    redraw(hwnd);
 }

@@ -3778,6 +3778,7 @@ fn main() {
     }
     if let Ok(q) = std::env::var("MACBAR_SEARCHTEST") { search::selftest(&q); return; }
     if std::env::var("MACBAR_PHONETEST").is_ok() { phone::selftest(); return; }
+    if let Some(pid) = std::env::var("MACBAR_SALIDATEST").ok().and_then(|v| v.parse().ok()) { audioout::prueba_salida(pid); return; }
     unsafe {
         // Una sola instancia (MACBAR_INSTANCIA=nombre: otra aparte, para medir una copia en un escritorio
         // de Win32 propio sin chocar con la que está abierta)

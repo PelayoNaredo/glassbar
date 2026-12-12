@@ -194,6 +194,9 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
 | **Profiles and themes** | *Configuración → Perfiles y temas*: Work / Leisure / Personal, accent colour, export/import `.glassbartema` |
 
+### Per-app volume and output
+
+The control center lists every app that is playing sound, each with its own slider. Click an app's name to mute it; right-click it to send that app to another output (speakers, headphones, the TV…) while everything else stays where it is. Windows remembers the choice for that app. A small dot next to the name marks an app with its own output.
 ### Next event and "Join"
 
 Paste your calendar's private iCal link in *Configuración → Barra de menús → Calendario* (copy it first: in Google Calendar it's *Settings → your calendar → Secret address in iCal format*; in Outlook, *Settings → Calendar → Shared calendars → Publish a calendar → ICS*). Glassbar reads it every 10 minutes. The clock panel shows the next two events with a countdown, and the island tells you 5 minutes before and when it starts. If the event has a Teams, Google Meet, Zoom or Webex link, **Join** opens it. Repeating events, exceptions and cancellations are understood; times with a named time zone are read as your local time.

@@ -96,10 +96,11 @@ pub fn enlace_reunion(texto: &str) -> Option<String> {
         let fin = t[ini..].find(|c: char| c.is_whitespace() || matches!(c, '"' | '<' | '>' | ')' | ']')).map(|k| ini + k).unwrap_or(t.len());
         let url = t[ini..fin].trim_end_matches(['.', ',', ';']);
         let resto = &url["https://".len()..];
-        let corte = resto.find(['/', '?', '#']).unwrap_or(resto.len());
+        let corte = resto.find(['/', '?', '#', '\\']).unwrap_or(resto.len());
         let (autoridad, ruta) = resto.split_at(corte);
         let host = autoridad.to_ascii_lowercase();
-        let ok = !autoridad.contains('@') && !autoridad.contains(':') && SITIOS.iter().any(|(d, sub, p)| {
+        let limpio = !host.is_empty() && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-');
+        let ok = limpio && SITIOS.iter().any(|(d, sub, p)| {
             (host == *d || (*sub && host.ends_with(&format!(".{d}")))) && ruta.starts_with(p)
         });
         if ok { return Some(url.to_string()); }
@@ -415,6 +416,8 @@ mod tests {
         assert_eq!(enlace_reunion("https://malozoom.us/j/1"), None);
         assert_eq!(enlace_reunion("https://meet.google.com.malo.com/abc"), None);
         assert_eq!(enlace_reunion("https://teams.microsoft.com/otra/cosa"), None);
+        assert_eq!(enlace_reunion(r"https://malo.com\meet.google.com/abc"), None);
+        assert_eq!(enlace_reunion("https://meet.google.com%2emalo.com/abc"), None);
         assert_eq!(enlace_reunion("Sala 3, segunda planta"), None);
     }
 

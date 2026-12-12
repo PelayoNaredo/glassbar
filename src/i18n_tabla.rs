@@ -1038,4 +1038,6 @@ pub static EN: &[(&str, &str)] = &[
     ("en {} h {} min", "in {} h {} min"),
     ("en curso", "in progress"),
     ("en {} h", "in {} h"),
+    ("Salida de {}", "Output for {}"),
+    ("Predeterminada del sistema", "System default"),
 ];
