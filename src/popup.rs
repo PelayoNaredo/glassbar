@@ -603,6 +603,7 @@ pub fn hide_all() {
 
 /// Oculta un panel. Las llamadas a Windows van fuera del préstamo (ShowWindow manda WM_ACTIVATE al momento).
 fn hide(hwnd: HWND, restore: bool) {
+    crate::atajos::dejar();
     let ret = with_pw(hwnd, |w| { w.hidden_at = Some(Instant::now()); w.return_to });
     unsafe {
         if !shown(hwnd) { return; }
@@ -744,6 +745,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_PAINT => { paint(hwnd); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_ACTIVATE => { if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE { hide(hwnd, false); } LRESULT(0) }
+            // Configuración está grabando un atajo: la tecla (también con Alt) es para eso
+            WM_KEYDOWN | WM_SYSKEYDOWN if crate::atajos::grabando().is_some() => {
+                crate::atajos::tecla(wp.0 as u16);
+                crate::settings::refresh();
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                LRESULT(0)
+            }
             WM_KEYDOWN => {
                 let k = wp.0 as u16;
                 let re = with_pw(hwnd, |w| w.content.as_mut().and_then(|c| c.key(k))).flatten();

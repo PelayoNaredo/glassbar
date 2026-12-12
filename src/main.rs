@@ -40,6 +40,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 mod basket;
 mod bienvenida;
 mod actualizar;
+mod atajos;
 mod diagnostico;
 mod asistentes;
 mod pantallas;
@@ -3235,6 +3236,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             faces::WM_FACE => { if wp.0 == 2 { faces::on_dblclick(lp); } else { faces::on_face_msg(wp); } LRESULT(0) }
             WM_HOTKEY if wp.0 as i32 == faces::HOTKEY_ID => { faces::toggle(); LRESULT(0) }
+            WM_HOTKEY if wp.0 as i32 >= atajos::ID0 => { atajos::pulsado(wp.0 as i32); LRESULT(0) }
             WM_CARDTEST => { match wp.0 { 1 => card::open(card::Origin::Click), 2 => card::test_hover(Some(lp.0 as u8)), 3 => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)), 4 => card::test_switch(card::Tab::Media), 5 => card::test_switch(card::Tab::Timer), 6 => card::open_tab(card::Origin::Click, Some(card::Tab::Shelf)), 7 => card::drop_hover(lp.0 == 1), 8 => card::open_tab(card::Origin::Click, Some(card::Tab::Glance)), 9 => card::open_tab(card::Origin::Click, Some(card::Tab::Call)), 10 => card::test_switch(card::Tab::Audio), _ => card::close(card::Why::Toggle) } LRESULT(0) }
             WM_MEDIA => {
                 card::media_changed();
@@ -3777,6 +3779,7 @@ fn main() {
         dnd::register(hwnd, false);
         // Doble escritorio: cara guardada, atajo Win+Alt+W y doble clic en el escritorio
         faces::start(hwnd);
+        atajos::registrar();
         // Agitar el ratón mientras se arrastran archivos: aparece una cesta junto al cursor
         basket::start();
         let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd);

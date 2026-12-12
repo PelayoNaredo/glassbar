@@ -46,8 +46,8 @@ mod caras {
 
 // ---------------------------------------------------------------- secciones y filas
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Profiles, Weather, About }
-const SECS: [Sec; 11] = [Sec::General, Sec::Bar, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Profiles, Sec::Weather, Sec::About];
+pub(crate) enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Shortcuts, Profiles, Weather, About }
+const SECS: [Sec; 12] = [Sec::General, Sec::Bar, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Shortcuts, Sec::Profiles, Sec::Weather, Sec::About];
 /// Cifras de Codex, en el orden de su selector.
 const CODEX_CIFRAS: [crate::asistentes::CodexCifra; 3] = [crate::asistentes::CodexCifra::Semana, crate::asistentes::CodexCifra::CincoHoras, crate::asistentes::CodexCifra::Nada];
 /// Pantallas que caben en el selector (las demás no se ofrecen).
@@ -56,14 +56,14 @@ const MAX_SCREENS: usize = 4;
 impl Sec {
     fn label(self) -> &'static str {
         i18n::t(match self {
-            Sec::General => "General", Sec::Bar => "Barra de menús", Sec::Island => "Isla y tarjeta", Sec::Desk => "Escritorio y widgets", Sec::Dock => "Dock", Sec::Tools => "Herramientas",
+            Sec::General => "General", Sec::Bar => "Barra de menús", Sec::Island => "Isla y tarjeta", Sec::Desk => "Escritorio y widgets", Sec::Dock => "Dock", Sec::Tools => "Herramientas", Sec::Shortcuts => "Atajos de teclado",
             Sec::News => "Noticias", Sec::Stocks => "Bolsa",
             Sec::Profiles => "Perfiles y temas", Sec::Weather => "Tiempo", Sec::About => "Acerca de",
         })
     }
     fn glyph(self) -> &'static str {
         match self {
-            Sec::General => "\u{E713}", Sec::Bar => "\u{E737}", Sec::Island => "\u{E8BD}", Sec::Desk => "\u{E8A9}", Sec::Dock => "\u{E90E}", Sec::Tools => "\u{E90F}",
+            Sec::General => "\u{E713}", Sec::Bar => "\u{E737}", Sec::Island => "\u{E8BD}", Sec::Desk => "\u{E8A9}", Sec::Dock => "\u{E90E}", Sec::Tools => "\u{E90F}", Sec::Shortcuts => "\u{E765}",
             Sec::News => "\u{F57E}", Sec::Stocks => "\u{E9D2}",
             Sec::Profiles => "\u{E771}", Sec::Weather => "\u{E706}", Sec::About => "\u{E946}",
         }
@@ -87,6 +87,8 @@ enum Row {
     Version, Repo, Folder, Quit,
     /// Novedades de esta versión y diagnóstico para pegar en una issue
     WhatsNew, Diag,
+    /// Atajo global de la acción `i` de `atajos::TODOS`
+    Hotkey(usize),
     /// «Instalar Glassbar» (solo si este exe no es la copia instalada)
     Install,
     Face, Caffeine, Pomodoro, Picker, Note,
@@ -160,6 +162,10 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (Some("Barra de tareas de Windows"), vec![DockTaskbar]),
             (Some("Aspecto"), vec![DockEdge, DockStyle, DockSize, DockMagnify, DockMagSize, DockAuto, DockBounce]),
             (Some("Contenido"), vec![DockRunning, DockDots, DockTrash]),
+        ],
+        Sec::Shortcuts => vec![
+            (Some("Glassbar"), (0..crate::atajos::PROPIOS).map(Hotkey).collect()),
+            (Some("Colocar la ventana activa"), (crate::atajos::PROPIOS..crate::atajos::TODOS.len()).map(Hotkey).collect()),
         ],
         Sec::Tools => vec![
             (None, vec![Caffeine, Pomodoro]),
@@ -333,6 +339,8 @@ enum Act {
     Url,
     WhatsNew,
     Diag,
+    HotkeyRec(usize),
+    HotkeyClear(usize),
     Folder,
     EditConfig,
     EditCity,
@@ -462,6 +470,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Pomodoro if sub == 0 => Act::Bar(crate::BAR_POMODORO),
         Picker if sub == 1 => Act::BarClose(crate::BAR_PICKER),
         Note if sub == 0 => Act::BarClose(crate::BAR_NOTE),
+        Hotkey(i) if sub == 1 => Act::HotkeyRec(i),
+        Hotkey(i) if sub == 2 => Act::HotkeyClear(i),
         Quit if sub == 1 => Act::BarClose(crate::BAR_QUIT),
         Install if sub == 1 => Act::Install,
         DockOn if sub == 0 => Act::Dock(crate::dock::Set::On(!st.dock.on)),
@@ -637,6 +647,16 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
         Pomodoro => (t("Pomodoro"), t("25 min de concentración y descansos de 5"), Ctl::Switch(st.pomo), true),
         Picker => (t("Cuentagotas de color"), t("Copia el color de cualquier punto de la pantalla"), Ctl::Buttons(vec![("\u{E790}", t("Elegir color"))]), true),
+        Hotkey(i) => {
+            let combo = crate::atajos::de(i);
+            let grabando = crate::atajos::grabando() == Some(i);
+            let desc = if grabando { t("Pulsa la combinación · Esc cancela · Retroceso lo quita") }
+                else if crate::atajos::estado(i) == Some(false) { t("En uso por otra app") } else { String::new() };
+            let ctl = if grabando { Ctl::Buttons(vec![("\u{E765}", "…".to_string())]) }
+                else if combo.is_empty() { Ctl::Buttons(vec![("\u{E710}", t("Asignar"))]) }
+                else { Ctl::Buttons(vec![("\u{E765}", crate::atajos::bonito(&combo)), ("\u{E711}", t("Quitar"))]) };
+            (t(crate::atajos::TODOS[i].1), desc, ctl, true)
+        }
         Note => (t("Nota rápida"), t("No sale en capturas ni al compartir pantalla"), Ctl::Switch(st.note), true),
         Quit => (t("Salir de Glassbar"), t("Cierra la barra, la isla y los widgets"), Ctl::Buttons(vec![("\u{E7E8}", t("Salir"))]), true),
         Folder => (t("Carpeta de configuración"), "%APPDATA%\\glassbar".to_string(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir")), ("\u{E70F}", t("Editar config.ini"))]), true),
@@ -740,7 +760,7 @@ pub fn open_at_stocks() { open_at(Sec::Stocks); }
 pub fn open_at_dock() { open_at(Sec::Dock); }
 /// Render fuera de pantalla: secciones que se pueden pedir por nombre y cómo pedir una (como `open_at`,
 /// pero sin ventana: la recoge el próximo `tick`).
-pub(crate) const SHOT_SECS: [(&str, Sec); 11] = [("general", Sec::General), ("barra", Sec::Bar), ("isla", Sec::Island), ("escritorio", Sec::Desk), ("dock", Sec::Dock), ("noticias", Sec::News), ("bolsa", Sec::Stocks), ("herramientas", Sec::Tools), ("perfiles", Sec::Profiles), ("tiempo", Sec::Weather), ("acerca", Sec::About)];
+pub(crate) const SHOT_SECS: [(&str, Sec); 12] = [("atajos", Sec::Shortcuts), ("general", Sec::General), ("barra", Sec::Bar), ("isla", Sec::Island), ("escritorio", Sec::Desk), ("dock", Sec::Dock), ("noticias", Sec::News), ("bolsa", Sec::Stocks), ("herramientas", Sec::Tools), ("perfiles", Sec::Profiles), ("tiempo", Sec::Weather), ("acerca", Sec::About)];
 pub(crate) fn shot_section(s: Sec) { PENDING.store(s.index(), std::sync::atomic::Ordering::Relaxed); }
 
 /// Abre «Acerca de» (clic en el aviso de una versión nueva).
@@ -908,6 +928,8 @@ impl Settings {
             Act::Url => Re::CloseRun(Box::new(|| sys::open(REPO))),
             Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostico::url_novedades()))),
             Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
+            Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
+            Act::HotkeyClear(i) => Re::Run(Box::new(move || { crate::atajos::dejar(); crate::atajos::poner(i, "") })),
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),
             Act::EditConfig => Re::CloseRun(Box::new(sys::edit_config)),
             Act::Dock(v) => Re::Run(Box::new(move || crate::dock::set(v))),

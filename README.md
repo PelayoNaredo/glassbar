@@ -201,9 +201,14 @@ Open them from Glassbar's icon among the hidden tray icons, from the bar's right
 
 | Keys | Action |
 |---|---|
+| `Alt+Space` | Open search |
+| `Ctrl+Alt+←` `→` `↑` `↓` | Active window to the left / right / top / bottom half |
+| `Ctrl+Alt+Enter` | Maximize the active window |
 | `Win+Alt+W` | Switch desktop face (widgets ↔ icons) |
 | `Space` / `←` `→` / `↑` `↓` / `Esc` | In the island card: play-pause / ±5 s / volume / close |
 | `↑` `↓` `Enter` / `Ctrl+Enter` | In search: move / open / open containing folder |
+
+The first three rows are global and can be changed in *Configuración → Atajos de teclado*, where you can also give a shortcut to Settings, the Control Center, Caffeine, Pomodoro, the colour picker, the quick note, presentation mode, and to placing a window in thirds, two thirds or the centre. If another app already owns a combination, the row says so.
 
 ## Download
 

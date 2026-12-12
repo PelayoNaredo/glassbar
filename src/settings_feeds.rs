@@ -954,6 +954,7 @@ impl Settings {
             "bolsa" => self.sec = Sec::Stocks,
             "escritorio" => self.sec = Sec::Desk,
             "acerca" => self.sec = Sec::About,
+            "atajos" => self.sec = Sec::Shortcuts,
             // Perfiles de widgets, con el nombre de uno nuevo a medio escribir
             "perfiles" => { self.sec = Sec::Desk; self.wp_start(None); }
             "bolsa_abajo" => { self.sec = Sec::Stocks; self.scroll_to = 10_000.0; }
