@@ -130,6 +130,9 @@ pub(crate) fn folder(which: u8) -> Option<String> {
 }
 
 /// ¿Está esa carpeta en el Dock? (con el Dock apagado, no)
+/// Nombre de una app por su AUMID (el de Inicio), para los avisos de Windows.
+pub(crate) fn nombre_de_app(aumid: &str) -> Option<String> { shell::display_name(&format!("shell:AppsFolder\\{aumid}")) }
+
 pub(crate) fn has_folder(which: u8) -> bool {
     let Some(p) = folder(which) else { return false };
     let k = Target::Path(p).key();

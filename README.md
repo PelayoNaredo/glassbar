@@ -194,6 +194,9 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
 | **Profiles and themes** | *Configuración → Perfiles y temas*: Work / Leisure / Personal, accent colour, export/import `.glassbartema` |
 
+### Windows notifications in the island
+
+Turn on *Configuración → Isla y tarjeta → Notificaciones de Windows* and notifications from your apps also show briefly in the island, with the app's name and the text. Click it to open the notification's link (web or mail only) or the app. Do not disturb, full-screen apps and presentation mode are respected; phone notifications keep their own notice. Glassbar only reads Windows' notification store and never changes it. Replying or pressing a notification's buttons from the island isn't possible, because only the app that sent the notification can do that.
 ### Per-app volume and output
 
 The control center lists every app that is playing sound, each with its own slider. Click an app's name to mute it; right-click it to send that app to another output (speakers, headphones, the TV…) while everything else stays where it is. Windows remembers the choice for that app. A small dot next to the name marks an app with its own output.

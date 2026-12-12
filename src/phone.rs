@@ -548,3 +548,75 @@ pub fn selftest() {
     match read_window_notifs() { Some(v) => { s += &format!("ventana: {} avisos\n", v.len()); for n in &v { s += &format!("  app={} titulo={}c texto={}c hace={}s\n", n.app, n.title.chars().count(), n.body.chars().count(), deskdata::now_unix().saturating_sub(n.when)); } } None => s += "ventana: cerrada\n" }
     let _ = std::fs::write(std::env::temp_dir().join("glassbar_phone.txt"), s);
 }
+
+// ---- Para `avisos_win`: los avisos de todas las apps
+pub(crate) fn textos_aviso(xml: &str) -> Vec<String> { toast_texts(xml) }
+pub(crate) fn desescapar_xml(s: &str) -> String { unescape(s) }
+
+/// Los últimos `n` avisos de cualquier app: (id, llegada en FILETIME, XML, AUMID). Solo lectura.
+pub(crate) fn avisos_recientes(n: u32) -> Option<Vec<(u32, i64, String, String)>> {
+    unsafe {
+        let lib = windows::Win32::System::LibraryLoader::LoadLibraryW(w!("winsqlite3.dll")).ok()?;
+        let f = |n: windows::core::PCSTR| windows::Win32::System::LibraryLoader::GetProcAddress(lib, n);
+        let open: Open = std::mem::transmute(f(windows::core::s!("sqlite3_open_v2"))?);
+        let prepare: Prepare = std::mem::transmute(f(windows::core::s!("sqlite3_prepare_v2"))?);
+        let step: Step = std::mem::transmute(f(windows::core::s!("sqlite3_step"))?);
+        let blob: ColBlob = std::mem::transmute(f(windows::core::s!("sqlite3_column_blob"))?);
+        let text: ColBlob = std::mem::transmute(f(windows::core::s!("sqlite3_column_text"))?);
+        let bytes: ColBytes = std::mem::transmute(f(windows::core::s!("sqlite3_column_bytes"))?);
+        let i64_: ColI64 = std::mem::transmute(f(windows::core::s!("sqlite3_column_int64"))?);
+        let finalize: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_finalize"))?);
+        let close: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
+        let path = std::env::var("LOCALAPPDATA").ok()? + "\\Microsoft\\Windows\\Notifications\\wpndatabase.db\0";
+        let mut db = std::ptr::null_mut();
+        // 1 = SQLITE_OPEN_READONLY
+        if open(path.as_ptr(), &mut db, 1, std::ptr::null()) != 0 || db.is_null() { if !db.is_null() { close(db); } return None; }
+        let sql = format!("SELECT n.Id, n.ArrivalTime, n.Payload, h.PrimaryId FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId \
+                   WHERE n.Type = 'toast' ORDER BY n.ArrivalTime DESC LIMIT {}\0", n.min(100));
+        let mut stmt = std::ptr::null_mut();
+        if prepare(db, sql.as_ptr(), -1, &mut stmt, std::ptr::null_mut()) != 0 { close(db); return None; }
+        let mut out = Vec::new();
+        while step(stmt) == 100 {
+            let (p, nb) = (blob(stmt, 2), bytes(stmt, 2));
+            if p.is_null() || nb <= 0 { continue; }
+            let xml = String::from_utf8_lossy(std::slice::from_raw_parts(p, nb as usize)).to_string();
+            let (a, an) = (text(stmt, 3), bytes(stmt, 3));
+            let aumid = if a.is_null() { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(a, an as usize)).to_string() };
+            out.push((i64_(stmt, 0) as u32, i64_(stmt, 1), xml, aumid));
+        }
+        finalize(stmt);
+        close(db);
+        Some(out)
+    }
+}
+
+/// (tipo, cuántos) de la tabla de avisos: solo recuentos, para la autoprueba.
+pub(crate) fn avisos_tipos() -> Option<Vec<(String, i64)>> {
+    unsafe {
+        let lib = windows::Win32::System::LibraryLoader::LoadLibraryW(w!("winsqlite3.dll")).ok()?;
+        let f = |n: windows::core::PCSTR| windows::Win32::System::LibraryLoader::GetProcAddress(lib, n);
+        let open: Open = std::mem::transmute(f(windows::core::s!("sqlite3_open_v2"))?);
+        let prepare: Prepare = std::mem::transmute(f(windows::core::s!("sqlite3_prepare_v2"))?);
+        let step: Step = std::mem::transmute(f(windows::core::s!("sqlite3_step"))?);
+        let text: ColBlob = std::mem::transmute(f(windows::core::s!("sqlite3_column_text"))?);
+        let bytes: ColBytes = std::mem::transmute(f(windows::core::s!("sqlite3_column_bytes"))?);
+        let i64_: ColI64 = std::mem::transmute(f(windows::core::s!("sqlite3_column_int64"))?);
+        let finalize: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_finalize"))?);
+        let close: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
+        let path = std::env::var("LOCALAPPDATA").ok()? + "\\Microsoft\\Windows\\Notifications\\wpndatabase.db\0";
+        let mut db = std::ptr::null_mut();
+        if open(path.as_ptr(), &mut db, 1, std::ptr::null()) != 0 || db.is_null() { return None; }
+        let sql = "SELECT Type, COUNT(*) FROM Notification GROUP BY Type\0";
+        let mut stmt = std::ptr::null_mut();
+        if prepare(db, sql.as_ptr(), -1, &mut stmt, std::ptr::null_mut()) != 0 { close(db); return Some(vec![("error de consulta".into(), 0)]); }
+        let mut out = Vec::new();
+        while step(stmt) == 100 {
+            let (a, an) = (text(stmt, 0), bytes(stmt, 0));
+            let t = if a.is_null() { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(a, an as usize)).to_string() };
+            out.push((t, i64_(stmt, 1)));
+        }
+        finalize(stmt);
+        close(db);
+        Some(out)
+    }
+}

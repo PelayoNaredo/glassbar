@@ -1040,4 +1040,7 @@ pub static EN: &[(&str, &str)] = &[
     ("en {} h", "in {} h"),
     ("Salida de {}", "Output for {}"),
     ("Predeterminada del sistema", "System default"),
+    ("Notificaciones de Windows", "Windows notifications"),
+    ("Las de tus apps, también en la isla (respetan «No molestar»)", "Your apps' ones, in the island too (Do not disturb is respected)"),
+    ("Windows las tiene apagadas (Sistema → Notificaciones)", "Windows has them turned off (System → Notifications)"),
 ];

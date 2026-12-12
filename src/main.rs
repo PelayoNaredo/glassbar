@@ -42,6 +42,7 @@ mod bienvenida;
 mod actividad;
 mod actualizar;
 mod eventos;
+mod avisos_win;
 mod atajos;
 mod ocultar;
 mod diagnostico;
@@ -105,7 +106,7 @@ enum Mode { Idle, Media, Timer, Shelf, Call, Dl, Act, Hud(live::Hud) }
 impl Mode {
     fn key(&self) -> u8 {
         match self {
-            Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 15, Mode::Call => 38, Mode::Dl => 40, Mode::Act => 48, Mode::Hud(live::Hud::ActFin(_)) => 47, Mode::Hud(live::Hud::Agente(..)) => 49, Mode::Hud(live::Hud::Evento(..)) => 50,
+            Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 15, Mode::Call => 38, Mode::Dl => 40, Mode::Act => 48, Mode::Hud(live::Hud::ActFin(_)) => 47, Mode::Hud(live::Hud::Agente(..)) => 49, Mode::Hud(live::Hud::Evento(..)) => 50, Mode::Hud(live::Hud::AvisoWin) => 51,
             Mode::Hud(live::Hud::Copied) => 16, Mode::Hud(live::Hud::Shelf) => 17,
             Mode::Hud(live::Hud::Volume(..)) => 3, Mode::Hud(live::Hud::Bright(_)) => 4,
             Mode::Hud(live::Hud::Power(..)) => 5, Mode::Hud(live::Hud::TimerDone) => 6,
@@ -191,6 +192,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
             let n = ["Claude", "Codex", "Gemini", "OpenCode"][(ia as usize).min(3)];
             (if permiso { "\u{E72E}" } else { "\u{E73E}" }, trunc(&i18n::tf(if permiso { "{} necesita tu permiso" } else { "{} ha terminado" }, &[&n]), 44), false)
         }
+        AvisoWin => { let (app, t) = avisos_win::AVISO.lock().unwrap().clone(); ("\u{EA8F}", trunc(&if app.is_empty() { t } else { format!("{app} · {t}") }, 46), false) }
         Evento(ya, unir) => {
             let t = eventos::AVISO.lock().unwrap().as_ref().map(|e| e.titulo.clone()).unwrap_or_default();
             let base = if ya { i18n::tf("{} empieza ahora", &[&trunc(&t, 26)]) } else { i18n::tf("{} en 5 min", &[&trunc(&t, 28)]) };
@@ -1381,6 +1383,7 @@ fn run(a: Act) {
                     if !h.0.is_null() && unsafe { IsWindow(Some(h)).as_bool() } { sys::activate(h); }
                     else { let _ = asistentes::traer(asistentes::Ia::ALL[(ia as usize).min(3)]); }
                 }
+                (Some(live::Hud::AvisoWin), _) => { live::dismiss(); avisos_win::abrir(); }
                 (Some(live::Hud::Evento(..)), _) => {
                     live::dismiss();
                     match eventos::AVISO.lock().unwrap().as_ref().and_then(|e| e.unirse.clone()) { Some(u) => sys::open(&u), None => { popup::toggle(popup::Kind::Calendar, pantallas::barra().rc.right); } }
@@ -3778,6 +3781,7 @@ fn main() {
     }
     if let Ok(q) = std::env::var("MACBAR_SEARCHTEST") { search::selftest(&q); return; }
     if std::env::var("MACBAR_PHONETEST").is_ok() { phone::selftest(); return; }
+    if let Ok(t) = std::env::var("MACBAR_AVISOSTEST") { avisos_win::prueba_lectura(&t); return; }
     if let Some(pid) = std::env::var("MACBAR_SALIDATEST").ok().and_then(|v| v.parse().ok()) { audioout::prueba_salida(pid); return; }
     unsafe {
         // Una sola instancia (MACBAR_INSTANCIA=nombre: otra aparte, para medir una copia en un escritorio
@@ -3821,6 +3825,7 @@ fn main() {
         actualizar::empezar();
         diagnostico::novedades_al_arrancar();
         eventos::empezar();
+        avisos_win::empezar();
         // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 

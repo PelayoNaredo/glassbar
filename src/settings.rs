@@ -82,7 +82,7 @@ enum Row {
     CalIcs,
     /// Brillo automático según el sol y su «Restablecer aprendizaje»
     AutoBright, AutoBrightReset,
-    CardClick, CardHover, CardGlance, Cpu, BtHud,
+    CardClick, CardHover, CardGlance, Cpu, BtHud, WinNotif,
     Widgets, Widget(usize), Design(usize), Style, Ink, FaceDbl, NewsSrc, StockSyms,
     Profile, ProfileSave, ProfileDir, Theme,
     City, Refresh,
@@ -141,7 +141,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         }
         Sec::Island => vec![
             (Some("Tarjeta de la isla"), vec![CardClick, CardHover, CardGlance]),
-            (Some("Avisos"), vec![Cpu, BtHud]),
+            (Some("Avisos"), vec![Cpu, BtHud, WinNotif]),
         ],
         Sec::Desk => vec![
             (None, vec![Widgets, PerDesk]),
@@ -222,6 +222,7 @@ struct State {
     /// Bluetooth: icono en la barra y avisos en la isla
     bt_bar: bool,
     bt_hud: bool,
+    win_notif: bool,
     /// Brillo automático encendido, y si la pantalla deja cambiar el brillo
     auto_bright: bool,
     bright_ok: bool,
@@ -280,6 +281,7 @@ fn read() -> State {
         cpu: cpu_index(sys::config_value("alerta_cpu").as_deref()),
         bt_bar: bluetooth::bar_opt(),
         bt_hud: bluetooth::hud_opt(),
+        win_notif: crate::avisos_win::activo(),
         auto_bright: crate::brillo::activo(),
         bright_ok: crate::brillo::compatible(),
         widgets: desk::enabled(),
@@ -335,6 +337,7 @@ enum Act {
     Cpu(usize),
     BtBar(bool),
     BtHud(bool),
+    WinNotif(bool),
     AutoBright(bool),
     AutoBrightReset,
     SaveProfile,
@@ -420,6 +423,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         BarHide if sub == 0 => Act::Bar(crate::BAR_AUTOHIDE),
         BtBar if sub == 0 => Act::BtBar(!st.bt_bar),
         BtHud if sub == 0 => Act::BtHud(!st.bt_hud),
+        WinNotif if sub == 0 => Act::WinNotif(!st.win_notif),
         // Sin brillo por software (monitor de sobremesa) no se puede encender
         AutoBright if sub == 0 && (st.bright_ok || st.auto_bright) => Act::AutoBright(!st.auto_bright),
         AutoBrightReset if sub == 1 && st.bright_ok => Act::AutoBrightReset,
@@ -575,6 +579,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t("Color de acento"), name, Ctl::Swatch(st.accent), true)
         }
         BtBar => (t("Mostrar Bluetooth en la barra"), t("A la derecha del Wi-Fi, con su panel de dispositivos"), Ctl::Switch(st.bt_bar), true),
+        WinNotif => (t("Notificaciones de Windows"), if crate::avisos_win::windows_los_tiene() { t("Las de tus apps, también en la isla (respetan «No molestar»)").into() } else { t("Windows las tiene apagadas (Sistema → Notificaciones)").into() }, Ctl::Switch(st.win_notif), true),
         BtHud => (t("Avisos de Bluetooth"), t("Al conectar o desconectar un dispositivo emparejado"), Ctl::Switch(st.bt_hud), true),
         AutoBright => {
             let desc = if st.bright_ok { t("Sigue al sol y aprende de tus ajustes, como en Android") } else { t("Esta pantalla no deja cambiar el brillo desde Windows") };
@@ -933,6 +938,7 @@ impl Settings {
             Act::Cpu(i) => Re::Run(Box::new(move || sys::set_config_value("alerta_cpu", &cpu_value(i).to_string()))),
             Act::BtBar(on) => Re::Run(Box::new(move || bluetooth::set_bar_opt(on))),
             Act::BtHud(on) => Re::Run(Box::new(move || bluetooth::set_hud_opt(on))),
+            Act::WinNotif(on) => Re::Run(Box::new(move || crate::avisos_win::poner(on))),
             Act::AutoBright(on) => Re::Run(Box::new(move || crate::brillo::set_activo(on))),
             Act::AutoBrightReset => Re::Run(Box::new(crate::brillo::restablecer)),
             Act::SaveProfile => Re::Run(Box::new(profiles::save_active)),
