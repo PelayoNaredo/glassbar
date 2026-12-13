@@ -550,7 +550,8 @@ fn git_safe(repo: &std::path::Path) -> bool {
     true
 }
 
-fn scan_local() -> Vec<Repo> {
+/// Los repos de las carpetas de proyectos, más recientes primero (sin el recuento de cambios).
+pub fn repos_locales() -> Vec<Repo> {
     let mut v: Vec<Repo> = Vec::new();
     for root in roots() {
         let Ok(rd) = std::fs::read_dir(&root) else { continue };
@@ -569,21 +570,40 @@ fn scan_local() -> Vec<Repo> {
     v.sort_by(|a, b| b.modified.cmp(&a.modified));
     v.dedup_by(|a, b| a.path.eq_ignore_ascii_case(&b.path));
     v.truncate(20);
-    // Cambios sin guardar solo de los que se ven (git status cuesta)
-    for r in v.iter_mut().take(8) {
-        // Un repo que viene de fuera (p. ej. sacado de un zip) trae su propio .git/config, que puede mandar
-        // a git ejecutar programas durante `status` (filtros, fsmonitor, hooks…). Si su configuración
-        // define cualquier cosa así, no se le pregunta a git: se queda sin el recuento de cambios.
-        if !git_safe(std::path::Path::new(&r.path)) { continue; }
-        if let Ok(o) = std::process::Command::new("git")
-            // Sin entrar en submódulos: cada uno tiene su propia configuración, que aquí no se revisa
-            .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=NUL", "-c", "core.attributesFile=NUL",
-                "-c", "submodule.recurse=false", "-c", "status.submoduleSummary=false", "-C", &r.path, "status", "--porcelain", "--ignore-submodules=all"])
-            .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").creation_flags(NO_WINDOW).output() {
-            if o.status.success() { r.dirty = Some(String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).count()); }
-        }
-    }
     v
+}
+
+/// Archivos con cambios sin commitear (`git status`), o None si no se le puede preguntar a git.
+pub fn cambios(path: &str) -> Option<usize> {
+    // Un repo que viene de fuera (p. ej. sacado de un zip) trae su propio .git/config, que puede mandar
+    // a git ejecutar programas durante `status` (filtros, fsmonitor, hooks…). Si su configuración
+    // define cualquier cosa así, no se le pregunta a git: se queda sin el recuento de cambios.
+    if !git_safe(std::path::Path::new(path)) { return None; }
+    let o = std::process::Command::new("git")
+        // Sin entrar en submódulos: cada uno tiene su propia configuración, que aquí no se revisa
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=NUL", "-c", "core.attributesFile=NUL",
+            "-c", "submodule.recurse=false", "-c", "status.submoduleSummary=false", "-C", path, "status", "--porcelain", "--ignore-submodules=all"])
+        .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").creation_flags(NO_WINDOW).output().ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).count())
+}
+
+fn scan_local() -> Vec<Repo> {
+    let mut v = repos_locales();
+    // Cambios sin guardar solo de los que se ven (git status cuesta)
+    for r in v.iter_mut().take(8) { r.dirty = cambios(&r.path); }
+    v
+}
+
+/// El repo de una ventana: el que tiene su nombre como palabra en el título (VS Code, terminales, el
+/// Explorador…); entre varios, el de nombre más largo.
+pub fn repo_de_titulo(titulo: &str, repos: &[Repo]) -> Option<Repo> {
+    let t = titulo.to_lowercase();
+    let palabra = |n: &str| t.match_indices(n).any(|(i, _)| {
+        let antes = t[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
+        let despues = t[i + n.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
+        antes && despues
+    });
+    repos.iter().filter(|r| r.name.len() >= 2 && palabra(&r.name.to_lowercase())).max_by_key(|r| r.name.len()).cloned()
 }
 
 /// "2026-11-18T08:29:57Z" → segundos Unix.
@@ -775,5 +795,19 @@ mod tests {
         assert!(!git_safe(&repo("[core]\n\tbare = false\n\t[weird stuff\n")));
         assert!(!git_safe(&repo("[filter \"x\"]\n\tclean = calc.exe\n")));
         assert!(!git_safe(&repo("[core]\n\tfsmonitor = calc.exe\n")));
+    }
+}
+
+
+#[cfg(test)]
+mod repo_titulo {
+    fn r(n: &str) -> super::Repo { super::Repo { name: n.into(), path: String::new(), branch: "main".into(), dirty: None, lang: "", color: [0.0; 3], modified: 0, remote: None } }
+    #[test]
+    fn por_palabra() {
+        let v = vec![r("macbar"), r("bar"), r("PocketCode"), r("x")];
+        assert_eq!(super::repo_de_titulo("main.rs - macbar - Visual Studio Code", &v).map(|r| r.name), Some("macbar".into()));
+        assert_eq!(super::repo_de_titulo("PocketCode – MainActivity.kt", &v).map(|r| r.name), Some("PocketCode".into()));
+        // «bar» no casa dentro de «macbar» ni de «sidebar»
+        assert_eq!(super::repo_de_titulo("sidebar.css - web", &v).map(|r| r.name), None);
     }
 }

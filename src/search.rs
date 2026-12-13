@@ -830,6 +830,20 @@ impl SearchPanel {
                     }
                 }
             }
+            // «git» / «rama»: rama y cambios del repo de la ventana de antes (o de los más recientes)
+            if ["git", "rama", "branch", "repo", "cambios"].contains(&q.trim().to_lowercase().as_str()) {
+                let repos = crate::deskdata::repos_locales();
+                let titulo = { let fg = last_fg(); if fg.0.is_null() { String::new() } else { search_extra::win_title(fg) } };
+                let mio = crate::deskdata::repo_de_titulo(&titulo, &repos);
+                let lista: Vec<crate::deskdata::Repo> = match mio { Some(r) => vec![r], None => repos.into_iter().take(5).collect() };
+                for r in lista {
+                    let cambios = if crate::sys::demo() { Some(3) } else { crate::deskdata::cambios(&r.path) };
+                    let estado = match cambios { Some(0) => i18n::t("Sin cambios").to_string(), Some(1) => i18n::t("1 archivo sin commitear").to_string(), Some(n) => i18n::tf("{} archivos sin commitear", &[&n]), None => String::new() };
+                    let pie = if r.remote.is_some() { i18n::t("Intro abre la carpeta, Ctrl+Intro GitHub") } else { i18n::t("Intro abre la carpeta") };
+                    let sub = if estado.is_empty() { pie.to_string() } else { format!("{estado} · {pie}") };
+                    list.push((Item { cat: Cat::Cmd, title: format!("{} · {}", r.name, r.branch), sub, target: format!("repo:{}|{}", r.path, r.remote.unwrap_or_default()), icon: None, score: 0 }, Sec::Best));
+                }
+            }
             // «puertos»: servidores de desarrollo en escucha
             if crate::puertos::consulta(&q) {
                 let v = crate::puertos::escuchando();
@@ -1031,6 +1045,7 @@ impl SearchPanel {
                 Cat::Clip if alt => search_extra::toggle_pin_clip(&it.target),
                 Cat::Cmd if alt && it.target.starts_with("definir:") => sys::open(&crate::traducir::wiki_url(&it.target[8..])),
                 Cat::Cmd if alt && it.target.starts_with("kill:") => crate::procesos::cerrar_suave(&it.target[5..]),
+                Cat::Cmd if alt && it.target.starts_with("repo:") => { if let Some(u) = it.target.rsplit('|').next().filter(|u| u.starts_with("https://")) { sys::open(u); } }
                 Cat::Cmd if alt && it.target.starts_with("puerto:") => { if let Some(pid) = it.target.rsplit('|').next().and_then(|p| p.parse().ok()) { crate::puertos::cerrar(pid); } }
                 Cat::Calc | Cat::Clip | Cat::Emoji | Cat::Color => deskw::copy_text(&it.target),
                 Cat::Cmd => search_extra::run_cmd(&it.target),
