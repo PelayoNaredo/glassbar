@@ -22,13 +22,13 @@ const ID_ROW0: u32 = 100;
 enum Cat { App, File, Folder, Setting, Web, Calc, Clip, Link, Win, Cmd, Emoji, Color, Ext }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Sec { Calc, Best, Recent, Clip, Win, Cmd, Emoji, Apps, Settings, Files, Web, Ext }
+enum Sec { Calc, Best, Recent, Clip, Win, Cmd, Emoji, Apps, Settings, Files, Marks, Web, Ext }
 
 impl Sec {
     fn label(self) -> &'static str {
         i18n::t(match self {
             Sec::Calc => "Calculadora", Sec::Best => "Mejor resultado", Sec::Recent => "Recientes", Sec::Clip => "Portapapeles", Sec::Win => "Ventana", Sec::Cmd => "Comandos", Sec::Emoji => "Emojis",
-            Sec::Apps => "Aplicaciones", Sec::Settings => "Configuración", Sec::Files => "Archivos y carpetas", Sec::Web => "Web", Sec::Ext => "Extensión",
+            Sec::Apps => "Aplicaciones", Sec::Settings => "Configuración", Sec::Files => "Archivos y carpetas", Sec::Marks => "Marcadores", Sec::Web => "Web", Sec::Ext => "Extensión",
         })
     }
 }
@@ -866,6 +866,10 @@ impl SearchPanel {
             for it in settings.into_iter().take(3) { list.push((it, Sec::Settings)); }
             for it in files.into_iter().take(5) { list.push((it, Sec::Files)); }
             if q.chars().count() >= 2 { for it in clip_items(&q).into_iter().take(3) { list.push((it, Sec::Clip)); } }
+            for (n, u) in crate::marcadores::buscar(&q, 3, fold) {
+                let host = u.split("://").nth(1).unwrap_or(&u).split('/').next().unwrap_or("").trim_start_matches("www.").to_string();
+                list.push((Item { cat: Cat::Link, title: if n.trim().is_empty() { host.clone() } else { n }, sub: host, target: u, icon: None, score: 0 }, Sec::Marks));
+            }
             list.push((Item { cat: Cat::Web, title: i18n::tf("Buscar «{}» en la web", &[&trunc(&q, 40)]), sub: "Google".into(), target: q.clone(), icon: None, score: 0 }, Sec::Web));
         }
         self.files_pending = (!q.is_empty() && !(o.ver == self.ver && o.files_done)) || ext_busy;
