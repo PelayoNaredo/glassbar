@@ -250,3 +250,81 @@ mod tests {
         assert!(Alarma { dias: 3, ..a.clone() }.toca(6));
     }
 }
+
+// ---------------------------------------------------------------- estadísticas del pomodoro
+/// Cada bloque de concentración terminado es una línea con su fecha (`2026-12-13`) en `pomodoro.txt`.
+fn archivo_pomo() -> String { sys::config_dir() + "\\pomodoro.txt" }
+
+/// Días desde el 1-1-1970 de una fecha (calendario civil).
+pub fn dias(y: i32, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y } as i64;
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m as i64 + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+fn hoy() -> (i32, u32, u32, usize) {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    (t.wYear as i32, t.wMonth as u32, t.wDay as u32, t.wDayOfWeek as usize)
+}
+
+/// Apunta un bloque terminado hoy.
+pub fn pomo_anotar() {
+    use std::io::Write;
+    let (y, m, d, _) = hoy();
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(archivo_pomo()) { let _ = writeln!(f, "{y:04}-{m:02}-{d:02}"); }
+}
+
+fn fechas(texto: &str) -> Vec<i64> {
+    texto.lines().filter_map(|l| {
+        let mut p = l.trim().split('-');
+        Some(dias(p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+    }).collect()
+}
+
+/// Bloques de cada día de la semana de `hoy` (lunes a domingo); `dsem` es el día de la semana (0 = domingo).
+pub fn semana(texto: &str, hoy: i64, dsem: usize) -> [u32; 7] {
+    let lunes = hoy - ((dsem + 6) % 7) as i64;
+    let mut s = [0u32; 7];
+    for f in fechas(texto) { if (lunes..lunes + 7).contains(&f) { s[(f - lunes) as usize] += 1; } }
+    s
+}
+
+/// CSV con una fila por día: fecha, bloques y minutos de concentración.
+pub fn csv(texto: &str) -> String {
+    let mut por_dia: std::collections::BTreeMap<String, u32> = Default::default();
+    for l in texto.lines().map(str::trim).filter(|l| l.len() == 10) { *por_dia.entry(l.to_string()).or_default() += 1; }
+    let mut s = String::from("date,blocks,minutes\n");
+    for (d, n) in por_dia { s += &format!("{d},{n},{}\n", n * crate::live::POMO_FOCUS); }
+    s
+}
+
+/// Para el buscador: (título, días de la semana, CSV para copiar).
+pub fn pomo_resumen() -> (String, String, String) {
+    let texto = if sys::demo() { "2026-12-07\n2026-12-07\n2026-12-08\n2026-12-08\n2026-12-08\n2026-12-10\n2026-12-11\n2026-12-11\n".to_string() } else { std::fs::read_to_string(archivo_pomo()).unwrap_or_default() };
+    let (y, m, d, w) = hoy();
+    let s = semana(&texto, dias(y, m, d), w);
+    let n: u32 = s.iter().sum();
+    let titulo = crate::i18n::tf("Esta semana: {} bloques · {}", &[&n, &crate::live::hm(n * crate::live::POMO_FOCUS)]);
+    let dias_txt = (0..7).map(|i| format!("{} {}", crate::i18n::weekday_short((i + 1) % 7), s[i])).collect::<Vec<_>>().join(" · ");
+    (titulo, dias_txt, csv(&texto))
+}
+
+#[cfg(test)]
+mod pomo_tests {
+    use super::*;
+
+    #[test]
+    fn semana_y_csv() {
+        assert_eq!(dias(1970, 1, 1), 0);
+        assert_eq!(dias(2026, 12, 13) - dias(2026, 12, 7), 6);
+        let t = "2026-12-07\n2026-12-07\n2026-12-13\n2026-12-06\n2026-12-14\n";
+        // Domingo 13: la semana va del lunes 7 al domingo 13
+        assert_eq!(semana(t, dias(2026, 12, 13), 0), [2, 0, 0, 0, 0, 0, 1]);
+        // Lunes 14: semana nueva
+        assert_eq!(semana(t, dias(2026, 12, 14), 1), [1, 0, 0, 0, 0, 0, 0]);
+        assert!(csv(t).contains("2026-12-07,2,50\n"));
+    }
+}

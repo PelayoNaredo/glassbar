@@ -669,6 +669,11 @@ impl SearchPanel {
             // «enfoque 45», «no molestar 1 h»: la isla calla sus avisos ese rato; «quitar enfoque» lo termina
             {
                 let ql = q.trim().to_lowercase();
+                // «pomodoros», «estadísticas pomodoro»: la semana; Intro copia el CSV de todos los días
+                if ["pomodoros", "pomodoro semana", "estadísticas pomodoro", "estadisticas pomodoro", "pomodoro stats"].contains(&ql.as_str()) {
+                    let (title, sub, csv) = crate::relojes::pomo_resumen();
+                    list.push((Item { cat: Cat::Calc, title, sub: format!("{sub}  ·  {}", i18n::t("Intro copia el CSV")), target: csv, icon: None, score: 0 }, Sec::Best));
+                }
                 if ["quitar enfoque", "enfoque quitar", "terminar enfoque", "stop focus"].contains(&ql.as_str()) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::t("Terminar el enfoque").into(), sub: String::new(), target: "enfoque:0".into(), icon: None, score: 0 }, Sec::Best));
                 } else if let Some(resto) = ["enfoque", "no molestar", "focus", "dnd"].iter().find_map(|p| ql.strip_prefix(p)).filter(|r| r.is_empty() || r.starts_with(' ')) {

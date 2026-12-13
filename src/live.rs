@@ -253,6 +253,7 @@ fn pomo_count_one() {
     let mut t = POMO_TODAY.lock().unwrap();
     if t.0 != d { *t = (d, 0); }
     t.1 += 1;
+    crate::relojes::pomo_anotar();
 }
 
 fn timer_set(secs: u32) {
