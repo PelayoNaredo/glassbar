@@ -2336,3 +2336,97 @@
 "Una raya fina para agrupar" = "用于分组的细线";
 # en: A gap as wide as an icon
 "Un hueco del ancho de un icono" = "与图标同宽的空隙";
+# en: On the sides, next to the last item on that side
+"A los lados, junto a lo último de ese lado" = "在两侧，紧挨该侧最后一项";
+# en: Battery and charging
+"Batería y carga" = "电池和充电";
+# en: Border and glow
+"Borde y brillo" = "边框和光晕";
+# en: Desktop switch
+"Cambio de escritorio" = "切换桌面";
+# en: Copying and colours
+"Copiado y colores" = "复制和颜色";
+# en: Camera and microphone
+"Cámara y micrófono" = "摄像头和麦克风";
+# en: Stop following GitHub Actions
+"Dejar de seguir GitHub Actions" = "停止关注 GitHub Actions";
+# en: Downloads and screenshots
+"Descargas y capturas" = "下载和截图";
+# en: Windows' notification sound, with the notices that go to the history
+"El de notificación de Windows, con los avisos que se apuntan en el historial" = "Windows 通知声音，在记入历史的提醒出现时播放";
+# en: The light edge and the cover colour while playing
+"El filo de luz y el color de la carátula al sonar" = "播放时的光边和封面颜色";
+# en: Focus (the island stays quiet)
+"Enfoque (la isla no avisa)" = "专注（灵动岛不提醒）";
+# en: Focus for {}
+"Enfoque durante {}" = "专注 {}";
+# en: Focus · {} left
+"Enfoque · quedan {}" = "专注 · 剩余 {}";
+# en: This week: {} blocks · {}
+"Esta semana: {} bloques · {}" = "本周：{} 个番茄 · {}";
+# en: Shape
+"Forma" = "形状";
+# en: Printing finished
+"Impresión terminada" = "打印完成";
+# en: Printing {}
+"Imprimiendo {}" = "正在打印 {}";
+# en: Enter copies the CSV
+"Intro copia el CSV" = "回车复制 CSV";
+# en: The island stays quiet (except timers, alarms and low battery)
+"La isla no avisa (salvo temporizador, alarmas y batería baja)" = "灵动岛不提醒（计时器、闹钟和低电量除外）";
+# en: The line being sung, in place of the artist (from lrclib.net: title and artist are sent)
+"La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)" = "正在演唱的歌词行，替代歌手名（来自 lrclib.net：会发送标题和歌手）";
+# en: Synced lyrics
+"Letra sincronizada" = "同步歌词";
+# en: Caps Lock and keyboard language
+"Mayúsculas e idioma del teclado" = "大写锁定和键盘语言";
+# en: Couldn't translate
+"No se pudo traducir" = "无法翻译";
+# en: Processor, memory and disk
+"Procesador, memoria y disco" = "处理器、内存和磁盘";
+# en: Network and Wi-Fi
+"Red y Wi-Fi" = "网络和 Wi-Fi";
+# en: Sent to MyMemory when you press Enter; the translation is copied
+"Se envía a MyMemory al pulsar Intro; la traducción se copia" = "按回车时发送到 MyMemory；译文会被复制";
+# en: The screen is being recorded
+"Se está grabando la pantalla" = "正在录制屏幕";
+# en: Follow GitHub Actions for {}
+"Seguir GitHub Actions de {}" = "关注 {} 的 GitHub Actions";
+# en: Follow in the island
+"Seguir en la isla" = "在灵动岛中跟随";
+# en: Island position
+"Sitio de la isla" = "灵动岛位置";
+# en: Public repositories only · the island tells you when each run finishes
+"Solo repositorios públicos · la isla avisa al terminar cada ejecución" = "仅限公开仓库 · 每次运行结束时灵动岛会提醒";
+# en: End now
+"Terminar ahora" = "立即结束";
+# en: End focus
+"Terminar el enfoque" = "结束专注";
+# en: Translate the copied text
+"Traducir el texto copiado" = "翻译已复制的文本";
+# en: Translate “{}”
+"Traducir «{}»" = "翻译“{}”";
+# en: USB and audio output
+"USB y salida de audio" = "USB 和音频输出";
+# en: Volume and brightness
+"Volumen y brillo" = "音量和亮度";
+# en: passed
+"correcto" = "通过";
+# en: running
+"en marcha" = "运行中";
+# en: failed
+"ha fallado" = "失败";
+# en: sent to MyMemory when you press Enter
+"se envía a MyMemory al pulsar Intro" = "按回车时发送到 MyMemory";
+# en: Last run of the repository (search “ci owner/name”)
+"Última ejecución del repositorio (busca «ci dueño/nombre»)" = "仓库的最近一次运行（搜索“ci 所有者/名称”）";
+# en: Pill
+"Píldora" = "胶囊";
+# en: Rounded
+"Redondeada" = "圆角";
+# en: Which notices show
+"Qué avisos salen" = "显示哪些提醒";
+# en: {}: passed
+"{}: correcto" = "{}：通过";
+# en: {}: failed
+"{}: ha fallado" = "{}：失败";

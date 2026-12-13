@@ -2336,3 +2336,97 @@
 "Una raya fina para agrupar" = "グループ分け用の細い線";
 # en: A gap as wide as an icon
 "Un hueco del ancho de un icono" = "アイコン 1 つ分の空き";
+# en: On the sides, next to the last item on that side
+"A los lados, junto a lo último de ese lado" = "左右に、その側の最後の項目の隣に";
+# en: Battery and charging
+"Batería y carga" = "バッテリーと充電";
+# en: Border and glow
+"Borde y brillo" = "枠と光";
+# en: Desktop switch
+"Cambio de escritorio" = "デスクトップの切り替え";
+# en: Copying and colours
+"Copiado y colores" = "コピーと色";
+# en: Camera and microphone
+"Cámara y micrófono" = "カメラとマイク";
+# en: Stop following GitHub Actions
+"Dejar de seguir GitHub Actions" = "GitHub Actions のフォローをやめる";
+# en: Downloads and screenshots
+"Descargas y capturas" = "ダウンロードとスクリーンショット";
+# en: Windows' notification sound, with the notices that go to the history
+"El de notificación de Windows, con los avisos que se apuntan en el historial" = "Windows の通知音。履歴に残るお知らせで鳴ります";
+# en: The light edge and the cover colour while playing
+"El filo de luz y el color de la carátula al sonar" = "再生中の光の縁とジャケットの色";
+# en: Focus (the island stays quiet)
+"Enfoque (la isla no avisa)" = "集中（アイランドは通知しない）";
+# en: Focus for {}
+"Enfoque durante {}" = "{} 集中";
+# en: Focus · {} left
+"Enfoque · quedan {}" = "集中 · 残り {}";
+# en: This week: {} blocks · {}
+"Esta semana: {} bloques · {}" = "今週：{} ブロック · {}";
+# en: Shape
+"Forma" = "形";
+# en: Printing finished
+"Impresión terminada" = "印刷完了";
+# en: Printing {}
+"Imprimiendo {}" = "{} を印刷中";
+# en: Enter copies the CSV
+"Intro copia el CSV" = "Enter で CSV をコピー";
+# en: The island stays quiet (except timers, alarms and low battery)
+"La isla no avisa (salvo temporizador, alarmas y batería baja)" = "アイランドは通知しません（タイマー・アラーム・低バッテリーを除く）";
+# en: The line being sung, in place of the artist (from lrclib.net: title and artist are sent)
+"La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)" = "歌われている行をアーティスト名の代わりに表示（lrclib.net から：曲名とアーティストを送信）";
+# en: Synced lyrics
+"Letra sincronizada" = "同期歌詞";
+# en: Caps Lock and keyboard language
+"Mayúsculas e idioma del teclado" = "Caps Lock とキーボードの言語";
+# en: Couldn't translate
+"No se pudo traducir" = "翻訳できませんでした";
+# en: Processor, memory and disk
+"Procesador, memoria y disco" = "プロセッサ、メモリ、ディスク";
+# en: Network and Wi-Fi
+"Red y Wi-Fi" = "ネットワークと Wi-Fi";
+# en: Sent to MyMemory when you press Enter; the translation is copied
+"Se envía a MyMemory al pulsar Intro; la traducción se copia" = "Enter を押すと MyMemory に送信し、翻訳をコピーします";
+# en: The screen is being recorded
+"Se está grabando la pantalla" = "画面を録画中です";
+# en: Follow GitHub Actions for {}
+"Seguir GitHub Actions de {}" = "{} の GitHub Actions をフォロー";
+# en: Follow in the island
+"Seguir en la isla" = "アイランドで追う";
+# en: Island position
+"Sitio de la isla" = "アイランドの位置";
+# en: Public repositories only · the island tells you when each run finishes
+"Solo repositorios públicos · la isla avisa al terminar cada ejecución" = "公開リポジトリのみ · 実行が終わるたびにアイランドが知らせます";
+# en: End now
+"Terminar ahora" = "今すぐ終了";
+# en: End focus
+"Terminar el enfoque" = "集中を終了";
+# en: Translate the copied text
+"Traducir el texto copiado" = "コピーしたテキストを翻訳";
+# en: Translate “{}”
+"Traducir «{}»" = "「{}」を翻訳";
+# en: USB and audio output
+"USB y salida de audio" = "USB と音声出力";
+# en: Volume and brightness
+"Volumen y brillo" = "音量と明るさ";
+# en: passed
+"correcto" = "成功";
+# en: running
+"en marcha" = "実行中";
+# en: failed
+"ha fallado" = "失敗";
+# en: sent to MyMemory when you press Enter
+"se envía a MyMemory al pulsar Intro" = "Enter で MyMemory に送信";
+# en: Last run of the repository (search “ci owner/name”)
+"Última ejecución del repositorio (busca «ci dueño/nombre»)" = "リポジトリの最新の実行（「ci 所有者/名前」で検索）";
+# en: Pill
+"Píldora" = "ピル";
+# en: Rounded
+"Redondeada" = "角丸";
+# en: Which notices show
+"Qué avisos salen" = "表示するお知らせ";
+# en: {}: passed
+"{}: correcto" = "{}：成功";
+# en: {}: failed
+"{}: ha fallado" = "{}：失敗";

@@ -2336,3 +2336,97 @@
 "Una raya fina para agrupar" = "Uma linha fina para agrupar";
 # en: A gap as wide as an icon
 "Un hueco del ancho de un icono" = "Um espaço da largura de um ícone";
+# en: On the sides, next to the last item on that side
+"A los lados, junto a lo último de ese lado" = "Nas laterais, junto ao último item desse lado";
+# en: Battery and charging
+"Batería y carga" = "Bateria e carregamento";
+# en: Border and glow
+"Borde y brillo" = "Borda e brilho";
+# en: Desktop switch
+"Cambio de escritorio" = "Troca de área de trabalho";
+# en: Copying and colours
+"Copiado y colores" = "Cópia e cores";
+# en: Camera and microphone
+"Cámara y micrófono" = "Câmera e microfone";
+# en: Stop following GitHub Actions
+"Dejar de seguir GitHub Actions" = "Deixar de seguir o GitHub Actions";
+# en: Downloads and screenshots
+"Descargas y capturas" = "Downloads e capturas";
+# en: Windows' notification sound, with the notices that go to the history
+"El de notificación de Windows, con los avisos que se apuntan en el historial" = "O som de notificação do Windows, com os avisos que vão para o histórico";
+# en: The light edge and the cover colour while playing
+"El filo de luz y el color de la carátula al sonar" = "A borda de luz e a cor da capa ao tocar";
+# en: Focus (the island stays quiet)
+"Enfoque (la isla no avisa)" = "Foco (a ilha não avisa)";
+# en: Focus for {}
+"Enfoque durante {}" = "Foco por {}";
+# en: Focus · {} left
+"Enfoque · quedan {}" = "Foco · faltam {}";
+# en: This week: {} blocks · {}
+"Esta semana: {} bloques · {}" = "Esta semana: {} blocos · {}";
+# en: Shape
+"Forma" = "Forma";
+# en: Printing finished
+"Impresión terminada" = "Impressão concluída";
+# en: Printing {}
+"Imprimiendo {}" = "Imprimindo {}";
+# en: Enter copies the CSV
+"Intro copia el CSV" = "Enter copia o CSV";
+# en: The island stays quiet (except timers, alarms and low battery)
+"La isla no avisa (salvo temporizador, alarmas y batería baja)" = "A ilha não avisa (exceto temporizador, alarmes e bateria fraca)";
+# en: The line being sung, in place of the artist (from lrclib.net: title and artist are sent)
+"La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)" = "A linha que está tocando, no lugar do artista (de lrclib.net: são enviados título e artista)";
+# en: Synced lyrics
+"Letra sincronizada" = "Letra sincronizada";
+# en: Caps Lock and keyboard language
+"Mayúsculas e idioma del teclado" = "Caps Lock e idioma do teclado";
+# en: Couldn't translate
+"No se pudo traducir" = "Não foi possível traduzir";
+# en: Processor, memory and disk
+"Procesador, memoria y disco" = "Processador, memória e disco";
+# en: Network and Wi-Fi
+"Red y Wi-Fi" = "Rede e Wi-Fi";
+# en: Sent to MyMemory when you press Enter; the translation is copied
+"Se envía a MyMemory al pulsar Intro; la traducción se copia" = "Enviado ao MyMemory ao pressionar Enter; a tradução é copiada";
+# en: The screen is being recorded
+"Se está grabando la pantalla" = "A tela está sendo gravada";
+# en: Follow GitHub Actions for {}
+"Seguir GitHub Actions de {}" = "Seguir o GitHub Actions de {}";
+# en: Follow in the island
+"Seguir en la isla" = "Seguir na ilha";
+# en: Island position
+"Sitio de la isla" = "Posição da ilha";
+# en: Public repositories only · the island tells you when each run finishes
+"Solo repositorios públicos · la isla avisa al terminar cada ejecución" = "Só repositórios públicos · a ilha avisa ao terminar cada execução";
+# en: End now
+"Terminar ahora" = "Terminar agora";
+# en: End focus
+"Terminar el enfoque" = "Terminar o foco";
+# en: Translate the copied text
+"Traducir el texto copiado" = "Traduzir o texto copiado";
+# en: Translate “{}”
+"Traducir «{}»" = "Traduzir «{}»";
+# en: USB and audio output
+"USB y salida de audio" = "USB e saída de áudio";
+# en: Volume and brightness
+"Volumen y brillo" = "Volume e brilho";
+# en: passed
+"correcto" = "aprovado";
+# en: running
+"en marcha" = "em execução";
+# en: failed
+"ha fallado" = "falhou";
+# en: sent to MyMemory when you press Enter
+"se envía a MyMemory al pulsar Intro" = "enviado ao MyMemory ao pressionar Enter";
+# en: Last run of the repository (search “ci owner/name”)
+"Última ejecución del repositorio (busca «ci dueño/nombre»)" = "Última execução do repositório (pesquise «ci dono/nome»)";
+# en: Pill
+"Píldora" = "Pílula";
+# en: Rounded
+"Redondeada" = "Arredondada";
+# en: Which notices show
+"Qué avisos salen" = "Quais avisos aparecem";
+# en: {}: passed
+"{}: correcto" = "{}: aprovado";
+# en: {}: failed
+"{}: ha fallado" = "{}: falhou";
