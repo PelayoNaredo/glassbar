@@ -38,7 +38,7 @@
 - **Dynamic Island for Windows**: a central pill that shows now-playing music (album-art colors, live equalizer, progress), timers, volume/brightness HUDs and low-memory alerts.
 - **Island card**: click the island and it grows into a large card (like the expanded Dynamic Island), then shrinks back into it — see below.
 - **Media controls** for Spotify, YouTube Music and any app using Windows media sessions.
-- **Control Center**: Wi‑Fi, Bluetooth, volume, brightness and quick toggles.
+- **Control Center**: Wi‑Fi, Bluetooth, volume, brightness and quick toggles. The brightness slider also drives **external monitors over DDC/CI** (and is the only one on desktop PCs).
 - **Wi‑Fi panel**: nearby networks with signal strength and one-click connect to saved networks.
 - **Weather panel** powered by [Open‑Meteo](https://open-meteo.com) (no API key): current conditions, hourly and 6‑day forecast, animated icons.
 - **Calendar & clock** with month navigation and a quick timer.

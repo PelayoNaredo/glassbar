@@ -271,7 +271,8 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                     wifi: radio_state(RadioKind::WiFi),
                     ssid: wifi_ssid(),
                     bt: radio_state(RadioKind::Bluetooth),
-                    bright: wmi.as_ref().and_then(|w| w.brightness()),
+                    // La del portátil; sin ella (PC de sobremesa), la de los monitores por DDC/CI
+                    bright: wmi.as_ref().and_then(|w| w.brightness()).or_else(crate::ddc::leer),
                 };
                 *SYS.lock().unwrap() = st;
             }
@@ -290,7 +291,10 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                 // Solo el último valor pedido: al arrastrar llegan muchos seguidos
                 let mut last = x;
                 while let Ok(Job::Bright(y)) = rx.try_recv() { last = y; }
-                if let Some(w) = &wmi { if w.set_brightness(last).is_some() { SYS.lock().unwrap().bright = Some(last); } }
+                let interna = wmi.as_ref().is_some_and(|w| w.set_brightness(last).is_some());
+                // Los externos siguen al mismo control
+                let externos = crate::ddc::poner(last);
+                if interna || externos { SYS.lock().unwrap().bright = Some(last); }
             }
         }
         post(cc_hwnd());

@@ -111,6 +111,7 @@ mod pestanas;
 mod fragmentos;
 mod vistazo;
 mod bateria;
+mod ddc;
 mod traducir;
 mod letras;
 mod textfield;
