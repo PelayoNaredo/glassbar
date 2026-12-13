@@ -316,8 +316,9 @@ pub fn run_custom(script: std::path::PathBuf, path: String) {
     let x = script.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let r = match x.as_str() {
         "ps1" => std::process::Command::new("powershell.exe").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).arg(&path).creation_flags(0x0800_0000).spawn(),
-        "exe" => std::process::Command::new(&script).arg(&path).spawn(),
-        _ => std::process::Command::new("cmd.exe").arg("/c").arg(&script).arg(&path).spawn(),
+        // (.cmd y .bat también directos: Rust escapa el argumento para cmd y se niega si no puede hacerlo
+        // con seguridad; pasarlo por «cmd /c» dejaba que un nombre con «&» ejecutara otra cosa)
+        _ => std::process::Command::new(&script).arg(&path).spawn(),
     };
     if r.is_err() { live::show(live::Hud::FileOp(7, false), 2600); }
 }
