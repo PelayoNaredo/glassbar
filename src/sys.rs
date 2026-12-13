@@ -477,3 +477,16 @@ mod tests {
         assert_eq!(autostart_plan(Some("\"C:\\Apps\\macbar.exe\""), Some("\"D:\\glassbar.exe\""), cmd), (None, true));
     }
 }
+
+/// Abre con un verbo del Explorador: «properties», «openas», «runas»…
+pub fn verb(target: &str, verb: &str) {
+    use windows::Win32::UI::Shell::*;
+    let (t, v) = (HSTRING::from(target), HSTRING::from(verb));
+    let mut sei = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI,
+        lpVerb: PCWSTR(v.as_ptr()), lpFile: PCWSTR(t.as_ptr()), nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { let _ = ShellExecuteExW(&mut sei); }
+}

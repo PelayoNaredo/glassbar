@@ -862,6 +862,50 @@ impl SearchPanel {
         (out, total)
     }
 
+    /// Menú de acciones del resultado: se cierra el buscador y sale donde estaba la fila.
+    fn actions(&self, i: usize) -> Re {
+        let Some(r) = self.rows.get(i) else { return Re::Stay };
+        let it = r.it.clone();
+        let mut rc = RECT::default();
+        if let Some(h) = popup::hwnd_of(popup::Kind::Search) { unsafe { let _ = GetWindowRect(h, &mut rc); } }
+        let pt = POINT { x: rc.left + 48, y: rc.top + (rc.bottom - rc.top) / 3 };
+        Re::CloseRun(Box::new(move || {
+            use crate::popmenu::Row;
+            let it_ = |id: usize, s: &str| Row::Item { label: s.to_string(), keys: String::new(), enabled: true, checked: false, id };
+            let mut rows = vec![it_(1, i18n::t("Abrir"))];
+            match it.cat {
+                Cat::File | Cat::Folder => {
+                    rows.push(it_(2, i18n::t("Mostrar en la carpeta")));
+                    if it.cat == Cat::File { rows.push(it_(3, i18n::t("Abrir con…"))); }
+                    rows.push(Row::Sep);
+                    rows.push(it_(4, i18n::t("Copiar la ruta")));
+                    rows.push(it_(5, i18n::t("Copiar el nombre")));
+                    rows.push(it_(6, i18n::t("Llevar a la bandeja")));
+                    rows.push(Row::Sep);
+                    rows.push(it_(7, i18n::t("Propiedades")));
+                }
+                Cat::App => { rows.push(it_(8, i18n::t("Abrir como administrador"))); rows.push(it_(5, i18n::t("Copiar el nombre"))); }
+                _ => rows.push(it_(9, i18n::t("Copiar"))),
+            }
+            let o = crate::popmenu::Opts::at_point(crate::bar_hwnd(), pt);
+            let crate::popmenu::Pick::Id(k) = crate::popmenu::run(rows, o) else { return };
+            remember(&it);
+            let name = std::path::Path::new(&it.target).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| it.title.clone());
+            match k {
+                1 => match it.cat { Cat::App => sys::open(&format!("shell:AppsFolder\\{}", it.target)), Cat::File | Cat::Folder | Cat::Setting => sys::open(&it.target), _ => deskw::copy_text(&it.target) },
+                2 => sys::open_args("explorer.exe", &format!("/select,\"{}\"", it.target)),
+                3 => sys::verb(&it.target, "openas"),
+                4 => deskw::copy_text(&it.target),
+                5 => deskw::copy_text(if it.cat == Cat::App { &it.title } else { &name }),
+                6 => { live::shelf_add(vec![it.target.clone()]); }
+                7 => sys::verb(&it.target, "properties"),
+                8 => sys::verb(&format!("shell:AppsFolder\\{}", it.target), "runas"),
+                9 => deskw::copy_text(&it.target),
+                _ => {}
+            }
+        }))
+    }
+
     fn launch(&self, i: usize, alt: bool) -> Re {
         let Some(r) = self.rows.get(i) else { return Re::Stay };
         let it = r.it.clone();
@@ -1044,6 +1088,8 @@ impl Content for SearchPanel {
             v if v == VK_DOWN.0 || (v == VK_TAB.0 && unsafe { GetKeyState(VK_SHIFT.0 as i32) } >= 0) => { if n > 0 { self.sel = (self.sel + 1) % n; } Some(Re::Stay) }
             v if v == VK_UP.0 || v == VK_TAB.0 => { if n > 0 { self.sel = (self.sel + n - 1) % n; } Some(Re::Stay) }
             v if v == VK_RETURN.0 => Some(if n > 0 { self.launch(self.sel, ctrl) } else { Re::Stay }),
+            // Ctrl+K: las acciones del resultado (copiar la ruta, abrir con, a la bandeja…)
+            v if v == u16::from(b'K') && ctrl => Some(if n > 0 { self.actions(self.sel) } else { Re::Stay }),
             v if v == VK_ESCAPE.0 && !self.query.is_empty() => { self.query.clear(); self.all = false; self.changed(); Some(Re::Stay) }
             _ => None,
         }

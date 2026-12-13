@@ -137,7 +137,7 @@ Card keys: `Space` play/pause · `←`/`→` ±5 s · `↑`/`↓` volume · `Esc
 
 ### Search
 
-Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+Enter` opens a file's folder. With the box empty you see recent items and the last copied texts.
+Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+Enter` opens a file's folder, `Ctrl+K` shows the result's actions (open with, copy path or name, send to the shelf, properties, run as administrator). With the box empty you see recent items and the last copied texts.
 
 | Type | What it does |
 |---|---|
