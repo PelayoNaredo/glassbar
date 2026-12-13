@@ -741,6 +741,10 @@ impl SearchPanel {
                         list.push((Item { cat: Cat::Cmd, title, sub, target: format!("traducir:{texto}"), icon: None, score: 0 }, Sec::Best));
                     }
                 }
+                // «definir fotosíntesis»: el resumen de Wikipedia (se pide al pulsar Intro; Ctrl+Intro abre el artículo)
+                if let Some(t) = ["definir ", "define ", "qué es ", "que es ", "what is "].iter().find_map(|p| ql.strip_prefix(p)).map(|t| t.trim().trim_end_matches('?').to_string()).filter(|t| !t.is_empty() && t.chars().count() <= 80) {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::tf("Definir «{}»", &[&t]), sub: i18n::t("Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo").into(), target: format!("definir:{t}"), icon: None, score: 0 }, Sec::Best));
+                }
                 // «ci dueño/nombre»: seguir sus GitHub Actions; «ci»: la última; «quitar ci»: dejar de seguirlo
                 if let Some(r) = ql.strip_prefix("ci ").map(str::trim).filter(|r| crate::ci::valido(r)) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Seguir GitHub Actions de {}", &[&r]), sub: i18n::t("Solo repositorios públicos · la isla avisa al terminar cada ejecución").into(), target: format!("ci:{r}"), icon: None, score: 0 }, Sec::Best));
@@ -958,6 +962,7 @@ impl SearchPanel {
                 // Contraseñas generadas: se copian como privadas
                 Cat::Calc if it.target.starts_with(search_extra::SECRET) => deskw::copy_secret(&it.target[search_extra::SECRET.len()..]),
                 Cat::Clip if alt => search_extra::toggle_pin_clip(&it.target),
+                Cat::Cmd if alt && it.target.starts_with("definir:") => sys::open(&crate::traducir::wiki_url(&it.target[8..])),
                 Cat::Cmd if alt && it.target.starts_with("kill:") => crate::procesos::cerrar_suave(&it.target[5..]),
                 Cat::Calc | Cat::Clip | Cat::Emoji | Cat::Color => deskw::copy_text(&it.target),
                 Cat::Cmd => search_extra::run_cmd(&it.target),

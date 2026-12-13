@@ -72,9 +72,59 @@ pub fn en_segundo_plano(texto: String) {
     });
 }
 
+// ---------------------------------------------------------------- definiciones
+/// Wikipedia en el idioma de Glassbar (los siete tienen la suya).
+pub fn wiki_url(termino: &str) -> String {
+    format!("https://{}.wikipedia.org/wiki/{}", crate::i18n::codigo(), url_encode(&termino.trim().replace(' ', "_")))
+}
+
+/// El primer párrafo del resumen de Wikipedia (campo «extract»); las páginas de desambiguación no valen.
+pub fn leer_resumen(json: &str) -> Option<String> {
+    if json.contains("\"type\":\"disambiguation\"") { return None; }
+    let i = json.find("\"extract\":\"")?;
+    let t = cadena_json(&json[i + 11..]);
+    (!t.trim().is_empty()).then(|| t.trim().to_string())
+}
+
+/// Busca la definición (solo al pulsar Intro), la copia y la enseña en la isla.
+pub fn definir(termino: String) {
+    std::thread::spawn(move || {
+        let r = if crate::sys::demo() { Some("La fotosíntesis es la conversión de materia inorgánica en materia orgánica gracias a la energía de la luz.".to_string()) } else {
+            let url = format!("https://{}.wikipedia.org/api/rest_v1/page/summary/{}", crate::i18n::codigo(), url_encode(&termino.trim().replace(' ', "_")));
+            crate::net::get(&url).and_then(|b| leer_resumen(&String::from_utf8_lossy(&b)))
+        };
+        match r {
+            Some(t) => {
+                crate::deskw::copy_text(&t);
+                *NOTA.lock().unwrap() = t.replace('\n', " ");
+                crate::live::show(crate::live::Hud::Traduce(true), 8000);
+            }
+            None => crate::live::nota("\u{E783}", &crate::i18n::tf("Sin definición de «{}»", &[&termino])),
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Real: el resumen de una palabra genérica en Wikipedia en español.
+    #[test]
+    #[ignore]
+    fn resumen_real() {
+        let b = crate::net::get("https://es.wikipedia.org/api/rest_v1/page/summary/Fotos%C3%ADntesis").expect("red");
+        let t = leer_resumen(&String::from_utf8_lossy(&b)).expect("resumen");
+        eprintln!("{}", &t.chars().take(90).collect::<String>());
+        assert!(t.len() > 40);
+    }
+
+    #[test]
+    fn resumen() {
+        let j = r#"{"type":"standard","title":"Gato","extract":"El gato doméstico (\"Felis catus\") es un mamífero.","lang":"es"}"#;
+        assert_eq!(leer_resumen(j).as_deref(), Some("El gato doméstico (\"Felis catus\") es un mamífero."));
+        assert!(leer_resumen(r#"{"type":"disambiguation","extract":"Mercurio puede referirse a:"}"#).is_none());
+        assert!(leer_resumen("{}").is_none());
+    }
 
     #[test]
     fn respuesta() {

@@ -226,6 +226,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Notice sound** | *Configuración → Isla y tarjeta → Avisos → Sound*: Windows' own notification sound with the notices that go to the history (off by default) |
 | **GitHub Actions** | Search `ci owner/name` to follow a public repository's workflows: a bar item (off by default) shows the last run (running, passed or failed; click opens it), and the island tells you when a run you saw running finishes. Uses GitHub's public API without a token (every minute while a run is going, every 5 minutes otherwise) |
 | **Quick translation** | Search `translate` for the copied text, or `translate some words`: on Enter it goes to MyMemory (free, no key, detects the source language), the translation is copied and the island shows it. Nothing is sent until you press Enter |
+| **Definitions** | Search `define photosynthesis` (or `what is …`): on Enter the first paragraph of Wikipedia in your language is copied and shown in the island; Ctrl+Enter opens the article. Nothing is sent until you press a key |
 | **Synced lyrics** | *Configuración → Isla y tarjeta → Synced lyrics* (off by default): the island shows the line being sung in place of the artist, from [LRCLIB](https://lrclib.net) (free, no key). Only the title, artist and length are sent, once per song |
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
