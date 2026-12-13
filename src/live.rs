@@ -143,8 +143,44 @@ pub fn anotar(glifo: &'static str, texto: String) {
     if h.len() > 30 { h.remove(0); }
 }
 
+// ---------------------------------------------------------------- enfoque
+/// Enfoque: la isla calla sus avisos un rato (los de tipo apagable, los de apps y los de Bluetooth); el
+/// temporizador, las alarmas y la batería baja siguen. No toca las notificaciones de Windows.
+/// Se guarda como hora Unix de fin («enfoque_hasta») para que sobreviva a un reinicio.
+static ENFOQUE: Mutex<Option<Option<u64>>> = Mutex::new(None);
+
+fn unix() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+
+/// Minutos que le quedan al enfoque (None = apagado).
+pub fn enfoque() -> Option<u32> {
+    let fin = *ENFOQUE.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
+    let fin = fin?;
+    let ahora = unix();
+    (fin > ahora).then(|| (fin - ahora).div_ceil(60) as u32)
+}
+
+/// «45», «45 min», «1 h», «1,5 h», «90m» o nada (una hora) → minutos (entre 1 y 24 h).
+pub fn minutos_de(s: &str) -> Option<u32> {
+    let s = s.trim().replace(',', ".");
+    if s.is_empty() { return Some(60); }
+    let (num, horas) = if let Some(n) = s.strip_suffix("horas").or(s.strip_suffix("hora")).or(s.strip_suffix("h")) { (n.trim().to_string(), true) }
+        else { (s.trim_end_matches("minutos").trim_end_matches("min").trim_end_matches('m').trim().to_string(), false) };
+    let v: f32 = num.parse().ok()?;
+    let m = if horas { v * 60.0 } else { v }.round() as u32;
+    (1..=24 * 60).contains(&m).then_some(m)
+}
+
+/// Enciende el enfoque `min` minutos (0 = apagarlo).
+pub fn set_enfoque(min: u32) {
+    let fin = (min > 0).then(|| unix() + min as u64 * 60);
+    match fin { Some(f) => sys::set_config_value("enfoque_hasta", &f.to_string()), None => sys::remove_config_value("enfoque_hasta") }
+    *ENFOQUE.lock().unwrap() = Some(fin);
+    crate::repaint_bars();
+}
+
 pub fn show(h: Hud, ms: u64) {
     if categoria(h).is_some_and(|c| !categoria_on(c)) { return; }
+    if enfoque().is_some() && (categoria(h).is_some_and(|c| c != 1 || !matches!(h, Hud::LowBat(_))) || matches!(h, Hud::AvisoWin | Hud::Phone | Hud::Bt(..) | Hud::Auto)) { return; }
     // En modo presentación solo pasa lo imprescindible
     if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::Reloj(_) | Hud::LowBat(_) | Hud::Present(_)) { return; }
     *HUD.lock().unwrap() = Some((h, Instant::now() + Duration::from_millis(ms)));
@@ -1159,5 +1195,21 @@ mod tests_dl {
         assert_eq!(hm(35), "35 min");
         assert!(human_bytes(45_200_000.0).starts_with("45"));
         assert!(human_bytes(1_300_000_000.0).ends_with("GB"));
+    }
+}
+#[cfg(test)]
+mod enfoque_tests {
+    #[test]
+    fn minutos() {
+        use super::minutos_de as m;
+        assert_eq!(m(""), Some(60));
+        assert_eq!(m("45"), Some(45));
+        assert_eq!(m("45 min"), Some(45));
+        assert_eq!(m("90m"), Some(90));
+        assert_eq!(m("1 h"), Some(60));
+        assert_eq!(m("1,5 h"), Some(90));
+        assert_eq!(m("2 horas"), Some(120));
+        assert_eq!(m("0"), None);
+        assert_eq!(m("mañana"), None);
     }
 }

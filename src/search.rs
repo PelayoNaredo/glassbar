@@ -666,6 +666,17 @@ impl SearchPanel {
             if let Some((title, sub, copy)) = crate::husos::convertir(&q) {
                 list.push((Item { cat: Cat::Calc, title, sub, target: copy, icon: None, score: 0 }, Sec::Best));
             }
+            // «enfoque 45», «no molestar 1 h»: la isla calla sus avisos ese rato; «quitar enfoque» lo termina
+            {
+                let ql = q.trim().to_lowercase();
+                if ["quitar enfoque", "enfoque quitar", "terminar enfoque", "stop focus"].contains(&ql.as_str()) {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::t("Terminar el enfoque").into(), sub: String::new(), target: "enfoque:0".into(), icon: None, score: 0 }, Sec::Best));
+                } else if let Some(resto) = ["enfoque", "no molestar", "focus", "dnd"].iter().find_map(|p| ql.strip_prefix(p)).filter(|r| r.is_empty() || r.starts_with(' ')) {
+                    if let Some(min) = crate::live::minutos_de(resto.trim()) {
+                        list.push((Item { cat: Cat::Cmd, title: i18n::tf("Enfoque durante {}", &[&crate::live::hm(min)]), sub: i18n::t("La isla no avisa (salvo temporizador, alarmas y batería baja)").into(), target: format!("enfoque:{min}"), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
+            }
             // «reloj tokio»: segundo reloj en la barra; «formato ddd d MMM HH:mm»: el reloj a medida
             {
                 let ql = q.trim().to_lowercase();

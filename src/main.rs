@@ -261,6 +261,7 @@ pub const BAR_GALLERY: u32 = 101;
 /// Perfiles de widgets: vista previa del perfil i (300 + i) y «Guardar disposición actual como perfil…»
 pub const BAR_WPROFILE0: u32 = 300;
 pub const BAR_ENERGIA0: u32 = 420;
+pub const BAR_ENFOQUE0: u32 = 450;
 pub const BAR_LUZ: u32 = 425;
 pub const BAR_VPN0: u32 = 430;
 pub const BAR_WPROFILE_SAVE: u32 = 299;
@@ -1353,6 +1354,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_ARRANGE_UNDO => desk::arrange::undo(),
         BAR_WPROFILE_SAVE => settings::open_wprofile_save(),
         i if (BAR_ENERGIA0..BAR_ENERGIA0 + 3).contains(&i) => rapidos::set_energia((i - BAR_ENERGIA0) as usize),
+        i if (BAR_ENFOQUE0..BAR_ENFOQUE0 + 5).contains(&i) => live::set_enfoque([30, 60, 120, 240, 0][(i - BAR_ENFOQUE0) as usize]),
         BAR_LUZ => rapidos::set_luz(!rapidos::estado().luz.unwrap_or(false)),
         i if (BAR_VPN0..BAR_VPN0 + 16).contains(&i) => {
             if let Some((n, on)) = rapidos::estado().vpns.get((i - BAR_VPN0) as usize).cloned() { rapidos::alternar_vpn(n, on); }
@@ -2175,7 +2177,7 @@ fn paint(hwnd: HWND) {
             // pantallas estrechas o con escala (1280 DIP de ancho a 150 %) la isla desplegada con una canción
             // larga se metía por debajo de los iconos de la derecha
             let room = {
-                let dots = [live::CAM.load(Ordering::Relaxed), live::MIC.load(Ordering::Relaxed)].iter().filter(|x| **x).count() as f32 * 10.0;
+                let dots = [live::CAM.load(Ordering::Relaxed), live::MIC.load(Ordering::Relaxed), live::enfoque().is_some()].iter().filter(|x| **x).count() as f32 * 10.0;
                 let sides: Vec<(f32, f32)> = g.hits.iter().filter(|(_, a)| a.on_bar()).map(|(r, _)| (r.left, r.right)).collect();
                 island_room(w, &sides, 12.0 + dots)
             };
@@ -2736,6 +2738,13 @@ fn paint(hwnd: HWND) {
                 let e = D2D1_ELLIPSE { point: Vector2 { X: dx, Y: cy }, radiusX: 3.2 * k, radiusY: 3.2 * k };
                 rt.FillEllipse(&e, br);
                 dx += 10.0;
+            }
+            // Enfoque: una lunita lila junto a la isla mientras dura
+            if live::enfoque().is_some() {
+                let k = appear("enfoque", &mut animating);
+                popup::push_alpha(&rt, k);
+                p.glyph(&g.f.icon_s, "\u{E708}", dx - 4.0, 12.0, &p.brush(rgba(0.72, 0.64, 1.0, 1.0)), None);
+                rt.PopLayer();
             }
             let _ = (&glass, &edge, &soft, &dim, &sub_fill, &sub_edge);
 

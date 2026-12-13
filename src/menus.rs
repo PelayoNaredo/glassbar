@@ -332,6 +332,12 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
     }
     m.sep()
         .check(t("Modo presentación (sin avisos ni widgets)"), crate::profiles::presenting(), A::Bar(crate::BAR_PRESENT))
+        .sub(match crate::live::enfoque() { Some(m) => tf("Enfoque · quedan {}", &[&crate::live::hm(m)]), None => t("Enfoque (la isla no avisa)").to_string() }, {
+            let mut e = Menu::default();
+            for (i, n) in ["30 min", "1 h", "2 h", "4 h"].iter().enumerate() { e.item(*n, A::Bar(crate::BAR_ENFOQUE0 + i as u32)); }
+            if crate::live::enfoque().is_some() { e.sep().item(t("Terminar ahora"), A::Bar(crate::BAR_ENFOQUE0 + 4)); }
+            e
+        })
         .check(t("Cafeína (no dejar que el equipo se duerma)"), crate::live::caffeine_on(), A::Bar(crate::BAR_CAFFEINE))
         .check(t("Pomodoro (25 min de concentración)"), crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0, A::Bar(crate::BAR_POMODORO))
         .item(t("Cuentagotas de color"), A::Bar(crate::BAR_PICKER))
