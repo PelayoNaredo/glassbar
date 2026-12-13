@@ -352,7 +352,20 @@ pub fn restart() { let _ = std::process::Command::new("shutdown").args(["/r", "/
 pub fn shutdown() { let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).spawn(); }
 
 // ---------------------------------------------------------------- configuración
-pub fn config_dir() -> String { std::env::var("APPDATA").unwrap_or_default() + "\\glassbar" }
+/// Modo portátil: con una carpeta `glassbar-data` junto al exe, la configuración vive ahí (para llevarla en
+/// un USB) y no en `%APPDATA%`. Se decide una vez al arrancar.
+pub fn portatil() -> Option<&'static str> {
+    static P: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let d = std::env::current_exe().ok()?.parent()?.join("glassbar-data");
+        d.is_dir().then(|| d.to_string_lossy().into_owned())
+    }).as_deref()
+}
+
+pub fn config_dir() -> String {
+    if let Some(p) = portatil() { return p.to_string(); }
+    std::env::var("APPDATA").unwrap_or_default() + "\\glassbar"
+}
 pub fn config_path() -> String { config_dir() + "\\config.ini" }
 
 pub fn config_value(k: &str) -> Option<String> {

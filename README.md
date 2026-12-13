@@ -408,6 +408,7 @@ Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/gl
 - **Update:** run a newer `glassbar.exe` and choose **Update to vX.Y.Z**. Older files never downgrade silently.
 - **Uninstall** from *Installed apps* (or `glassbar.exe --desinstalar`). It asks before deleting your settings in `%APPDATA%\glassbar`.
 - **Scripts:** `--instalar --silencioso` (`--sin-arranque` to skip startup) and `--desinstalar --silencioso` (`--borrar-ajustes`).
+- **Portable mode:** create a `glassbar-data` folder next to `glassbar.exe` and all settings live there instead of `%APPDATA%\glassbar` (handy on a USB stick); the welcome window doesn't offer to install.
 
 If you were already using a loose `glassbar.exe`, the first run offers once to move it into place; Start with Windows follows the installed copy.
 

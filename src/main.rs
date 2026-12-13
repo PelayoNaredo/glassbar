@@ -4069,6 +4069,8 @@ fn restart_storm() -> bool {
 /// Devuelve si hay que seguir arrancando la barra aquí. `forzar`: `--instalar` (el botón de Configuración).
 fn bienvenida_al_arrancar(forzar: bool) -> bool {
     use instalar::Pantalla as P;
+    // Portátil: se queda donde está, sin ofrecer instalarse
+    if sys::portatil().is_some() && !forzar { return true; }
     let v = match instalar::decidir(&instalar::entrada(forzar)) {
         P::Nada => return true,
         P::AbrirInstalada { cerrar } => {
