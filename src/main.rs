@@ -63,6 +63,7 @@ mod dock;
 mod deskw;
 mod deskw2;
 mod deskw3;
+mod deskw4;
 mod deskv;
 mod deskv2;
 mod deskv3;
@@ -257,8 +258,8 @@ pub const BAR_TOGGLE: u32 = 5;
 pub const BAR_NEXT: u32 = 6;
 pub const BAR_PLAYER: u32 = 7;
 pub const BAR_WIDGETS: u32 = 8;
-/// Del 20 al 25: poner o quitar cada widget del escritorio.
-pub const BAR_WIDGET0: u32 = 20;
+/// Del 400 en adelante (uno por widget): poner o quitar cada widget del escritorio.
+pub const BAR_WIDGET0: u32 = 400;
 /// Modo del texto de los widgets (auto, oscuro, claro): 40..42
 pub const BAR_INK0: u32 = 40;
 /// Idioma (automático, español, inglés y los de archivo, ver i18n::OTROS): 50..57
@@ -1301,7 +1302,7 @@ fn fetch_weather(lat: f64, lon: f64) -> Option<Weather> {
     // El brillo automático sigue al sol de esta misma ubicación
     brillo::ubicacion(lat, lon);
     // Coordenadas redondeadas a ~1 km: suficiente para el tiempo y más privado
-    let body = http_get(format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&forecast_days=6&timezone=auto"))?;
+    let body = http_get(format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max&forecast_days=6&timezone=auto"))?;
     // Previsión para el panel del tiempo (si falla, el dato actual sigue valiendo)
     if let Some(f) = weather::parse(&body) { *weather::FORECAST.lock().unwrap() = Some(f); }
     let cur = &body[body.find("\"current\":{")?..];

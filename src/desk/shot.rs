@@ -160,7 +160,7 @@ fn seed() {
     let rain = (0..25).map(|i| [0.0, 5.0, 10.0, 20.0, 45.0, 70.0, 60.0, 30.0, 10.0, 0.0][(i / 3) % 10]).collect();
     let dow = now.wDayOfWeek as u32;
     let days = (0..6).map(|i| ((dow + i) % 7, [0, 2, 61, 3, 1, 0][i as usize], 9.0 + i as f32 * 0.5, 18.0 - (i % 3) as f32)).collect();
-    *weather::FORECAST.lock().unwrap() = Some(weather::Forecast { hours, days, rain, sun: Some(("08:12".into(), "17:53".into())), at: Instant::now() });
+    *weather::FORECAST.lock().unwrap() = Some(weather::Forecast { hours, days, rain, sun: Some(("08:12".into(), "17:53".into())), uv: Some(2.0), at: Instant::now() });
 }
 
 /// Direct3D (por hardware o, si no hay, WARP por CPU) y un contexto de Direct2D sobre él: el mismo

@@ -7,6 +7,7 @@
 //!   justo, un tercio, la mitad o toda la pantalla), «Ordenar solos» (`orden_solo`) e imán a la rejilla
 //!   al mover a mano (`iman_rejilla`, encendido por defecto).
 //! - Fijados (`fijo_<clave> = 1`): no se mueven al ordenar; los demás se colocan alrededor.
+//! - Bloqueados (`bloqueado_<clave> = 1`): además, ni se arrastran ni cambian de tamaño a mano.
 //! - Desde el menú y la Configuración se ve antes una vista previa (contornos y una barra con «Aplicar»,
 //!   «Otra opción», anclaje, zona y «Cancelar»); desde el buscador y con «Ordenar solos», directo.
 //! - Cada widget viaja a su sitio con el mismo muelle del cambio de tamaño, en cascada de 30 ms (directo
@@ -64,6 +65,9 @@ pub fn toggle_snap() { set_ini_value("iman_rejilla", if snap_on() { "0" } else {
 /// ¿Está fijado en su sitio? (no se mueve al ordenar)
 pub fn pinned(k: Kind) -> bool { ini_value(&format!("fijo_{}", k.key())).is_some_and(|v| v == "1") }
 pub fn toggle_pin(k: Kind) { set_ini_value(&format!("fijo_{}", k.key()), if pinned(k) { "0" } else { "1" }); }
+/// Bloqueado: no se arrastra ni cambia de tamaño a mano (y al ordenar cuenta como fijado).
+pub fn locked(k: Kind) -> bool { ini_value(&format!("bloqueado_{}", k.key())).is_some_and(|v| v == "1") }
+pub fn toggle_lock(k: Kind) { set_ini_value(&format!("bloqueado_{}", k.key()), if locked(k) { "0" } else { "1" }); }
 
 /// Prueba visual (`MACBAR_ARRANGE` o `MACBAR_ARRANGE_PREVIEW`): no se escribe widgets.ini (ver `ini_write`).
 pub(crate) fn env_test() -> bool {
@@ -121,7 +125,7 @@ pub(crate) fn scene() -> Option<Scene> {
         if !mons.iter().any(|m| m.0 == hm) { mons.push((hm, mon)); }
     }
     let mons: Vec<Mon> = mons.into_iter().map(|m| m.1).collect();
-    let items: Vec<It> = live.iter().map(|(_, k, r)| It { r: *r, sz: sz(*k), pin: pinned(*k) }).collect();
+    let items: Vec<It> = live.iter().map(|(_, k, r)| It { r: *r, sz: sz(*k), pin: pinned(*k) || locked(*k) }).collect();
     Some(Scene { live, mons, items })
 }
 
@@ -274,7 +278,7 @@ pub(crate) fn drag_move(hwnd: HWND) -> Option<RECT> {
             let mut r = win_rect(w.hwnd);
             if w.hwnd == hwnd { r = RECT { left: start.x, top: start.y, right: start.x + r.right - r.left, bottom: start.y + r.bottom - r.top }; }
             else if let Some((_, b, _)) = w.slide { r = RECT { left: b.x, top: b.y, right: b.x + r.right - r.left, bottom: b.y + r.bottom - r.top }; }
-            (w.hwnd, w.kind, It { r, sz: sz(w.kind), pin: pinned(w.kind) })
+            (w.hwnd, w.kind, It { r, sz: sz(w.kind), pin: pinned(w.kind) || locked(w.kind) })
         }).collect());
         let drag = all.iter().position(|a| a.0 == hwnd)?;
         let goal = all.iter().map(|a| a.2.r).collect();

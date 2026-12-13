@@ -190,6 +190,8 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::Photos if desk::variant(k) == 1 => Box::new(crate::deskv2::PolaroidW::default()),
         Kind::Photos => Box::new(crate::deskw2::PhotosW::default()),
         Kind::Clocks if desk::variant(k) == 1 => Box::new(crate::deskv3::EyeW::default()),
+        Kind::Clocks if desk::variant(k) == 2 => Box::new(crate::deskw4::AnalogW::default()),
+        Kind::Clocks if desk::variant(k) == 3 => Box::new(crate::deskw4::FlipClockW::default()),
         Kind::Clocks => Box::new(crate::deskw3::ClocksW::default()),
         Kind::Todo => Box::new(crate::deskw3::TodoW::default()),
         Kind::Countdown if desk::variant(k) == 1 => Box::new(crate::deskv2::FlipW::default()),
@@ -197,6 +199,14 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::News => Box::new(crate::news::NewsW::default()),
         Kind::Stocks => Box::new(crate::stocks::StocksW::default()),
         Kind::Custom => Box::new(crate::widgets_propios::PropiosW::default()),
+        Kind::Notes if desk::variant(k) == 1 => Box::new(crate::deskw4::QuoteW::default()),
+        Kind::Notes => Box::new(crate::deskw4::NotesW::default()),
+        Kind::Links => Box::new(crate::deskw4::LinksW::default()),
+        Kind::Habits => Box::new(crate::deskw4::HabitsW::default()),
+        Kind::Batteries => Box::new(crate::deskw4::BatteryW::default()),
+        Kind::Network => Box::new(crate::deskw4::NetW::default()),
+        Kind::ScreenTime => Box::new(crate::deskw4::ScreenW::default()),
+        Kind::GitHub => Box::new(crate::deskw4::GitHubW::default()),
     }
 }
 
@@ -342,7 +352,7 @@ fn vline(ui: &Ui, x: f32, y0: f32, y1: f32) { unsafe { ui.rt.FillRectangle(&rect
 fn caption(ui: &Ui, s: &str, x: f32, y: f32) { ui.text(&ui.f.small, s, x, y, 16.0, &ui.faint); }
 
 /// Anillo de progreso: pista y arco desde las 12, con los extremos redondeados.
-fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, th: f32, frac: f32, b: &ID2D1Brush) {
+pub(crate) fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, th: f32, frac: f32, b: &ID2D1Brush) {
     unsafe {
         ui.rt.DrawEllipse(&ellipse(cx, cy, r), &ui.track, th, None);
         if frac > 0.003 { if let Some(g) = arc_geo(ui.rt, cx, cy, r, frac) { ui.rt.DrawGeometry(&g, b, th, round_stroke(ui.rt).as_ref()); } }
@@ -1096,7 +1106,11 @@ fn weather_tiles(ui: &Ui, d: &DFonts, f: &weather::Forecast, rs: &[D2D_RECT_F], 
     let rain_now = f.rain.first().copied().unwrap_or(0.0);
     let rain_max = f.rain.iter().take(12).cloned().fold(0.0f32, f32::max);
     tiles.push((i18n::t("LLUVIA").into(), format!("{rain_now:.0} %"), i18n::tf("Hasta {} % en 12 h", &[&format!("{rain_max:.0}")])));
-    if let Some((rise, set)) = &f.sun { tiles.push((i18n::t("SOL").into(), rise.clone(), i18n::tf("Se pone a las {}", &[set]))); }
+    // Con el índice UV máximo de hoy, si lo hay
+    if let Some((rise, set)) = &f.sun {
+        let sub = match f.uv { Some(uv) => i18n::tf("Se pone a las {} · UV {}", &[set, &format!("{uv:.0}")]), None => i18n::tf("Se pone a las {}", &[set]) };
+        tiles.push((i18n::t("SOL").into(), rise.clone(), sub));
+    }
     if let Some(d1) = f.days.get(1) { tiles.push((i18n::t("MAÑANA").into(), format!("{:.0}° / {:.0}°", d1.3, d1.2), weather_desc(d1.1).to_string())); }
     let n = f.hours.len().min(25);
     if n >= 2 {

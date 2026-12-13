@@ -26,7 +26,7 @@
 
 use super::*;
 pub(crate) mod model;
-mod shell;
+pub(crate) mod shell;
 mod taskbar;
 mod glass;
 mod paint;

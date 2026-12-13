@@ -82,7 +82,7 @@ fn art_circle(ui: &Ui, bmp: &ID2D1Bitmap, cx: f32, cy: f32, r: f32, ang: f32, al
 }
 
 // ---------------------------------------------------------------- fuentes propias de estos diseños
-struct VFonts { day: IDWriteTextFormat, word: IDWriteTextFormat, spaced: IDWriteTextFormat, flip: IDWriteTextFormat, script: IDWriteTextFormat }
+pub(crate) struct VFonts { day: IDWriteTextFormat, word: IDWriteTextFormat, spaced: IDWriteTextFormat, pub(crate) flip: IDWriteTextFormat, script: IDWriteTextFormat }
 thread_local! { static VF: std::cell::OnceCell<Rc<VFonts>> = const { std::cell::OnceCell::new() }; }
 
 /// Letra «a mano» para el pie de la polaroid: Segoe Print o Ink Free si están; si no, Segoe UI cursiva.
@@ -108,7 +108,7 @@ fn script_format(dw: &IDWriteFactory, size: f32) -> IDWriteTextFormat {
 }
 
 /// Fuentes de estos diseños: se crean una vez por hilo (el de los widgets) con la fábrica del lienzo.
-fn vfonts(ui: &Ui) -> Rc<VFonts> {
+pub(crate) fn vfonts(ui: &Ui) -> Rc<VFonts> {
     VF.with(|c| c.get_or_init(|| {
         let dw = ui.p.dw;
         Rc::new(VFonts {
@@ -814,10 +814,10 @@ fn remaining(date: i64, today: i64, hh: u16, mm: u16) -> (i64, i64, i64) {
 
 /// Una paleta: el número de ahora y, mientras gira, el anterior.
 #[derive(Default)]
-struct Flap { cur: String, prev: String, at: Option<Instant> }
+pub(crate) struct Flap { cur: String, prev: String, at: Option<Instant> }
 
 impl Flap {
-    fn set(&mut self, s: String, delay: f32) -> bool {
+    pub(crate) fn set(&mut self, s: String, delay: f32) -> bool {
         if self.cur == s { return false; }
         if self.cur.is_empty() { self.cur = s; return false; }
         self.prev = std::mem::replace(&mut self.cur, s);
@@ -825,7 +825,7 @@ impl Flap {
         true
     }
     /// Avance del giro (0..1; 1 = quieta).
-    fn k(&self) -> f32 {
+    pub(crate) fn k(&self) -> f32 {
         let Some(a) = self.at else { return 1.0 };
         let now = Instant::now();
         if now < a { return 0.0; }
@@ -877,7 +877,7 @@ fn half(ui: &Ui, font: &IDWriteTextFormat, x: f32, y: f32, cw: f32, ch: f32, tex
 
 /// Una tarjeta de paletas: quieta, o girando (la mitad de arriba del número viejo cae hasta la línea
 /// y luego la de abajo del nuevo se despliega desde ella).
-fn flip_card(ui: &Ui, font: &IDWriteTextFormat, x: f32, y: f32, cw: f32, ch: f32, f: &Flap) {
+pub(crate) fn flip_card(ui: &Ui, font: &IDWriteTextFormat, x: f32, y: f32, cw: f32, ch: f32, f: &Flap) {
     let k = f.k();
     unsafe {
         ui.rt.FillRoundedRectangle(&rrect(rect(x + 1.0, y + 3.0, x + cw + 1.0, y + ch + 4.0), 10.0), &ui.brush(rgba(0.0, 0.0, 0.0, 0.28)));
