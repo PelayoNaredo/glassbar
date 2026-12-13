@@ -59,7 +59,9 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     /// Empieza a imprimirse un documento (true; el nombre en `PRINT_DOC`) o terminan todos (false)
     Print(bool),
     /// Terminó una ejecución de GitHub Actions (true = bien); el texto en `ci::NOTA`
-    Ci(bool) }
+    Ci(bool),
+    /// Traducción hecha y copiada (true; el texto en `traducir::NOTA`) o que no se pudo hacer
+    Traduce(bool) }
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
@@ -134,7 +136,7 @@ pub fn set_categoria(i: usize, on: bool) {
 pub fn en_historial(h: Hud) -> bool {
     use Hud::*;
     matches!(h, TimerDone | Net(_) | LowBat(_) | Usb(_) | Download | Shot | Phone | Full | Saver(_) | Wifi | Disk(_) | Cpu(_) | Mem(_)
-        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_) | Ci(_))
+        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_) | Ci(_) | Traduce(true))
 }
 
 /// ¿Sonido del sistema con los avisos que van al historial? («avisos_sonido = 1»)

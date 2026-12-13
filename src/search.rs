@@ -669,6 +669,17 @@ impl SearchPanel {
             // «enfoque 45», «no molestar 1 h»: la isla calla sus avisos ese rato; «quitar enfoque» lo termina
             {
                 let ql = q.trim().to_lowercase();
+                // «traducir»: el texto copiado; «traducir hola»: ese. Solo se envía a MyMemory al pulsar Intro
+                if let Some(resto) = ["traducir", "translate"].iter().find_map(|p| q.trim().strip_prefix(p)).filter(|r| r.is_empty() || r.starts_with(' ')) {
+                    let texto = if resto.trim().is_empty() { read_clipboard().unwrap_or_default() } else { resto.trim().to_string() };
+                    let texto: String = texto.trim().chars().take(crate::traducir::MAX).collect();
+                    if !texto.is_empty() {
+                        let vista: String = texto.replace(['\n', '\r'], " ").chars().take(60).collect();
+                        let title = if resto.trim().is_empty() { i18n::t("Traducir el texto copiado").to_string() } else { i18n::tf("Traducir «{}»", &[&vista]) };
+                        let sub = if resto.trim().is_empty() { format!("«{vista}» · {}", i18n::t("se envía a MyMemory al pulsar Intro")) } else { i18n::t("Se envía a MyMemory al pulsar Intro; la traducción se copia").into() };
+                        list.push((Item { cat: Cat::Cmd, title, sub, target: format!("traducir:{texto}"), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
                 // «ci dueño/nombre»: seguir sus GitHub Actions; «ci»: la última; «quitar ci»: dejar de seguirlo
                 if let Some(r) = ql.strip_prefix("ci ").map(str::trim).filter(|r| crate::ci::valido(r)) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Seguir GitHub Actions de {}", &[&r]), sub: i18n::t("Solo repositorios públicos · la isla avisa al terminar cada ejecución").into(), target: format!("ci:{r}"), icon: None, score: 0 }, Sec::Best));

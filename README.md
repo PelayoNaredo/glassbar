@@ -207,6 +207,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Two players at once** | When two apps are playing (Spotify and a browser, say), right-click the island → *Follow in the island* to pick which one it shows |
 | **Notice sound** | *Configuración → Isla y tarjeta → Avisos → Sound*: Windows' own notification sound with the notices that go to the history (off by default) |
 | **GitHub Actions** | Search `ci owner/name` to follow a public repository's workflows: a bar item (off by default) shows the last run (running, passed or failed; click opens it), and the island tells you when a run you saw running finishes. Uses GitHub's public API without a token (every minute while a run is going, every 5 minutes otherwise) |
+| **Quick translation** | Search `translate` for the copied text, or `translate some words`: on Enter it goes to MyMemory (free, no key, detects the source language), the translation is copied and the island shows it. Nothing is sent until you press Enter |
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
