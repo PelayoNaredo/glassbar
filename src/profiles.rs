@@ -41,7 +41,10 @@ pub fn choose(i: usize) {
     if cur == Some(i) { return; }
     if let Some(a) = cur { copy_set(&sys::config_dir(), &pdir(a)); }
     if exists(i) {
+        // El enfoque no es de un perfil: pasa tal cual al que se carga (y la vuelta pendiente también)
+        let sigue: Vec<(&str, Option<String>)> = SIGUEN.iter().map(|k| (*k, sys::config_value(k))).collect();
         copy_set(&pdir(i), &sys::config_dir());
+        for (k, v) in sigue { match v { Some(v) => sys::set_config_value(k, &v), None => sys::remove_config_value(k) } }
         set_active(i);
         relaunch();
     } else {
@@ -50,6 +53,9 @@ pub fn choose(i: usize) {
         live::show(live::Hud::Profile(i as u8), 1800);
     }
 }
+
+/// Claves de config.ini que no cambian al cambiar de perfil.
+const SIGUEN: [&str; 3] = ["enfoque_hasta", "enfoque_perfil", "enfoque_volver"];
 
 pub fn open_folder() {
     let _ = std::fs::create_dir_all(root());

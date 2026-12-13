@@ -397,6 +397,14 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
             let mut e = Menu::default();
             for (i, n) in ["30 min", "1 h", "2 h", "4 h"].iter().enumerate() { e.item(*n, A::Bar(crate::BAR_ENFOQUE0 + i as u32)); }
             if crate::live::enfoque().is_some() { e.sep().item(t("Terminar ahora"), A::Bar(crate::BAR_ENFOQUE0 + 4)); }
+            // Con perfiles en uso: el enfoque puede cambiar a uno y volver al de antes al acabar
+            if crate::profiles::active().is_some() {
+                let mut pf = Menu::default();
+                let cur = crate::live::enfoque_perfil();
+                pf.check(t("Ninguno"), cur.is_none(), A::Bar(crate::BAR_ENFOQUE_PERFIL0));
+                for (i, n) in crate::profiles::NAMES.iter().enumerate() { pf.check(t(n), cur == Some(i), A::Bar(crate::BAR_ENFOQUE_PERFIL0 + 1 + i as u32)); }
+                e.sep().sub(t("Con el perfil"), pf);
+            }
             e
         })
         .check(t("Cafeína (no dejar que el equipo se duerma)"), crate::live::caffeine_on(), A::Bar(crate::BAR_CAFFEINE))

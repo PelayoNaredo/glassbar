@@ -209,12 +209,52 @@ pub fn minutos_de(s: &str) -> Option<u32> {
     (1..=24 * 60).contains(&m).then_some(m)
 }
 
-/// Enciende el enfoque `min` minutos (0 = apagarlo).
+/// Enciende el enfoque `min` minutos (0 = apagarlo). Con un perfil para el enfoque (y perfiles en uso), cambia
+/// a él y apunta el de ahora para volver al acabar.
 pub fn set_enfoque(min: u32) {
     let fin = (min > 0).then(|| unix() + min as u64 * 60);
     match fin { Some(f) => sys::set_config_value("enfoque_hasta", &f.to_string()), None => sys::remove_config_value("enfoque_hasta") }
     *ENFOQUE.lock().unwrap() = Some(fin);
+    if min > 0 {
+        let cur = crate::profiles::active();
+        if let (Some(p), Some(a)) = (enfoque_perfil(), cur) {
+            if p != a {
+                // Si ya se volvía a otro (enfoque encadenado), se respeta el primero
+                if sys::config_value("enfoque_volver").is_none() { sys::set_config_value("enfoque_volver", &a.to_string()); }
+                crate::profiles::choose(p);
+                return;
+            }
+        }
+    } else {
+        volver_del_enfoque();
+    }
     crate::repaint_bars();
+}
+
+/// Perfil que se pone al empezar el enfoque (None = no se cambia).
+pub fn enfoque_perfil() -> Option<usize> {
+    sys::config_value("enfoque_perfil").and_then(|v| v.trim().parse().ok()).filter(|i| *i < crate::profiles::NAMES.len())
+}
+pub fn set_enfoque_perfil(p: Option<usize>) {
+    match p { Some(p) => sys::set_config_value("enfoque_perfil", &p.to_string()), None => sys::remove_config_value("enfoque_perfil") }
+}
+
+/// Vuelve al perfil de antes del enfoque, si se cambió.
+fn volver_del_enfoque() {
+    let Some(v) = sys::config_value("enfoque_volver") else { return };
+    sys::remove_config_value("enfoque_volver");
+    if let Ok(a) = v.trim().parse::<usize>() { crate::profiles::choose(a); }
+}
+
+/// Cada tic del reloj: si el enfoque acabó solo, se apaga del todo y se vuelve al perfil de antes.
+pub fn enfoque_tick() {
+    let fin = *ENFOQUE.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
+    if fin.is_some_and(|f| f <= unix()) {
+        *ENFOQUE.lock().unwrap() = Some(None);
+        sys::remove_config_value("enfoque_hasta");
+        volver_del_enfoque();
+        crate::repaint_bars();
+    }
 }
 
 pub fn show(h: Hud, ms: u64) {

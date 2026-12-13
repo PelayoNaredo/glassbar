@@ -313,6 +313,8 @@ pub const BAR_GALLERY: u32 = 101;
 pub const BAR_WPROFILE0: u32 = 300;
 pub const BAR_ENERGIA0: u32 = 420;
 pub const BAR_ENFOQUE0: u32 = 450;
+/// Perfil del enfoque: ninguno y los tres perfiles (455..459).
+pub const BAR_ENFOQUE_PERFIL0: u32 = 455;
 pub const BAR_FUENTE0: u32 = 460;
 pub const BAR_LUZ: u32 = 425;
 pub const BAR_AVISO80: u32 = 426;
@@ -1444,6 +1446,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_WPROFILE_SAVE => settings::open_wprofile_save(),
         i if (BAR_ENERGIA0..BAR_ENERGIA0 + 3).contains(&i) => rapidos::set_energia((i - BAR_ENERGIA0) as usize),
         i if (BAR_ENFOQUE0..BAR_ENFOQUE0 + 5).contains(&i) => live::set_enfoque([30, 60, 120, 240, 0][(i - BAR_ENFOQUE0) as usize]),
+        i if (BAR_ENFOQUE_PERFIL0..BAR_ENFOQUE_PERFIL0 + 4).contains(&i) => live::set_enfoque_perfil((i - BAR_ENFOQUE_PERFIL0).checked_sub(1).map(|p| p as usize)),
         i if (BAR_FUENTE0..BAR_FUENTE0 + 8).contains(&i) => {
             if let Some(f) = FUENTES.lock().unwrap().get((i - BAR_FUENTE0) as usize) { *FUENTE.lock().unwrap() = Some(f.0.clone()); }
         }
@@ -3644,6 +3647,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     if wp.0 == TIMER_TICK { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
                     refresh_foreground(); refresh_avatar(); sync_fullscreen(hwnd);
                     if !reserved_ok(hwnd) { reserve(hwnd); }
+                    live::enfoque_tick();
                     // Batería baja: aviso en la isla al bajar del 20 %, 10 % y 5 % (sin cargador)
                     if let Some((pct, ac)) = battery() {
                         let warn = GFX.with(|g| g.borrow_mut().as_mut().and_then(|g| {
