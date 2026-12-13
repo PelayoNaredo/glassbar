@@ -265,6 +265,7 @@ pub const BAR_GALLERY: u32 = 101;
 pub const BAR_WPROFILE0: u32 = 300;
 pub const BAR_ENERGIA0: u32 = 420;
 pub const BAR_ENFOQUE0: u32 = 450;
+pub const BAR_FUENTE0: u32 = 460;
 pub const BAR_LUZ: u32 = 425;
 pub const BAR_VPN0: u32 = 430;
 pub const BAR_WPROFILE_SAVE: u32 = 299;
@@ -1035,9 +1036,36 @@ fn media_secs(playing: bool) -> Option<(f32, f32)> {
 // ---------------------------------------------------------------- hilo multimedia
 /// Sesión de música a seguir. YouTube Music suena en el navegador, así que manda la del navegador:
 /// primero una que esté sonando, luego cualquiera del navegador y, si no hay, la sesión actual de Windows.
+/// Reproductores con sesión abierta: (app, título, ¿sonando?). Solo se llena con dos o más.
+pub(crate) static FUENTES: Mutex<Vec<(String, String, bool)>> = Mutex::new(Vec::new());
+/// Reproductor elegido a mano en el menú de la isla (manda mientras siga abierto).
+pub(crate) static FUENTE: Mutex<Option<String>> = Mutex::new(None);
+
 fn pick_session(mgr: &MediaManager) -> Option<windows::Media::Control::GlobalSystemMediaTransportControlsSession> {
     const BROWSERS: [&str; 7] = ["brave", "chrome", "msedge", "firefox", "opera", "vivaldi", "youtube"];
     let all = mgr.GetSessions().ok()?;
+    // Con varias fuentes, se apuntan (para elegir en el menú de la isla) y manda la elegida
+    let n = all.Size().unwrap_or(0);
+    let mut lista = Vec::new();
+    // (los títulos de todas, cada 6 s: el hilo pasa cada 1,5 s)
+    static VUELTA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let toca = VUELTA.fetch_add(1, Ordering::Relaxed) % 4 == 0;
+    if n > 1 && toca {
+        for i in 0..n {
+            let Ok(s) = all.GetAt(i) else { continue };
+            let app = s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+            let title = s.TryGetMediaPropertiesAsync().and_then(|o| o.join()).and_then(|p| p.Title()).map(|t| t.to_string()).unwrap_or_default();
+            let playing = s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == PlayStatus::Playing).unwrap_or(false);
+            if !title.is_empty() { lista.push((app, title, playing)); }
+        }
+    }
+    let elegida = FUENTE.lock().unwrap().clone();
+    if lista.len() < 2 { lista.clear(); }
+    if toca || n < 2 { *FUENTES.lock().unwrap() = lista; }
+    if let Some(e) = elegida {
+        for i in 0..n { if let Ok(s) = all.GetAt(i) { if s.SourceAppUserModelId().is_ok_and(|h| h.to_string() == e) { return Some(s); } } }
+        *FUENTE.lock().unwrap() = None;
+    }
     let mut paused_browser = None;
     for i in 0..all.Size().unwrap_or(0) {
         let Ok(s) = all.GetAt(i) else { continue };
@@ -1358,6 +1386,9 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_WPROFILE_SAVE => settings::open_wprofile_save(),
         i if (BAR_ENERGIA0..BAR_ENERGIA0 + 3).contains(&i) => rapidos::set_energia((i - BAR_ENERGIA0) as usize),
         i if (BAR_ENFOQUE0..BAR_ENFOQUE0 + 5).contains(&i) => live::set_enfoque([30, 60, 120, 240, 0][(i - BAR_ENFOQUE0) as usize]),
+        i if (BAR_FUENTE0..BAR_FUENTE0 + 8).contains(&i) => {
+            if let Some(f) = FUENTES.lock().unwrap().get((i - BAR_FUENTE0) as usize) { *FUENTE.lock().unwrap() = Some(f.0.clone()); }
+        }
         BAR_LUZ => rapidos::set_luz(!rapidos::estado().luz.unwrap_or(false)),
         i if (BAR_VPN0..BAR_VPN0 + 16).contains(&i) => {
             if let Some((n, on)) = rapidos::estado().vpns.get((i - BAR_VPN0) as usize).cloned() { rapidos::alternar_vpn(n, on); }

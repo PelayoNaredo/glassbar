@@ -1652,7 +1652,7 @@ fn upcoming(title: &str) -> Vec<QItem> {
 }
 
 /// "Spotify.exe" → "Spotify"; navegadores con YouTube Music → "YouTube Music".
-fn player_name(app: &str) -> String {
+pub(crate) fn player_name(app: &str) -> String {
     let a = app.to_lowercase();
     if a.contains("spotify") { return "Spotify".into(); }
     // La app de YouTube Music (instalada desde el navegador) se anuncia como el navegador

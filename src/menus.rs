@@ -246,6 +246,17 @@ pub fn island_menu(title: &str, artist: &str, playing: bool) -> Menu {
         .item(t("Siguiente"), A::Bar(crate::BAR_NEXT))
         .sep()
         .item(t("Abrir el reproductor"), A::Bar(crate::BAR_PLAYER));
+    // Dos reproductores a la vez: elegir cuál sigue la isla
+    let fuentes = crate::FUENTES.lock().unwrap().clone();
+    if fuentes.len() > 1 {
+        let actual = crate::MEDIA.lock().unwrap().as_ref().map(|m| m.app.clone()).unwrap_or_default();
+        let mut s = Menu::default();
+        for (i, (app, titulo, sonando)) in fuentes.iter().enumerate().take(8) {
+            let nombre = format!("{}{} · {}", crate::deskw::player_name(app), if *sonando { " ♪" } else { "" }, crate::trunc(titulo, 30));
+            s.check(nombre, *app == actual, A::Bar(crate::BAR_FUENTE0 + i as u32));
+        }
+        m.sub(t("Seguir en la isla"), s);
+    }
     m
 }
 
