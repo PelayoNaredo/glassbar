@@ -1441,6 +1441,244 @@ impl Widget for ScreenW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
+// ================================================================ GitHub: PR, issues y CI de tus repos
+fn github_path() -> String { sys::config_dir() + "\\github.txt" }
+/// Repos como mucho (la API pública sin token deja 60 consultas por hora y 10 búsquedas por minuto).
+const GH_MAX: usize = 3;
+/// Cada cuánto se vuelve a preguntar.
+const GH_EVERY: u64 = 15 * 60;
+
+/// «dueño/repo» por línea (o la URL de GitHub); sin comentarios ni repetidos.
+fn parse_repos(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for l in s.lines().map(|l| l.trim().trim_start_matches('\u{feff}')) {
+        if l.is_empty() || l.starts_with('#') { continue; }
+        let l = l.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("www.").trim_start_matches("github.com/");
+        let mut p = l.split('/').filter(|x| !x.is_empty());
+        let (Some(o), Some(r)) = (p.next(), p.next()) else { continue };
+        let r = r.trim_end_matches(".git");
+        let ok = |x: &str| !x.is_empty() && x.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+        if !ok(o) || !ok(r) { continue; }
+        let full = format!("{o}/{r}");
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(&full)) { out.push(full); }
+    }
+    out.truncate(GH_MAX);
+    out
+}
+
+/// Estado de la última ejecución de Actions.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Ci { Ok, Fail, Running, None }
+
+#[derive(Clone, PartialEq, Debug)]
+struct RepoInfo { repo: String, prs: Option<u32>, issues: Option<u32>, ci: Ci, ci_name: String }
+
+/// Valor de texto de `"key":"…"` (la primera vez que sale), con los escapes básicos.
+fn jstr(s: &str, key: &str) -> Option<String> {
+    let k = format!("\"{key}\":\"");
+    let rest = &s[s.find(&k)? + k.len()..];
+    let mut out = String::new();
+    let mut it = rest.chars();
+    while let Some(c) = it.next() {
+        match c {
+            '"' => return Some(out),
+            '\\' => match it.next()? { 'n' => out.push(' '), 'u' => { let h: String = it.by_ref().take(4).collect(); out.push(char::from_u32(u32::from_str_radix(&h, 16).ok()?).unwrap_or('?')); } c => out.push(c) },
+            c => out.push(c),
+        }
+    }
+    None
+}
+
+/// La última ejecución de Actions de la respuesta de `/actions/runs?per_page=1`.
+fn parse_runs(s: &str) -> (Ci, String) {
+    let Some(i) = s.find("\"workflow_runs\":[") else { return (Ci::None, String::new()) };
+    let r = &s[i..];
+    if r.starts_with("\"workflow_runs\":[]") { return (Ci::None, String::new()); }
+    let name = jstr(r, "name").unwrap_or_default();
+    let ci = match (jstr(r, "status").as_deref(), jstr(r, "conclusion").as_deref()) {
+        (Some("completed"), Some("success" | "skipped" | "neutral")) => Ci::Ok,
+        (Some("completed"), _) => Ci::Fail,
+        (Some(_), _) => Ci::Running,
+        _ => Ci::None,
+    };
+    (ci, name)
+}
+
+fn gh_get(url: &str) -> Option<String> { crate::net::fetch_ex(url, 512 * 1024).ok().map(|b| String::from_utf8_lossy(&b.0).into_owned()) }
+
+fn fetch_repo(repo: &str) -> RepoInfo {
+    let count = |kind: &str| gh_get(&format!("https://api.github.com/search/issues?q=repo:{repo}+type:{kind}+state:open&per_page=1"))
+        .and_then(|b| crate::json_num(&b, "total_count")).map(|n| n as u32);
+    let (ci, ci_name) = gh_get(&format!("https://api.github.com/repos/{repo}/actions/runs?per_page=1")).map(|b| parse_runs(&b)).unwrap_or((Ci::None, String::new()));
+    RepoInfo { repo: repo.to_string(), prs: count("pr"), issues: count("issue"), ci, ci_name }
+}
+
+fn demo_repos() -> Vec<RepoInfo> {
+    if desk::shot_empty() { return Vec::new(); }
+    let r = |repo: &str, p, i, ci, n: &str| RepoInfo { repo: repo.into(), prs: Some(p), issues: Some(i), ci, ci_name: n.into() };
+    vec![r("lucia-dev/tienda-web", 3, 12, Ci::Ok, "CI"), r("lucia-dev/notas-app", 1, 4, Ci::Running, "Build"), r("estudio-norte/blog", 0, 2, Ci::Fail, "Tests")]
+}
+
+/// Lo último leído y cuándo (todo en memoria).
+static GH: Mutex<Option<(Vec<String>, Instant, Vec<RepoInfo>)>> = Mutex::new(None);
+static GH_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Pregunta en otro hilo si la lista ha cambiado o hace 15 min de la última vez.
+fn gh_refresh(repos: &[String], force: bool) {
+    let stale = match GH.lock().unwrap().as_ref() { Some((r, at, _)) => force || r != repos || at.elapsed().as_secs() >= GH_EVERY, None => true };
+    if !stale || repos.is_empty() || GH_BUSY.swap(true, Ordering::SeqCst) { return; }
+    let repos = repos.to_vec();
+    std::thread::spawn(move || {
+        let infos: Vec<RepoInfo> = repos.iter().map(|r| fetch_repo(r)).collect();
+        *GH.lock().unwrap() = Some((repos, Instant::now(), infos));
+        GH_BUSY.store(false, Ordering::SeqCst);
+    });
+}
+
+fn github_example() -> String { format!("{}\nPelayoNaredo/glassbar\n", i18n::t("# Un repositorio público por línea: dueño/repo (como mucho 3)")) }
+
+fn ci_text(ci: Ci) -> &'static str {
+    i18n::t(match ci { Ci::Ok => "Correcto", Ci::Fail => "Fallido", Ci::Running => "En curso", Ci::None => "Sin CI" })
+}
+
+#[derive(Default)]
+pub struct GitHubW { repos: Vec<String>, infos: Vec<RepoInfo>, loaded: bool, mtime: Option<SystemTime>, t0: Option<Instant> }
+
+impl GitHubW {
+    fn load(&mut self) {
+        if sys::demo() { self.infos = demo_repos(); self.repos = self.infos.iter().map(|i| i.repo.clone()).collect(); }
+        else { self.repos = parse_repos(&std::fs::read_to_string(github_path()).unwrap_or_default()); gh_refresh(&self.repos, false); self.pull(); }
+        self.mtime = mtime(&github_path());
+        self.loaded = true;
+    }
+    /// Toma lo último leído (si es de esta lista).
+    fn pull(&mut self) -> bool {
+        if sys::demo() { return false; }
+        let g = GH.lock().unwrap();
+        let new = match g.as_ref() { Some((r, _, i)) if *r == self.repos => i.clone(), _ => Vec::new() };
+        if new == self.infos { return false; }
+        self.infos = new;
+        true
+    }
+    /// Punto del estado del CI (verde, rojo o ámbar que late) y su texto.
+    fn ci_dot(&self, ui: &Ui, ci: Ci, x: f32, cy: f32) {
+        let a = if ci == Ci::Running { 0.55 + 0.45 * (self.t0.map(|t| t.elapsed().as_secs_f32()).unwrap_or(0.0) * 3.0).sin().abs() } else { 1.0 };
+        let c = match ci { Ci::Ok => rgba(0.36, 0.82, 0.5, 1.0), Ci::Fail => rgba(1.0, 0.42, 0.38, 1.0), Ci::Running => rgba(1.0, 0.76, 0.32, a), Ci::None => rgba(1.0, 1.0, 1.0, 0.3) };
+        unsafe { ui.rt.FillEllipse(&ellipse(x, cy, 4.0), &ui.brush(c)); }
+    }
+}
+
+fn num_or_dash(n: Option<u32>) -> String { n.map(|n| n.to_string()).unwrap_or_else(|| "—".into()) }
+
+impl Widget for GitHubW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, _dt: f32) {
+        let l = desk::lay(Kind::GitHub);
+        let (w, h) = (l.w, l.h);
+        if !self.loaded { self.load(); }
+        if self.t0.is_none() { self.t0 = Some(Instant::now()); }
+        if self.repos.is_empty() {
+            if l.sz != Sz::Pequeno { header(ui, d, "GitHub", "", w); }
+            ui.glyph(&d.glyph_l, "\u{E943}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
+            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir un repositorio") };
+            ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
+            ui.hit(rect(0.0, 0.0, w, h), 1);
+            return;
+        }
+        if self.infos.is_empty() {
+            if l.sz != Sz::Pequeno { header(ui, d, "GitHub", "", w); }
+            ui.text_c(&ui.f.sub, i18n::t("Consultando GitHub…"), w / 2.0, h / 2.0 - 10.0, 20.0, &ui.dim);
+            return;
+        }
+        let split = |r: &str| { let (o, n) = r.split_once('/').unwrap_or(("", r)); (o.to_string(), n.to_string()) };
+        if l.sz == Sz::Pequeno {
+            let i = &self.infos[0];
+            let (o, n) = split(&i.repo);
+            ui.text(&ui.f.name, &fit(ui, &ui.f.name, &n, w - 2.0 * PAD), PAD, PAD - 4.0, 24.0, &ui.white);
+            ui.text(&ui.f.small, &fit(ui, &ui.f.small, &o, w - 2.0 * PAD), PAD, PAD + 18.0, 16.0, &ui.dim);
+            let cw = (w - 2.0 * PAD) / 2.0;
+            for (k, (v, lab)) in [(i.prs, "PR"), (i.issues, i18n::t("Issues"))].iter().enumerate() {
+                let x = PAD + k as f32 * cw;
+                ui.text(&d.big, &num_or_dash(*v), x, PAD + 44.0, 38.0, &ui.white);
+                ui.text(&ui.f.small, lab, x + 1.0, PAD + 84.0, 16.0, &ui.dim);
+            }
+            self.ci_dot(ui, i.ci, PAD + 4.0, h - PAD - 6.0);
+            ui.text(&ui.f.small, &fit(ui, &ui.f.small, ci_text(i.ci), w - 2.0 * PAD - 14.0), PAD + 14.0, h - PAD - 14.0, 16.0, &ui.dim);
+            ui.hit(rect(0.0, 0.0, w, h), 100);
+            return;
+        }
+        header(ui, d, "GitHub", "", w);
+        if l.sz == Sz::Banda {
+            // Una columna por repo
+            let n = self.infos.len().max(1);
+            let cw = (w - 2.0 * PAD) / n as f32;
+            for (k, i) in self.infos.iter().enumerate() {
+                let x0 = PAD + k as f32 * cw;
+                let a = ez(t, 0.06 + 0.06 * k as f32, 0.45);
+                popup::push_alpha(ui.rt, a);
+                let hot = ui.heat(100 + k as u32);
+                ui.card_k(rect(x0 - 6.0, 46.0, x0 + cw - 10.0, h - PAD + 6.0), hot);
+                let (_, nm) = split(&i.repo);
+                ui.text(&ui.f.name, &fit(ui, &ui.f.name, &nm, cw - 24.0), x0 + 4.0, 50.0, 24.0, &ui.white);
+                ui.text(&d.title, &num_or_dash(i.prs), x0 + 4.0, 78.0, 28.0, &ui.white);
+                ui.text(&ui.f.small, "PR", x0 + 4.0, 106.0, 16.0, &ui.dim);
+                ui.text(&d.title, &num_or_dash(i.issues), x0 + 74.0, 78.0, 28.0, &ui.white);
+                ui.text(&ui.f.small, i18n::t("Issues"), x0 + 74.0, 106.0, 16.0, &ui.dim);
+                self.ci_dot(ui, i.ci, x0 + 8.0, h - PAD - 6.0);
+                ui.text(&ui.f.small, &fit(ui, &ui.f.small, ci_text(i.ci), cw - 40.0), x0 + 18.0, h - PAD - 14.0, 16.0, &ui.dim);
+                unsafe { ui.rt.PopLayer(); }
+                ui.hit(rect(x0 - 6.0, 46.0, x0 + cw - 10.0, h - PAD + 6.0), 100 + k as u32);
+            }
+            return;
+        }
+        // Filas: nombre y dueño, «3 PR · 12 issues» y el CI a la derecha
+        let narrow = w < 250.0;
+        let rh = if h < 200.0 { 52.0 } else { 64.0 };
+        let rows = (((h - 46.0 - PAD + 8.0) / rh).floor() as usize).max(1);
+        for (k, i) in self.infos.iter().take(rows).enumerate() {
+            let y = 46.0 + k as f32 * rh;
+            let a = ez(t, 0.06 + 0.06 * k as f32, 0.45);
+            popup::push_alpha(ui.rt, a);
+            let hot = ui.heat(100 + k as u32);
+            ui.card_k(rect(PAD - 8.0, y + 2.0, w - PAD + 8.0, y + rh - 4.0), hot);
+            let (o, nm) = split(&i.repo);
+            let ci_w = if narrow { 0.0 } else { 96.0 };
+            ui.text(&ui.f.name, &fit(ui, &ui.f.name, &nm, w - 2.0 * PAD - ci_w), PAD, y + 4.0, 24.0, &ui.white);
+            let counts = i18n::tf("{} PR · {} issues", &[&num_or_dash(i.prs), &num_or_dash(i.issues)]);
+            let sub = if narrow || o.is_empty() { counts } else { format!("{o} · {counts}") };
+            ui.text(&ui.f.small, &fit(ui, &ui.f.small, &sub, w - 2.0 * PAD - ci_w), PAD, y + 27.0, 16.0, &ui.dim);
+            if !narrow {
+                let label = if i.ci_name.is_empty() || i.ci == Ci::None { ci_text(i.ci).to_string() } else { format!("{} · {}", i.ci_name, ci_text(i.ci)) };
+                let lw = fit(ui, &ui.f.small, &label, ci_w - 14.0);
+                ui.text_r(&ui.f.small, &lw, w - PAD, y + 4.0, 24.0, &ui.dim);
+                // El punto, a la izquierda del texto (alineado a la derecha)
+                let tw = ui.p.width(&ui.f.small, &lw);
+                self.ci_dot(ui, i.ci, w - PAD - tw - 9.0, y + 16.0);
+            } else {
+                self.ci_dot(ui, i.ci, w - PAD - 4.0, y + 16.0);
+            }
+            unsafe { ui.rt.PopLayer(); }
+            ui.hit(rect(PAD - 8.0, y, w - PAD + 8.0, y + rh - 2.0), 100 + k as u32);
+        }
+    }
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        let id = id?;
+        if sys::demo() { return None; }
+        if id == 1 || right { return Some(Box::new(|| open_cfg_file(github_path(), github_example()))); }
+        let i = self.infos.get((id - 100) as usize)?;
+        // Al repo: a sus Actions si el CI ha fallado, si no a sus PR
+        let url = format!("https://github.com/{}/{}", i.repo, if i.ci == Ci::Fail { "actions" } else { "pulls" });
+        Some(Box::new(move || sys::open(&url)))
+    }
+    fn tick(&mut self) -> bool {
+        if !self.loaded { return false; }
+        if !sys::demo() && mtime(&github_path()) != self.mtime { self.load(); return true; }
+        if !sys::demo() { gh_refresh(&self.repos, false); }
+        self.pull() || self.infos.iter().any(|i| i.ci == Ci::Running)
+    }
+    fn animating(&self, t: f32) -> bool { t < 1.2 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1503,6 +1741,27 @@ mod tests {
         assert_eq!(fmt_dur(12 * 60 + 5), "12 min");
         assert_eq!(fmt_dur(2 * 3600), "2 h");
         assert_eq!(fmt_dur(2 * 3600 + 5 * 60), "2 h 5 min");
+    }
+
+    #[test]
+    fn repos_de_github() {
+        assert_eq!(parse_repos("# c\nPelayoNaredo/glassbar\nhttps://github.com/rust-lang/rust/pulls\npelayonaredo/glassbar\nmal\nmal/rep o\na/b.git\nc/d\n"),
+            vec!["PelayoNaredo/glassbar".to_string(), "rust-lang/rust".into(), "a/b".into()]);
+        let runs = r#"{"total_count":5,"workflow_runs":[{"id":1,"name":"CI","head_branch":"main","status":"completed","conclusion":"failure","head_commit":{"message":"x"}}]}"#;
+        assert_eq!(parse_runs(runs), (Ci::Fail, "CI".to_string()));
+        assert_eq!(parse_runs(&runs.replace("failure", "success")).0, Ci::Ok);
+        assert_eq!(parse_runs(r#"{"workflow_runs":[{"name":"B","status":"in_progress","conclusion":null}]}"#).0, Ci::Running);
+        assert_eq!(parse_runs(r#"{"total_count":0,"workflow_runs":[]}"#).0, Ci::None);
+        assert_eq!(jstr(r#"{"name":"a\"bé"}"#, "name").as_deref(), Some("a\"bé"));
+    }
+
+    #[test]
+    #[ignore]
+    fn github_real() {
+        // Mundo real: cargo test --release -- --ignored github_real --nocapture
+        let i = fetch_repo("rust-lang/rust");
+        println!("{i:?}");
+        assert!(i.prs.is_some() && i.issues.is_some());
     }
 
     #[test]

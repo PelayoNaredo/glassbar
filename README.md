@@ -169,6 +169,7 @@ Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link)
 - **Analog and flip clocks**: two more designs for Clocks: *Analógico* (one big local clock that turns light by day and dark at night, with the date) and *Paletas* (a flip clock of the time, with seconds in the strip size; follows the bar's 12/24 h setting).
 - **Quote of the day**: a *Frase del día* design for Notes with a different public-domain quote each day (no network); click it for another one.
 - **Batteries**: the PC battery (with a bolt while charging) and every connected Bluetooth device that reports its level, lowest first; rings in small sizes, bars in tall ones.
+- **GitHub**: open pull requests, open issues and the last Actions run of up to 3 public repos listed in `github.txt` (`owner/repo`, one per line). Public API without a token, checked every 15 minutes; click a repo to open its PRs (or its Actions if CI failed).
 - **Screen time**: how long each app has been in front today and the last 7 days (idle time, the desktop and the lock screen do not count). It only counts while the widget is on, and the data stays in `tiempo_pantalla.txt` on your PC (30 days).
 - **Network**: Wi-Fi name (or cable), local IP, public IP only when you click it, and a download speed test on click (10 MB from Cloudflare). Nothing is fetched at startup and nothing is saved.
 - **Habits**: daily habits from `%APPDATA%\glassbar\habitos.txt` (one per line); click one to mark it done today, see the last days as dots and your current streak. The history stays in `habitos_hechos.txt`.
