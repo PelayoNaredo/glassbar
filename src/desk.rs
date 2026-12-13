@@ -660,7 +660,8 @@ pub fn variants(k: Kind) -> &'static [&'static str] {
         Kind::Photos => &["Clásico", "Polaroid"],
         Kind::Visual => &["Clásico", "Radial", "Cristal", "Órbita"],
         Kind::Countdown => &["Clásico", "Paletas"],
-        Kind::Clocks => &["Clásico", "Ojo"],
+        Kind::Clocks => &["Clásico", "Ojo", "Analógico", "Paletas"],
+        Kind::Notes => &["Clásico", "Frase del día"],
         Kind::Storage => &["Clásico", "Tubos"],
         _ => &["Clásico"],
     }
@@ -807,6 +808,9 @@ pub fn sizes(k: Kind, variant: usize) -> &'static [Sz] {
         (Kind::Visual, 2) => &[Mediano, Banda, Grande, Extragrande],       // Cristal
         (Kind::Visual, 3) => &[Pequeno, Alto, Grande],                     // Órbita
         (Kind::Clocks, 1) => &[Pequeno, Grande],                           // Ojo
+        (Kind::Clocks, 2) => &[Pequeno, Grande],                           // Analógico
+        (Kind::Clocks, 3) => &[Mediano, Banda, Grande],                    // Paletas
+        (Kind::Notes, 1) => &[Pequeno, Mediano, Banda, Grande],            // Frase del día
         (Kind::Storage, 1) => &[Mediano, Alto, Grande, Columna],           // Tubos
         (Kind::Countdown, 1) => &[Mediano, Banda],                         // Paletas
         (Kind::Phone, _) => &[Pequeno, Mediano, Alto, Grande, Columna],
@@ -1155,6 +1159,9 @@ pub fn legacy_size(k: Kind, variant: usize) -> (f32, f32) {
         (Kind::Visual, 2) => return (380.0, 220.0),
         (Kind::Visual, 3) => return (260.0, 270.0),
         (Kind::Clocks, 1) => return (220.0, 220.0),
+        (Kind::Clocks, 2) => return (220.0, 220.0),
+        (Kind::Clocks, 3) => return (360.0, 170.0),
+        (Kind::Notes, 1) => return (360.0, 170.0),
         (Kind::Music, 3) => return (520.0, 200.0),
         (Kind::Storage, 1) => return (380.0, 226.0),
         _ => {}
@@ -2314,8 +2321,9 @@ mod tests {
         // Cada tamaño que se ofrece tiene al menos un diseño que lo admite (el selector nunca queda vacío)
         for k in ALL { for s in all_sizes(k) { assert!(!compatible_variants(k, s).is_empty(), "{k:?} {s:?}"); } }
         // Algunos de la tabla: el Ojo solo en cuadrado, las Paletas solo en horizontal, la Ficha en grande
-        assert_eq!(compatible_variants(Kind::Clocks, Sz::Grande), vec![0, 1]);
-        assert_eq!(compatible_variants(Kind::Clocks, Sz::Banda), vec![0]);
+        assert_eq!(compatible_variants(Kind::Clocks, Sz::Grande), vec![0, 1, 2, 3]);
+        assert_eq!(compatible_variants(Kind::Clocks, Sz::Banda), vec![0, 3]);
+        assert_eq!(compatible_variants(Kind::Notes, Sz::Alto), vec![0]);
         assert_eq!(compatible_variants(Kind::Countdown, Sz::Banda), vec![0, 1]);
         assert_eq!(compatible_variants(Kind::Countdown, Sz::Pequeno), vec![0]);
         assert_eq!(compatible_variants(Kind::System, Sz::Pequeno), vec![0, 1]);

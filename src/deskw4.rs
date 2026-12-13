@@ -74,7 +74,7 @@ fn open_cfg_file(path: String, example: String) {
 }
 
 /// Fuentes propias de estos widgets: se crean una vez por hilo con la fábrica del lienzo.
-struct NFonts { body: IDWriteTextFormat }
+struct NFonts { body: IDWriteTextFormat, quote: [IDWriteTextFormat; 4], mark: IDWriteTextFormat }
 thread_local! { static NF: std::cell::OnceCell<Rc<NFonts>> = const { std::cell::OnceCell::new() }; }
 
 fn nfonts(ui: &Ui) -> Rc<NFonts> {
@@ -82,6 +82,8 @@ fn nfonts(ui: &Ui) -> Rc<NFonts> {
         let dw = ui.p.dw;
         Rc::new(NFonts {
             body: make_format(dw, FONT, 14.0, DWRITE_FONT_WEIGHT_NORMAL),
+            quote: [26.0, 21.0, 17.0, 14.0].map(|s| make_format(dw, FONT, s, DWRITE_FONT_WEIGHT_LIGHT)),
+            mark: make_format(dw, FONT, 64.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),
         })
     }).clone())
 }
@@ -456,9 +458,226 @@ impl Widget for LinksW {
     fn animating(&self, t: f32) -> bool { t < 1.2 }
 }
 
+// ================================================================ frase del día (diseño de Notas)
+/// Frases de dominio público (autores fallecidos hace mucho), sin red: una por día.
+const QUOTES: [(&str, &str); 24] = [
+    ("Conócete a ti mismo.", "Templo de Delfos"),
+    ("La vida es breve; el arte, largo.", "Hipócrates"),
+    ("No es pobre el que tiene poco, sino el que mucho desea.", "Séneca"),
+    ("Mientras enseñamos, aprendemos.", "Séneca"),
+    ("La suerte favorece a los audaces.", "Virgilio"),
+    ("Caminante, no hay camino, se hace camino al andar.", "Antonio Machado"),
+    ("El que lee mucho y anda mucho, ve mucho y sabe mucho.", "Miguel de Cervantes"),
+    ("Lo bueno, si breve, dos veces bueno.", "Baltasar Gracián"),
+    ("Nada es permanente, salvo el cambio.", "Heráclito"),
+    ("La felicidad depende de nosotros mismos.", "Aristóteles"),
+    ("Un viaje de mil millas comienza con un solo paso.", "Lao-Tse"),
+    ("No importa lo despacio que vayas mientras no te detengas.", "Confucio"),
+    ("La paciencia es amarga, pero su fruto es dulce.", "Jean-Jacques Rousseau"),
+    ("Pienso, luego existo.", "René Descartes"),
+    ("Las cosas no cambian; cambiamos nosotros.", "Henry David Thoreau"),
+    ("La gota horada la piedra no por su fuerza, sino por su constancia.", "Ovidio"),
+    ("Apresúrate despacio.", "César Augusto"),
+    ("Bien hecho es mejor que bien dicho.", "Benjamin Franklin"),
+    ("No dejes para mañana lo que puedas hacer hoy.", "Benjamin Franklin"),
+    ("El sabio no dice todo lo que piensa, pero piensa todo lo que dice.", "Aristóteles"),
+    ("La pluma es la lengua del alma.", "Miguel de Cervantes"),
+    ("Saber que se sabe lo que se sabe y que no se sabe lo que no se sabe: ese es el verdadero saber.", "Confucio"),
+    ("El tiempo es lo más valioso que una persona puede gastar.", "Teofrasto"),
+    ("Haz lo que debas, pase lo que pase.", "Marco Aurelio"),
+];
+
+/// La frase del día `days` (días desde 1970), con un salto de `extra` (clic para pasar a otra).
+fn quote_of(days: i64, extra: usize) -> (&'static str, &'static str) {
+    // Paso coprimo con el número de frases: en 24 días seguidos no se repite ninguna
+    let i = ((days.rem_euclid(QUOTES.len() as i64) as usize) * 7 + extra) % QUOTES.len();
+    (i18n::t(QUOTES[i].0), QUOTES[i].1)
+}
+
+#[derive(Default)]
+pub struct QuoteW { extra: usize, at: Option<Instant> }
+
+impl Widget for QuoteW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, _d: &DFonts, t: f32, _dt: f32) {
+        let l = desk::lay(Kind::Notes);
+        let (w, h) = (l.w, l.h);
+        let nf = nfonts(ui);
+        let t = self.at.map(|a| a.elapsed().as_secs_f32()).unwrap_or(t);
+        let (text, who) = quote_of(crate::deskw3::today(), self.extra);
+        let small = l.sz == Sz::Pequeno;
+        let pad = if small { 16.0 } else { PAD + 4.0 };
+        // Comillas grandes y tenues arriba a la izquierda
+        let km = ez(t, 0.0, 0.6);
+        popup::push_alpha(ui.rt, km);
+        if !small { ui.text(&nf.mark, "\u{201C}", pad - 4.0, pad - 18.0, 64.0, &ui.wa(0.22)); }
+        unsafe { ui.rt.PopLayer(); }
+        // La letra más grande con la que cabe (la autoría, debajo)
+        let top = if small { pad } else { pad + 30.0 };
+        let avail = h - top - pad - 24.0;
+        let maxw = w - 2.0 * pad;
+        let mut pick = None;
+        for (j, f) in nf.quote.iter().enumerate() {
+            let lh = [32.0, 27.0, 22.0, 19.0][j];
+            let rows = wrap(ui, f, text, maxw);
+            if rows.len() as f32 * lh <= avail || j == nf.quote.len() - 1 { pick = Some((f.clone(), lh, rows)); break; }
+        }
+        let Some((f, lh, mut rows)) = pick else { return };
+        let fit_rows = ((avail / lh).floor() as usize).max(1);
+        if rows.len() > fit_rows { rows.truncate(fit_rows); if let Some(last) = rows.last_mut() { *last = fit(ui, &f, &format!("{last}…"), maxw); } }
+        let block = rows.len() as f32 * lh;
+        let y0 = top + ((avail - block) / 2.0).max(0.0) * if small { 0.0 } else { 0.6 };
+        for (i, r) in rows.iter().enumerate() {
+            let k = ez(t, 0.08 + 0.05 * i as f32, 0.5);
+            popup::push_alpha(ui.rt, k);
+            ui.text(&f, r, pad, y0 + i as f32 * lh + 6.0 * (1.0 - k), lh, &ui.white);
+            unsafe { ui.rt.PopLayer(); }
+        }
+        let ka = ez(t, 0.2 + 0.05 * rows.len() as f32, 0.5);
+        popup::push_alpha(ui.rt, ka);
+        ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &format!("— {who}"), maxw), pad, y0 + block + 4.0, 20.0, &ui.dim);
+        unsafe { ui.rt.PopLayer(); }
+        ui.hit(rect(0.0, 0.0, w, h), 1);
+    }
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        // Clic: otra frase (mañana vuelve la del día)
+        if right || id != Some(1) { return None; }
+        self.extra += 1;
+        self.at = Some(Instant::now());
+        Some(Box::new(|| {}))
+    }
+    fn tick(&mut self) -> bool { false }
+    fn animating(&self, t: f32) -> bool { t < 1.4 || self.at.is_some_and(|a| a.elapsed().as_secs_f32() < 1.4) }
+}
+
+// ================================================================ reloj analógico (diseño de Relojes)
+#[derive(Default)]
+pub struct AnalogW { sec: i32, sec_prev: i32, tic: Option<Instant>, read: bool }
+
+impl AnalogW {
+    fn tic_k(&self) -> f32 { self.tic.map(|t| (t.elapsed().as_secs_f32() / 0.12).min(1.0)).unwrap_or(1.0) }
+}
+
+/// «sábado, 13 de diciembre» / «Saturday, December 13».
+fn long_date(n: &SYSTEMTIME) -> String {
+    let (wd, m) = (i18n::weekday(n.wDayOfWeek as usize), i18n::month(n.wMonth as usize - 1));
+    if i18n::en() { format!("{wd}, {m} {}", n.wDay) } else { format!("{wd}, {} de {m}", n.wDay) }
+}
+
+impl Widget for AnalogW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, _dt: f32) {
+        let l = desk::lay(Kind::Clocks);
+        let (w, h) = (l.w, l.h);
+        let n = desk::local_now();
+        let s = n.wSecond as i32;
+        if s != self.sec { self.sec_prev = if self.read { self.sec } else { s }; if self.read { self.tic = Some(Instant::now()); } self.sec = s; self.read = true; }
+        let jump = (self.sec - self.sec_prev).rem_euclid(60) as f32;
+        let sec = self.sec_prev as f32 + jump * crate::ease_back(self.tic_k());
+        let (hh, mm) = (n.wHour as f32, n.wMinute as f32);
+        let ang = (((hh % 12.0) + mm / 60.0) / 12.0 * std::f32::consts::TAU, (mm + sec / 60.0) / 60.0 * std::f32::consts::TAU, Some(sec / 60.0 * std::f32::consts::TAU));
+        let big = l.sz != Sz::Pequeno;
+        let r = if big { (h - 2.0 * PAD - 44.0) / 2.0 } else { w.min(h) / 2.0 - 12.0 };
+        let (cx, cy) = (w / 2.0, if big { PAD + r } else { h / 2.0 });
+        let k = ez(t, 0.05, 0.8);
+        let base = { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m };
+        let sc = 0.86 + 0.14 * k;
+        let m = Matrix3x2 { M11: sc * base.M11, M12: sc * base.M12, M21: sc * base.M21, M22: sc * base.M22, M31: cx * (1.0 - sc) * base.M11 + cy * (1.0 - sc) * base.M21 + base.M31, M32: cx * (1.0 - sc) * base.M12 + cy * (1.0 - sc) * base.M22 + base.M32 };
+        unsafe { ui.rt.SetTransform(&m); }
+        popup::push_alpha(ui.rt, k);
+        crate::deskw3::dial(ui, cx, cy, r, crate::deskw3::daylight(hh + mm / 60.0), Some(ang), ez(t, 0.15, 0.9));
+        unsafe { ui.rt.PopLayer(); ui.rt.SetTransform(&base); }
+        if big {
+            let kd = ez(t, 0.3, 0.5);
+            popup::push_alpha(ui.rt, kd);
+            let date = long_date(&n);
+            ui.text_c(&d.title, &fit(ui, &d.title, &date, w - 2.0 * PAD), w / 2.0, h - PAD - 26.0, 26.0, &ui.white);
+            unsafe { ui.rt.PopLayer(); }
+        }
+    }
+    fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
+    fn tick(&mut self) -> bool { true }
+    fn animating(&self, t: f32) -> bool { t < 1.4 || self.tic_k() < 1.0 }
+    fn smooth(&self) -> bool { self.tic_k() < 1.0 }
+    fn frame_ms(&self) -> u32 { 16 }
+}
+
+// ================================================================ reloj de paletas (diseño de Relojes)
+#[derive(Default)]
+pub struct FlipClockW { flaps: [crate::deskv2::Flap; 3] }
+
+impl Widget for FlipClockW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, _dt: f32) {
+        let l = desk::lay(Kind::Clocks);
+        let (w, h) = (l.w, l.h);
+        let n = desk::local_now();
+        let hour = match crate::baritems::hora() { crate::baritems::Hora::H12 => (n.wHour + 11) % 12 + 1, _ => n.wHour };
+        let secs = l.sz == Sz::Banda;
+        let vals = [format!("{hour:02}"), format!("{:02}", n.wMinute), format!("{:02}", n.wSecond)];
+        // Si cambian varias a la vez, giran en cascada (de los segundos a las horas)
+        for (i, v) in vals.into_iter().enumerate() { self.flaps[i].set(v, (2 - i) as f32 * 0.06); }
+        let f = crate::deskv2::vfonts(ui);
+        let nc = if secs { 3 } else { 2 };
+        let gap = 12.0;
+        // Bloque de las paletas: en la banda a la izquierda (la fecha a la derecha); si no, arriba
+        let (bw, ch) = match l.sz { Sz::Banda => (430.0, h - 2.0 * PAD - 10.0), Sz::Grande => (w - 2.0 * PAD, 150.0), _ => (w - 2.0 * PAD, h - 2.0 * PAD - 26.0) };
+        let cw = ((bw - (nc - 1) as f32 * gap) / nc as f32).floor();
+        let y0 = PAD + if l.sz == Sz::Banda { 5.0 } else { 0.0 };
+        // La letra de las paletas es de 46: en paletas grandes, se agranda con ellas
+        let fs = (ch / 80.0).clamp(1.0, 1.9);
+        let halo = ui.shadow.take();
+        let base = { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m };
+        for i in 0..nc {
+            let k = ez(t, 0.06 + 0.08 * i as f32, 0.5);
+            let x = PAD + i as f32 * (cw + gap);
+            popup::push_alpha(ui.rt, k);
+            let yy = y0 + 8.0 * (1.0 - k);
+            // Se dibuja a la escala `fs` con la caja dividida por ella: el número crece con la paleta
+            let m = Matrix3x2 { M11: fs * base.M11, M12: fs * base.M12, M21: fs * base.M21, M22: fs * base.M22, M31: base.M31 + x * base.M11 + yy * base.M21, M32: base.M32 + x * base.M12 + yy * base.M22 };
+            unsafe { ui.rt.SetTransform(&m); }
+            crate::deskv2::flip_card(ui, &f.flip, 0.0, 0.0, cw / fs, ch / fs, &self.flaps[i]);
+            unsafe { ui.rt.SetTransform(&base); ui.rt.PopLayer(); }
+        }
+        ui.shadow = halo;
+        let kd = ez(t, 0.3, 0.5);
+        popup::push_alpha(ui.rt, kd);
+        let date = long_date(&n);
+        match l.sz {
+            Sz::Banda => {
+                let x = PAD + bw + 28.0;
+                let wd = i18n::weekday(n.wDayOfWeek as usize);
+                let mut cap = wd.chars();
+                let wd: String = cap.next().map(|c| c.to_uppercase().chain(cap).collect()).unwrap_or_default();
+                ui.text(&d.big, &fit(ui, &d.big, &wd, w - PAD - x), x, h / 2.0 - 30.0, 32.0, &ui.white);
+                ui.text(&ui.f.name, &fit(ui, &ui.f.name, &i18n::day_month_short(n.wDay as u32, n.wMonth as usize - 1), w - PAD - x), x, h / 2.0 + 4.0, 22.0, &ui.dim);
+            }
+            Sz::Grande => {
+                ui.text(&d.title, &fit(ui, &d.title, &date, w - 2.0 * PAD), PAD, y0 + ch + 22.0, 24.0, &ui.white);
+                ui.text(&ui.f.sub, &format!("{:02}:{:02}:{:02}", n.wHour, n.wMinute, n.wSecond), PAD, y0 + ch + 48.0, 20.0, &ui.dim);
+            }
+            _ => ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, &date, w - 2.0 * PAD), w / 2.0, h - PAD - 18.0, 20.0, &ui.dim),
+        }
+        unsafe { ui.rt.PopLayer(); }
+    }
+    fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
+    fn tick(&mut self) -> bool { true }
+    fn animating(&self, t: f32) -> bool { t < 1.2 || self.flaps.iter().any(|f| f.k() < 1.0) }
+    fn smooth(&self) -> bool { self.flaps.iter().any(|f| f.k() < 1.0) }
+    fn frame_ms(&self) -> u32 { 16 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frase_del_dia() {
+        // Ninguna se repite en tantos días seguidos como frases hay; el clic pasa a otra
+        let all: std::collections::HashSet<&str> = (0..QUOTES.len() as i64).map(|d| quote_of(20_000 + d, 0).0).collect();
+        assert_eq!(all.len(), QUOTES.len());
+        assert_ne!(quote_of(5, 0), quote_of(5, 1));
+    }
 
     #[test]
     fn archivo_de_enlaces() {
