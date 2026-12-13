@@ -2854,3 +2854,11 @@
 "El tiempo es lo más valioso que una persona puede gastar." = "時間は人が費やしうる最も貴重なものである。";
 # en: Do what you must, come what may.
 "Haz lo que debas, pase lo que pase." = "なすべきことをなせ、何が起ころうとも。";
+# en: Also offers pre-releases, to try what's new early
+"Ofrece también las versiones previas, para probar lo nuevo antes" = "プレリリース版も提案し、新機能を先に試せます";
+# en: Privacy
+"Privacidad" = "プライバシー";
+# en: No accounts or telemetry: what Glassbar connects to, and why
+"Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué" = "アカウントもテレメトリーもなし: Glassbar の接続先とその目的";
+# en: Beta versions
+"Versiones beta" = "ベータ版";

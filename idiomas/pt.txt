@@ -2854,3 +2854,11 @@
 "El tiempo es lo más valioso que una persona puede gastar." = "O tempo é o que há de mais valioso que uma pessoa pode gastar.";
 # en: Do what you must, come what may.
 "Haz lo que debas, pase lo que pase." = "Faz o que deves, aconteça o que acontecer.";
+# en: Also offers pre-releases, to try what's new early
+"Ofrece también las versiones previas, para probar lo nuevo antes" = "Oferece também as versões prévias, para testar as novidades antes";
+# en: Privacy
+"Privacidad" = "Privacidade";
+# en: No accounts or telemetry: what Glassbar connects to, and why
+"Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué" = "Sem contas nem telemetria: quais conexões o Glassbar faz e para quê";
+# en: Beta versions
+"Versiones beta" = "Versões beta";

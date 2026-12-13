@@ -1456,4 +1456,8 @@ pub static EN: &[(&str, &str)] = &[
     ("Saber que se sabe lo que se sabe y que no se sabe lo que no se sabe: ese es el verdadero saber.", "To know what you know and to know what you do not know: that is true knowledge."),
     ("El tiempo es lo más valioso que una persona puede gastar.", "Time is the most valuable thing a man can spend."),
     ("Haz lo que debas, pase lo que pase.", "Do what you must, come what may."),
+    ("Ofrece también las versiones previas, para probar lo nuevo antes", "Also offers pre-releases, to try what's new early"),
+    ("Privacidad", "Privacy"),
+    ("Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué", "No accounts or telemetry: what Glassbar connects to, and why"),
+    ("Versiones beta", "Beta versions"),
 ];

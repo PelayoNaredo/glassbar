@@ -2854,3 +2854,11 @@
 "El tiempo es lo más valioso que una persona puede gastar." = "时间是一个人所能花费的最宝贵的东西。";
 # en: Do what you must, come what may.
 "Haz lo que debas, pase lo que pase." = "尽你该做的，无论结果如何。";
+# en: Also offers pre-releases, to try what's new early
+"Ofrece también las versiones previas, para probar lo nuevo antes" = "也提供预发布版本，抢先体验新功能";
+# en: Privacy
+"Privacidad" = "隐私";
+# en: No accounts or telemetry: what Glassbar connects to, and why
+"Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué" = "无需账户，无遥测：Glassbar 会连接哪些服务以及用途";
+# en: Beta versions
+"Versiones beta" = "测试版";
