@@ -4,6 +4,9 @@
 //! `--done` / `--hecho`, `--failed` / `--fallo` y `--clear` / `--quitar`. La orden busca el Glassbar
 //! abierto y le manda el texto con `WM_COPYDATA`; sale con 0 si lo recibió y 1 si no.
 //!
+//! `glassbar timer 5m [--name Té]`, `glassbar notify Copia hecha` y `glassbar profile 2`: temporizador,
+//! aviso en la isla y cambio de perfil (1, 2 o 3) desde un script.
+//!
 //! `glassbar agent --name claude --event done` (o `--event input`): lo llaman los ganchos de los
 //! asistentes de IA cuando terminan o piden permiso. La isla lo dice y un clic lleva a su ventana (la
 //! de la terminal desde la que se lanzó la orden).
@@ -24,7 +27,8 @@ const MAX_TITULO: usize = 60;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Orden { Progreso { titulo: String, progreso: Option<f32> }, Fin { titulo: String, ok: bool }, Quitar,
     /// Un asistente (`asistentes::Ia` como número) terminó (false) o pide permiso (true); ventana de la que viene
-    Agente { ia: u8, permiso: bool, hwnd: isize } }
+    Agente { ia: u8, permiso: bool, hwnd: isize },
+    Temporizador { segs: u32, nombre: String }, Aviso(String), Perfil(usize) }
 
 /// Actividad en curso: título, progreso (0..1, o sin final conocido) y última noticia.
 static ACT: Mutex<Option<(String, Option<f32>, Instant)>> = Mutex::new(None);
@@ -32,7 +36,35 @@ static ACT: Mutex<Option<(String, Option<f32>, Instant)>> = Mutex::new(None);
 pub static FIN: Mutex<(String, bool)> = Mutex::new((String::new(), true));
 
 /// ¿Es una orden de actividad? (`glassbar activity …` o `glassbar actividad …`)
-pub fn es_orden(args: &[String]) -> bool { args.get(1).is_some_and(|a| matches!(a.as_str(), "activity" | "actividad" | "agent" | "agente")) }
+pub fn es_orden(args: &[String]) -> bool {
+    args.get(1).is_some_and(|a| matches!(a.as_str(), "activity" | "actividad" | "agent" | "agente" | "timer" | "temporizador" | "notify" | "aviso" | "profile" | "perfil"))
+}
+
+/// `timer 5m --name Té`, `notify texto`, `profile 2` (sin el programa).
+pub fn leer_otra(args: &[String]) -> Result<Orden, String> {
+    let (cmd, resto) = args.split_first().ok_or("falta la orden")?;
+    match cmd.as_str() {
+        "timer" | "temporizador" => {
+            let (mut nombre, mut tiempo) = (String::new(), Vec::new());
+            let mut it = resto.iter();
+            while let Some(a) = it.next() {
+                if a == "--name" || a == "--nombre" || a == "-n" { nombre = limpia(it.next().ok_or("falta el nombre")?); } else { tiempo.push(a.as_str()); }
+            }
+            let segs = crate::search_extra::timer_secs(&format!("timer {}", tiempo.join(" "))).ok_or("tiempo no válido (5m, 90s, 1h 30m)")?;
+            Ok(Orden::Temporizador { segs, nombre })
+        }
+        "notify" | "aviso" => {
+            let t = limpia(&resto.join(" "));
+            if t.is_empty() { return Err("falta el texto".into()); }
+            Ok(Orden::Aviso(t))
+        }
+        "profile" | "perfil" => {
+            let n: usize = resto.first().and_then(|n| n.parse().ok()).filter(|n| (1..=crate::profiles::NAMES.len()).contains(n)).ok_or("perfil 1, 2 o 3")?;
+            Ok(Orden::Perfil(n - 1))
+        }
+        _ => Err(format!("no sé qué es «{cmd}»")),
+    }
+}
 
 /// Asistente que avisó por última vez: cuál, si pide permiso y su ventana.
 pub static AGENTE: Mutex<(u8, bool, isize)> = Mutex::new((0, false, 0));
@@ -114,6 +146,9 @@ fn a_texto(o: &Orden) -> String {
         Orden::Fin { titulo, ok } => format!("{}\n{titulo}\n", if *ok { "h" } else { "f" }),
         Orden::Quitar => "q\n\n".into(),
         Orden::Agente { ia, permiso, hwnd } => format!("a\n{ia}\n{}{hwnd}", if *permiso { "+" } else { "-" }),
+        Orden::Temporizador { segs, nombre } => format!("t\n{nombre}\n{segs}"),
+        Orden::Aviso(t) => format!("n\n{t}\n"),
+        Orden::Perfil(i) => format!("r\n{i}\n"),
     }
 }
 
@@ -125,6 +160,9 @@ fn de_texto(s: &str) -> Option<Orden> {
         "h" => Orden::Fin { titulo, ok: true },
         "f" => Orden::Fin { titulo, ok: false },
         "q" => Orden::Quitar,
+        "t" => Orden::Temporizador { segs: p.trim().parse().ok().filter(|s| *s > 0 && *s <= 24 * 3600)?, nombre: titulo },
+        "n" if !titulo.is_empty() => Orden::Aviso(titulo),
+        "r" => Orden::Perfil(titulo.parse().ok().filter(|i| *i < crate::profiles::NAMES.len())?),
         "a" => {
             let ia: u8 = titulo.parse().ok().filter(|i| *i < 4)?;
             let hwnd = p.get(1..).and_then(|h| h.parse().ok()).unwrap_or(0);
@@ -137,7 +175,9 @@ fn de_texto(s: &str) -> Option<Orden> {
 /// La orden desde la línea de comandos: código de salida.
 pub fn cli(args: &[String]) -> i32 {
     let resto = &args[2.min(args.len())..];
-    let orden = if args.get(1).is_some_and(|a| a == "agent" || a == "agente") {
+    let orden = if args.get(1).is_some_and(|a| !matches!(a.as_str(), "agent" | "agente" | "activity" | "actividad")) {
+        match leer_otra(&args[1..]) { Ok(o) => o, Err(e) => { eprintln!("glassbar: {e}"); return 2; } }
+    } else if args.get(1).is_some_and(|a| a == "agent" || a == "agente") {
         let Ok((ia, permiso)) = leer_agente(resto) else { return 2 };
         Orden::Agente { ia, permiso, hwnd: ventana_del_padre() }
     } else {
@@ -180,6 +220,9 @@ fn aplicar(o: Orden) {
             *AGENTE.lock().unwrap() = (ia, permiso, hwnd);
             crate::live::show(crate::live::Hud::Agente(ia, permiso), if permiso { 9000 } else { 5000 });
         }
+        Orden::Temporizador { segs, nombre } => crate::relojes::temporizador(&nombre, segs),
+        Orden::Aviso(t) => crate::live::nota("\u{E7E7}", &t),
+        Orden::Perfil(i) => crate::profiles::choose(i),
     }
     unsafe { let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(crate::bar_hwnd()), None, false); }
 }
@@ -196,6 +239,20 @@ pub fn actual() -> Option<(String, Option<f32>)> {
 mod tests {
     use super::*;
     fn v(s: &[&str]) -> Vec<String> { s.iter().map(|x| x.to_string()).collect() }
+
+    #[test]
+    fn otras_ordenes_ida_y_vuelta() {
+        let t = leer_otra(&v(&["timer", "5m", "--name", "Té"])).unwrap();
+        assert_eq!(t, Orden::Temporizador { segs: 300, nombre: "Té".into() });
+        assert_eq!(de_texto(&a_texto(&t)), Some(t));
+        let n = leer_otra(&v(&["notify", "Copia", "hecha"])).unwrap();
+        assert_eq!(de_texto(&a_texto(&n)), Some(Orden::Aviso("Copia hecha".into())));
+        assert_eq!(de_texto(&a_texto(&leer_otra(&v(&["profile", "2"])).unwrap())), Some(Orden::Perfil(1)));
+        assert!(leer_otra(&v(&["profile", "9"])).is_err() && leer_otra(&v(&["timer", "pronto"])).is_err() && leer_otra(&v(&["notify"])).is_err());
+        assert!(es_orden(&v(&["glassbar", "timer"])) && !es_orden(&v(&["glassbar", "--picker"])));
+        // Un texto a mano con un temporizador absurdo no pasa
+        assert_eq!(de_texto("t\nx\n999999999"), None);
+    }
 
     #[test]
     fn el_progreso_se_lee_de_varias_formas() {

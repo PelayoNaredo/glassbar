@@ -336,6 +336,14 @@ glassbar activity --clear
 ```
 
 Without `--progress` the bar runs without an end. The island shows the percentage, and the title and bar when you hover it; `--done` and `--failed` show a short notice. An activity with no news for 15 minutes goes away by itself. The command exits with 0 if Glassbar got it and 1 if Glassbar isn't running. Spanish works too: `glassbar actividad --titulo Copia --progreso 40%`.
+
+Other commands for scripts:
+
+```powershell
+glassbar timer 5m --name Tea     # a timer in the island (90s, 25m, 1h 30m…)
+glassbar notify Backup finished  # a short notice in the island
+glassbar profile 2               # switch to profile 1, 2 or 3
+```
 ### Notices when an AI agent finishes or needs you
 
 The island can tell you when Claude Code or Codex finishes a turn or asks for permission, and a click on the notice takes you to the terminal it runs in. If that window is already in front, nothing is shown. Hook the agent up once (use the full path to `glassbar.exe` if it isn't on your PATH, for example `%LOCALAPPDATA%\Programs\Glassbar\glassbar.exe`):
