@@ -2,20 +2,25 @@
 
 All notable changes to Glassbar. The same notes are on the [website](https://glassbar.pages.dev/changelog/) and on each [GitHub release](https://github.com/PelayoNaredo/glassbar/releases).
 
-## Unreleased
+## 0.12.0 (2026-12-14): Launchpad, stacks and a lot more
 
-- **Launchpad:** all your apps in a grid, from the first icon of the Dock, with search and pages.
-- **Smart stacks:** several desktop widgets in one spot; scroll to flip through them, or let the stack pick the most useful one for the time of day.
-- **Live theme editor:** blur, tint, light edge, corners, shadow and font, applied as you change them, and saved in exported themes.
-- **Annotated screenshot:** pick an area, mark it with arrows, boxes, text, pixelation or a marker, then copy, save or pin it on screen.
-- **Alt+Tab** with live thumbnails, in Glassbar's style (off by default).
-- **Minimize effect** into the Dock icon: Scale or Genie (off by default).
-- **First-run assistant:** three short steps for desktop widgets, the Dock and the Windows taskbar.
-- **Weather:** air quality and rain starting or stopping in the next two hours.
-- **Control Center modules** can be hidden; **animation speed** and **interface font** are now options; focus mode can switch to a profile; automations can run at sunrise or sunset and change the accent.
-- **Share screenshot:** the screen with a small Glassbar mark, saved and copied in one step.
-- Many smaller additions across the bar, island, Dock, search and widgets.
-
+- **Launchpad.** All your apps in a grid, from the first icon of the Dock or by searching `launchpad`. Type to filter, scroll or use the arrows to change page, Enter opens.
+- **Smart stacks.** Put several desktop widgets of the same size in one spot (right-click → *Stack with…*, or drop one on another holding Ctrl). Scroll to flip through them, or let the stack show the most useful one for the time of day.
+- **Live theme editor.** *Settings → Profiles and themes → Glass*: blur, tint, light edge, corners and shadow, applied as you change them. They travel in exported themes and theme links.
+- **Annotated screenshot.** Pick an area, mark it with arrows, boxes, text, pixelation or a marker, then copy, save or pin it on screen. Search `annotate`.
+- **Glassbar's own Alt+Tab** with live thumbnails, and Alt + the key above Tab for windows of the same app. Off by default: *Settings → Keyboard shortcuts → Alt+Tab*.
+- **Minimize effect** into the Dock icon: Scale or Genie, in *Settings → Dock*. Off by default.
+- **First-run assistant.** After install, three short steps: desktop widgets, the Dock, and whether to hide the Windows taskbar.
+- **Mission Control** with every window in view and the virtual desktops on top, and a **widget gallery** with a live preview of each widget.
+- **New widgets:** sticky notes, links and folders, habits with a daily streak, batteries of all your devices, network with public IP and a speed test, screen time per app, GitHub pull requests, issues and CI, analog and flip clocks, and quote of the day. You can also make your own widget from a script or a URL.
+- **Search:** open windows and browser tabs, Chromium bookmarks, Wikipedia definitions, Everything, time zones and currencies, processes, listening ports, Docker and WSL containers, cleanup, a quick look preview on the right, Ctrl+K for result actions, your own keywords, and it learns what you pick.
+- **Dock:** folders, alignment, separators, smart hiding, jump lists, a Trash that shows and undoes the last deletion, free size by dragging, pinning files and websites, and it follows the mouse across displays.
+- **Island:** Windows notifications, synced lyrics, meeting reminders with *Join*, alerts when an AI assistant finishes or needs permission, choose which alerts show (with a history), position, shape and border, optional sounds, screen recording and printing in progress.
+- **Bar:** network speed, CPU and memory, power mode, night light and VPN, keyboard language, virtual desktop, separators, the active window's title, a second clock, scripts in the bar (xbar style), automatic hiding, and a shadow that can take the accent colour.
+- **Windows:** Alt+drag to move and resize, hot corners, window layouts per set of displays, rounded corners for old apps, always on top and transparency from the app menu.
+- **Weather:** UV index, air quality, and rain starting or stopping in the next two hours.
+- **Your setup:** global keyboard shortcuts, automations (when something happens, do something, including at sunrise and sunset), focus mode that switches to a profile, Control Center modules you can hide, animation speed, interface font, simple mode, portable mode, export and import of all settings, and `config.ini` grouped by section.
+- **More:** translations to Portuguese, French, German, Chinese and Japanese, a theme gallery on the website, a beta channel for updates, an encrypted clipboard history, text snippets that expand in any app, quick translation of copied text, DDC/CI brightness for external monitors, and a `glassbar timer/notify/profile` command line.
 ## 0.11.0 (2026-12-11): Every display, every edge
 
 - **A menu bar on every display.** Each display gets its own bar, like on macOS. The bar on the display you're working on is the active one; the others dim. Panels, menus and the calendar open on the bar you click. Turn it off, or choose how much the other bars dim, in *Settings → General → Displays*.
