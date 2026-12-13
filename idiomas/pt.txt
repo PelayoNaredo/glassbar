@@ -2606,3 +2606,55 @@
 "Temporales: {} liberados" = "Temporários: {} libertados";
 # en: Mobile hotspot
 "Zona con cobertura inalámbrica móvil" = "Hotspot móvel";
+# en: 1 uncommitted file
+"1 archivo sin commitear" = "1 arquivo sem commit";
+# en: Docker couldn't handle {}
+"Docker no pudo con {}" = "O Docker não conseguiu com {}";
+# en: Enter opens the folder
+"Intro abre la carpeta" = "Enter abre a pasta";
+# en: Enter opens the folder, Ctrl+Enter GitHub
+"Intro abre la carpeta, Ctrl+Intro GitHub" = "Enter abre a pasta, Ctrl+Enter o GitHub";
+# en: Enter opens it in a terminal
+"Intro lo abre en una terminal" = "Enter abre-o num terminal";
+# en: Enter starts it
+"Intro lo arranca" = "Enter inicia-o";
+# en: Enter stops it
+"Intro lo para" = "Enter para-o";
+# en: Reading the logs…
+"Leyendo los registros…" = "A ler os registos…";
+# en: Nothing listening
+"Nada escuchando" = "Nada à escuta";
+# en: No agent working right now
+"Ningún agente trabajando ahora" = "Nenhum agente a trabalhar agora";
+# en: Ollama isn't running
+"Ollama no está en marcha" = "O Ollama não está em execução";
+# en: Ollama: no model loaded
+"Ollama: ningún modelo cargado" = "Ollama: nenhum modelo carregado";
+# en: Project, today
+"Proyecto, hoy" = "Projeto, hoje";
+# en: Read from Claude Code and Codex logs on this PC
+"Se lee de los registros de Claude Code y Codex en este equipo" = "Lido dos registos do Claude Code e do Codex neste PC";
+# en: Claude Code sessions active in the last 5 minutes
+"Sesiones de Claude Code con actividad en los últimos 5 minutos" = "Sessões do Claude Code com atividade nos últimos 5 minutos";
+# en: No changes
+"Sin cambios" = "Sem alterações";
+# en: No assistant use this week
+"Sin uso de asistentes esta semana" = "Sem uso de assistentes esta semana";
+# en: used {}
+"usó {}" = "usou {}";
+# en: {} uncommitted files
+"{} archivos sin commitear" = "{} arquivos sem commit";
+# en: {} on the GPU of {}
+"{} en la GPU de {}" = "{} na GPU de {}";
+# en: {} running
+"{} en marcha" = "{} em execução";
+# en: {} this week
+"{} esta semana" = "{} esta semana";
+# en: {} read from cache
+"{} leídos de caché" = "{} lidos da cache";
+# en: {} stopped
+"{} parado" = "{} parado";
+# en: {} · Enter opens it in the browser, Ctrl+Enter stops the process
+"{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso" = "{} · Enter abre no navegador, Ctrl+Enter termina o processo";
+# en: {}: {} tokens today
+"{}: {} tokens hoy" = "{}: {} tokens hoje";

@@ -2606,3 +2606,55 @@
 "Temporales: {} liberados" = "一時ファイル：{} を解放";
 # en: Mobile hotspot
 "Zona con cobertura inalámbrica móvil" = "モバイル ホットスポット";
+# en: 1 uncommitted file
+"1 archivo sin commitear" = "未コミットのファイル 1 件";
+# en: Docker couldn't handle {}
+"Docker no pudo con {}" = "Docker で {} を操作できませんでした";
+# en: Enter opens the folder
+"Intro abre la carpeta" = "Enter でフォルダーを開く";
+# en: Enter opens the folder, Ctrl+Enter GitHub
+"Intro abre la carpeta, Ctrl+Intro GitHub" = "Enter でフォルダー、Ctrl+Enter で GitHub";
+# en: Enter opens it in a terminal
+"Intro lo abre en una terminal" = "Enter でターミナルで開く";
+# en: Enter starts it
+"Intro lo arranca" = "Enter で起動";
+# en: Enter stops it
+"Intro lo para" = "Enter で停止";
+# en: Reading the logs…
+"Leyendo los registros…" = "ログを読み込み中…";
+# en: Nothing listening
+"Nada escuchando" = "待ち受け中のポートはありません";
+# en: No agent working right now
+"Ningún agente trabajando ahora" = "作業中のエージェントはありません";
+# en: Ollama isn't running
+"Ollama no está en marcha" = "Ollama は起動していません";
+# en: Ollama: no model loaded
+"Ollama: ningún modelo cargado" = "Ollama：読み込まれたモデルはありません";
+# en: Project, today
+"Proyecto, hoy" = "プロジェクト（今日）";
+# en: Read from Claude Code and Codex logs on this PC
+"Se lee de los registros de Claude Code y Codex en este equipo" = "この PC の Claude Code と Codex のログから取得";
+# en: Claude Code sessions active in the last 5 minutes
+"Sesiones de Claude Code con actividad en los últimos 5 minutos" = "過去 5 分間に動きのある Claude Code セッション";
+# en: No changes
+"Sin cambios" = "変更なし";
+# en: No assistant use this week
+"Sin uso de asistentes esta semana" = "今週はアシスタントの使用なし";
+# en: used {}
+"usó {}" = "{} を使用";
+# en: {} uncommitted files
+"{} archivos sin commitear" = "未コミットのファイル {} 件";
+# en: {} on the GPU of {}
+"{} en la GPU de {}" = "{} が GPU 上（全 {}）";
+# en: {} running
+"{} en marcha" = "{} を起動しました";
+# en: {} this week
+"{} esta semana" = "今週 {}";
+# en: {} read from cache
+"{} leídos de caché" = "キャッシュから {}";
+# en: {} stopped
+"{} parado" = "{} を停止しました";
+# en: {} · Enter opens it in the browser, Ctrl+Enter stops the process
+"{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso" = "{} · Enter でブラウザーで開く、Ctrl+Enter でプロセスを終了";
+# en: {}: {} tokens today
+"{}: {} tokens hoy" = "{}：今日 {} トークン";

@@ -2606,3 +2606,55 @@
 "Temporales: {} liberados" = "临时文件：已释放 {}";
 # en: Mobile hotspot
 "Zona con cobertura inalámbrica móvil" = "移动热点";
+# en: 1 uncommitted file
+"1 archivo sin commitear" = "1 个未提交的文件";
+# en: Docker couldn't handle {}
+"Docker no pudo con {}" = "Docker 无法处理 {}";
+# en: Enter opens the folder
+"Intro abre la carpeta" = "回车打开文件夹";
+# en: Enter opens the folder, Ctrl+Enter GitHub
+"Intro abre la carpeta, Ctrl+Intro GitHub" = "回车打开文件夹，Ctrl+回车打开 GitHub";
+# en: Enter opens it in a terminal
+"Intro lo abre en una terminal" = "回车在终端中打开";
+# en: Enter starts it
+"Intro lo arranca" = "回车启动";
+# en: Enter stops it
+"Intro lo para" = "回车停止";
+# en: Reading the logs…
+"Leyendo los registros…" = "正在读取日志…";
+# en: Nothing listening
+"Nada escuchando" = "没有正在监听的端口";
+# en: No agent working right now
+"Ningún agente trabajando ahora" = "当前没有代理在工作";
+# en: Ollama isn't running
+"Ollama no está en marcha" = "Ollama 未运行";
+# en: Ollama: no model loaded
+"Ollama: ningún modelo cargado" = "Ollama：没有加载模型";
+# en: Project, today
+"Proyecto, hoy" = "项目，今天";
+# en: Read from Claude Code and Codex logs on this PC
+"Se lee de los registros de Claude Code y Codex en este equipo" = "读取自本机 Claude Code 和 Codex 的日志";
+# en: Claude Code sessions active in the last 5 minutes
+"Sesiones de Claude Code con actividad en los últimos 5 minutos" = "最近 5 分钟内有活动的 Claude Code 会话";
+# en: No changes
+"Sin cambios" = "没有更改";
+# en: No assistant use this week
+"Sin uso de asistentes esta semana" = "本周没有使用助手";
+# en: used {}
+"usó {}" = "使用了 {}";
+# en: {} uncommitted files
+"{} archivos sin commitear" = "{} 个未提交的文件";
+# en: {} on the GPU of {}
+"{} en la GPU de {}" = "{} 在 GPU 上（共 {}）";
+# en: {} running
+"{} en marcha" = "{} 正在运行";
+# en: {} this week
+"{} esta semana" = "本周 {}";
+# en: {} read from cache
+"{} leídos de caché" = "{} 读取自缓存";
+# en: {} stopped
+"{} parado" = "{} 已停止";
+# en: {} · Enter opens it in the browser, Ctrl+Enter stops the process
+"{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso" = "{} · 回车在浏览器中打开，Ctrl+回车结束进程";
+# en: {}: {} tokens today
+"{}: {} tokens hoy" = "{}：今天 {} 个 token";
