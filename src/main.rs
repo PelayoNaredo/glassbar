@@ -82,6 +82,7 @@ mod galeria;
 mod automatizar;
 mod relojes;
 mod procesos;
+mod husos;
 mod net;
 mod news;
 mod news_img;

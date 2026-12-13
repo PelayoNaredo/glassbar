@@ -191,6 +191,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Pomodoro** | Bar menu or search `pomodoro`; controls in the island card |
 | **Named timers, stopwatch and alarms** | Search `timer 10 pasta` (a second timer waits in the background and tells you when it ends), `stopwatch` (click the island for a lap, × to stop), `alarm 7:30 weekdays gym` (`every day`, `weekdays`, `weekend` or once); `alarms` lists them, Enter removes one |
 | **Close a stuck app** | Search `kill chrome` (or `processes` for the ones using most memory): grouped by program with their memory; Enter force-closes all of them. Windows' own processes are never offered |
+| **Time zones and currency** | Search `time in tokyo`, `15:00 in new york` or `9am london to sydney` (Windows' own time zones, offline, daylight saving included), and `100 usd in eur`, `50 € to yen` or `20 pounds` (European Central Bank daily rates, refreshed every 12 h). Enter copies the result |
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |

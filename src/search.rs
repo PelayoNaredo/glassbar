@@ -649,6 +649,14 @@ impl SearchPanel {
             if let Some(a) = crate::relojes::alarma_de(&q) {
                 list.push((Item { cat: Cat::Cmd, title: i18n::tf("Alarma: {}", &[&a.texto()]), sub: i18n::t("Intro para ponerla").into(), target: format!("alarma:{}", a.linea()), icon: None, score: 0 }, Sec::Best));
             }
+            // «hora en tokio», «15:00 madrid en tokio» y «100 usd en eur»: Intro copia el resultado
+            if let Some((title, sub)) = crate::husos::hora_en(&q) {
+                let copy = title.split(' ').next().unwrap_or_default().to_string();
+                list.push((Item { cat: Cat::Calc, title, sub, target: copy, icon: None, score: 0 }, Sec::Best));
+            }
+            if let Some((title, sub, copy)) = crate::husos::convertir(&q) {
+                list.push((Item { cat: Cat::Calc, title, sub, target: copy, icon: None, score: 0 }, Sec::Best));
+            }
             // «kill chrome», «procesos»: Intro fuerza el cierre de todos los de ese ejecutable
             if let Some(f) = crate::procesos::consulta(&q) {
                 for g in crate::procesos::buscar(&f) {
