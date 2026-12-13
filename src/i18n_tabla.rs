@@ -1481,4 +1481,8 @@ pub static EN: &[(&str, &str)] = &[
     ("Tipografía", "Typeface"),
     ("Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla", "Font for the bar, the island and panels. Glassbar restarts when you change it"),
     ("Del sistema", "System"),
+    ("Interruptores", "Toggles"),
+    ("Volumen de cada app", "Per-app volume"),
+    ("Estado del equipo", "System stats"),
+    ("Bloquear, suspender y apagar", "Lock, sleep and shut down"),
 ];

@@ -2904,3 +2904,11 @@
 "Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "菜单栏、灵动岛和面板的字体。更改后 Glassbar 会重新启动";
 # en: System
 "Del sistema" = "系统";
+# en: Toggles
+"Interruptores" = "开关";
+# en: Per-app volume
+"Volumen de cada app" = "各应用音量";
+# en: System stats
+"Estado del equipo" = "系统状态";
+# en: Lock, sleep and shut down
+"Bloquear, suspender y apagar" = "锁定、睡眠和关机";

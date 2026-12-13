@@ -2904,3 +2904,11 @@
 "Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "バー、アイランド、パネルの書体。変更すると Glassbar が再起動します";
 # en: System
 "Del sistema" = "システム";
+# en: Toggles
+"Interruptores" = "スイッチ";
+# en: Per-app volume
+"Volumen de cada app" = "アプリごとの音量";
+# en: System stats
+"Estado del equipo" = "システムの状態";
+# en: Lock, sleep and shut down
+"Bloquear, suspender y apagar" = "ロック、スリープ、シャットダウン";

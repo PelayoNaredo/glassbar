@@ -2904,3 +2904,11 @@
 "Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "Schrift für Leiste, Insel und Bereiche. Glassbar startet beim Ändern neu";
 # en: System
 "Del sistema" = "System";
+# en: Toggles
+"Interruptores" = "Schalter";
+# en: Per-app volume
+"Volumen de cada app" = "Lautstärke pro App";
+# en: System stats
+"Estado del equipo" = "Systemstatus";
+# en: Lock, sleep and shut down
+"Bloquear, suspender y apagar" = "Sperren, Energie sparen und Herunterfahren";

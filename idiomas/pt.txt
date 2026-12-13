@@ -2904,3 +2904,11 @@
 "Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "Fonte da barra, da ilha e dos painéis. O Glassbar reinicia ao mudá-la";
 # en: System
 "Del sistema" = "Do sistema";
+# en: Toggles
+"Interruptores" = "Botões rápidos";
+# en: Per-app volume
+"Volumen de cada app" = "Volume de cada app";
+# en: System stats
+"Estado del equipo" = "Estado do computador";
+# en: Lock, sleep and shut down
+"Bloquear, suspender y apagar" = "Bloquear, suspender e desligar";

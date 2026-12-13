@@ -2904,3 +2904,11 @@
 "Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "Police de la barre, de l'île et des panneaux. Glassbar redémarre quand vous la changez";
 # en: System
 "Del sistema" = "Système";
+# en: Toggles
+"Interruptores" = "Commutateurs";
+# en: Per-app volume
+"Volumen de cada app" = "Volume par app";
+# en: System stats
+"Estado del equipo" = "État de l'ordinateur";
+# en: Lock, sleep and shut down
+"Bloquear, suspender y apagar" = "Verrouiller, mettre en veille et éteindre";
