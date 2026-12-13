@@ -75,7 +75,7 @@ impl Sec {
 enum Row {
     Autostart, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
-    ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow,
+    ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow, Esquina(u8),
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
     ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern,
     /// Gestos sobre la barra: rueda, doble clic y clic central
@@ -139,6 +139,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarTitle]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow]),
             (Some("Aspecto"), vec![Accent, Present]),
+            (Some("Esquinas activas"), (0..4).map(Esquina).collect()),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
         ],
         // Cada lado en el orden en que se ve (de izquierda a derecha); el centro es de la isla
@@ -415,6 +416,7 @@ enum Act {
     ScreenBar(usize),
     ScreenDock(usize),
     ScreenFollow(bool),
+    Esquina(u8, u8),
     Ia(crate::asistentes::Opciones),
     PerDesk(bool),
     UpdCheck,
@@ -445,6 +447,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         ClockDate => match pick(3) { Some(i) if baritems::Fecha::ALL[i as usize] != st.fecha => Act::ClockDate(baritems::Fecha::ALL[i as usize]), _ => Act::Nothing },
         ScreenBar => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.1 => Act::ScreenBar(i as usize), _ => Act::Nothing },
         ScreenFollow if sub == 0 && st.dock.on => Act::ScreenFollow(!crate::pantallas::sigue()),
+        Esquina(e) => match pick(crate::esquinas::EN_AJUSTES as u32) { Some(i) if i as u8 != crate::esquinas::conf()[e as usize] => Act::Esquina(e, i as u8), _ => Act::Nothing },
         ScreenDock if st.dock.on => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.2 => Act::ScreenDock(i as usize), _ => Act::Nothing },
         Position => match pick(2) {
             Some(0) if st.bottom => Act::BarClose(crate::BAR_POS_TOP),
@@ -626,6 +629,12 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         ScreenBar => {
             let one = st.screens.0.len() < 2;
             (t(if st.screens_all { "Barra principal en" } else { "Barra en" }), t(if one { "Solo hay una pantalla conectada" } else { "Si se desconecta, pasa a la principal" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.1)), !one)
+        }
+        Esquina(e) => {
+            let now = crate::esquinas::conf()[e as usize];
+            let opts: Vec<&str> = crate::esquinas::ACCIONES[..crate::esquinas::EN_AJUSTES].iter().map(|a| a.1).collect();
+            let sub = if now as usize >= crate::esquinas::EN_AJUSTES { i18n::tf("Ahora: {}", &[&t(crate::esquinas::ACCIONES[now as usize].1)]) } else if e == 0 { t("Deja el ratón un momento en la esquina").into() } else { String::new() };
+            (t(crate::esquinas::NOMBRES[e as usize]), sub, seg(&opts, ((now as usize) < crate::esquinas::EN_AJUSTES).then_some(now as usize)), true)
         }
         ScreenFollow => {
             let one = st.screens.0.len() < 2;
@@ -1096,6 +1105,7 @@ impl Settings {
             Act::ScreenBar(i) => Re::Run(Box::new(move || crate::pantallas::set_barra(i))),
             Act::ScreenDock(i) => Re::Run(Box::new(move || crate::pantallas::set_dock(i))),
             Act::ScreenFollow(on) => Re::Run(Box::new(move || crate::pantallas::set_sigue(on))),
+            Act::Esquina(e, a) => Re::Run(Box::new(move || crate::esquinas::poner(e as usize, a))),
             Act::Ia(o) => Re::Run(Box::new(move || crate::asistentes::set_opciones(o))),
             Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
             Act::UpdCheck => Re::Run(Box::new(|| crate::actualizar::comprobar(false))),

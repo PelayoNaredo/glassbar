@@ -101,6 +101,7 @@ mod stocks;
 mod sys;
 mod rapidos;
 mod ci;
+mod esquinas;
 mod traducir;
 mod letras;
 mod textfield;
@@ -3633,6 +3634,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             faces::WM_FACE => { if wp.0 == 2 { faces::on_dblclick(lp); } else { faces::on_face_msg(wp); } LRESULT(0) }
             WM_COPYDATA if actividad::recibir(lp) => LRESULT(1),
             automatizar::WM_AUTO => { automatizar::hacer_cola(); LRESULT(0) }
+            esquinas::WM_ESQUINA => { esquinas::hacer(wp.0); LRESULT(0) }
             WM_HOTKEY if wp.0 as i32 == faces::HOTKEY_ID => { faces::toggle(); LRESULT(0) }
             WM_HOTKEY if wp.0 as i32 >= atajos::ID0 => { atajos::pulsado(wp.0 as i32); LRESULT(0) }
             WM_CARDTEST => { match wp.0 { 1 => card::open(card::Origin::Click), 2 => card::test_hover(Some(lp.0 as u8)), 3 => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)), 4 => card::test_switch(card::Tab::Media), 5 => card::test_switch(card::Tab::Timer), 6 => card::open_tab(card::Origin::Click, Some(card::Tab::Shelf)), 7 => card::drop_hover(lp.0 == 1), 8 => card::open_tab(card::Origin::Click, Some(card::Tab::Glance)), 9 => card::open_tab(card::Origin::Click, Some(card::Tab::Call)), 10 => card::test_switch(card::Tab::Audio), _ => card::close(card::Why::Toggle) } LRESULT(0) }
@@ -4282,6 +4284,7 @@ fn main() {
         bar_ink_thread();
         hang_watch();
         search_extra::clip_start();
+        esquinas::arrancar();
         if std::env::var_os("MACBAR_DLTEST").is_some() {
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(16000)); live::show(live::Hud::Power(80, true), 3000); });
         }
