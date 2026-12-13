@@ -82,6 +82,8 @@ enum Row {
     BarWheel, BarDouble, BarMiddle, BarVeil, BarTitle,
     /// La isla: sitio en la barra, forma y borde
     IslaSitio, IslaForma, IslaBorde,
+    /// Un tipo de aviso de la isla (índice en `live::CATEGORIAS`)
+    AvisoCat(usize),
     /// Enlace iCal del calendario (próximo evento y «Unirse»)
     CalIcs,
     /// Carpeta de los scripts de la barra
@@ -157,6 +159,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![IslaSitio, IslaForma, IslaBorde]),
             (Some("Tarjeta de la isla"), vec![CardClick, CardHover, CardGlance]),
             (Some("Avisos"), vec![Cpu, BtHud, WinNotif]),
+            (Some("Qué avisos salen"), (0..crate::live::CATEGORIAS.len()).map(AvisoCat).collect()),
         ],
         Sec::Desk => vec![
             (None, vec![Widgets, PerDesk]),
@@ -371,7 +374,7 @@ enum Act {
     CalPaste,
     /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
-    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool),
+    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), AvisoCat(usize, bool),
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -526,6 +529,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
         IslaSitio => match pick(3) { Some(i) => Act::IslaSitio(i as usize), None => Act::Nothing },
         IslaForma => match pick(2) { Some(i) => Act::IslaForma(i as usize), None => Act::Nothing },
+        AvisoCat(i) if sub == 0 => Act::AvisoCat(i, !crate::live::categoria_on(i)),
         IslaBorde if sub == 0 => Act::IslaBorde(!baritems::isla_borde()),
         BarVeil => match pick(4) { Some(i) => Act::BarVeil(i as usize), None => Act::Nothing },
         BarTitle if sub == 0 => Act::BarTitle(!baritems::titulo()),
@@ -742,6 +746,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         ScriptsDir => (t("Scripts en la barra"), t("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
         IslaSitio => (t("Sitio de la isla"), t("A los lados, junto a lo último de ese lado"), seg(&["Centro", "Izquierda", "Derecha"], Some(baritems::isla_sitio())), true),
         IslaForma => (t("Forma"), String::new(), seg(&["Píldora", "Redondeada"], Some(baritems::isla_forma())), true),
+        AvisoCat(i) => (t(crate::live::CATEGORIAS[i].1), String::new(), Ctl::Switch(crate::live::categoria_on(i)), true),
         IslaBorde => (t("Borde y brillo"), t("El filo de luz y el color de la carátula al sonar"), Ctl::Switch(baritems::isla_borde()), true),
         BarVeil => (t("Sombra bajo la barra"), t("Para leerla sobre fondos claros"), seg(&["Nada", "Suave", "Normal", "Fuerte"], Some(baritems::velo())), true),
         BarTitle => (t("Título de la ventana"), t("En gris, junto al nombre de la app"), Ctl::Switch(baritems::titulo()), true),
@@ -1031,6 +1036,7 @@ impl Settings {
             Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
             Act::IslaSitio(i) => Re::Run(Box::new(move || baritems::set_isla_sitio(i))),
             Act::IslaForma(i) => Re::Run(Box::new(move || baritems::set_isla_forma(i))),
+            Act::AvisoCat(i, on) => Re::Run(Box::new(move || crate::live::set_categoria(i, on))),
             Act::IslaBorde(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
             Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),
             Act::BarTitle(on) => Re::Run(Box::new(move || baritems::set_titulo(on))),

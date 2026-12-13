@@ -80,7 +80,71 @@ pub static AUDIO_NAME: Mutex<String> = Mutex::new(String::new());
 /// Aviso que la isla muestra ahora mismo y hasta cuándo.
 pub static HUD: Mutex<Option<(Hud, Instant)>> = Mutex::new(None);
 
+// ---------------------------------------------------------------- qué avisos salen e historial
+/// Tipos de aviso que se pueden apagar uno a uno: (clave en `avisos_off`, nombre).
+pub const CATEGORIAS: [(&str, &str); 13] = [
+    ("volumen", "Volumen y brillo"), ("bateria", "Batería y carga"), ("red", "Red y Wi-Fi"),
+    ("teclado", "Mayúsculas e idioma del teclado"), ("escritorios", "Cambio de escritorio"), ("copiado", "Copiado y colores"),
+    ("dispositivos", "USB y salida de audio"), ("descargas", "Descargas y capturas"), ("camara", "Cámara y micrófono"),
+    ("sistema", "Procesador, memoria y disco"), ("ia", "Asistentes de IA"), ("bolsa", "Bolsa"), ("calendario", "Calendario"),
+];
+
+/// A qué tipo pertenece un aviso (None: siempre sale, como el fin del temporizador).
+pub fn categoria(h: Hud) -> Option<usize> {
+    use Hud::*;
+    Some(match h {
+        Volume(..) | Bright(_) => 0,
+        Power(..) | LowBat(_) | Full | Saver(_) => 1,
+        Net(_) | Wifi => 2,
+        Caps(_) | Num(_) | Lang => 3,
+        Desk(..) => 4,
+        Copied | Color(_) => 5,
+        Usb(_) | Audio => 6,
+        Download | DlStart | Shot => 7,
+        CamOn | MicOn | Mic(_) => 8,
+        Cpu(_) | Mem(_) | Disk(_) => 9,
+        Claude(_) | Codex(_) | Agente(..) => 10,
+        Stock(_) => 11,
+        Evento(..) => 12,
+        _ => return None,
+    })
+}
+
+static APAGADOS: Mutex<Option<Vec<String>>> = Mutex::new(None);
+fn apagados() -> Vec<String> {
+    APAGADOS.lock().unwrap().get_or_insert_with(|| sys::config_value("avisos_off").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
+}
+pub fn categoria_on(i: usize) -> bool { !apagados().iter().any(|k| k == CATEGORIAS[i].0) }
+pub fn set_categoria(i: usize, on: bool) {
+    let mut v = apagados();
+    v.retain(|k| k != CATEGORIAS[i].0);
+    if !on { v.push(CATEGORIAS[i].0.to_string()); }
+    if v.is_empty() { sys::remove_config_value("avisos_off") } else { sys::set_config_value("avisos_off", &v.join(",")) }
+    *APAGADOS.lock().unwrap() = None;
+}
+
+/// ¿Va al historial? Lo que se quiere poder mirar luego (no el volumen ni las mayúsculas).
+pub fn en_historial(h: Hud) -> bool {
+    use Hud::*;
+    matches!(h, TimerDone | Net(_) | LowBat(_) | Usb(_) | Download | Shot | Phone | Full | Saver(_) | Wifi | Disk(_) | Cpu(_) | Mem(_)
+        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..))
+}
+
+/// Últimos avisos: (hora «14:05», glifo, texto), el más nuevo al final.
+pub static HISTORIAL: Mutex<Vec<(String, &'static str, String)>> = Mutex::new(Vec::new());
+
+pub fn anotar(glifo: &'static str, texto: String) {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let hora = format!("{}:{:02}", t.wHour, t.wMinute);
+    let mut h = HISTORIAL.lock().unwrap();
+    // El mismo aviso repetido en el mismo minuto (una descarga, la batería…) no se apunta dos veces
+    if h.last().is_some_and(|l| l.2 == texto && l.0 == hora) { return; }
+    h.push((hora, glifo, texto));
+    if h.len() > 30 { h.remove(0); }
+}
+
 pub fn show(h: Hud, ms: u64) {
+    if categoria(h).is_some_and(|c| !categoria_on(c)) { return; }
     // En modo presentación solo pasa lo imprescindible
     if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::Reloj(_) | Hud::LowBat(_) | Hud::Present(_)) { return; }
     *HUD.lock().unwrap() = Some((h, Instant::now() + Duration::from_millis(ms)));

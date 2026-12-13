@@ -33,7 +33,7 @@ pub fn shelf_h(n: usize) -> f32 { if n == 0 { 168.0 } else { 52.0 + n.div_ceil(4
 
 /// Tamaño de la tarjeta en cada pestaña (DIP).
 pub fn tab_size(t: Tab) -> (f32, f32) {
-    match t { Tab::Media => (CARD_W, CARD_H), Tab::Timer => (340.0, 150.0), Tab::Shelf => (CARD_W, shelf_h(live::SHELF.lock().unwrap().len())), Tab::Glance => (360.0, 150.0), Tab::Call => (340.0, 150.0), Tab::Audio => (360.0, audio_h(AUDIO_N.load(Ordering::Relaxed))) }
+    match t { Tab::Media => (CARD_W, CARD_H), Tab::Timer => (340.0, 150.0), Tab::Shelf => (CARD_W, shelf_h(live::SHELF.lock().unwrap().len())), Tab::Glance => (360.0, 150.0 + historial_h()), Tab::Call => (340.0, 150.0), Tab::Audio => (360.0, audio_h(AUDIO_N.load(Ordering::Relaxed))) }
 }
 
 /// Pestaña con la que se abre: la del modo de la isla (1 = música, 2 = temporizador), si tiene contenido;
@@ -160,6 +160,11 @@ pub fn toggle_opt(bit: u8) {
 /// ¿El clic en la isla abre la tarjeta? (ajuste «tarjeta_clic»; «pausar» = como antes)
 pub fn click_opens() -> bool { opt(OPT_CLICK) }
 pub fn hover_opens() -> bool { opt(OPT_HOVER) && !crate::profiles::presenting() }
+const HIST_N: usize = 3;
+const HIST_FILA: f32 = 22.0;
+/// Alto que añaden los últimos avisos a «De un vistazo».
+fn historial_h() -> f32 { let n = live::HISTORIAL.lock().unwrap().len().min(HIST_N); if n == 0 { 0.0 } else { n as f32 * HIST_FILA + 10.0 } }
+
 pub fn glance_on() -> bool { opt(OPT_GLANCE) }
 
 /// Valor (0..1) de la barra de un aviso, como en la isla.
@@ -1182,6 +1187,15 @@ fn render() -> bool {
                         // con los dos anillos y el selector de pestañas se les metía debajo)
                         let date_r = if gx < rx0 { gx } else { cl + cw - 20.0 };
                         txt(&p, &c.f.sub, &fit(&p, &c.f.sub, &date, date_r - (cl + 20.0)), cl + 20.0, ct + 62.0 + lift(k2), 16.0, &wa(0.6 * k2));
+                        // Últimos avisos de la isla (como mucho tres), entre la fecha y los atajos
+                        let hist: Vec<_> = live::HISTORIAL.lock().unwrap().iter().rev().take(HIST_N).cloned().collect();
+                        for (i, (hora, gl, texto)) in hist.iter().enumerate() {
+                            let kh = row(3.0 + i as f32 * 0.5);
+                            let y = ct + 96.0 + i as f32 * HIST_FILA + lift(kh);
+                            txt(&p, &c.f.small, hora, cl + 20.0, y, 18.0, &wa(0.45 * kh));
+                            glyph_c(&p, &c.f.icon_s, gl, cl + 66.0, y + 9.0, &wa(0.7 * kh));
+                            txt(&p, &c.f.small, &fit(&p, &c.f.small, texto, cw - 106.0), cl + 82.0, y, 18.0, &wa(0.85 * kh));
+                        }
                         // Atajos: cafeína, pomodoro, cuentagotas y captura
                         let k3 = row(3.0);
                         if k3 > 0.01 {

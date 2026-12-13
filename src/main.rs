@@ -3670,7 +3670,10 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(1)
             }
             live::WM_VDESK => { desk::virtual_desktop_changed(); LRESULT(0) }
-            WM_WEATHER | live::WM_HUD | live::WM_NET => { card::media_changed(); let _ = InvalidateRect(Some(hwnd), None, false); LRESULT(0) }
+            WM_WEATHER | live::WM_HUD | live::WM_NET => {
+                // Lo que merece recordarse, al historial de la tarjeta (aquí: show() puede llamarse con cerrojos tomados)
+                if msg == live::WM_HUD { if let Some(h) = live::current().filter(|h| live::en_historial(*h)) { let (gl, txt, _) = hud_parts(h); live::anotar(gl, txt); } }
+                card::media_changed(); let _ = InvalidateRect(Some(hwnd), None, false); LRESULT(0) }
             WM_POWERBROADCAST if wp.0 == 0x12 /* PBT_APMRESUMEAUTOMATIC */ || wp.0 == 7 /* PBT_APMRESUMESUSPEND */ => {
                 // Al volver de suspensión Windows rehace las pantallas: la barra vuelve a mostrarse y pide el hueco otra vez (ahora y en 2 s)
                 FULLSCREEN.store(false, Ordering::Relaxed);
@@ -4109,6 +4112,14 @@ fn main() {
         scripts::empezar();
         automatizar::empezar();
         relojes::empezar();
+        // Demostración: unos avisos de antes en el historial de la tarjeta
+        if sys::demo() {
+            *live::HISTORIAL.lock().unwrap() = vec![
+                ("9:12".into(), "\u{E702}", "AirPods Pro · 80 %".into()),
+                ("11:40".into(), "\u{E896}", "informe.pdf".into()),
+                ("13:05".into(), "\u{E722}", i18n::t("Captura guardada").into()),
+            ];
+        }
         // Pruebas: «crono» lo arranca; «pasta» pone un temporizador con nombre y otro en espera
         match std::env::var("MACBAR_RELOJTEST").as_deref() {
             Ok("crono") => relojes::crono_empezar(),
@@ -4299,6 +4310,12 @@ fn main() {
                 post(5, 0);
                 std::thread::sleep(Duration::from_millis(9000));
                 post(0, 0);
+            });
+        } else if let Some(n) = std::env::var("MACBAR_CARDTEST").ok().and_then(|v| v.strip_prefix("tab").and_then(|n| n.parse::<usize>().ok())) {
+            // «tab8»: abre la tarjeta con ese mensaje de prueba (8 = De un vistazo, 9 = llamada…) y la deja abierta
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(n), LPARAM(0)); }
             });
         } else if std::env::var_os("MACBAR_CARDTEST").is_some() {
             std::thread::spawn(|| {
