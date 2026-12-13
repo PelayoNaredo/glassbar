@@ -14,6 +14,8 @@ pub mod arrange;
 pub mod grid;
 /// Papelera flotante al arrastrar un widget (soltarlo encima lo quita).
 mod trash;
+/// Pilas inteligentes: varios widgets del mismo tamaño en un hueco (rueda para pasar, rotación por hora).
+pub mod pila;
 
 /// Imán sin rejilla (con «Ajustar a la rejilla al mover» apagado): la esquina cae en pasos de 8 DIP.
 const SNAP: f32 = 8.0;
@@ -141,6 +143,10 @@ struct Dw {
     resize: Option<Resize>,
     /// Guía del imán a la rejilla mientras se arrastra (contorno fantasma del sitio donde caerá)
     guide: Option<HWND>,
+    /// Cambio de widget de una pila en curso (deslizamiento vertical, ver `pila`)
+    swap: Option<pila::Swap>,
+    /// Rueda acumulada (los paneles táctiles mandan trocitos) para pasar la pila
+    wheel_acc: i32,
 }
 
 /// Arrastre del asa de redimensionar: esquina de la ventana, tamaño al que apunta el imán, ventana
@@ -217,6 +223,8 @@ fn ini() -> String { if shot() { return String::new(); } std::fs::read_to_string
 
 /// Escribe widgets.ini (nunca durante el render fuera de pantalla).
 fn ini_write(s: String) {
+    // (las pilas se vuelven a leer de lo escrito)
+    pila::forget_cache();
     // (tampoco en la prueba visual del orden, `MACBAR_ARRANGE`)
     if shot() || arrange::env_test() { return; }
     let _ = std::fs::create_dir_all(sys::config_dir());
@@ -265,7 +273,8 @@ fn save(enabled: bool) {
 
 fn is_hidden_in(txt: &str, k: Kind) -> bool { ini_get(txt, "ocultos").is_some_and(|v| v.split(',').any(|s| s.trim() == k.key())) }
 
-fn shown(k: Kind) -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.kind == k && w.dying.is_none())) }
+/// ¿Está puesto? (también si espera aparcado en una pila que se ve)
+fn shown(k: Kind) -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.kind == k && w.dying.is_none())) || pila::parked_shown(k) }
 
 /// ¿Queda algún widget puesto (sin contar los que se están yendo)?
 fn any_live() -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.dying.is_none())) }
@@ -400,6 +409,8 @@ pub fn toggle() {
 /// Pone o quita un widget concreto (menú de la barra o clic derecho en el widget).
 pub fn toggle_kind(i: usize) {
     let Some(&k) = ALL.get(i) else { return };
+    // En una pila: sale de ella (si era el de delante, entra el siguiente)
+    if pila::remove(k) { arrange::after_change(); return; }
     let txt = ini();
     if let Some(h) = DESKS.with(|d| d.borrow().iter().find(|w| w.kind == k).map(|w| w.hwnd)) {
         // Se guarda su sitio antes de quitarlo, para que vuelva al mismo lugar
@@ -595,6 +606,8 @@ pub fn start() {
 /// sitio guardado con la geometría de antes (hueco de 16 DIP, pasos con decimales) pasa a la esquina de
 /// la rejilla más cercana, así se conserva la disposición. Nunca encima de otro ni fuera del área.
 fn place(k: Kind, order: usize) {
+    // Aparcado en una pila: sin ventana (entra al pasar la pila)
+    if pila::parked(k) { return; }
     let saved: Option<(i32, i32)> = ini_get(&ini(), &pos_key(k)).and_then(|v| { let (a, b) = v.split_once(',')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) });
     let (x, y) = saved.unwrap_or_else(|| {
         let s = scale_of(bar_hwnd()) * ZOOM;
@@ -934,6 +947,8 @@ pub fn set_sz(k: Kind, s: Sz) {
     }
     set_ini_value(&format!("tam_{}", k.key()), s.key());
     if let Some(m) = SZ.lock().unwrap().as_mut() { m.insert(k.key(), s); }
+    // En una pila todos miden lo mismo: cambian con el de delante (o sale de ella el que no encaja)
+    pila::sync_size(k);
     let Some(old) = live else { return };
     let r0 = win_rect(old);
     let s0 = scale(old);
@@ -1198,7 +1213,7 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
             pressed: None, press: HashMap::new(), lift: 0.0, glide: None, slide: None, dying: None,
             layer: None, lcache: RefCell::new(Caches::default()), layer_hits: Vec::new(), mouse: (-1.0, -1.0),
             light: ink_mode() == 1, ink: if ink_mode() == 1 { 1.0 } else { 0.0 }, lum_n: 0,
-            dims, ldims, morph: None, grip_on: false, grip: 0.0, resize: None, guide: None }));
+            dims, ldims, morph: None, grip_on: false, grip: 0.0, resize: None, guide: None, swap: None, wheel_acc: 0 }));
         // En la cara de iconos se crea escondido (aparecerá al volver a la de widgets)
         let show = if faces::AWAY.load(Ordering::Relaxed) { SET_WINDOW_POS_FLAGS(0) } else { SWP_SHOWWINDOW };
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | show);
@@ -1271,8 +1286,12 @@ fn paint(hwnd: HWND) {
 fn fade_alpha(w: &Dw) -> f32 {
     let t = age(w.born);
     let a = if t < 0.0 { 0.0 } else { popup::ease_out((t / 0.35).min(1.0)) };
-    match w.dying { Some(d) => a * (1.0 - popup::ease_out((d.elapsed().as_secs_f32() / DIE_S).min(1.0))), None => a }
+    // (el que sale de una pila se desvanece con su deslizamiento, ver `pila::slide`)
+    match w.dying { Some(d) if w.swap.is_none() => a * (1.0 - popup::ease_out((d.elapsed().as_secs_f32() / DIE_S).min(1.0))), _ => a }
 }
+
+/// Lo que tarda en irse un widget que se quita (el que sale de una pila, lo que dura el deslizamiento).
+fn die_s(w: &Dw) -> f32 { if w.swap.is_some() { pila::SWAP_S } else { DIE_S } }
 
 // ---------------------------------------------------------------- dibujo por GPU (DirectComposition)
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
@@ -1557,6 +1576,11 @@ fn paint_real(hwnd: HWND) {
             if morphing { moving = true; }
             let mr = w.morph.map(|m| m.rect()).unwrap_or([0.0, 0.0, ww, wh]);
             let t = age(w.born).max(0.0);
+            // Cambio de widget en una pila: el contenido (y la tarjeta) se desliza en vertical
+            if w.swap.is_some_and(|s| s.incoming && s.at.elapsed().as_secs_f32() >= pila::SWAP_S) { w.swap = None; }
+            let swap_k = w.swap.map(|s| (s.at.elapsed().as_secs_f32() / pila::SWAP_S).min(1.0));
+            let (sy, sa) = match (w.swap, swap_k) { (Some(s), Some(k)) => pila::slide(k, s.dir, wh, s.incoming), _ => (0.0, 1.0) };
+            if w.swap.is_some() { moving = true; }
             // Capa fija: lo que cambia como mucho una vez por segundo se pinta en una imagen y en cada
             // fotograma solo se pega; encima va lo que se mueve (`paint_live`)
             let layered = w.w.layered();
@@ -1590,18 +1614,18 @@ fn paint_real(hwnd: HWND) {
             // Fundido de entrada y de salida dentro del propio dibujo (sin ventanas "layered", que
             // obligaban a Windows a copiar cada fotograma por la CPU)
             // Cara de iconos: el widget se aparta hacia su lado de la pantalla y se desvanece
-            popup::push_alpha(&rt, fade_alpha(w));
+            popup::push_alpha(&rt, fade_alpha(w) * sa);
             // (al cambiar de tamaño, la tarjeta sigue al rectángulo animado)
-            if !fl { draw_card(&ui, mr, ink); }
+            if !fl { draw_card(&ui, [mr[0], mr[1] + sy, mr[2], mr[3]], ink); }
             // Entrada: sube 12 px mientras crece de 0,965 a 1 con un pelín de rebote (desde el centro)
             // (al cambiar de tamaño no: ya lo anima el muelle)
             let rise = if morphing { 0.0 } else { 1.0 - popup::ease_out((t / 0.55).min(1.0)) };
             let mut sc = if morphing { 1.0 } else { 0.965 + 0.035 * crate::ease_back((t / 0.6).min(1.0)) };
             // Al arrastrar se "levanta" (crece un 2,5 %) y al quitarlo se encoge mientras se desvanece
             sc *= 1.0 + 0.025 * w.lift;
-            let die = if morphing { 0.0 } else { w.dying.map(|d| popup::ease_out((d.elapsed().as_secs_f32() / DIE_S).min(1.0))).unwrap_or(0.0) };
+            let die = if morphing || w.swap.is_some() { 0.0 } else { w.dying.map(|d| popup::ease_out((d.elapsed().as_secs_f32() / DIE_S).min(1.0))).unwrap_or(0.0) };
             sc *= 1.0 - 0.07 * die;
-            let entry = windows_numerics::Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: ww / 2.0 * (1.0 - sc), M32: wh / 2.0 * (1.0 - sc) + 12.0 * rise + 6.0 * die };
+            let entry = windows_numerics::Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: ww / 2.0 * (1.0 - sc), M32: wh / 2.0 * (1.0 - sc) + 12.0 * rise + 6.0 * die + sy };
             // Maqueta → medidas reales → entrada/arrastre → rectángulo del cambio de tamaño
             let fit_m = windows_numerics::Matrix3x2 { M11: fk, M12: 0.0, M21: 0.0, M22: fk, M31: fox, M32: foy };
             let mk = (mr[2] / ww).min(mr[3] / wh);
@@ -1624,6 +1648,14 @@ fn paint_real(hwnd: HWND) {
             if w.grip > 0.01 { draw_grip(&ui, ww, wh, w.grip); }
             let _ = s;
             rt.PopLayer();
+            // Puntos de la pila: quietos en el borde (no se deslizan con el contenido); durante un cambio los
+            // pinta solo el que entra, con la píldora yendo del punto de antes al suyo
+            if let Some((n, idx)) = pila::dots(w.kind).filter(|_| !w.swap.is_some_and(|s| !s.incoming) && w.morph.is_none()) {
+                let pos = match (w.swap, swap_k) { (Some(s), Some(k)) => s.from + (idx as f32 - s.from) * pila::ease(k), _ => idx as f32 };
+                popup::push_alpha(&rt, fade_alpha(w));
+                pila::draw_dots(&ui, ww, wh, n, pos);
+                rt.PopLayer();
+            }
             let anim = moving || w.w.animating(t) || w.dying.is_some();
 
             // Las transiciones cortas van a 60 fotogramas; lo continuo (gráficas, letra) a 30
@@ -1880,6 +1912,14 @@ fn guide_at(hwnd: HWND, spot: Option<(i32, i32)>) {
 pub(crate) fn drag_step(hwnd: HWND) {
     // Sobre la papelera, ni guía ni apartarse: se va a quitar
     if trash::over() { arrange::drag_cancel(hwnd); guide_off(hwnd); return; }
+    // Con Ctrl, sobre uno del mismo tamaño: se apilará con él (los demás no se apartan; la guía lo marca)
+    if let Some(t) = pila::ctrl_target(hwnd) {
+        arrange::drag_cancel(hwnd);
+        unsafe { SetTimer(Some(hwnd), arrange::TIMER_DRAGESC, 30, None); }
+        let r = win_rect(t);
+        guide_at(hwnd, Some((r.left, r.top)));
+        return;
+    }
     match arrange::drag_move(hwnd) {
         Some(r) => guide_at(hwnd, Some((r.left, r.top))),
         None => guide_update(hwnd),
@@ -1891,6 +1931,16 @@ pub(crate) fn drag_step(hwnd: HWND) {
 pub(crate) fn drag_release(hwnd: HWND) {
     with_dw(hwnd, |w| { w.pressed = None; w.drag = None; });
     guide_off(hwnd);
+    // Soltado con Ctrl encima de uno del mismo tamaño: se apilan
+    if let Some(t) = pila::ctrl_target(hwnd) {
+        arrange::drag_cancel(hwnd);
+        unsafe {
+            let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC);
+            let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        pila::stack_onto(hwnd, t);
+        return;
+    }
     let r = win_rect(hwnd);
     let (x, y) = match arrange::drag_drop(hwnd) {
         Some(t) => (t.left, t.top),
@@ -1919,6 +1969,8 @@ fn trash_drop(hwnd: HWND, w0: POINT) {
     arrange::drag_cancel(hwnd);
     let Some(k) = with_dw(hwnd, |w| w.kind) else { return };
     let Some(i) = ALL.iter().position(|x| *x == k) else { return };
+    // De una pila: vuelve antes a su hueco (ahí entra el siguiente de la pila, no junto a la papelera)
+    if pila::dots(k).is_some() { unsafe { let _ = SetWindowPos(hwnd, None, w0.x, w0.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } }
     toggle_kind(i);
     set_ini_value(&pos_key(k), &format!("{},{}", w0.x, w0.y));
 }
@@ -1993,16 +2045,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         // El fondo se mira cada 4 s, y solo si se ve (tapado, se leería la ventana de encima)
                         let tick_n = with_dw(hwnd, |w| { w.lum_n = w.lum_n.wrapping_add(1); w.lum_n }).unwrap_or(0);
                         if !hidden && tick_n % 4 == 1 { refresh_ink(hwnd, false); }
+                        // Rotación inteligente de las pilas (cada 15 s, solo si se ve)
+                        if !hidden && tick_n % 15 == 3 { pila::auto_tick(hwnd); }
                         // El primero de la lista decide si los hilos de datos trabajan
                         if DESKS.with(|d| d.borrow().first().map(|w| w.hwnd) == Some(hwnd)) { deskdata::VISIBLE.store(!covered(), Ordering::Relaxed); }
                         // Al destaparse retoma también las animaciones (el pintado vuelve a pedir fotogramas)
                         if r && !hidden { let _ = InvalidateRect(Some(hwnd), None, false); }
                     }
                     TIMER_FADE => {
-                        let (t, dying) = with_dw(hwnd, |w| (age(w.born), w.dying)).unwrap_or((1.0, None));
+                        let (t, dying, ds) = with_dw(hwnd, |w| (age(w.born), w.dying, die_s(w))).unwrap_or((1.0, None, DIE_S));
                         if let Some(d) = dying {
                             // Saliendo: se desvanece y, al acabar, se cierra de verdad
-                            let k = (d.elapsed().as_secs_f32() / DIE_S).min(1.0);
+                            let k = (d.elapsed().as_secs_f32() / ds).min(1.0);
                             // (la opacidad la pone el propio pintado: ver `fade_alpha`)
                             let _ = InvalidateRect(Some(hwnd), None, false);
                             if k >= 1.0 {
@@ -2140,7 +2194,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_MOUSEWHEEL => {
                 let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
+                // En una pila: sobre sus puntos, siempre la pila; en el resto, el widget primero (si no usa la
+                // rueda, la pila)
+                let r = win_rect(hwnd);
+                let x = (lp_xy(lp).0 - r.left) as f32 / scale(hwnd);
+                if pila::on_dots(hwnd, x) && pila::wheel(hwnd, d) { return LRESULT(0); }
                 if with_dw(hwnd, |w| w.w.wheel(d)).unwrap_or(false) { let _ = InvalidateRect(Some(hwnd), None, false); }
+                else { pila::wheel(hwnd, d); }
                 LRESULT(0)
             }
             WM_DPICHANGED | WM_DISPLAYCHANGE => {
@@ -2182,7 +2242,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             let Some(kind) = with_dw(hwnd, |w| w.kind) else { return };
             let others: Vec<(usize, &str)> = ALL.iter().enumerate().filter(|(_, k)| !shown(**k)).map(|(i, k)| (i, k.label())).collect();
             // Cada entrada con lo que hace: quitar, estilo, diseños de este widget y añadir otros
-            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Profiles, Nothing }
+            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Profiles, Stack, Unstack, Rotate, Nothing }
             let mut items: Vec<(String, Do)> = vec![(i18n::tf("Quitar «{}»", &[&kind.label()]), Do::Remove), (if floating() { i18n::t("Con fondo").into() } else { i18n::t("Sin fondo (flotantes)").into() }, Do::Style)];
             // Submenú «Tamaño» con los tamaños que admite (marcado el actual)
             let szs = all_sizes(kind);
@@ -2200,6 +2260,19 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             psub.push(String::new());
             psub.push(i18n::t("Guardar disposición actual como perfil…").into());
             items.push((i18n::t("Perfiles de widgets").into(), Do::Profiles));
+            // Pilas: apilar con otro del mismo tamaño (o con su pila), sacarlo de la suya y la rotación
+            let cands = pila::candidates(hwnd);
+            let ssub: Vec<String> = cands.iter().map(|(_, k)| match pila::dots(*k) {
+                Some((n, _)) => i18n::tf("{} (pila de {})", &[&k.label(), &n.to_string()]),
+                None => k.label().to_string(),
+            }).collect();
+            let stacked = pila::dots(kind).is_some();
+            if !cands.is_empty() || stacked { items.push((String::new(), Do::Nothing)); }
+            if !cands.is_empty() { items.push((i18n::t("Apilar con…").into(), Do::Stack)); }
+            if stacked {
+                items.push((i18n::t("Sacar de la pila").into(), Do::Unstack));
+                items.push((format!("{}{}", if pila::rotation_on() { "✓  " } else { "      " }, i18n::t("Rotación inteligente")), Do::Rotate));
+            }
             // Solo los diseños que admiten el tamaño actual
             let vs = variants(kind);
             let comp = compatible_variants(kind, cur_sz);
@@ -2209,7 +2282,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 for n in comp { items.push((format!("{}{}", if n == cur { "✓  " } else { "      " }, i18n::tf("Diseño «{}»", &[&i18n::t(vs[n])])), Do::Design(n))); }
             }
             if !others.is_empty() { items.push((String::new(), Do::Nothing)); for (i, l) in &others { items.push((i18n::tf("Añadir «{}»", &[l]), Do::Add(*i))); } }
-            let tree: Vec<(&str, &[String])> = items.iter().map(|s| (s.0.as_str(), match s.1 { Do::Size => &sub[..], Do::Profiles => &psub[..], _ => &[][..] })).collect();
+            let tree: Vec<(&str, &[String])> = items.iter().map(|s| (s.0.as_str(), match s.1 { Do::Size => &sub[..], Do::Profiles => &psub[..], Do::Stack => &ssub[..], _ => &[][..] })).collect();
             match context_menu_tree(&tree, pt).and_then(|(n, j)| items.get(n).map(|x| (&x.1, j))) {
                 Some((Do::Remove, _)) => { if let Some(i) = ALL.iter().position(|k| *k == kind) { toggle_kind(i); } return; }
                 Some((Do::Style, _)) => toggle_style(),
@@ -2219,6 +2292,9 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 Some((Do::Arrange, _)) => { arrange::now(); return; }
                 Some((Do::Undo, _)) => { arrange::undo(); return; }
                 Some((Do::Pin, _)) => { arrange::toggle_pin(kind); return; }
+                Some((Do::Stack, Some(j))) => { if let Some((t, _)) = cands.get(j) { pila::stack_onto(hwnd, *t); } return; }
+                Some((Do::Unstack, _)) => { pila::take_out(hwnd); return; }
+                Some((Do::Rotate, _)) => { pila::toggle_rotation(); return; }
                 Some((Do::Profiles, Some(j))) => {
                     if j < profs.len() { arrange::perfiles::preview(j); } else if j == profs.len() + 1 { crate::settings::open_wprofile_save(); }
                     return;
