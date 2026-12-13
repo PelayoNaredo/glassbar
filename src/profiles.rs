@@ -155,7 +155,37 @@ pub fn set_accent(i: usize) {
 }
 
 // ---------------------------------------------------------------- temas (archivo para compartir)
-const THEME_KEYS: [(&str, bool); 3] = [("acento", false), ("texto", true), ("estilo", true)];
+/// (clave, va en widgets.ini). Las de después de las tres primeras (el cristal y la tipografía) llegaron
+/// más tarde: un tema que no las trae (uno de antes) las deja en su valor de serie, el aspecto de siempre.
+const THEME_KEYS: [(&str, bool); 9] = [
+    ("acento", false), ("texto", true), ("estilo", true),
+    ("cristal_desenfoque", false), ("cristal_tinte", false), ("cristal_borde", false), ("cristal_radio", false), ("cristal_sombra", false),
+    ("tipografia", false),
+];
+/// Cuántas de `THEME_KEYS` son las de siempre (un tema sin ellas no las toca).
+const THEME_KEYS_V1: usize = 3;
+
+/// Lo que hace un tema en config.ini y widgets.ini: (clave, Some(valor) para ponerla, None para quitarla y
+/// volver a la de serie). Lo ajeno o con valores no admitidos se ignora; de lo nuevo (cristal y tipografía),
+/// lo que no viene se quita. Sin ninguna clave admitida, nada (no es un tema).
+fn theme_changes(txt: &str) -> Vec<(&'static str, Option<String>)> {
+    let mut v: Vec<(&'static str, Option<String>)> = Vec::new();
+    for l in txt.lines() {
+        let Some((k, val)) = l.split_once('=') else { continue };
+        let (k, val) = (k.trim(), val.trim());
+        let Some(&(kk, _)) = THEME_KEYS.iter().find(|x| x.0 == k) else { continue };
+        if !valid(kk, val) || v.iter().any(|c| c.0 == kk) { continue; }
+        // (lo de serie no se escribe: se quita, como al elegirlo en Configuración)
+        let de_serie = crate::cristal::CLAVES.iter().any(|c| c.0 == kk && val.parse::<usize>().ok() == Some(c.2))
+            || (kk == "tipografia" && val.eq_ignore_ascii_case(crate::TIPOGRAFIAS[0].1));
+        v.push((kk, (!de_serie).then(|| val.to_string())));
+    }
+    if v.is_empty() { return v; }
+    for &(k, _) in &THEME_KEYS[THEME_KEYS_V1..] {
+        if !v.iter().any(|c| c.0 == k) { v.push((k, None)); }
+    }
+    v
+}
 
 fn theme_text() -> String {
     let w = std::fs::read_to_string(sys::config_dir() + "\\widgets.ini").unwrap_or_default();
@@ -163,7 +193,8 @@ fn theme_text() -> String {
     let mut s = String::from("# Tema de Glassbar\n");
     for (k, in_widgets) in THEME_KEYS {
         let v = if in_widgets { get_w(k) } else { sys::config_value(k) };
-        if let Some(v) = v.filter(|v| !v.is_empty()) { s += &format!("{k} = {v}\n"); }
+        // (lo de serie no está en los archivos: no se escribe, y al importarlo vuelve a ser el de serie)
+        if let Some(v) = v.filter(|v| !v.is_empty() && valid(k, v)) { s += &format!("{k} = {v}\n"); }
     }
     s
 }
@@ -174,21 +205,24 @@ fn valid(k: &str, v: &str) -> bool {
         "acento" => v.eq_ignore_ascii_case("windows") || (v.starts_with('#') && v.len() == 7 && v[1..].chars().all(|c| c.is_ascii_hexdigit())),
         "texto" => matches!(v, "auto" | "oscuro" | "claro"),
         "estilo" => matches!(v, "flotante" | "tarjeta"),
-        _ => false,
+        // Solo las letras de la lista de Configuración (un nombre cualquiera podría no estar instalado)
+        "tipografia" => crate::TIPOGRAFIAS.iter().any(|t| t.1.eq_ignore_ascii_case(v)),
+        _ => crate::cristal::valido(k, v),
     }
 }
 
 fn apply_theme(txt: &str) -> bool {
-    let mut any = false;
-    for l in txt.lines() {
-        let Some((k, v)) = l.split_once('=') else { continue };
-        let (k, v) = (k.trim(), v.trim());
-        let Some(&(_, in_widgets)) = THEME_KEYS.iter().find(|x| x.0 == k) else { continue };
-        if !valid(k, v) { continue; }
-        if in_widgets { desk::set_ini_value(k, v); } else { sys::set_config_value(k, v); }
-        any = true;
+    let cambios = theme_changes(txt);
+    for (k, v) in &cambios {
+        let in_widgets = THEME_KEYS.iter().any(|x| x.0 == *k && x.1);
+        match (v, in_widgets) {
+            (Some(v), true) => desk::set_ini_value(k, v),
+            (Some(v), false) => sys::set_config_value(k, v),
+            (None, _) => sys::remove_config_value(k),
+        }
     }
-    any
+    crate::cristal::recargar();
+    !cambios.is_empty()
 }
 
 fn dialog(save: bool) -> Option<String> {
@@ -373,6 +407,24 @@ pub fn leer_enlace(url: &str) -> Option<(String, Vec<(&'static str, String)>)> {
     (!claves.is_empty()).then_some((nombre, claves))
 }
 
+/// «Acento #EC4899», «Sombra Marcada»…: una clave de un tema, para enseñarla antes de ponerlo.
+fn etiqueta_de_tema(k: &str, v: &str) -> String {
+    use crate::cristal::*;
+    let opcion = |n: &[&'static str]| v.trim().parse::<usize>().ok().and_then(|i| n.get(i).copied()).map(|s| i18n::t(s).to_string()).unwrap_or_else(|| v.to_string());
+    let (nombre, valor) = match k {
+        "acento" => ("Acento", v.to_string()),
+        "texto" => ("Texto", v.to_string()),
+        "estilo" => ("Estilo", v.to_string()),
+        "tipografia" => ("Tipografía", v.to_string()),
+        "cristal_desenfoque" => ("Desenfoque", opcion(&DESENFOQUE.map(|d| d.0))),
+        "cristal_tinte" => ("Tinte", opcion(&TINTE.map(|d| d.0))),
+        "cristal_borde" => ("Borde de luz", opcion(&BORDE.map(|d| d.0))),
+        "cristal_radio" => ("Esquinas", opcion(&RADIO.map(|d| d.0))),
+        _ => ("Sombra", opcion(&SOMBRA.map(|d| d.0))),
+    };
+    format!("{} {valor}", i18n::t(nombre))
+}
+
 /// `glassbar.exe --enlace <url>`: pregunta y, si sí, pone el tema y reabre la barra (si estaba abierta).
 pub fn instalar_enlace(url: &str) -> i32 {
     unsafe {
@@ -380,7 +432,7 @@ pub fn instalar_enlace(url: &str) -> i32 {
             MessageBoxW(None, &HSTRING::from(i18n::t("Este enlace no es un tema de Glassbar.")), w!("Glassbar"), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
             return 1;
         };
-        let detalle: Vec<String> = claves.iter().map(|(k, v)| format!("{} {v}", i18n::t(match *k { "acento" => "Acento", "texto" => "Texto", _ => "Estilo" }))).collect();
+        let detalle: Vec<String> = claves.iter().map(|(k, v)| etiqueta_de_tema(k, v)).collect();
         let titulo = if nombre.is_empty() { i18n::t("este tema").to_string() } else { format!("«{nombre}»") };
         let txt = format!("{}\n\n{}", i18n::tf("¿Poner {} en Glassbar?", &[&titulo]), detalle.join("\n"));
         if MessageBoxW(None, &HSTRING::from(txt), w!("Glassbar"), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) != IDYES { return 0; }
@@ -423,6 +475,36 @@ mod tests {
         assert!(!valid("ciudad", "Madrid"));
         assert_eq!(resolve("#EC4899"), 0xEC4899);
         assert_eq!(resolve("basura"), 0x3B82F5);
+        // Cristal y tipografía
+        assert!(valid("cristal_sombra", "0"));
+        assert!(!valid("cristal_sombra", "9"));
+        assert!(valid("tipografia", "Bahnschrift"));
+        assert!(!valid("tipografia", "Comic Sans MS"));
+    }
+
+    #[test]
+    fn temas_con_cristal() {
+        // Un tema de antes (solo acento, texto y estilo): el cristal y la letra vuelven a los de serie
+        let c = theme_changes("# Tema de Glassbar\nacento = #EC4899\ntexto = claro\nestilo = tarjeta\n");
+        assert_eq!(&c[..3], &[("acento", Some("#EC4899".to_string())), ("texto", Some("claro".to_string())), ("estilo", Some("tarjeta".to_string()))]);
+        let quitar: Vec<&str> = c[3..].iter().map(|x| { assert!(x.1.is_none()); x.0 }).collect();
+        assert_eq!(quitar, ["cristal_desenfoque", "cristal_tinte", "cristal_borde", "cristal_radio", "cristal_sombra", "tipografia"]);
+        // Uno nuevo: lo que trae se pone; lo de serie se quita; lo que falta, de serie
+        let c = theme_changes("acento = windows\ncristal_sombra = 3\ncristal_tinte = 1\ntipografia = Bahnschrift\ncristal_radio = 7\n");
+        assert!(c.contains(&("cristal_sombra", Some("3".into()))));
+        assert!(c.contains(&("cristal_tinte", None)));
+        assert!(c.contains(&("tipografia", Some("Bahnschrift".into()))));
+        // (un valor que no vale se ignora y la clave queda de serie)
+        assert!(c.contains(&("cristal_radio", None)));
+        assert!(c.contains(&("cristal_desenfoque", None)) && c.contains(&("cristal_borde", None)));
+        assert_eq!(c.len(), 7);
+        // Lo que no es un tema no toca nada (ni siquiera el cristal)
+        assert!(theme_changes("ciudad = Madrid\nhola\n").is_empty());
+        // Un enlace de la galería con cristal: las claves nuevas también viajan
+        let (_, cl) = leer_enlace("glassbar://tema?nombre=X&acento=%23EC4899&cristal_desenfoque=2&cristal_borde=0&cristal_sombra=x").unwrap();
+        assert_eq!(cl, vec![("acento", "#EC4899".to_string()), ("cristal_desenfoque", "2".to_string()), ("cristal_borde", "0".to_string())]);
+        // y se enseñan con su nombre antes de ponerlas
+        assert_eq!(etiqueta_de_tema("cristal_desenfoque", "2"), format!("{} {}", i18n::t("Desenfoque"), i18n::t("Intenso")));
     }
 }
 

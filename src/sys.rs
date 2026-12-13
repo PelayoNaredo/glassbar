@@ -379,7 +379,7 @@ const SECCIONES: [(&str, &[&str]); 7] = [
     ("Barra", &["barra_", "reloj_", "bateria_", "posicion", "pantalla_barra"]),
     ("Isla", &["isla_", "avisos_", "aviso_", "tarjeta_", "enfoque_"]),
     ("Dock", &["dock_", "pantalla_dock"]),
-    ("Aspecto", &["acento", "tipografia", "anim_velocidad", "sin_animaciones", "fondo_movil", "esquinas_redondas", "modo_simple"]),
+    ("Aspecto", &["acento", "tipografia", "cristal_", "anim_velocidad", "sin_animaciones", "fondo_movil", "esquinas_redondas", "modo_simple"]),
     ("Tiempo", &["ciudad", "lat", "lon"]),
     ("Atajos", &["atajo_"]),
     ("Actualizaciones", &["actualizacion_", "buscar_actualizaciones", "canal_beta", "version_vista"]),

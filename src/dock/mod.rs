@@ -1652,6 +1652,11 @@ pub fn stop() {
 /// Desde el aviso de fallo: la barra de Windows nunca se queda escondida.
 pub fn on_crash() { taskbar::restore(); }
 
+/// Repinta el Dock (cambió el cristal: tinte, borde, esquinas o sombra).
+pub fn repintar() {
+    if let Some(h) = hwnd() { unsafe { let _ = InvalidateRect(Some(h), None, false); } }
+}
+
 /// Cambió la ventana activa: se mira enseguida.
 pub fn poke() {
     if let Some(h) = hwnd() { unsafe { SetTimer(Some(h), TIMER_POKE, 40, None); } }
