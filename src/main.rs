@@ -179,6 +179,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
             (5, true) => ("\u{E8C8}", i18n::tf("SHA-256 copiado  {}", &[&*live::CLIP.lock().unwrap()]), false),
             (6, true) => ("\u{E714}", i18n::t("Vídeo comprimido en la bandeja").into(), false),
             (5, false) => ("\u{E783}", i18n::t("No se pudo leer el archivo").into(), false),
+            (7, false) => ("\u{E783}", i18n::t("No se pudo ejecutar la acción").into(), false),
             (0 | 6, false) => ("\u{E783}", i18n::t("No se pudo comprimir").into(), false),
             (3, false) => ("\u{E783}", i18n::t("No se encontró texto").into(), false),
             _ => ("\u{E783}", i18n::t("No se pudo convertir").into(), false),

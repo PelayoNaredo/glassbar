@@ -1891,6 +1891,7 @@ fn item_menu(hwnd: HWND, i: usize) {
         10 => fileops::halve(path),
         11 => fileops::hash(path),
         12 => fileops::shrink_video(path),
+        n @ 100..=111 => { if let Some((_, s)) = fileops::custom_actions(&path).into_iter().nth(n - 100) { fileops::run_custom(s, path); } }
         _ => {}
     }
 }
@@ -1909,6 +1910,12 @@ pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
     }
     if fileops::is_video(path) && fileops::ffmpeg() { v.push(it(12, i18n::t("Comprimir el vídeo"))); }
     if std::path::Path::new(path).is_file() { v.push(it(11, i18n::t("Copiar el SHA-256"))); }
+    // Las propias del usuario (scripts en la carpeta «acciones» de Glassbar)
+    let propias = fileops::custom_actions(path);
+    if !propias.is_empty() {
+        v.push(Row::Sep);
+        for (k, (name, _)) in propias.into_iter().enumerate() { v.push(Row::Item { label: name, keys: String::new(), enabled: true, checked: false, id: 100 + k }); }
+    }
     v.push(it(8, i18n::t("Comprimir en ZIP")));
     if many { v.push(it(9, i18n::t("Comprimir todo en ZIP"))); }
     v.push(Row::Sep);

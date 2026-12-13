@@ -125,6 +125,7 @@ Click it to open the **card**:
 - **Call**: mute and go back to the call app.
 - **Audio**: choose the output device, volume and mute.
 - **Shelf**: drop files on the island (or **shake the mouse while dragging a file** to get a drop basket next to the cursor). Open, share, drag out, **ZIP**, **convert to PNG/JPG**, **copy text from an image (OCR)**, **halve an image**, **copy a file's SHA-256** and, if `ffmpeg` is installed, **compress a video**.
+- **Your own shelf actions**: put scripts (`.ps1`, `.cmd`, `.bat` or `.exe`) in `%APPDATA%\glassbar\acciones\<extension>\` (or `acciones\todos\` for every file) and they show in a file's menu by their name; each one gets the file's path as its only argument.
 - **Glance** (optional): clock, weather, battery and shortcuts.
 
 Card keys: `Space` play/pause · `←`/`→` ±5 s · `↑`/`↓` volume · `Esc` close.

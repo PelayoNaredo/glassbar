@@ -282,3 +282,58 @@ mod mitad {
         assert!(super::is_video("a.MP4") && !super::is_video("a.png"));
     }
 }
+
+// ---------------------------------------------------------------- acciones a medida
+/// Acciones propias para un archivo: los scripts de `acciones\<extensión>\` y de `acciones\todos\` en la
+/// carpeta de Glassbar (.ps1, .cmd, .bat o .exe). El nombre del script es el texto del menú. Se ejecutan
+/// con la ruta del archivo como único argumento.
+pub fn custom_actions_in(base: &std::path::Path, path: &str) -> Vec<(String, std::path::PathBuf)> {
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let mut v = Vec::new();
+    for sub in [ext.as_str(), "todos"] {
+        if sub.is_empty() { continue; }
+        let Ok(rd) = std::fs::read_dir(base.join(sub)) else { continue };
+        let mut here: Vec<(String, std::path::PathBuf)> = rd.flatten().filter_map(|e| {
+            let p = e.path();
+            let x = p.extension()?.to_str()?.to_ascii_lowercase();
+            if !matches!(x.as_str(), "ps1" | "cmd" | "bat" | "exe") || !p.is_file() { return None; }
+            Some((p.file_stem()?.to_string_lossy().into_owned(), p))
+        }).collect();
+        here.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        v.extend(here);
+    }
+    v.truncate(12);
+    v
+}
+
+pub fn custom_actions(path: &str) -> Vec<(String, std::path::PathBuf)> {
+    custom_actions_in(std::path::Path::new(&(sys::config_dir() + "\\acciones")), path)
+}
+
+/// Ejecuta una acción a medida sobre el archivo (sin ventana para los .ps1; los .cmd y .bat, la suya).
+pub fn run_custom(script: std::path::PathBuf, path: String) {
+    use std::os::windows::process::CommandExt;
+    let x = script.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let r = match x.as_str() {
+        "ps1" => std::process::Command::new("powershell.exe").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).arg(&path).creation_flags(0x0800_0000).spawn(),
+        "exe" => std::process::Command::new(&script).arg(&path).spawn(),
+        _ => std::process::Command::new("cmd.exe").arg("/c").arg(&script).arg(&path).spawn(),
+    };
+    if r.is_err() { live::show(live::Hud::FileOp(7, false), 2600); }
+}
+
+#[cfg(test)]
+mod a_medida {
+    #[test]
+    fn acciones_por_extension() {
+        let base = std::env::temp_dir().join(format!("glassbar_acciones_{}", std::process::id()));
+        std::fs::create_dir_all(base.join("png")).unwrap();
+        std::fs::create_dir_all(base.join("todos")).unwrap();
+        for f in ["png/Subir.ps1", "png/b nota.txt", "png/Abrir en Paint.cmd", "todos/Copiar ruta.bat"] { std::fs::write(base.join(f), "").unwrap(); }
+        let v: Vec<String> = super::custom_actions_in(&base, "C:\\x\\foto.PNG").into_iter().map(|x| x.0).collect();
+        assert_eq!(v, ["Abrir en Paint", "Subir", "Copiar ruta"]);
+        let v: Vec<String> = super::custom_actions_in(&base, "C:\\x\\notas.txt").into_iter().map(|x| x.0).collect();
+        assert_eq!(v, ["Copiar ruta"]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
