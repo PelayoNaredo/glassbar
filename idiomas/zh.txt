@@ -2240,3 +2240,99 @@
 "São Paulo" = "圣保罗";
 # en: UTC
 "UTC" = "UTC";
+# en: Second clock in the bar: {}
+"Segundo reloj en la barra: {}" = "菜单栏第二时钟：{}";
+# en: Enter to set it
+"Intro para ponerlo" = "按回车设置";
+# en: Remove the second clock
+"Quitar el segundo reloj" = "移除第二时钟";
+# en: Back to the normal clock format
+"Volver al formato normal del reloj" = "恢复默认时钟格式";
+# en: Bar clock format · Enter to use it
+"Formato del reloj de la barra · Intro para usarlo" = "菜单栏时钟格式 · 按回车使用";
+# en: Seconds
+"Segundos" = "秒";
+# en: The bar clock shows them
+"El reloj de la barra los enseña" = "菜单栏时钟显示秒";
+# en: Another city's time next to yours
+"La hora de otra ciudad junto a la tuya" = "在你的时间旁显示另一城市的时间";
+# en: Second clock
+"Segundo reloj" = "第二时钟";
+# en: Choose city
+"Elegir ciudad" = "选择城市";
+# en: Like “ddd d MMM HH:mm:ss”, as you like
+"Como «ddd d MMM HH:mm:ss», a tu gusto" = "如“ddd d MMM HH:mm:ss”，随你设置";
+# en: Custom format
+"Formato propio" = "自定义格式";
+# en: Change
+"Cambiar" = "更改";
+# en: Write
+"Escribir" = "编写";
+# en: Keyboard language
+"Idioma del teclado" = "键盘语言";
+# en: Virtual desktop
+"Escritorio virtual" = "虚拟桌面";
+# en: Gestures
+"Gestos" = "手势";
+# en: Scroll wheel over the bar
+"Rueda sobre la barra" = "在菜单栏上滚动";
+# en: Over the island it always changes the volume
+"Sobre la isla siempre cambia el volumen" = "在灵动岛上始终调节音量";
+# en: Desktops
+"Escritorios" = "桌面";
+# en: Double click on an empty spot
+"Doble clic en un hueco" = "双击空白处";
+# en: Maximize: like on a window's title bar
+"Maximizar: como en la barra de título de la ventana" = "最大化：与窗口标题栏相同";
+# en: Middle click on an empty spot
+"Clic central en un hueco" = "中键点击空白处";
+# en: Shadow under the bar
+"Sombra bajo la barra" = "菜单栏下方阴影";
+# en: To read it on light wallpapers
+"Para leerla sobre fondos claros" = "便于在浅色背景上阅读";
+# en: Soft
+"Suave" = "柔和";
+# en: Normal
+"Normal" = "正常";
+# en: Strong
+"Fuerte" = "强";
+# en: Window title
+"Título de la ventana" = "窗口标题";
+# en: In grey, next to the app name
+"En gris, junto al nombre de la app" = "以灰色显示在应用名称旁";
+# en: Best power efficiency
+"Máxima eficiencia" = "最佳能效";
+# en: Balanced
+"Equilibrado" = "平衡";
+# en: Best performance
+"Máximo rendimiento" = "最佳性能";
+# en: Power mode
+"Modo de energía" = "电源模式";
+# en: VPN
+"VPN" = "VPN";
+# en: Power & battery…
+"Energía y batería…" = "电源和电池…";
+# en: Schedule and strength…
+"Horario y tono…" = "计划和强度…";
+# en: VPN settings…
+"Configuración de VPN…" = "VPN 设置…";
+# en: Now playing
+"Ahora suena" = "正在播放";
+# en: Separator
+"Separador" = "分隔线";
+# en: Another separator
+"Otro separador" = "另一条分隔线";
+# en: With more than one keyboard language; click to switch
+"Con más de un idioma de teclado; clic para cambiar" = "有多种键盘语言时显示；点击切换";
+# en: With more than one desktop; the scroll wheel switches between them
+"Con más de un escritorio; la rueda pasa de uno a otro" = "有多个桌面时显示；滚轮可切换";
+# en: Efficiency, balanced or performance
+"Eficiencia, equilibrado o rendimiento" = "能效、平衡或性能";
+# en: If a VPN is set up in Windows
+"Si hay alguna VPN configurada en Windows" = "如果 Windows 中配置了 VPN";
+# en: The song as text, in case you turn off the island
+"La canción en texto, por si quitas la isla" = "以文字显示歌曲，适合关闭灵动岛时";
+# en: A thin line to group items
+"Una raya fina para agrupar" = "用于分组的细线";
+# en: A gap as wide as an icon
+"Un hueco del ancho de un icono" = "与图标同宽的空隙";

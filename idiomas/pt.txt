@@ -2240,3 +2240,99 @@
 "São Paulo" = "São Paulo";
 # en: UTC
 "UTC" = "UTC";
+# en: Second clock in the bar: {}
+"Segundo reloj en la barra: {}" = "Segundo relógio na barra: {}";
+# en: Enter to set it
+"Intro para ponerlo" = "Enter para definir";
+# en: Remove the second clock
+"Quitar el segundo reloj" = "Remover o segundo relógio";
+# en: Back to the normal clock format
+"Volver al formato normal del reloj" = "Voltar ao formato normal do relógio";
+# en: Bar clock format · Enter to use it
+"Formato del reloj de la barra · Intro para usarlo" = "Formato do relógio da barra · Enter para usar";
+# en: Seconds
+"Segundos" = "Segundos";
+# en: The bar clock shows them
+"El reloj de la barra los enseña" = "O relógio da barra mostra-os";
+# en: Another city's time next to yours
+"La hora de otra ciudad junto a la tuya" = "A hora de outra cidade junto à sua";
+# en: Second clock
+"Segundo reloj" = "Segundo relógio";
+# en: Choose city
+"Elegir ciudad" = "Escolher cidade";
+# en: Like “ddd d MMM HH:mm:ss”, as you like
+"Como «ddd d MMM HH:mm:ss», a tu gusto" = "Como «ddd d MMM HH:mm:ss», a seu gosto";
+# en: Custom format
+"Formato propio" = "Formato próprio";
+# en: Change
+"Cambiar" = "Alterar";
+# en: Write
+"Escribir" = "Escrever";
+# en: Keyboard language
+"Idioma del teclado" = "Idioma do teclado";
+# en: Virtual desktop
+"Escritorio virtual" = "Área de trabalho virtual";
+# en: Gestures
+"Gestos" = "Gestos";
+# en: Scroll wheel over the bar
+"Rueda sobre la barra" = "Roda sobre a barra";
+# en: Over the island it always changes the volume
+"Sobre la isla siempre cambia el volumen" = "Sobre a ilha muda sempre o volume";
+# en: Desktops
+"Escritorios" = "Áreas de trabalho";
+# en: Double click on an empty spot
+"Doble clic en un hueco" = "Clique duplo num espaço vazio";
+# en: Maximize: like on a window's title bar
+"Maximizar: como en la barra de título de la ventana" = "Maximizar: como na barra de título da janela";
+# en: Middle click on an empty spot
+"Clic central en un hueco" = "Clique do meio num espaço vazio";
+# en: Shadow under the bar
+"Sombra bajo la barra" = "Sombra sob a barra";
+# en: To read it on light wallpapers
+"Para leerla sobre fondos claros" = "Para a ler sobre fundos claros";
+# en: Soft
+"Suave" = "Suave";
+# en: Normal
+"Normal" = "Normal";
+# en: Strong
+"Fuerte" = "Forte";
+# en: Window title
+"Título de la ventana" = "Título da janela";
+# en: In grey, next to the app name
+"En gris, junto al nombre de la app" = "Em cinzento, junto ao nome da app";
+# en: Best power efficiency
+"Máxima eficiencia" = "Máxima eficiência";
+# en: Balanced
+"Equilibrado" = "Equilibrado";
+# en: Best performance
+"Máximo rendimiento" = "Melhor desempenho";
+# en: Power mode
+"Modo de energía" = "Modo de energia";
+# en: VPN
+"VPN" = "VPN";
+# en: Power & battery…
+"Energía y batería…" = "Energia e bateria…";
+# en: Schedule and strength…
+"Horario y tono…" = "Horário e intensidade…";
+# en: VPN settings…
+"Configuración de VPN…" = "Definições de VPN…";
+# en: Now playing
+"Ahora suena" = "A tocar";
+# en: Separator
+"Separador" = "Separador";
+# en: Another separator
+"Otro separador" = "Outro separador";
+# en: With more than one keyboard language; click to switch
+"Con más de un idioma de teclado; clic para cambiar" = "Com mais de um idioma de teclado; clique para mudar";
+# en: With more than one desktop; the scroll wheel switches between them
+"Con más de un escritorio; la rueda pasa de uno a otro" = "Com mais de uma área de trabalho; a roda passa de uma para outra";
+# en: Efficiency, balanced or performance
+"Eficiencia, equilibrado o rendimiento" = "Eficiência, equilibrado ou desempenho";
+# en: If a VPN is set up in Windows
+"Si hay alguna VPN configurada en Windows" = "Se houver uma VPN configurada no Windows";
+# en: The song as text, in case you turn off the island
+"La canción en texto, por si quitas la isla" = "A música em texto, caso desative a ilha";
+# en: A thin line to group items
+"Una raya fina para agrupar" = "Uma linha fina para agrupar";
+# en: A gap as wide as an icon
+"Un hueco del ancho de un icono" = "Um espaço da largura de um ícone";

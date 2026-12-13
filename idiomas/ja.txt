@@ -2240,3 +2240,99 @@
 "São Paulo" = "サンパウロ";
 # en: UTC
 "UTC" = "UTC";
+# en: Second clock in the bar: {}
+"Segundo reloj en la barra: {}" = "バーの 2 つ目の時計：{}";
+# en: Enter to set it
+"Intro para ponerlo" = "Enter で設定";
+# en: Remove the second clock
+"Quitar el segundo reloj" = "2 つ目の時計を削除";
+# en: Back to the normal clock format
+"Volver al formato normal del reloj" = "時計を通常の形式に戻す";
+# en: Bar clock format · Enter to use it
+"Formato del reloj de la barra · Intro para usarlo" = "バーの時計の形式 · Enter で使用";
+# en: Seconds
+"Segundos" = "秒";
+# en: The bar clock shows them
+"El reloj de la barra los enseña" = "バーの時計に表示";
+# en: Another city's time next to yours
+"La hora de otra ciudad junto a la tuya" = "別の都市の時刻を並べて表示";
+# en: Second clock
+"Segundo reloj" = "2 つ目の時計";
+# en: Choose city
+"Elegir ciudad" = "都市を選ぶ";
+# en: Like “ddd d MMM HH:mm:ss”, as you like
+"Como «ddd d MMM HH:mm:ss», a tu gusto" = "「ddd d MMM HH:mm:ss」のように自由に";
+# en: Custom format
+"Formato propio" = "カスタム形式";
+# en: Change
+"Cambiar" = "変更";
+# en: Write
+"Escribir" = "入力";
+# en: Keyboard language
+"Idioma del teclado" = "キーボードの言語";
+# en: Virtual desktop
+"Escritorio virtual" = "仮想デスクトップ";
+# en: Gestures
+"Gestos" = "ジェスチャー";
+# en: Scroll wheel over the bar
+"Rueda sobre la barra" = "バー上のホイール";
+# en: Over the island it always changes the volume
+"Sobre la isla siempre cambia el volumen" = "アイランド上では常に音量を変更";
+# en: Desktops
+"Escritorios" = "デスクトップ";
+# en: Double click on an empty spot
+"Doble clic en un hueco" = "空いた所をダブルクリック";
+# en: Maximize: like on a window's title bar
+"Maximizar: como en la barra de título de la ventana" = "最大化：ウィンドウのタイトル バーと同じ";
+# en: Middle click on an empty spot
+"Clic central en un hueco" = "空いた所を中クリック";
+# en: Shadow under the bar
+"Sombra bajo la barra" = "バーの下の影";
+# en: To read it on light wallpapers
+"Para leerla sobre fondos claros" = "明るい背景でも読みやすく";
+# en: Soft
+"Suave" = "弱";
+# en: Normal
+"Normal" = "標準";
+# en: Strong
+"Fuerte" = "強";
+# en: Window title
+"Título de la ventana" = "ウィンドウのタイトル";
+# en: In grey, next to the app name
+"En gris, junto al nombre de la app" = "アプリ名の横にグレーで";
+# en: Best power efficiency
+"Máxima eficiencia" = "最適な電力効率";
+# en: Balanced
+"Equilibrado" = "バランス";
+# en: Best performance
+"Máximo rendimiento" = "最適なパフォーマンス";
+# en: Power mode
+"Modo de energía" = "電源モード";
+# en: VPN
+"VPN" = "VPN";
+# en: Power & battery…
+"Energía y batería…" = "電源とバッテリー…";
+# en: Schedule and strength…
+"Horario y tono…" = "スケジュールと強さ…";
+# en: VPN settings…
+"Configuración de VPN…" = "VPN の設定…";
+# en: Now playing
+"Ahora suena" = "再生中";
+# en: Separator
+"Separador" = "区切り線";
+# en: Another separator
+"Otro separador" = "もう 1 本の区切り線";
+# en: With more than one keyboard language; click to switch
+"Con más de un idioma de teclado; clic para cambiar" = "キーボードの言語が複数あるとき。クリックで切り替え";
+# en: With more than one desktop; the scroll wheel switches between them
+"Con más de un escritorio; la rueda pasa de uno a otro" = "デスクトップが複数あるとき。ホイールで切り替え";
+# en: Efficiency, balanced or performance
+"Eficiencia, equilibrado o rendimiento" = "効率、バランス、パフォーマンス";
+# en: If a VPN is set up in Windows
+"Si hay alguna VPN configurada en Windows" = "Windows に VPN が設定されている場合";
+# en: The song as text, in case you turn off the island
+"La canción en texto, por si quitas la isla" = "アイランドをオフにしたときに曲名をテキストで";
+# en: A thin line to group items
+"Una raya fina para agrupar" = "グループ分け用の細い線";
+# en: A gap as wide as an icon
+"Un hueco del ancho de un icono" = "アイコン 1 つ分の空き";

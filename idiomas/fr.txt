@@ -2240,3 +2240,99 @@
 "São Paulo" = "São Paulo";
 # en: UTC
 "UTC" = "UTC";
+# en: Second clock in the bar: {}
+"Segundo reloj en la barra: {}" = "Deuxième horloge dans la barre : {}";
+# en: Enter to set it
+"Intro para ponerlo" = "Entrée pour l’ajouter";
+# en: Remove the second clock
+"Quitar el segundo reloj" = "Retirer la deuxième horloge";
+# en: Back to the normal clock format
+"Volver al formato normal del reloj" = "Revenir au format d’horloge normal";
+# en: Bar clock format · Enter to use it
+"Formato del reloj de la barra · Intro para usarlo" = "Format de l’horloge de la barre · Entrée pour l’utiliser";
+# en: Seconds
+"Segundos" = "Secondes";
+# en: The bar clock shows them
+"El reloj de la barra los enseña" = "L’horloge de la barre les affiche";
+# en: Another city's time next to yours
+"La hora de otra ciudad junto a la tuya" = "L’heure d’une autre ville à côté de la vôtre";
+# en: Second clock
+"Segundo reloj" = "Deuxième horloge";
+# en: Choose city
+"Elegir ciudad" = "Choisir une ville";
+# en: Like “ddd d MMM HH:mm:ss”, as you like
+"Como «ddd d MMM HH:mm:ss», a tu gusto" = "Comme « ddd d MMM HH:mm:ss », à votre goût";
+# en: Custom format
+"Formato propio" = "Format personnalisé";
+# en: Change
+"Cambiar" = "Modifier";
+# en: Write
+"Escribir" = "Écrire";
+# en: Keyboard language
+"Idioma del teclado" = "Langue du clavier";
+# en: Virtual desktop
+"Escritorio virtual" = "Bureau virtuel";
+# en: Gestures
+"Gestos" = "Gestes";
+# en: Scroll wheel over the bar
+"Rueda sobre la barra" = "Molette sur la barre";
+# en: Over the island it always changes the volume
+"Sobre la isla siempre cambia el volumen" = "Sur l’île, elle règle toujours le volume";
+# en: Desktops
+"Escritorios" = "Bureaux";
+# en: Double click on an empty spot
+"Doble clic en un hueco" = "Double-clic sur un espace vide";
+# en: Maximize: like on a window's title bar
+"Maximizar: como en la barra de título de la ventana" = "Agrandir : comme sur la barre de titre d’une fenêtre";
+# en: Middle click on an empty spot
+"Clic central en un hueco" = "Clic du milieu sur un espace vide";
+# en: Shadow under the bar
+"Sombra bajo la barra" = "Ombre sous la barre";
+# en: To read it on light wallpapers
+"Para leerla sobre fondos claros" = "Pour la lire sur des fonds clairs";
+# en: Soft
+"Suave" = "Douce";
+# en: Normal
+"Normal" = "Normale";
+# en: Strong
+"Fuerte" = "Forte";
+# en: Window title
+"Título de la ventana" = "Titre de la fenêtre";
+# en: In grey, next to the app name
+"En gris, junto al nombre de la app" = "En gris, à côté du nom de l’app";
+# en: Best power efficiency
+"Máxima eficiencia" = "Efficacité maximale";
+# en: Balanced
+"Equilibrado" = "Équilibré";
+# en: Best performance
+"Máximo rendimiento" = "Performances optimales";
+# en: Power mode
+"Modo de energía" = "Mode d’alimentation";
+# en: VPN
+"VPN" = "VPN";
+# en: Power & battery…
+"Energía y batería…" = "Alimentation et batterie…";
+# en: Schedule and strength…
+"Horario y tono…" = "Planification et intensité…";
+# en: VPN settings…
+"Configuración de VPN…" = "Paramètres VPN…";
+# en: Now playing
+"Ahora suena" = "En cours de lecture";
+# en: Separator
+"Separador" = "Séparateur";
+# en: Another separator
+"Otro separador" = "Autre séparateur";
+# en: With more than one keyboard language; click to switch
+"Con más de un idioma de teclado; clic para cambiar" = "Avec plusieurs langues de clavier ; cliquez pour changer";
+# en: With more than one desktop; the scroll wheel switches between them
+"Con más de un escritorio; la rueda pasa de uno a otro" = "Avec plusieurs bureaux ; la molette passe de l’un à l’autre";
+# en: Efficiency, balanced or performance
+"Eficiencia, equilibrado o rendimiento" = "Efficacité, équilibré ou performances";
+# en: If a VPN is set up in Windows
+"Si hay alguna VPN configurada en Windows" = "Si un VPN est configuré dans Windows";
+# en: The song as text, in case you turn off the island
+"La canción en texto, por si quitas la isla" = "Le morceau en texte, si vous désactivez l’île";
+# en: A thin line to group items
+"Una raya fina para agrupar" = "Un trait fin pour regrouper";
+# en: A gap as wide as an icon
+"Un hueco del ancho de un icono" = "Un espace de la largeur d’une icône";

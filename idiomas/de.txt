@@ -2240,3 +2240,99 @@
 "São Paulo" = "São Paulo";
 # en: UTC
 "UTC" = "UTC";
+# en: Second clock in the bar: {}
+"Segundo reloj en la barra: {}" = "Zweite Uhr in der Leiste: {}";
+# en: Enter to set it
+"Intro para ponerlo" = "Eingabe zum Festlegen";
+# en: Remove the second clock
+"Quitar el segundo reloj" = "Zweite Uhr entfernen";
+# en: Back to the normal clock format
+"Volver al formato normal del reloj" = "Zurück zum normalen Uhrformat";
+# en: Bar clock format · Enter to use it
+"Formato del reloj de la barra · Intro para usarlo" = "Format der Leistenuhr · Eingabe zum Übernehmen";
+# en: Seconds
+"Segundos" = "Sekunden";
+# en: The bar clock shows them
+"El reloj de la barra los enseña" = "Die Leistenuhr zeigt sie an";
+# en: Another city's time next to yours
+"La hora de otra ciudad junto a la tuya" = "Die Uhrzeit einer anderen Stadt neben Ihrer";
+# en: Second clock
+"Segundo reloj" = "Zweite Uhr";
+# en: Choose city
+"Elegir ciudad" = "Stadt wählen";
+# en: Like “ddd d MMM HH:mm:ss”, as you like
+"Como «ddd d MMM HH:mm:ss», a tu gusto" = "Wie „ddd d MMM HH:mm:ss“, nach Belieben";
+# en: Custom format
+"Formato propio" = "Eigenes Format";
+# en: Change
+"Cambiar" = "Ändern";
+# en: Write
+"Escribir" = "Schreiben";
+# en: Keyboard language
+"Idioma del teclado" = "Tastatursprache";
+# en: Virtual desktop
+"Escritorio virtual" = "Virtueller Desktop";
+# en: Gestures
+"Gestos" = "Gesten";
+# en: Scroll wheel over the bar
+"Rueda sobre la barra" = "Mausrad über der Leiste";
+# en: Over the island it always changes the volume
+"Sobre la isla siempre cambia el volumen" = "Über der Insel ändert es immer die Lautstärke";
+# en: Desktops
+"Escritorios" = "Desktops";
+# en: Double click on an empty spot
+"Doble clic en un hueco" = "Doppelklick auf eine freie Stelle";
+# en: Maximize: like on a window's title bar
+"Maximizar: como en la barra de título de la ventana" = "Maximieren: wie in der Titelleiste eines Fensters";
+# en: Middle click on an empty spot
+"Clic central en un hueco" = "Mittelklick auf eine freie Stelle";
+# en: Shadow under the bar
+"Sombra bajo la barra" = "Schatten unter der Leiste";
+# en: To read it on light wallpapers
+"Para leerla sobre fondos claros" = "Damit sie auf hellen Hintergründen lesbar ist";
+# en: Soft
+"Suave" = "Weich";
+# en: Normal
+"Normal" = "Normal";
+# en: Strong
+"Fuerte" = "Stark";
+# en: Window title
+"Título de la ventana" = "Fenstertitel";
+# en: In grey, next to the app name
+"En gris, junto al nombre de la app" = "In Grau, neben dem App-Namen";
+# en: Best power efficiency
+"Máxima eficiencia" = "Beste Energieeffizienz";
+# en: Balanced
+"Equilibrado" = "Ausbalanciert";
+# en: Best performance
+"Máximo rendimiento" = "Beste Leistung";
+# en: Power mode
+"Modo de energía" = "Energiemodus";
+# en: VPN
+"VPN" = "VPN";
+# en: Power & battery…
+"Energía y batería…" = "Energie und Akku…";
+# en: Schedule and strength…
+"Horario y tono…" = "Zeitplan und Stärke…";
+# en: VPN settings…
+"Configuración de VPN…" = "VPN-Einstellungen…";
+# en: Now playing
+"Ahora suena" = "Läuft gerade";
+# en: Separator
+"Separador" = "Trennlinie";
+# en: Another separator
+"Otro separador" = "Weitere Trennlinie";
+# en: With more than one keyboard language; click to switch
+"Con más de un idioma de teclado; clic para cambiar" = "Bei mehr als einer Tastatursprache; zum Wechseln klicken";
+# en: With more than one desktop; the scroll wheel switches between them
+"Con más de un escritorio; la rueda pasa de uno a otro" = "Bei mehr als einem Desktop; das Mausrad wechselt zwischen ihnen";
+# en: Efficiency, balanced or performance
+"Eficiencia, equilibrado o rendimiento" = "Effizienz, ausbalanciert oder Leistung";
+# en: If a VPN is set up in Windows
+"Si hay alguna VPN configurada en Windows" = "Wenn in Windows ein VPN eingerichtet ist";
+# en: The song as text, in case you turn off the island
+"La canción en texto, por si quitas la isla" = "Der Titel als Text, falls Sie die Insel ausschalten";
+# en: A thin line to group items
+"Una raya fina para agrupar" = "Eine dünne Linie zum Gruppieren";
+# en: A gap as wide as an icon
+"Un hueco del ancho de un icono" = "Eine Lücke so breit wie ein Symbol";
