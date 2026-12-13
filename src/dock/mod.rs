@@ -34,6 +34,10 @@ mod preview;
 mod frames;
 pub(crate) mod shot;
 pub(crate) mod genio;
+/// Alt+Tab propio (apagado de serie): usa las ventanas, los iconos, las miniaturas y el cristal del Dock,
+/// pero no depende de que el Dock esté encendido.
+pub(crate) mod alttab;
+pub(crate) mod alttab_model;
 
 use model::{Edge, Ident, MinFx, Metrics, Opts, Slot, Target, Win};
 use paint::{Dot, Scene, Tile};

@@ -381,7 +381,7 @@ const SECCIONES: [(&str, &[&str]); 7] = [
     ("Dock", &["dock_", "pantalla_dock"]),
     ("Aspecto", &["acento", "tipografia", "cristal_", "anim_velocidad", "sin_animaciones", "fondo_movil", "esquinas_redondas", "modo_simple"]),
     ("Tiempo", &["ciudad", "lat", "lon"]),
-    ("Atajos", &["atajo_"]),
+    ("Atajos", &["atajo_", "alt_tab", "alt_tab_"]),
     ("Actualizaciones", &["actualizacion_", "buscar_actualizaciones", "canal_beta", "version_vista"]),
 ];
 fn seccion(k: &str) -> &'static str {

@@ -442,7 +442,7 @@ fn card(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App], c: &
 
 /// Una ventana de mentira para el hueco de una miniatura: 0 el Explorador (panel y carpetas), 1 una
 /// terminal.
-fn fake_window(p: &Painter, r: D2D_RECT_F, light: bool, kind: u8) {
+pub(super) fn fake_window(p: &Painter, r: D2D_RECT_F, light: bool, kind: u8) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let rt = p.rt;
     unsafe {

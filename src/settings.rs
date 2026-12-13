@@ -131,6 +131,8 @@ enum Row {
     PerDesk,
     /// Buscar actualizaciones: la de ahora (o actualizar) y hacerlo solo
     Update, UpdateAuto, UpdateBeta,
+    /// Alt+Tab propio (apagado de serie): encenderlo, miniaturas o iconos, y Alt + la tecla de encima de Tab
+    AltTab, AltTabVista, AltTabMisma,
 }
 
 /// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
@@ -197,6 +199,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Shortcuts => vec![
             (Some("Glassbar"), (0..crate::atajos::PROPIOS).map(Hotkey).collect()),
             (Some("Colocar la ventana activa"), (crate::atajos::PROPIOS..crate::atajos::TODOS.len()).map(Hotkey).collect()),
+            (Some("Alt+Tab"), vec![AltTab, AltTabVista, AltTabMisma]),
         ],
         Sec::Tools => vec![
             (None, vec![Caffeine, Pomodoro]),
@@ -303,6 +306,8 @@ struct State {
     upd_ok: bool,
     /// El cristal elegido (editor de tema en vivo)
     cristal: crate::cristal::Cristal,
+    /// Alt+Tab propio: encendido, vista de iconos, misma app
+    alt_tab: (bool, bool, bool),
 }
 
 fn read() -> State {
@@ -359,6 +364,7 @@ fn read() -> State {
         upd_auto: crate::actualizar::activo(),
         upd_ok: crate::actualizar::puede(),
         cristal: crate::cristal::actual(),
+        alt_tab: (crate::dock::alttab::activo(), crate::dock::alttab::vista() == crate::dock::alttab_model::Vista::Iconos, crate::dock::alttab::misma_app()),
     }
 }
 
@@ -444,6 +450,10 @@ enum Act {
     UpdGo,
     UpdAuto(bool),
     UpdBeta(bool),
+    /// Alt+Tab propio: encender, vista de iconos, misma app
+    AltTab(bool),
+    AltTabIconos(bool),
+    AltTabMisma(bool),
     /// Ir a otra sección.
     Go(Sec),
     Nothing,
@@ -549,6 +559,9 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Folder if sub == 2 => Act::EditConfig,
         Face => match pick(2) { Some(i) if (i == 1) != st.away => Act::Bar(crate::BAR_FACE), _ => Act::Nothing },
         Caffeine if sub == 0 => Act::Bar(crate::BAR_CAFFEINE),
+        AltTab if sub == 0 => Act::AltTab(!st.alt_tab.0),
+        AltTabVista if st.alt_tab.0 => match pick(2) { Some(i) if (i == 1) != st.alt_tab.1 => Act::AltTabIconos(i == 1), _ => Act::Nothing },
+        AltTabMisma if sub == 0 && st.alt_tab.0 => Act::AltTabMisma(!st.alt_tab.2),
         Pomodoro if sub == 0 => Act::Bar(crate::BAR_POMODORO),
         Picker if sub == 1 => Act::BarClose(crate::BAR_PICKER),
         Annotate if sub == 1 => Act::BarClose(crate::BAR_ANOTAR),
@@ -782,6 +795,9 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Repo => (t("Código fuente"), "github.com/PelayoNaredo/glassbar".to_string(), Ctl::Buttons(vec![("\u{E8A7}", t("Abrir"))]), true),
         Face => (t("Ahora se ve"), t("Win+Alt+W o doble clic en un hueco del escritorio"), seg(&["Widgets", "Iconos"], Some(st.away as usize)), true),
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
+        AltTab => (t("Usar el Alt+Tab de Glassbar"), t("Sustituye al de Windows, con miniaturas en vivo"), Ctl::Switch(st.alt_tab.0), true),
+        AltTabVista => (t("Ventanas"), String::new(), seg(&["Miniaturas", "Iconos"], Some(st.alt_tab.1 as usize)), st.alt_tab.0),
+        AltTabMisma => (t("Ventanas de la misma app"), t("Alt y la tecla de encima de Tab"), Ctl::Switch(st.alt_tab.2 && st.alt_tab.0), st.alt_tab.0),
         Pomodoro => (t("Pomodoro"), t("25 min de concentración y descansos de 5"), Ctl::Switch(st.pomo), true),
         Picker => (t("Cuentagotas de color"), t("Copia el color de cualquier punto de la pantalla"), Ctl::Buttons(vec![("\u{E790}", t("Elegir color"))]), true),
         Annotate => (t("Captura anotada"), t("Elige una zona, márcala y cópiala, guárdala o fíjala en pantalla"), Ctl::Buttons(vec![("\u{E722}", t("Anotar"))]), true),
@@ -1209,6 +1225,9 @@ impl Settings {
             Act::Esquina(e, a) => Re::Run(Box::new(move || crate::esquinas::poner(e as usize, a))),
             Act::Ia(o) => Re::Run(Box::new(move || crate::asistentes::set_opciones(o))),
             Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
+            Act::AltTab(on) => Re::Run(Box::new(move || crate::dock::alttab::set_activo(on))),
+            Act::AltTabIconos(on) => Re::Run(Box::new(move || crate::dock::alttab::set_vista(if on { crate::dock::alttab_model::Vista::Iconos } else { crate::dock::alttab_model::Vista::Miniaturas }))),
+            Act::AltTabMisma(on) => Re::Run(Box::new(move || crate::dock::alttab::set_misma_app(on))),
             Act::UpdCheck => Re::Run(Box::new(|| crate::actualizar::comprobar(false))),
             Act::UpdGo => Re::Run(Box::new(crate::actualizar::actualizar)),
             Act::UpdAuto(on) => Re::Run(Box::new(move || crate::actualizar::set_activo(on))),

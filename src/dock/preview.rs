@@ -524,10 +524,20 @@ fn work_area(anchor: (i32, i32)) -> (i32, i32, i32, i32) {
 /// Registra la miniatura de una ventana: su forma (sin el borde invisible de Windows 11) y si Windows da
 /// imagen (una minimizada a veces solo da su barra de título: entonces se pinta su icono).
 fn register(dest: HWND, w: &Win) -> Thumb {
-    let src = HWND(w.hwnd as _);
     let blank = CardTile { plate: [0.0, 0.0, 1.0, 1.0], title: [0.0; 4], close: [0.0; 4], thumb: [0.0; 4] };
-    let mut t = Thumb { hwnd: w.hwnd, title: w.title.clone(), min: w.min, id: None, src: None, aspect: 16.0 / 10.0, live: false,
-        lay: blank, mv: TileMove::new((0.0, 0.0, 1.0), 1.0, 1.0, 0.0), to: (0.0, 0.0, 1.0), hover: 0.0, close: 0.0, press: 0.0, sent: std::cell::Cell::new(None) };
+    let f = source(dest, w.hwnd, w.min);
+    Thumb { hwnd: w.hwnd, title: w.title.clone(), min: w.min, id: f.id, src: f.src, aspect: f.aspect, live: f.live,
+        lay: blank, mv: TileMove::new((0.0, 0.0, 1.0), 1.0, 1.0, 0.0), to: (0.0, 0.0, 1.0), hover: 0.0, close: 0.0, press: 0.0, sent: std::cell::Cell::new(None) }
+}
+
+/// Una miniatura de Windows registrada (invisible hasta colocarla): su id, el recorte de la ventana sin
+/// el borde invisible, su forma y si Windows da imagen. También la usa el Alt+Tab.
+pub(super) struct Source { pub id: Option<isize>, pub src: Option<RECT>, pub aspect: f32, pub live: bool }
+
+pub(super) fn source(dest: HWND, hwnd: isize, min: bool) -> Source {
+    let src = HWND(hwnd as _);
+    let mut t = Source { id: None, src: None, aspect: 16.0 / 10.0, live: false };
+    let w = Win { hwnd, exe: String::new(), aumid: None, title: String::new(), min };
     unsafe {
         let Ok(id) = DwmRegisterThumbnail(dest, src) else { return t };
         t.id = Some(id);
