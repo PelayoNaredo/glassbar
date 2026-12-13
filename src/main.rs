@@ -104,6 +104,7 @@ mod ci;
 mod esquinas;
 mod altarrastre;
 mod disenos;
+mod everything;
 mod traducir;
 mod letras;
 mod textfield;

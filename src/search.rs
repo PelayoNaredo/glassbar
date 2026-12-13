@@ -434,6 +434,9 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
             let home = std::env::var("USERPROFILE").unwrap_or_default();
             ["Presupuesto 2026.xlsx", "Notas de la reunión.docx", "Fotos del viaje"].iter()
                 .filter(|n| fold(n).split_whitespace().any(|w| w.starts_with(&fold(q.trim())))).map(|n| (format!("{home}\\Documents\\{n}"), n.to_string())).collect()
+        } else if let Some(v) = crate::everything::buscar(q.trim(), 8) {
+            // Everything abierto: todo el disco y al instante
+            v
         } else { match &conn { Some(c) => index_files(c, q.trim()), None => Vec::new() } };
         if files.is_empty() && conn.is_some() && LATEST.load(Ordering::Relaxed) == ver {
             // La conexión pudo caerse (servicio reiniciado): se rehace la próxima vez

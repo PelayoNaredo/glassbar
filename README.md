@@ -42,7 +42,7 @@
 - **Wi‑Fi panel**: nearby networks with signal strength and one-click connect to saved networks.
 - **Weather panel** powered by [Open‑Meteo](https://open-meteo.com) (no API key): current conditions, hourly and 6‑day forecast, animated icons.
 - **Calendar & clock** with month navigation and a quick timer.
-- **Search** (the magnifier): Start-menu apps (Store apps too), files and folders from the Windows Search index, Settings pages, a calculator and web search. Keyboard driven: type, ↑/↓, Enter; Ctrl+Enter opens a file's folder.
+- **Search** (the magnifier): Start-menu apps (Store apps too), files and folders from the Windows Search index, Settings pages, a calculator and web search. Keyboard driven: type, ↑/↓, Enter; Ctrl+Enter opens a file's folder. If [Everything](https://www.voidtools.com) is running, file results come from it (the whole disk, instantly).
 - **System tray** icons, battery and user avatar. Glassbar's own icon in the hidden-icons panel opens Settings.
 - **Bluetooth** icon next to Wi‑Fi with a devices panel and an island notice when a device connects.
 - **Cascading entrance animations** in the panels.
