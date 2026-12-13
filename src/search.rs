@@ -731,6 +731,10 @@ impl SearchPanel {
                         list.push((Item { cat: Cat::Cmd, title: i18n::tf("Diseño «{}»", &[&d]), sub: i18n::t("Recoloca las ventanas y abre las apps que falten").into(), target: format!("diseno:{d}"), icon: None, score: 0 }, Sec::Best));
                     }
                 }
+                // Captura para compartir: la pantalla con Glassbar y una marca discreta
+                if ["captura", "compartir", "compartir captura", "captura de pantalla", "screenshot", "share", "share screenshot"].contains(&ql.as_str()) {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::t("Captura para compartir").into(), sub: i18n::t("La pantalla con Glassbar, guardada en Imágenes y copiada").into(), target: "captura:compartir".into(), icon: None, score: 0 }, Sec::Best));
+                }
                 // Limpieza: temporales viejos y descargas de hace más de 90 días
                 if ["limpiar", "limpieza", "limpiar temporales", "temporales", "clean", "clean temp", "cleanup"].contains(&ql.as_str()) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::t("Limpiar archivos temporales").into(), sub: i18n::t("Borra los de más de un día; lo que esté en uso se queda").into(), target: "limpiar:temp".into(), icon: None, score: 0 }, Sec::Best));

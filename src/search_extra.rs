@@ -473,6 +473,7 @@ pub fn run_cmd(code: &str) {
     if let Some(n) = code.strip_prefix("diseno:") { crate::disenos::aplicar(n, true); return; }
     if let Some(n) = code.strip_prefix("disenoborrar:") { crate::disenos::borrar(n); return; }
     if let Some(v) = code.strip_prefix("clipguardar:") { set_clip_keep(v == "1"); return; }
+    if code == "captura:compartir" { crate::compartir::capturar(); return; }
     if code == "limpiar:temp" { crate::limpieza::temporales(); return; }
     if code == "limpiar:descargas" { crate::limpieza::descargas(); return; }
     if let Some(u) = code.strip_prefix("dockweb:") { crate::dock::pin_web(u); return; }

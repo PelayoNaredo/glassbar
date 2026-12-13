@@ -233,6 +233,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 
 | Tool | How |
 |---|---|
+| **Share screenshot** | Search `screenshot` or `captura`: captures the screen with the bar, adds a small "Glassbar" mark in the bottom-right corner, saves it to `Pictures\Glassbar` and copies the image to the clipboard |
 | **Caffeine** (keep the PC awake) | Bar menu, search `caffeine` or `caffeine 2h` |
 | **Pomodoro** | Bar menu or search `pomodoro`; controls in the island card |
 | **Named timers, stopwatch and alarms** | Search `timer 10 pasta` (a second timer waits in the background and tells you when it ends), `stopwatch` (click the island for a lap, × to stop), `alarm 7:30 weekdays gym` (`every day`, `weekdays`, `weekend` or once); `alarms` lists them, Enter removes one |

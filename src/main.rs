@@ -114,6 +114,7 @@ mod vistazo;
 mod bateria;
 mod ddc;
 mod limpieza;
+mod compartir;
 mod puertos;
 mod contenedores;
 mod tokens;
