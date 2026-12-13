@@ -110,6 +110,7 @@ mod marcadores;
 mod pestanas;
 mod fragmentos;
 mod vistazo;
+mod bateria;
 mod traducir;
 mod letras;
 mod textfield;
@@ -287,6 +288,7 @@ pub const BAR_ENERGIA0: u32 = 420;
 pub const BAR_ENFOQUE0: u32 = 450;
 pub const BAR_FUENTE0: u32 = 460;
 pub const BAR_LUZ: u32 = 425;
+pub const BAR_AVISO80: u32 = 426;
 pub const BAR_VPN0: u32 = 430;
 pub const BAR_WPROFILE_SAVE: u32 = 299;
 /// Posición: arriba 86, abajo 87
@@ -1410,6 +1412,7 @@ fn bar_action(hwnd: HWND, id: u32) {
             if let Some(f) = FUENTES.lock().unwrap().get((i - BAR_FUENTE0) as usize) { *FUENTE.lock().unwrap() = Some(f.0.clone()); }
         }
         BAR_LUZ => rapidos::set_luz(!rapidos::estado().luz.unwrap_or(false)),
+        BAR_AVISO80 => bateria::set_aviso_80(!bateria::aviso_80()),
         i if (BAR_VPN0..BAR_VPN0 + 16).contains(&i) => {
             if let Some((n, on)) = rapidos::estado().vpns.get((i - BAR_VPN0) as usize).cloned() { rapidos::alternar_vpn(n, on); }
         }
@@ -3774,6 +3777,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     if let Some((pct, ac)) = battery() {
                         let changed = GFX.with(|g| g.borrow_mut().as_mut().map(|g| { let c = g.last_ac.is_some_and(|l| l != ac); g.last_ac = Some(ac); c }).unwrap_or(false));
                         if changed { live::show(live::Hud::Power(pct, ac), 2600); }
+                        bateria::vigilar(pct, ac);
                     }
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }

@@ -166,6 +166,18 @@ impl Wmi {
             objs[0].take()
         }
     }
+    /// Un entero de la primera fila de la consulta.
+    pub(crate) fn u32(&self, q: &str, campo: &str) -> Option<u32> {
+        use windows::Win32::System::Variant::{VariantClear, VariantToInt32, VARIANT};
+        unsafe {
+            let o = self.first(q)?;
+            let mut v = VARIANT::default();
+            o.Get(&HSTRING::from(campo), 0, &mut v, None, None).ok()?;
+            let r = VariantToInt32(&v).ok();
+            let _ = VariantClear(&mut v);
+            r.map(|x| x as u32)
+        }
+    }
     pub(crate) fn brightness(&self) -> Option<f32> {
         use windows::Win32::System::Variant::{VariantClear, VariantToInt32, VARIANT};
         unsafe {

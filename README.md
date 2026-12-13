@@ -113,6 +113,7 @@ Large, animated widgets that sit on the desktop (under your windows), rendered w
 | Tray arrow | Hidden tray icons (blue dot = an icon wants attention) | Glassbar's own icon there opens **Settings** |
 | Wi‑Fi | Networks, one-click connect | — |
 | Bluetooth | Radio switch, paired devices (type, status, battery), *Add device…* | — |
+| Battery | Charge, time left, **battery health** (capacity left vs. new, charge cycles) | Optional notice at **80 %** while charging |
 | Weather | Hourly and 6-day forecast | — |
 | Clock | Calendar and quick timer | — |
 | Empty part of the bar | — | Short menu: *Configuración…*, widgets, desktop face, presentation mode, caffeine, Pomodoro, color picker, quick note, quit |

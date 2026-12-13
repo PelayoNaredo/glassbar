@@ -312,7 +312,11 @@ pub fn battery_menu(pct: u8, charging: bool, secs: Option<u32>) -> Menu {
     m.info(if charging && pct >= 100 { t("Conectado, carga completa").to_string() } else if charging { t("Cargando").to_string() } else {
         match secs { Some(s) => { let mm = format!("{:02}", (s % 3600) / 60); tf("Quedan {} h {} min", &[&(s / 3600), &mm]) }, None => t("Con batería").to_string() }
     });
+    if let Some(s) = crate::bateria::salud() {
+        m.info(match s.ciclos { Some(c) => tf("Salud: {} % · {} ciclos", &[&s.pct(), &c]), None => tf("Salud: {} %", &[&s.pct()]) });
+    }
     m.sep()
+        .check(t("Avisar al 80 % cargando"), crate::bateria::aviso_80(), A::Bar(crate::BAR_AVISO80))
         .item(t("Ahorro de batería…"), A::Open("ms-settings:batterysaver".into()))
         .item(t("Energía y suspensión…"), A::Open("ms-settings:powersleep".into()));
     m
