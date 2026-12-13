@@ -1111,7 +1111,10 @@ fn weather_tiles(ui: &Ui, d: &DFonts, f: &weather::Forecast, rs: &[D2D_RECT_F], 
         let sub = match f.uv { Some(uv) => i18n::tf("Se pone a las {} · UV {}", &[set, &format!("{uv:.0}")]), None => i18n::tf("Se pone a las {}", &[set]) };
         tiles.push((i18n::t("SOL").into(), rise.clone(), sub));
     }
-    if let Some(d1) = f.days.get(1) { tiles.push((i18n::t("MAÑANA").into(), format!("{:.0}° / {:.0}°", d1.3, d1.2), weather_desc(d1.1).to_string())); }
+    // Calidad del aire si la hay (mañana ya sale en las columnas de los días); si no, mañana
+    if let Some(a) = f.aire {
+        tiles.push((i18n::t("AIRE").into(), i18n::t(weather::banda_aire(a)).into(), i18n::tf("Índice europeo {}", &[&format!("{a:.0}")])));
+    } else if let Some(d1) = f.days.get(1) { tiles.push((i18n::t("MAÑANA").into(), format!("{:.0}° / {:.0}°", d1.3, d1.2), weather_desc(d1.1).to_string())); }
     let n = f.hours.len().min(25);
     if n >= 2 {
         let hs = &f.hours[..n];

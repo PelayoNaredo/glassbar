@@ -20,6 +20,8 @@ pub struct Forecast {
     pub sun: Option<(String, String)>,
     /// Índice UV máximo de hoy.
     pub uv: Option<f32>,
+    /// Índice europeo de calidad del aire de ahora (0 muy bueno … 100+ extremo), de otra consulta.
+    pub aire: Option<f32>,
     #[allow(dead_code)]
     pub at: Instant,
 }
@@ -74,7 +76,41 @@ pub fn parse(body: &str) -> Option<Forecast> {
     let hm = |k: &str| arr(d, k).first().and_then(|s| s.get(11..16)).map(str::to_string);
     let sun = hm("sunrise").zip(hm("sunset"));
     let uv = nums(d, "uv_index_max").first().copied().filter(|v| v.is_finite());
-    Some(Forecast { hours, days, rain, sun, uv, at: Instant::now() })
+    Some(Forecast { hours, days, rain, sun, uv, aire: None, at: Instant::now() })
+}
+
+/// Lee el índice europeo de calidad del aire de la respuesta de la API de Open-Meteo.
+pub fn parse_aire(body: &str) -> Option<f32> {
+    let c = section(body, "current")?;
+    let k = "\"european_aqi\":";
+    let s = &c[c.find(k)? + k.len()..];
+    let e = s.find(|ch: char| !(ch.is_ascii_digit() || ch == '.')).unwrap_or(s.len());
+    s[..e].parse().ok().filter(|v: &f32| v.is_finite())
+}
+
+/// Nombre de la banda del índice europeo (las de la Agencia Europea de Medio Ambiente).
+pub fn banda_aire(v: f32) -> &'static str {
+    match v {
+        v if v < 20.0 => "Muy buena",
+        v if v < 40.0 => "Buena",
+        v if v < 60.0 => "Moderada",
+        v if v < 80.0 => "Mala",
+        v if v < 100.0 => "Muy mala",
+        _ => "Extrema",
+    }
+}
+
+#[cfg(test)]
+mod aire {
+    #[test]
+    fn lee_y_clasifica() {
+        let b = r#"{"current_units":{"european_aqi":"EAQI"},"current":{"time":"2026-12-13T10:00","interval":3600,"european_aqi":27}}"#;
+        assert_eq!(super::parse_aire(b), Some(27.0));
+        assert_eq!(super::banda_aire(27.0), "Buena");
+        assert_eq!(super::banda_aire(5.0), "Muy buena");
+        assert_eq!(super::banda_aire(140.0), "Extrema");
+        assert_eq!(super::parse_aire(r#"{"current":{"european_aqi":null}}"#), None);
+    }
 }
 
 fn arr_str_field(sec: &str, key: &str) -> String {

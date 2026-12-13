@@ -1323,7 +1323,12 @@ fn fetch_weather(lat: f64, lon: f64) -> Option<Weather> {
     // Coordenadas redondeadas a ~1 km: suficiente para el tiempo y más privado
     let body = http_get(format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max&forecast_days=6&timezone=auto"))?;
     // Previsión para el panel del tiempo (si falla, el dato actual sigue valiendo)
-    if let Some(f) = weather::parse(&body) { *weather::FORECAST.lock().unwrap() = Some(f); }
+    if let Some(mut f) = weather::parse(&body) {
+        // Calidad del aire: otra API de Open-Meteo (sin clave); si falla, el resto sigue
+        f.aire = http_get(format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat:.2}&longitude={lon:.2}&current=european_aqi&timezone=auto"))
+            .and_then(|b| weather::parse_aire(&b));
+        *weather::FORECAST.lock().unwrap() = Some(f);
+    }
     let cur = &body[body.find("\"current\":{")?..];
     Some(Weather { temp: json_num(cur, "temperature_2m")? as f32, is_day: json_num(cur, "is_day")? > 0.5, code: json_num(cur, "weather_code")? as i32 })
 }
