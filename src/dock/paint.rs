@@ -129,11 +129,14 @@ pub(super) fn plate(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, ra
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
     let rr = rrect(r, rad);
     let px = 1.0 / s;
+    // El cristal elegido: sombra, tinte y borde de luz (de serie, todo ×1)
+    let cr = crate::cristal::actual();
+    let (k_sombra, k_tinte, k_borde) = (cr.sombra(), cr.tinte(), cr.borde());
     unsafe {
         // Sombra: muy suave y corta, algo más marcada abajo (anillos por fuera de la placa: nunca oscurece
         // el cristal por dentro)
-        let sh = if light { 0.45 } else { 1.0 };
-        for i in 0..7 {
+        let sh = (if light { 0.45 } else { 1.0 }) * k_sombra;
+        for i in (0..7).filter(|_| sh > 0.0) {
             let g = 0.8 + i as f32 * 1.9;
             let a = 0.045 * (1.0 - i as f32 / 7.0).powf(1.6) * sh;
             let dy = (i as f32 * 0.6).min(g * 0.5);
@@ -146,8 +149,8 @@ pub(super) fn plate(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, ra
         // con el oscuro y uno lechoso con el claro, limpio, que deja ver el fondo; casi opaco si detrás hay
         // una ventana (no se finge el fondo)
         let veil = match (light, covered) {
-            (false, false) => rgba(0.08, 0.08, 0.09, 0.30),
-            (true, false) => rgba(1.0, 1.0, 1.0, 0.40),
+            (false, false) => rgba(0.08, 0.08, 0.09, (0.30 * k_tinte).min(0.9)),
+            (true, false) => rgba(1.0, 1.0, 1.0, (0.40 * k_tinte).min(0.9)),
             (false, true) => rgba(0.13, 0.13, 0.14, 0.88),
             (true, true) => rgba(0.97, 0.97, 0.98, 0.90),
         };
@@ -162,13 +165,19 @@ pub(super) fn plate(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, ra
         }
         // Canto especular: un filo de luz de 1 px, vivo en el borde de arriba y en las curvas de los lados
         // (donde el vidrio se dobla y refleja más), casi apagado en el borde de abajo
+        // (sin borde de luz, nada de esto)
+        if k_borde <= 0.0 { return; }
         let edge_r = rrect(rect(r.left + px / 2.0, r.top + px / 2.0, r.right - px / 2.0, r.bottom - px / 2.0), rad - px / 2.0);
         let (top_stops, cap_stops): (&[(f32, f32)], &[(f32, f32)]) = if light {
             (&[(0.0, 0.95), (0.4, 0.55), (1.0, 0.40)], &[(0.0, 0.55), (0.10, 0.0), (0.90, 0.0), (1.0, 0.40)])
         } else {
             (&[(0.0, 0.42), (0.35, 0.12), (1.0, 0.06)], &[(0.0, 0.38), (0.10, 0.0), (0.90, 0.0), (1.0, 0.26)])
         };
-        let id = if light { 2 } else { 0 };
+        // Con su brillo (cada brillo, su degradado guardado aparte)
+        let scaled = |v: &[(f32, f32)]| -> Vec<(f32, f32)> { v.iter().map(|&(p, a)| (p, (a * k_borde).min(1.0))).collect() };
+        let (top_stops, cap_stops) = (scaled(top_stops), scaled(cap_stops));
+        let (top_stops, cap_stops) = (&top_stops[..], &cap_stops[..]);
+        let id = (if light { 2 } else { 0 }) + 4 * cr.v[2] as u8;
         let v0 = Vector2 { X: 0.0, Y: r.top };
         let v1 = Vector2 { X: 0.0, Y: r.bottom };
         if let Some(b) = res.stops(rt, id, top_stops, v0, v1) { rt.DrawRoundedRectangle(&edge_r, &b, px, None); }
@@ -177,7 +186,7 @@ pub(super) fn plate(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, ra
         if let Some(b) = res.stops(rt, id + 1, cap_stops, w0, w1) { rt.DrawRoundedRectangle(&edge_r, &b, px, None); }
         // Un labio de luz justo por dentro del filo de arriba (el grosor del vidrio)
         let lip = rrect(rect(r.left + 1.5 * px, r.top + 1.5 * px, r.right - 1.5 * px, r.bottom - 1.5 * px), (rad - 1.5 * px).max(0.0));
-        rt.DrawRoundedRectangle(&lip, &p.vgrad(r.top, r.top + rad, rgba(1.0, 1.0, 1.0, if light { 0.30 } else { 0.08 }), rgba(1.0, 1.0, 1.0, 0.0)), px, None);
+        rt.DrawRoundedRectangle(&lip, &p.vgrad(r.top, r.top + rad, rgba(1.0, 1.0, 1.0, ((if light { 0.30 } else { 0.08 }) * k_borde).min(1.0)), rgba(1.0, 1.0, 1.0, 0.0)), px, None);
     }
 }
 
@@ -228,7 +237,12 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
     let v = sc.view;
     let vr = |r: D2D_RECT_F| { let q = v.rect([r.left, r.top, r.right, r.bottom]); rect(q[0], q[1], q[2], q[3]) };
     let vp = |x: f32, y: f32| { let (a, b) = v.pt(x, y); Vector2 { X: a, Y: b } };
-    let glass = res.glass.brush(rt, s, w, h, vr(sc.slab), sc.m.radius, if sc.covered { None } else { wall });
+    // Radio de la placa: el de sus medidas por el del cristal (más redondo, nunca más que media placa)
+    let rad = {
+        let (q, f) = (vr(sc.slab), crate::cristal::actual().radio());
+        if f > 1.0 { (sc.m.radius * f).min((q.right - q.left).min(q.bottom - q.top) / 2.0).max(sc.m.radius) } else { sc.m.radius * f }
+    };
+    let glass = res.glass.brush(rt, s, w, h, vr(sc.slab), rad, if sc.covered { None } else { wall });
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
     let dc: Option<ID2D1DeviceContext> = rt.cast().ok();
     let slab = sc.slab;
@@ -243,7 +257,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
         // Entre los dos, fundido.
         if clear < 0.999 {
             popup::push_alpha(rt, 1.0 - clear);
-            plate(rt, res, s, vr(slab), sc.m.radius, sc.light, sc.covered, glass.as_ref());
+            plate(rt, res, s, vr(slab), rad, sc.light, sc.covered, glass.as_ref());
             rt.PopLayer();
         }
         // Separadores: una línea vertical de 1 px real, gris neutro, algo más corta que los iconos

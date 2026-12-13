@@ -857,14 +857,16 @@ fn render() -> bool {
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-            let rad = (PILL_H / 2.0 + (RADIUS - PILL_H / 2.0) * kh).min((sh.bottom - sh.top) / 2.0);
+            // (el radio, la sombra y el borde de luz, los del cristal elegido)
+            let cr = crate::cristal::actual();
+            let rad = (PILL_H / 2.0 + (RADIUS * cr.radio() - PILL_H / 2.0) * kh).min((sh.bottom - sh.top) / 2.0);
             popup::push_alpha(&rt, pill_a * fade);
             // Sombra suave (solo cuando ya es tarjeta): varias capas tenues que se abren
-            if kh > 0.01 {
+            if kh > 0.01 && cr.sombra() > 0.0 {
                 for i in 1..=7 {
                     let e = i as f32 * 2.2;
                     let r = rect(sh.left - e, sh.top - e + 5.0, sh.right + e, sh.bottom + e + 5.0);
-                    rt.FillRoundedRectangle(&rrect(r, rad + e), &p.brush(rgba(0.0, 0.0, 0.0, 0.055 * kh)));
+                    rt.FillRoundedRectangle(&rrect(r, rad + e), &p.brush(rgba(0.0, 0.0, 0.0, 0.055 * kh * cr.sombra())));
                 }
             }
             rt.FillRoundedRectangle(&rrect(sh, rad), &p.brush(rgba(0.0, 0.0, 0.0, 1.0)));
@@ -878,7 +880,7 @@ fn render() -> bool {
             }
             // Borde fino con luz arriba (el de la isla)
             let px = 1.0 / s;
-            let edge = p.vgrad(sh.top, sh.bottom, rgba(1.0, 1.0, 1.0, 0.14), rgba(1.0, 1.0, 1.0, lerp(0.03, 0.05, kh)));
+            let edge = p.vgrad(sh.top, sh.bottom, rgba(1.0, 1.0, 1.0, (0.14 * cr.borde()).min(1.0)), rgba(1.0, 1.0, 1.0, lerp(0.03, 0.05, kh) * cr.borde()));
             let inner = rect(sh.left + px / 2.0, sh.top + px / 2.0, sh.right - px / 2.0, sh.bottom - px / 2.0);
             rt.DrawRoundedRectangle(&rrect(inner, rad - px / 2.0), &edge, px, None);
             rt.PushAxisAlignedClip(&rect(sh.left + 1.0, sh.top, sh.right - 1.0, sh.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);

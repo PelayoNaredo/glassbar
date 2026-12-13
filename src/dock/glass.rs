@@ -20,8 +20,8 @@ const LENS_K: f32 = 0.9;
 struct Res {
     /// Lienzo, ancho y alto en píxeles, escala
     key: (windows::core::IUnknown, u32, u32, u32),
-    /// Medidas de la placa con las que se hizo la plantilla: alto y radio (DIP × 100)
-    shape: (u32, u32),
+    /// Medidas de la placa con las que se hizo la plantilla: alto, radio (DIP × 100) y lente (× 100)
+    shape: (u32, u32, u32),
     tmpl: ID2D1Bitmap,
     /// Ancho de cada esquina de la plantilla (DIP)
     cap: f32,
@@ -42,7 +42,7 @@ pub(super) struct Glass { res: Option<Res> }
 fn neutral() -> D2D1_COLOR_F { let v = 128.0 / 255.0; rgba(v, v, v, 1.0) }
 
 impl Glass {
-    fn build(rt: &ID2D1RenderTarget, s: f32, w: f32, h: f32, slab_h: f32, radius: f32, key: (windows::core::IUnknown, u32, u32, u32)) -> Option<Res> {
+    fn build(rt: &ID2D1RenderTarget, s: f32, w: f32, h: f32, slab_h: f32, radius: f32, lens: f32, key: (windows::core::IUnknown, u32, u32, u32)) -> Option<Res> {
         unsafe {
             let mk = || rt.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: w, height: h }), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE).ok();
             let (map, back, out) = (mk()?, mk()?, mk()?);
@@ -50,7 +50,7 @@ impl Glass {
             // Plantilla: una placa con las dos esquinas y una columna de 1 px entre ellas
             let cap_px = ((radius.max(BEVEL) + 2.0) * s).ceil() as u32;
             let (tw, th) = (cap_px * 2 + 1, (slab_h * s).ceil().max(2.0) as u32);
-            let piece = Piece::slab(0.0, 0.0, tw as f32 / s, th as f32 / s, radius, BEVEL, LENS_K);
+            let piece = Piece::slab(0.0, 0.0, tw as f32 / s, th as f32 / s, radius, BEVEL, LENS_K * lens);
             let span = 2.0 * 1.06 * piece.max_disp() * s + 4.0;
             let mut px = vec![0u8; (tw * th * 4) as usize];
             for j in 0..th {
@@ -87,7 +87,7 @@ impl Glass {
                 chan.push(m);
             }
             let brush: ID2D1BitmapBrush = rt.CreateBitmapBrush(&out.GetBitmap().ok()?, None, None).ok()?;
-            Some(Res { key, shape: ((slab_h * 100.0) as u32, (radius * 100.0) as u32), tmpl, cap: cap_px as f32 / s, map, back, out,
+            Some(Res { key, shape: ((slab_h * 100.0) as u32, (radius * 100.0) as u32, (lens * 100.0) as u32), tmpl, cap: cap_px as f32 / s, map, back, out,
                 disp: disp.try_into().ok()?, chan: chan.try_into().ok()?, brush, last_slab: None, last_wall: None })
         }
     }
@@ -99,9 +99,11 @@ impl Glass {
         let (pw, ph) = ((w * s).ceil() as u32, (h * s).ceil() as u32);
         let key = (unk, pw, ph, (s * 1000.0) as u32);
         let slab_h = slab.bottom - slab.top;
-        let shape = ((slab_h * 100.0) as u32, (radius * 100.0) as u32);
+        // (la fuerza de la lente, la del borde de luz del cristal)
+        let lens = crate::cristal::actual().lente();
+        let shape = ((slab_h * 100.0) as u32, (radius * 100.0) as u32, (lens * 100.0) as u32);
         if self.res.as_ref().is_none_or(|r| r.key != key || r.shape != shape) {
-            self.res = Self::build(rt, s, w, h, slab_h, radius, key);
+            self.res = Self::build(rt, s, w, h, slab_h, radius, lens, key);
         }
         let r = self.res.as_mut()?;
         let sp = |v: f32| (v * s).round() as i32;

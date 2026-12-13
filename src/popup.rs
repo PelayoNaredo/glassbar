@@ -46,12 +46,35 @@ pub fn set_glass(hwnd: HWND) -> bool {
         let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return false };
         let Some(f) = windows::Win32::System::LibraryLoader::GetProcAddress(user32, windows::core::s!("SetWindowCompositionAttribute")) else { return false };
         let f: unsafe extern "system" fn(HWND, *mut CompAttr) -> i32 = std::mem::transmute(f);
-        // 3 = BLURBEHIND: desenfoque suave (el acrílico, 4, emborrona y oscurece demasiado).
+        // 3 = BLURBEHIND: desenfoque suave (de serie; el acrílico, 4, emborrona y oscurece más, y 2 no
+        // desenfoca: lo elige el editor del cristal).
         // Color en AABBGGRR: casi transparente, como el vidrio de macOS
         // Con el tema claro de Windows, el velo es blanco
-        let mut ap = AccentPolicy { state: 3, flags: 0, color: if light_theme() { 0x30F4F4F4 } else { 0x10282828 }, anim: 0 };
+        let c = crate::cristal::actual();
+        let mut ap = AccentPolicy { state: c.desenfoque().0, flags: 0, color: glass_veil(light_theme(), c.tinte()), anim: 0 };
         let mut d = CompAttr { attr: 19, data: &mut ap as *mut _ as _, size: size_of::<AccentPolicy>() };
+        // Las esquinas de Windows, con las del cristal (pequeñas con «Menos»)
+        let corner: i32 = if c.radio_panel() < 8.0 { 3 } else { 2 };
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
         f(hwnd, &mut d) != 0
+    }
+}
+
+/// Velo del desenfoque de Windows (AABBGGRR): 0x10282828 con el tema oscuro y 0x30F4F4F4 con el claro,
+/// con su opacidad por el tinte del cristal.
+pub fn glass_veil(light: bool, tinte: f32) -> u32 {
+    let (a, rgb) = if light { (0x30 as f32, 0xF4F4F4) } else { (0x10 as f32, 0x282828) };
+    (((a * tinte).round().clamp(0.0, 255.0) as u32) << 24) | rgb
+}
+
+/// Los paneles abiertos, con el cristal nuevo (desenfoque y esquinas de Windows) y repintados.
+pub fn reaplicar_cristal() {
+    let hs: Vec<HWND> = HWNDS.lock().unwrap().iter().map(|(_, h)| HWND(*h as _)).collect();
+    for h in hs {
+        if unsafe { IsWindowVisible(h).as_bool() } {
+            set_glass(h);
+            unsafe { let _ = InvalidateRect(Some(h), None, false); }
+        }
     }
 }
 
@@ -98,12 +121,19 @@ pub fn light_theme() -> bool {
 /// Tinta de los paneles según el tema de Windows (ver `Ui::ink`).
 pub fn panel_ink() -> f32 { if light_theme() { 1.0 } else { 0.0 } }
 /// Velo de los paneles encima del desenfoque.
-pub fn tint() -> D2D1_COLOR_F { if light_theme() { rgba(0.97, 0.97, 0.98, 0.62) } else { TINT } }
+pub fn tint() -> D2D1_COLOR_F {
+    let c = if light_theme() { rgba(0.97, 0.97, 0.98, 0.62) } else { TINT };
+    D2D1_COLOR_F { a: (c.a * crate::cristal::actual().tinte()).min(0.97), ..c }
+}
 
-/// Brillo de vidrio estilo Apple: un velo blanco muy sutil arriba y un borde de 1 px con luz arriba.
+/// Brillo de vidrio estilo Apple: un velo blanco muy sutil arriba y un borde de 1 px con luz arriba
+/// (su brillo y el radio, los del cristal).
 pub fn glass_edge(rt: &ID2D1RenderTarget, w: f32, h: f32, s: f32) {
+    let c = crate::cristal::actual();
+    let (k, rad) = (c.borde(), c.radio_panel());
+    if k <= 0.0 { return; }
+    let stops = |a: f32, b: f32| [D2D1_GRADIENT_STOP { position: 0.0, color: rgba(1.0, 1.0, 1.0, (a * k).min(1.0)) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgba(1.0, 1.0, 1.0, (b * k).min(1.0)) }];
     unsafe {
-        let stops = |a: f32, b: f32| [D2D1_GRADIENT_STOP { position: 0.0, color: rgba(1.0, 1.0, 1.0, a) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgba(1.0, 1.0, 1.0, b) }];
         let grad = |a: f32, b: f32, y1: f32| -> Option<ID2D1LinearGradientBrush> {
             let col = rt.CreateGradientStopCollection(&stops(a, b), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
             rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: y1 } }, None, &col).ok()
@@ -111,7 +141,7 @@ pub fn glass_edge(rt: &ID2D1RenderTarget, w: f32, h: f32, s: f32) {
         if let Some(sheen) = grad(0.07, 0.0, h * 0.45) { rt.FillRectangle(&rect(0.0, 0.0, w, h), &sheen); }
         let px = 1.0 / s;
         if let Some(edge) = grad(0.30, 0.08, h) {
-            rt.DrawRoundedRectangle(&rrect(rect(px / 2.0, px / 2.0, w - px / 2.0, h - px / 2.0), 8.0), &edge, px, None);
+            rt.DrawRoundedRectangle(&rrect(rect(px / 2.0, px / 2.0, w - px / 2.0, h - px / 2.0), rad), &edge, px, None);
         }
     }
 }
