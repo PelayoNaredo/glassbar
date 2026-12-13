@@ -2793,6 +2793,9 @@ fn paint(hwnd: HWND) {
                         // Ancho del texto redondeado a saltos de 12: lo de al lado no baila con cada medida
                         It::Teclado => (s, p.width(&g.f.bold, tecl_txt.as_deref().unwrap_or("")) + 16.0, 4.0, 1.0),
                         It::Escritorios => (s, 30.0, 4.0, 1.0),
+                        // Separador: una rayita fina; espacio: un hueco del ancho de un icono
+                        It::Sep1 | It::Sep2 => (s, 1.0, 6.0, 1.0),
+                        It::Hueco => (s, 22.0, 0.0, 1.0),
                         It::Suena => (s, p.width(&g.f.mid, suena.as_deref().unwrap_or("")) + 26.0, 6.0, 1.0),
                         It::Bluetooth => (s, 34.0 + bt_bat.as_deref().map_or(0.0, |t| p.width_num(&g.f.bold, t) + 1.0), 0.0, 1.0),
                         It::Net | It::Sys => {
@@ -2953,6 +2956,11 @@ fn paint(hwnd: HWND) {
                             hits.push((rect(lx, sy, lx + iw, sb), Act::Teclado));
                             continue;
                         }
+                        It::Sep1 | It::Sep2 => {
+                            rt.FillRectangle(&rect(p.snap(lx), cy - 8.0, p.snap(lx) + 1.0 / scale, cy + 8.0), &p.brush(rgba(1.0, 1.0, 1.0, 0.32)));
+                            continue;
+                        }
+                        It::Hueco => continue,
                         It::Suena => {
                             let Some(t) = &suena else { continue };
                             let playing = MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);

@@ -763,6 +763,13 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
                 baritems::Item::Battery => t("En equipos con batería"),
                 baritems::Item::Net => t("Bajada y subida, cada 2 segundos"),
                 baritems::Item::Sys => t("Uso del procesador y de la memoria"),
+                baritems::Item::Teclado => t("Con más de un idioma de teclado; clic para cambiar"),
+                baritems::Item::Escritorios => t("Con más de un escritorio; la rueda pasa de uno a otro"),
+                baritems::Item::Energia => t("Eficiencia, equilibrado o rendimiento"),
+                baritems::Item::Vpn => t("Si hay alguna VPN configurada en Windows"),
+                baritems::Item::Suena => t("La canción en texto, por si quitas la isla"),
+                baritems::Item::Sep1 | baritems::Item::Sep2 => t("Una raya fina para agrupar"),
+                baritems::Item::Hueco => t("Un hueco del ancho de un icono"),
                 baritems::Item::Claude | baritems::Item::Codex | baritems::Item::Gemini | baritems::Item::OpenCode => t("Solo mientras está abierto"),
                 _ => String::new(),
             };
