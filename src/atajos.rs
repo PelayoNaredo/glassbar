@@ -47,7 +47,7 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("v_dostercios2", "Dos tercios a la derecha", "", Que::Ventana("r23")),
 ];
 /// Cuántos de `TODOS` son de Glassbar (los demás colocan ventanas).
-pub const PROPIOS: usize = 10;
+pub const PROPIOS: usize = 11;
 
 /// Teclas con nombre (el que se guarda en config.ini).
 const TECLAS: &[(&str, u16)] = &[

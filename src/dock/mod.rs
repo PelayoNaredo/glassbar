@@ -33,8 +33,9 @@ mod paint;
 mod preview;
 mod frames;
 pub(crate) mod shot;
+pub(crate) mod genio;
 
-use model::{Edge, Ident, Metrics, Opts, Slot, Target, Win};
+use model::{Edge, Ident, MinFx, Metrics, Opts, Slot, Target, Win};
 use paint::{Dot, Scene, Tile};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Condvar, Mutex};
@@ -134,7 +135,7 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 
 /// Lo que se cambia desde Configuración.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool), Align(u8), Smart(bool), Group(bool), Recent(bool), WinKeys(bool), Px(u8), Launchpad(bool) }
+pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool), Align(u8), Smart(bool), Group(bool), Recent(bool), WinKeys(bool), Px(u8), Launchpad(bool), MinFx(MinFx) }
 
 /// A la Papelera (recuperable), con la ventana de progreso de Windows.
 pub(crate) fn a_papelera(paths: Vec<String>) { shell::recycle(paths); }
@@ -256,6 +257,7 @@ pub(crate) fn set(v: Set) {
         Set::WinKeys(b) => o.winkeys = b,
         Set::Px(n) => o.px = if n >= model::PX_RANGE.0 { n.min(model::PX_RANGE.1) } else { 0 },
         Set::Launchpad(b) => o.launchpad = b,
+        Set::MinFx(f) => o.minfx = f,
     }
     *OPTS.lock().unwrap() = Some(o);
     save(&o, None);
@@ -273,6 +275,7 @@ pub(crate) fn set(v: Set) {
         d.hwnd
     });
     let Some(h) = h else { return };
+    genio::sync_hook(o.minfx != MinFx::None);
     cancel_preview();
     // Cambio de borde: se suelta el hueco del de antes (se pide el nuevo abajo) y lo que se guardaba en
     // coordenadas de la ventana vieja se olvida
@@ -622,6 +625,16 @@ impl Dock {
     fn bouncing(&self) -> bool { let now = self.now(); self.items.iter().any(|it| it.hops.is_some_and(|h| h.height(now).is_some())) }
     /// ¿Hay algún icono saltando porque su app pide atención?
     fn calling(&self) -> bool { let now = self.now(); self.items.iter().any(|it| it.hops.is_some_and(|h| h.attention && h.height(now).is_some())) }
+
+    /// Rectángulo (píxeles de pantalla) del icono que tiene esa ventana, tal como se ve ahora.
+    fn icon_rect_of(&self, hwnd: isize) -> Option<RECT> {
+        let i = self.items.iter().position(|it| !it.leaving && it.wins.iter().any(|w| w.hwnd == hwnd))?;
+        let (m, _, placed, base) = self.layout();
+        let p = placed.iter().find(|p| p.of == Of::Item(i))?;
+        let size = (m.icon * p.scale * p.appear.clamp(0.0, 1.0)).max(1.0);
+        let cx = p.left + p.width / 2.0;
+        Some(self.rect_scr(D2D_RECT_F { left: cx - size / 2.0, top: base - size, right: cx + size / 2.0, bottom: base }))
+    }
 
     /// Una ventana parpadea pidiendo atención (FlashWindow): su icono salta hasta que se le hace caso.
     fn attention(&mut self, hwnd: isize) {
@@ -1632,11 +1645,25 @@ fn open() {
         if prueba_soltar().is_some() { SetTimer(Some(h), TIMER_PRUEBA, 2500, None); }
         sync_visible();
         start_badges(h);
+        // Efecto al minimizar: el gancho solo con el efecto elegido
+        genio::sync_hook(o.minfx != MinFx::None);
     }
+}
+
+/// Una ventana empieza a minimizarse (gancho de `genio`): su imagen va hacia su icono, si lo tiene y el
+/// Dock se ve.
+pub(super) fn minimizing(hwnd: isize) {
+    let Some((icon, edge, fx, owner)) = with(|d| {
+        if d.opts.minfx == MinFx::None || !unsafe { IsWindowVisible(d.hwnd).as_bool() } { return None; }
+        let r = match d.icon_rect_of(hwnd) { Some(r) => r, None => { d.refresh(); d.icon_rect_of(hwnd)? } };
+        Some((r, d.opts.edge, d.opts.minfx, d.hwnd))
+    }).flatten() else { return };
+    genio::start(hwnd, icon, edge, fx, owner);
 }
 
 fn close() {
     DOCK_HWND.store(0, std::sync::atomic::Ordering::Relaxed);
+    genio::stop();
     stop_badges();
     frames::sleep();
     // (la tarjeta es propiedad del Dock: se suelta antes que él)
@@ -1844,9 +1871,11 @@ fn frame(_h: HWND) {
         if let Some(look) = with(|d| d.preview_look()) { preview::follow(look); }
     }
     let pv = preview::frame(dt);
+    // La ventana que se minimiza hacia su icono (efecto escala o genio)
+    let gn = genio::frame(dt);
     // Escondido del todo (ocultación automática): fuera la ventana
     if with(|d| d.opts.hides() && !d.show_to && d.shown.x <= 0.002).unwrap_or(false) { sync_visible(); }
-    if !moving && !pv {
+    if !moving && !pv && !gn {
         frames::sleep();
         CLOCK.with(|c| c.borrow_mut().rest());
     }

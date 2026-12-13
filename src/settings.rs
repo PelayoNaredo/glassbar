@@ -122,7 +122,7 @@ enum Row {
     // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
     WpSave, WpName, WpItem(usize),
     // ---- Dock
-    DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash, DockFolder(u8), DockAlign, DockSmart, DockGroup, DockRecent, DockWinKeys, DockLaunchpad,
+    DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash, DockFolder(u8), DockAlign, DockSmart, DockGroup, DockRecent, DockWinKeys, DockLaunchpad, DockMinFx,
     // ---- barra de menús: cómo se ve la batería, cada elemento (su posición en `baritems::Item::ALL`) y volver a la de siempre
     BarBat, BarItem(usize), BarReset,
     /// Asistentes de IA: qué cifra va junto a cada uno y los avisos de uso
@@ -191,7 +191,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Dock => vec![
             (None, vec![DockOn]),
             (Some("Barra de tareas de Windows"), vec![DockTaskbar]),
-            (Some("Aspecto"), vec![DockEdge, DockAlign, DockStyle, DockSize, DockMagnify, DockMagSize, DockAuto, DockSmart, DockBounce]),
+            (Some("Aspecto"), vec![DockEdge, DockAlign, DockStyle, DockSize, DockMagnify, DockMagSize, DockAuto, DockSmart, DockBounce, DockMinFx]),
             (Some("Contenido"), vec![DockLaunchpad, DockRunning, DockGroup, DockRecent, DockDots, DockFolder(0), DockFolder(1), DockTrash, DockWinKeys]),
         ],
         Sec::Shortcuts => vec![
@@ -569,6 +569,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockGroup if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Group(!st.dock.group)),
         DockRecent if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Recent(!st.dock.recent)),
         DockWinKeys if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::WinKeys(!st.dock.winkeys)),
+        DockMinFx if st.dock.on => match pick(3) { Some(i) if crate::dock::model::MinFx::ALL[i as usize] != st.dock.minfx => Act::Dock(crate::dock::Set::MinFx(crate::dock::model::MinFx::ALL[i as usize])), _ => Act::Nothing },
         DockAlign if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.align => Act::Dock(crate::dock::Set::Align(i as u8)), _ => Act::Nothing },
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
@@ -808,6 +809,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         DockBounce => (t("Saltar al abrir apps"), t("Mientras arrancan; los avisos de atención saltan siempre"), Ctl::Switch(st.dock.bounce && st.dock.on), st.dock.on),
         DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón a su borde"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
         DockAlign => (t("Alineación"), t("A lo largo del borde"), seg(&["Centro", "Inicio", "Fin"], Some(st.dock.align as usize)), st.dock.on),
+        DockMinFx => (t("Efecto al minimizar"), t("Hacia su icono; mejor sin la animación de minimizar de Windows"), seg(&["Ninguno", "Escala", "Genio"], crate::dock::model::MinFx::ALL.iter().position(|f| *f == st.dock.minfx)), st.dock.on),
         DockSmart => (t("Apartarse de las ventanas"), t("Se esconde solo cuando una ventana lo toca"), Ctl::Switch(st.dock.smart && st.dock.on), st.dock.on && !st.dock.autohide),
         DockGroup => (t("Agrupar las ventanas"), t("Apagado: un icono por ventana en las apps abiertas sin anclar"), Ctl::Switch(st.dock.group && st.dock.on), st.dock.on),
         DockRecent => (t("Apps recientes"), t("Las tres últimas que se cerraron, tras las abiertas"), Ctl::Switch(st.dock.recent && st.dock.on), st.dock.on),
@@ -1802,7 +1804,11 @@ mod tests {
         // Estilo: Cristal (1) / Transparente (2); el que ya está no hace nada
         assert_eq!(action(Row::DockStyle, 2, &st), Act::Dock(crate::dock::Set::Clear(true)));
         assert_eq!(action(Row::DockStyle, 1, &st), Act::Nothing);
+        // Efecto al minimizar: Ninguno (1, el de serie: nada) / Escala (2) / Genio (3)
+        assert_eq!(action(Row::DockMinFx, 1, &st), Act::Nothing);
+        assert_eq!(action(Row::DockMinFx, 3, &st), Act::Dock(crate::dock::Set::MinFx(crate::dock::model::MinFx::Genie)));
         st.dock.on = false;
+        assert_eq!(action(Row::DockMinFx, 2, &st), Act::Nothing);
         // Bluetooth: cada interruptor cambia a lo contrario de lo que hay
         assert_eq!(action(Row::BtBar, 0, &st), Act::BtBar(true));
         st.bt_hud = true;
