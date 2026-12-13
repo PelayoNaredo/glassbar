@@ -277,6 +277,71 @@ propio y actualizador.
 
 **Hecho:** 1, 2, 3, 4, 26, 27, 29, 36, 37, 38, 60, 79, 80, 90, 98, 102, 104, 106, 107, 130, 138, 141, 149, 157, 170, 175, 177, 185, 190.
 
+## Estado tras las tandas 7-15 (13-dic-2026, sin publicar)
+
+**Hecho:**
+- Barra: 6, 7, 8, 10, 11, 14, 18, 19, 20, 21, 22, 23.
+- Isla: 31, 32, 33, 35, 39, 40, 41, 45, 47, 49, 50, 51.
+- Dock y bandeja: 53, 57, 59, 63, 64, 65, 66, 67, 68, 71, 72, 73, 77, 78.
+- Ventanas y buscador: 81, 83, 84, 85, 86, 89, 91, 92, 93, 94, 95, 96, 99, 100, 101, 103, 105.
+- Widgets: 109, 110, 111, 112, 114, 115, 120, 121, 129; ya estaban 117 (cripto y divisas), 118 (RSS propio), 119 y 123.
+- Sistema: 131, 132, 133, 139, 140.
+- IA y desarrolladores: 148, 150, 151, 152, 153, 154, 155, 156.
+- Personalización: 160, 162, 166, 168.
+- Calidad y comunidad: 174, 179, 180, 181, 182, 184, 188, 193, 194, 198.
+
+**A medias:**
+- 16: la sombra de la barra se regula, pero el color y la opacidad del velo no.
+- 52: el sonido sí; la vibración háptica no, porque Windows no da una API para los touchpads.
+- 54: reducir imagen, hash y comprimir vídeo, sí. Quitar fondo y unir PDF no: necesitan librerías que no están.
+- 116: el índice UV sí. Calidad del aire y lluvia al minuto, no: otra consulta a Open-Meteo y sitio en la interfaz.
+- 137: modo concentración y perfiles existen por separado; enlazarlos pide pasar estado al cambiar de perfil.
+- 164: hay opción propia «Sin animaciones», pero no velocidad: cada muelle tiene sus constantes y habría que pasarlas a una escala común.
+- 188: la página «Vienes de macOS» sí; las comparativas con MyDockFinder, Droptop, YASB y Seelen UI no, porque hay que probar esas apps antes de afirmar nada.
+- 193: falta marcar issues como «good first issue» en GitHub, cosa que hay que hacer desde la web.
+
+**Aplazado:**
+- Dock:
+  - 58: los fragmentos van por palabra clave en cualquier app (101), no arrastrándolos desde la bandeja.
+  - 62: el efecto genio pide animar la ventana de otra app.
+  - 69: mover una ventana de escritorio desde la vista previa no tiene API pública.
+  - 70: el clic central y la rueda chocan con los gestos del Dock.
+  - 75: el Launchpad es una pantalla nueva entera.
+- Ventanas:
+  - 82: un Alt+Tab propio pide un gancho de teclado global y un sustituto completo.
+  - 87: el fondo por escritorio virtual depende de una interfaz COM no documentada que cambia entre versiones de Windows.
+- Widgets:
+  - 117 (deportes): no hay una API gratuita sin clave.
+  - 118 (correo): IMAP u OAuth con credenciales.
+  - 122: la pila pide varios widgets en un mismo hueco.
+  - 124: la capa sobre las ventanas pide un atajo global y otro orden de ventanas.
+  - 127: el resumen con IA pide proveedor y clave.
+  - 128: el salvapantallas es un `.scr` aparte.
+- Sistema:
+  - 135: la captura anotada es un editor entero.
+  - 136: los módulos del Centro de control están fijos en el código de dibujo.
+  - 142: mantener Win choca con el menú Inicio, y no hay API para leer los atajos de una app.
+- Personalización:
+  - 158: un editor de tema en vivo es grande (M).
+  - 159: el tema por hora tocaría el modo claro u oscuro de Windows.
+  - 163: la tipografía va fija en cada formato de texto.
+  - 165: los sonidos de interfaz piden sonidos propios y van contra el diseño mínimo.
+  - 167: las claves de `config.ini` no están agrupadas por sección.
+- Calidad y comunidad:
+  - 183: las pruebas de imagen en CI piden Direct2D en el runner.
+  - 189: el asistente de primer uso por pasos es una pantalla nueva.
+  - 195: la web vive en `web/` y se publica aparte.
+  - 196: compartir captura con marca.
+
+**Sin probar en real** (tocarían el ratón, las ventanas o las pantallas del usuario, o falta el programa):
+- Alt+arrastre, diseños de ventanas, esquinas activas, Everything y la expansión de fragmentos.
+- DDC con monitor externo y limpieza sobre el temporal de verdad.
+- Docker.
+- `glassbar timer/notify/profile` contra una barra en marcha.
+- Arrastre bloqueado de widgets.
+- Modo portátil fuera de las pruebas.
+- El workflow de compilación, que nunca ha corrido en GitHub.
+
 **Aplazado hasta tener el móvil conectado:** 146 (KDE Connect). Hace falta la app KDE Connect en el móvil
 para emparejar y probar, y el enlace va cifrado con TLS: no hay crate de TLS en el proyecto (todo `--offline`),
 así que tocaría hacerlo con SChannel de Windows (`Win32_Security_Authentication_Identity`) y un certificado
