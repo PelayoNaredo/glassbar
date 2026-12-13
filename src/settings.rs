@@ -84,6 +84,7 @@ enum Row {
     IslaSitio, IslaForma, IslaBorde, IslaLetra,
     /// Un tipo de aviso de la isla (índice en `live::CATEGORIAS`)
     AvisoCat(usize),
+    CcMod(usize),
     AvisoSonido,
     /// Enlace iCal del calendario (próximo evento y «Unirse»)
     CalIcs,
@@ -142,6 +143,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (Some("Ventanas"), vec![AltDrag, Redondear]),
             (Some("Esquinas activas"), (0..4).map(Esquina).collect()),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
+            (Some("Centro de control"), (0..crate::ccenter::MODULOS.len()).map(CcMod).collect()),
         ],
         // Cada lado en el orden en que se ve (de izquierda a derecha); el centro es de la isla
         Sec::Bar => {
@@ -378,7 +380,7 @@ enum Act {
     CalPaste,
     /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
-    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), AnimSpeed(usize), Fuente(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), AvisoSonido(bool),
+    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), AnimSpeed(usize), Fuente(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), CcMod(usize, bool), AvisoSonido(bool),
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -556,6 +558,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         IslaForma => match pick(2) { Some(i) => Act::IslaForma(i as usize), None => Act::Nothing },
         AvisoSonido if sub == 0 => Act::AvisoSonido(!crate::live::sonido_on()),
         AvisoCat(i) if sub == 0 => Act::AvisoCat(i, !crate::live::categoria_on(i)),
+        CcMod(i) if sub == 0 => Act::CcMod(i, !crate::ccenter::modulo_on(i)),
         IslaLetra if sub == 0 => Act::IslaLetra(!crate::letras::on()),
         IslaBorde if sub == 0 => Act::IslaBorde(!baritems::isla_borde()),
         BarVeil => match pick(4) { Some(i) => Act::BarVeil(i as usize), None => Act::Nothing },
@@ -800,6 +803,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         IslaForma => (t("Forma"), String::new(), seg(&["Píldora", "Redondeada"], Some(baritems::isla_forma())), true),
         AvisoSonido => (t("Sonido"), t("El de notificación de Windows, con los avisos que se apuntan en el historial"), Ctl::Switch(crate::live::sonido_on()), true),
         AvisoCat(i) => (t(crate::live::CATEGORIAS[i].1), String::new(), Ctl::Switch(crate::live::categoria_on(i)), true),
+        CcMod(i) => (t(crate::ccenter::MODULOS[i].1), String::new(), Ctl::Switch(crate::ccenter::modulo_on(i)), true),
         IslaLetra => (t("Letra sincronizada"), t("La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)"), Ctl::Switch(crate::letras::on()), true),
         IslaBorde => (t("Borde y brillo"), t("El filo de luz y el color de la carátula al sonar"), Ctl::Switch(baritems::isla_borde()), true),
         BarVeil => (t("Sombra bajo la barra"), t("Para leerla sobre fondos claros"), seg(&["Nada", "Suave", "Normal", "Fuerte"], Some(baritems::velo())), true),
@@ -1118,6 +1122,7 @@ impl Settings {
             Act::IslaForma(i) => Re::Run(Box::new(move || baritems::set_isla_forma(i))),
             Act::AvisoSonido(on) => Re::Run(Box::new(move || crate::live::set_sonido(on))),
             Act::AvisoCat(i, on) => Re::Run(Box::new(move || crate::live::set_categoria(i, on))),
+            Act::CcMod(i, on) => Re::Run(Box::new(move || crate::ccenter::set_modulo(i, on))),
             Act::IslaLetra(on) => Re::Run(Box::new(move || crate::letras::set_on(on))),
             Act::IslaBorde(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
             Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),

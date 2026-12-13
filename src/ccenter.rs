@@ -470,7 +470,7 @@ fn mem_text(b: u64) -> String {
 
 fn procs_height(open: bool) -> f32 { if open { 4.0 + PROCS_N as f32 * PROC_H + 8.0 } else { 0.0 } }
 
-fn apps_height(n: usize) -> f32 { if n == 0 { 0.0 } else { 18.0 + n as f32 * APP_H + 4.0 } }
+fn apps_height(n: usize) -> f32 { if n == 0 || !ver("apps") { 0.0 } else { 18.0 + n as f32 * APP_H + 4.0 } }
 
 // ---------------------------------------------------------------- ventana
 pub fn toggle(bar: HWND) {
@@ -632,9 +632,34 @@ const STATS_H: f32 = 56.0;
 const POWER_H: f32 = 44.0;
 const GAP: f32 = 8.0;
 
+/// Bloques que se pueden quitar del panel: (clave en `cc_ocultos`, nombre). El volumen general siempre está.
+pub const MODULOS: [(&str, &str); 5] = [
+    ("interruptores", "Interruptores"), ("brillo", "Brillo"), ("apps", "Volumen de cada app"), ("estado", "Estado del equipo"), ("energia", "Bloquear, suspender y apagar"),
+];
+static OCULTOS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+fn ocultos() -> Vec<String> {
+    OCULTOS.lock().unwrap().get_or_insert_with(|| sys::config_value("cc_ocultos").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
+}
+fn ver(clave: &str) -> bool { !ocultos().iter().any(|o| o == clave) }
+pub fn modulo_on(i: usize) -> bool { MODULOS.get(i).is_some_and(|m| ver(m.0)) }
+pub fn set_modulo(i: usize, on: bool) {
+    let Some(m) = MODULOS.get(i) else { return };
+    let mut o: Vec<String> = ocultos().into_iter().filter(|x| x != m.0).collect();
+    if !on { o.push(m.0.to_string()); }
+    if o.is_empty() { sys::remove_config_value("cc_ocultos") } else { sys::set_config_value("cc_ocultos", &o.join(",")) }
+    *OCULTOS.lock().unwrap() = None;
+    // Abierto: se cierra para que vuelva a abrirse con su alto nuevo
+    if is_open() { close(); }
+}
+
 fn layout_height(has_bright: bool) -> f32 {
-    let sliders = if has_bright { 2.0 } else { 1.0 };
-    PAD + HEADER_H + 12.0 + CARD_H * 2.0 + GAP + 12.0 + sliders * SLIDER_H + (sliders - 1.0) * GAP + 12.0 + STATS_H + 12.0 + POWER_H + PAD
+    let mut h = PAD + HEADER_H + 12.0;
+    if ver("interruptores") { h += CARD_H * 2.0 + GAP + 12.0; }
+    let sliders = if has_bright && ver("brillo") { 2.0 } else { 1.0 };
+    h += sliders * SLIDER_H + (sliders - 1.0) * GAP + 12.0;
+    if ver("estado") { h += STATS_H + 12.0; }
+    if ver("energia") { h += POWER_H; }
+    h + PAD
 }
 
 fn paint(hwnd: HWND) {
@@ -771,6 +796,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             sep_at(y - 6.0);
 
             // ---- Interruptores 2×2
+            if ver("interruptores") {
             let cw = (w - PAD * 2.0 - GAP) / 2.0;
             let (s_on, s_off, s_na) = (i18n::t("Activado"), i18n::t("Desactivado"), i18n::t("No disponible"));
             let wifi_sub = match st.wifi { Some(true) if !st.ssid.is_empty() => st.ssid.clone(), Some(true) => s_on.into(), Some(false) => s_off.into(), None => s_na.into() };
@@ -809,6 +835,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             }
             y += CARD_H * 2.0 + GAP + 12.0;
             sep_at(y - 6.0);
+            }
 
             // ---- Deslizadores
             let drag = c.drag;
@@ -838,7 +865,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 *y += SLIDER_H + GAP;
             };
             let mut auto_hit = None;
-            if let Some(b) = c.bright_drag.or(st.bright) {
+            if let Some(b) = c.bright_drag.or(st.bright).filter(|_| ver("brillo")) {
                 let bs = enter(0.22);
                 let y0 = y;
                 slider(&mut y, "\u{E706}", i18n::t("Brillo"), b, Hit::Bright, &mut anim, &mut moving);
@@ -864,7 +891,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             // Delante de la pista del brillo: la «A» se solapa un poco con su zona de arrastre
             if let Some(r) = auto_hit { hits.insert(0, (r, Hit::AutoBright)); }
             // Mezclador: una pista fina por cada app que suena
-            if !c.apps.is_empty() {
+            if !c.apps.is_empty() && ver("apps") {
                 let bm = enter(0.29);
                 text_in(&c.f_sub, i18n::t("Apps"), PAD + 12.0, y - 2.0, 16.0, &dim);
                 y += 18.0;
@@ -896,9 +923,10 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 popup::rise_end(&rt, bm);
             }
             y += 12.0 - GAP;
-            sep_at(y - 6.0);
+            if ver("estado") || ver("energia") { sep_at(y - 6.0); }
 
             // ---- Estado del equipo
+            if ver("estado") {
             let r = rect(PAD, y, w - PAD, y + STATS_H);
             card_at(r, glow(&mut anim, Hit::Stats, &mut moving).max(if c.procs_open { 0.6 } else { 0.0 }));
             hits.push((r, Hit::Stats));
@@ -940,9 +968,11 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 y += 8.0;
             }
             y += 12.0;
-            sep_at(y - 6.0);
+            if ver("energia") { sep_at(y - 6.0); }
+            }
 
             // ---- Energía: bloquear, suspender, reiniciar, apagar
+            if ver("energia") {
             let pw = (w - PAD * 2.0) / 4.0;
             for (i, (gl, hit)) in [("\u{E72E}", Hit::Lock), ("\u{E708}", Hit::Sleep), ("\u{E72C}", Hit::Restart), ("\u{E7E8}", Hit::Shutdown)].iter().enumerate() {
                 let cx = PAD + i as f32 * pw + pw / 2.0;
@@ -954,6 +984,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 glyph_in(&c.f_icon_l, gl, cx - 19.0, y + POWER_H / 2.0 - 19.0, 38.0, 38.0, &white);
                 popup::rise_end(&rt, bp);
                 hits.push((rect(cx - 20.0, y + 2.0, cx + 20.0, y + POWER_H - 2.0), *hit));
+            }
             }
 
             c.hits = hits;
