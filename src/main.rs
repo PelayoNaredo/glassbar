@@ -2126,7 +2126,15 @@ fn paint(hwnd: HWND) {
             // Sombra suave de arriba abajo para que el texto se lea sobre cualquier fondo
             let vk = baritems::VELOS[baritems::velo()].1;
             if vk > 0.0 {
-                let veil = p.vgrad(0.0, h, rgba(bk, bk, bk, ((0.30 * (1.0 - bk) + 0.22 * bk) * vk).min(0.85)), rgba(bk, bk, bk, 0.0));
+                let a = ((0.30 * (1.0 - bk) + 0.22 * bk) * vk).min(0.85);
+                // Teñido del acento: el tono del acento llevado hacia la tinta de fondo (oscuro o claro), para que
+                // siga leyéndose el texto
+                let (r, g2, b) = if baritems::velo_color() == 1 {
+                    let c = profiles::accent(1.0);
+                    let m = |v: f32| v * 0.55 + bk * 0.45;
+                    (m(c.r), m(c.g), m(c.b))
+                } else { (bk, bk, bk) };
+                let veil = p.vgrad(0.0, h, rgba(r, g2, b, a), rgba(r, g2, b, 0.0));
                 rt.FillRectangle(&rect(-1.0, -8.0, w + 1.0, h), &veil);
             }
             // Con una ventana maximizada, la barra se vuelve sólida y se une a ella (como macOS con apps a pantalla

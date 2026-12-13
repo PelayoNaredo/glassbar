@@ -307,6 +307,16 @@ fn velo_tit() -> (usize, bool) {
 }
 pub fn velo() -> usize { velo_tit().0 }
 pub fn set_velo(i: usize) { if i == 2 { sys::remove_config_value("barra_velo") } else { sys::set_config_value("barra_velo", &i.to_string()) }; *VELO_TIT.lock().unwrap() = None; crate::repaint_bars(); }
+/// Color del velo: 0 neutro (negro o blanco según la tinta), 1 teñido del acento.
+static VELO_COLOR: Mutex<Option<usize>> = Mutex::new(None);
+pub fn velo_color() -> usize {
+    *VELO_COLOR.lock().unwrap().get_or_insert_with(|| sys::config_value("barra_velo_color").is_some_and(|v| v.trim() == "1") as usize)
+}
+pub fn set_velo_color(i: usize) {
+    if i == 1 { sys::set_config_value("barra_velo_color", "1") } else { sys::remove_config_value("barra_velo_color") };
+    *VELO_COLOR.lock().unwrap() = None;
+    crate::repaint_bars();
+}
 /// ¿Título de la ventana activa junto al nombre de la app?
 pub fn titulo() -> bool { velo_tit().1 }
 pub fn set_titulo(on: bool) { if on { sys::set_config_value("barra_titulo", "1") } else { sys::remove_config_value("barra_titulo") }; *VELO_TIT.lock().unwrap() = None; crate::repaint_bars(); }

@@ -79,7 +79,7 @@ enum Row {
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
     ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern,
     /// Gestos sobre la barra: rueda, doble clic y clic central
-    BarWheel, BarDouble, BarMiddle, BarVeil, BarTitle,
+    BarWheel, BarDouble, BarMiddle, BarVeil, BarVeilColor, BarTitle,
     /// La isla: sitio en la barra, forma y borde
     IslaSitio, IslaForma, IslaBorde, IslaLetra,
     /// Un tipo de aviso de la isla (índice en `live::CATEGORIAS`)
@@ -136,7 +136,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
     match sec {
         Sec::General => vec![
             (None, vec![Autostart, Simple, Lang, LangMore]),
-            (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarTitle]),
+            (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarVeilColor, BarTitle]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow]),
             (Some("Aspecto"), vec![Accent, Present, NoAnim]),
             (Some("Ventanas"), vec![AltDrag, Redondear]),
@@ -378,7 +378,7 @@ enum Act {
     CalPaste,
     /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
-    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), AvisoSonido(bool),
+    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), AvisoSonido(bool),
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -557,6 +557,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         IslaLetra if sub == 0 => Act::IslaLetra(!crate::letras::on()),
         IslaBorde if sub == 0 => Act::IslaBorde(!baritems::isla_borde()),
         BarVeil => match pick(4) { Some(i) => Act::BarVeil(i as usize), None => Act::Nothing },
+        BarVeilColor => match pick(2) { Some(i) => Act::BarVeilColor(i as usize), None => Act::Nothing },
         BarTitle if sub == 0 => Act::BarTitle(!baritems::titulo()),
         BarWheel => match pick(4) { Some(i) => Act::BarWheel(baritems::Rueda::ALL[i as usize]), None => Act::Nothing },
         BarDouble => match pick(4) { Some(i) => Act::BarDouble(baritems::Gesto::ALL[i as usize]), None => Act::Nothing },
@@ -798,6 +799,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         IslaLetra => (t("Letra sincronizada"), t("La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)"), Ctl::Switch(crate::letras::on()), true),
         IslaBorde => (t("Borde y brillo"), t("El filo de luz y el color de la carátula al sonar"), Ctl::Switch(baritems::isla_borde()), true),
         BarVeil => (t("Sombra bajo la barra"), t("Para leerla sobre fondos claros"), seg(&["Nada", "Suave", "Normal", "Fuerte"], Some(baritems::velo())), true),
+        BarVeilColor => (t("Color de la sombra"), t("Neutro o teñido del color de acento"), seg(&["Neutro", "Del acento"], Some(baritems::velo_color())), baritems::velo() != 0),
         BarTitle => (t("Título de la ventana"), t("En gris, junto al nombre de la app"), Ctl::Switch(baritems::titulo()), true),
         BarWheel => (t("Rueda sobre la barra"), t("Sobre la isla siempre cambia el volumen"), seg(&["Nada", "Volumen", "Brillo", "Escritorios"], baritems::Rueda::ALL.iter().position(|x| *x == baritems::rueda())), true),
         BarDouble => (t("Doble clic en un hueco"), t("Maximizar: como en la barra de título de la ventana"), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesto::ALL.iter().position(|x| *x == baritems::doble())), true),
@@ -1115,6 +1117,7 @@ impl Settings {
             Act::IslaLetra(on) => Re::Run(Box::new(move || crate::letras::set_on(on))),
             Act::IslaBorde(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
             Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),
+            Act::BarVeilColor(i) => Re::Run(Box::new(move || baritems::set_velo_color(i))),
             Act::BarTitle(on) => Re::Run(Box::new(move || baritems::set_titulo(on))),
             Act::BarWheel(r) => Re::Run(Box::new(move || baritems::set_rueda(r))),
             Act::BarDouble(g) => Re::Run(Box::new(move || baritems::set_doble(g))),
