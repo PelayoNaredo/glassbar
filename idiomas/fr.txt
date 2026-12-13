@@ -2658,3 +2658,199 @@
 "{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso" = "{} · Entrée l'ouvre dans le navigateur, Ctrl+Entrée arrête le processus";
 # en: {}: {} tokens today
 "{}: {} tokens hoy" = "{} : {} jetons aujourd'hui";
+# en: # One link per line: Name = target (web, folder, file or app)
+"# Un enlace por línea: Nombre = destino (web, carpeta, archivo o app)" = "# Un lien par ligne : Nom = cible (web, dossier, fichier ou app)";
+# en: # One habit per line
+"# Un hábito por línea" = "# Une habitude par ligne";
+# en: # One public repository per line: owner/repo (3 at most)
+"# Un repositorio público por línea: dueño/repo (como mucho 3)" = "# Un dépôt public par ligne : propriétaire/dépôt (3 au plus)";
+# en: - Try the new bakery on the square
+"- Probar la panadería nueva de la plaza" = "- Essayer la nouvelle boulangerie de la place";
+# en: - Hike in the hills if it doesn't rain
+"- Ruta por la sierra si no llueve" = "- Randonnée dans la montagne s'il ne pleut pas";
+# en: - Finish Ana's book
+"- Terminar el libro de Ana" = "- Finir le livre d'Ana";
+# en: <1 min
+"<1 min" = "<1 min";
+# en: Settings, widgets, Dock and your lists in one file, for another PC or a cloud folder
+"Ajustes, widgets, Dock y tus listas en un archivo, para otro equipo o una carpeta en la nube" = "Réglages, widgets, Dock et vos listes dans un fichier, pour un autre PC ou un dossier cloud";
+# en: Analog
+"Analógico" = "Analogique";
+# en: Batteries
+"Baterías" = "Batteries";
+# en: Drink two litres of water
+"Beber dos litros de agua" = "Boire deux litres d'eau";
+# en: Lock position
+"Bloquear posición" = "Verrouiller la position";
+# en: Searching
+"Buscando" = "Recherche";
+# en: Ethernet
+"Cable" = "Câble";
+# en: Walk for 30 minutes
+"Caminar 30 minutos" = "Marcher 30 minutes";
+# en: Click to add links and folders
+"Clic para añadir enlaces y carpetas" = "Cliquez pour ajouter des liens et des dossiers";
+# en: Click to add habits
+"Clic para añadir hábitos" = "Cliquez pour ajouter des habitudes";
+# en: Click to add a repository
+"Clic para añadir un repositorio" = "Cliquez pour ajouter un dépôt";
+# en: Click to write a note
+"Clic para escribir una nota" = "Cliquez pour écrire une note";
+# en: Click to measure
+"Clic para medir" = "Cliquez pour mesurer";
+# en: Click to show
+"Clic para ver" = "Cliquez pour afficher";
+# en: Click: add
+"Clic: añadir" = "Clic : ajouter";
+# en: Click: write
+"Clic: escribir" = "Clic : écrire";
+# en: Click: run again
+"Clic: repetir" = "Clic : relancer";
+# en: Code
+"Code" = "Code";
+# en: Connection
+"Conexión" = "Connexion";
+# en: Checking GitHub…
+"Consultando GitHub…" = "Interrogation de GitHub…";
+# en: Counting time per app…
+"Contando el tiempo de cada app…" = "Calcul du temps par app…";
+# en: Counting…
+"Contando…" = "Calcul…";
+# en: Passed
+"Correcto" = "Réussi";
+# en: Mail
+"Correo" = "Courrier";
+# en: From the wallpaper
+"Del fondo de pantalla" = "Du fond d'écran";
+# en: Downloads
+"Descargas" = "Téléchargements";
+# en: Documents
+"Documentos" = "Documents";
+# en: Running
+"En curso" = "En cours";
+# en: Links
+"Enlaces" = "Liens";
+# en: Links and folders
+"Enlaces y carpetas" = "Liens et dossiers";
+# en: This PC
+"Este equipo" = "Ce PC";
+# en: Study English
+"Estudiar inglés" = "Étudier l'anglais";
+# en: Export all settings
+"Exportar toda la configuración" = "Exporter tous les réglages";
+# en: Failed
+"Fallido" = "Échoué";
+# en: Quote of the day
+"Frase del día" = "Citation du jour";
+# en: GitHub
+"GitHub" = "GitHub";
+# en: Today: {}
+"Hoy: {}" = "Aujourd'hui : {}";
+# en: Habits
+"Hábitos" = "Habitudes";
+# en: Public IP
+"IP pública" = "IP publique";
+# en: Ideas for the weekend
+"Ideas para el finde" = "Idées pour le week-end";
+# en: Import all settings
+"Importar toda la configuración" = "Importer tous les réglages";
+# en: Issues
+"Issues" = "Issues";
+# en: Read for 20 minutes
+"Leer 20 minutos" = "Lire 20 minutes";
+# en: Maps
+"Mapas" = "Cartes";
+# en: Meditate
+"Meditar" = "Méditer";
+# en: Measuring
+"Midiendo" = "Mesure";
+# en: Simple mode
+"Modo simple" = "Mode simple";
+# en: Couldn't do it
+"No se pudo" = "Impossible";
+# en: Notes
+"Notas" = "Notes";
+# en: Panels, island and widgets stay still, even with Windows animations on
+"Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas" = "Panneaux, îlot et widgets sans mouvement, même avec les animations de Windows activées";
+# en: Streak: {} days
+"Racha: {} días" = "Série : {} jours";
+# en: Remember: the storage room key is in the hall drawer.
+"Recordar: la llave del trastero está en el cajón de la entrada." = "À retenir : la clé du débarras est dans le tiroir de l'entrée.";
+# en: Sets at {} · UV {}
+"Se pone a las {} · UV {}" = "Se couche à {} · UV {}";
+# en: No animations
+"Sin animaciones" = "Sans animations";
+# en: No batteries
+"Sin baterías" = "Aucune batterie";
+# en: No CI
+"Sin CI" = "Pas de CI";
+# en: No battery-powered devices
+"Sin dispositivos con batería" = "Aucun appareil sur batterie";
+# en: No screens before bed
+"Sin pantallas antes de dormir" = "Pas d'écrans avant de dormir";
+# en: Just the bar and the island: turns off widgets and the Dock (they come back as they were when you turn it off)
+"Solo la barra y la isla: apaga los widgets y el Dock (al quitarlo vuelven como estaban)" = "Juste la barre et l'îlot : coupe les widgets et le Dock (ils reviennent comme avant quand vous le désactivez)";
+# en: Screen time
+"Tiempo de pantalla" = "Temps d'écran";
+# en: All settings
+"Toda la configuración" = "Tous les réglages";
+# en: Speed
+"Velocidad" = "Vitesse";
+# en: Download speed
+"Velocidad de descarga" = "Vitesse de téléchargement";
+# en: Word
+"Word" = "Word";
+# en: {} PRs · {} issues
+"{} PR · {} issues" = "{} PR · {} issues";
+# en: {} of {} today
+"{} de {} hoy" = "{} sur {} aujourd'hui";
+# en: {} · charging
+"{} · cargando" = "{} · en charge";
+# en: Know thyself.
+"Conócete a ti mismo." = "Connais-toi toi-même.";
+# en: Life is short, art is long.
+"La vida es breve; el arte, largo." = "La vie est courte, l'art est long.";
+# en: It is not the man who has too little, but the man who craves more, who is poor.
+"No es pobre el que tiene poco, sino el que mucho desea." = "Ce n'est pas celui qui a peu qui est pauvre, mais celui qui désire beaucoup.";
+# en: While we teach, we learn.
+"Mientras enseñamos, aprendemos." = "En enseignant, on apprend.";
+# en: Fortune favours the bold.
+"La suerte favorece a los audaces." = "La fortune sourit aux audacieux.";
+# en: Traveller, there is no road; the road is made by walking.
+"Caminante, no hay camino, se hace camino al andar." = "Voyageur, il n'y a pas de chemin, le chemin se fait en marchant.";
+# en: He who reads much and walks much, sees much and knows much.
+"El que lee mucho y anda mucho, ve mucho y sabe mucho." = "Qui lit beaucoup et marche beaucoup voit beaucoup et sait beaucoup.";
+# en: Good things, when short, are twice as good.
+"Lo bueno, si breve, dos veces bueno." = "Ce qui est bon, s'il est bref, est deux fois bon.";
+# en: Nothing is permanent except change.
+"Nada es permanente, salvo el cambio." = "Rien n'est permanent, sauf le changement.";
+# en: Happiness depends upon ourselves.
+"La felicidad depende de nosotros mismos." = "Le bonheur dépend de nous-mêmes.";
+# en: A journey of a thousand miles begins with a single step.
+"Un viaje de mil millas comienza con un solo paso." = "Un voyage de mille lieues commence par un seul pas.";
+# en: It does not matter how slowly you go as long as you do not stop.
+"No importa lo despacio que vayas mientras no te detengas." = "Peu importe la lenteur, pourvu qu'on ne s'arrête pas.";
+# en: Patience is bitter, but its fruit is sweet.
+"La paciencia es amarga, pero su fruto es dulce." = "La patience est amère, mais son fruit est doux.";
+# en: I think, therefore I am.
+"Pienso, luego existo." = "Je pense, donc je suis.";
+# en: Things do not change; we change.
+"Las cosas no cambian; cambiamos nosotros." = "Les choses ne changent pas ; c'est nous qui changeons.";
+# en: The drop hollows the stone not by force, but by persistence.
+"La gota horada la piedra no por su fuerza, sino por su constancia." = "La goutte creuse la pierre non par sa force, mais par sa constance.";
+# en: Make haste slowly.
+"Apresúrate despacio." = "Hâte-toi lentement.";
+# en: Well done is better than well said.
+"Bien hecho es mejor que bien dicho." = "Bien fait vaut mieux que bien dit.";
+# en: Never leave till tomorrow what you can do today.
+"No dejes para mañana lo que puedas hacer hoy." = "Ne remets pas à demain ce que tu peux faire aujourd'hui.";
+# en: The wise do not say all they think, but they think all they say.
+"El sabio no dice todo lo que piensa, pero piensa todo lo que dice." = "Le sage ne dit pas tout ce qu'il pense, mais il pense tout ce qu'il dit.";
+# en: The pen is the tongue of the soul.
+"La pluma es la lengua del alma." = "La plume est la langue de l'âme.";
+# en: To know what you know and to know what you do not know: that is true knowledge.
+"Saber que se sabe lo que se sabe y que no se sabe lo que no se sabe: ese es el verdadero saber." = "Savoir ce que l'on sait et savoir ce que l'on ne sait pas : voilà le vrai savoir.";
+# en: Time is the most valuable thing a man can spend.
+"El tiempo es lo más valioso que una persona puede gastar." = "Le temps est la chose la plus précieuse qu'on puisse dépenser.";
+# en: Do what you must, come what may.
+"Haz lo que debas, pase lo que pase." = "Fais ce que dois, advienne que pourra.";

@@ -2658,3 +2658,199 @@
 "{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso" = "{} · 回车在浏览器中打开，Ctrl+回车结束进程";
 # en: {}: {} tokens today
 "{}: {} tokens hoy" = "{}：今天 {} 个 token";
+# en: # One link per line: Name = target (web, folder, file or app)
+"# Un enlace por línea: Nombre = destino (web, carpeta, archivo o app)" = "# 每行一个链接：名称 = 目标（网页、文件夹、文件或应用）";
+# en: # One habit per line
+"# Un hábito por línea" = "# 每行一个习惯";
+# en: # One public repository per line: owner/repo (3 at most)
+"# Un repositorio público por línea: dueño/repo (como mucho 3)" = "# 每行一个公开仓库：所有者/仓库（最多 3 个）";
+# en: - Try the new bakery on the square
+"- Probar la panadería nueva de la plaza" = "- 去广场新开的面包店尝尝";
+# en: - Hike in the hills if it doesn't rain
+"- Ruta por la sierra si no llueve" = "- 不下雨就去山里徒步";
+# en: - Finish Ana's book
+"- Terminar el libro de Ana" = "- 读完安娜的书";
+# en: <1 min
+"<1 min" = "<1 分钟";
+# en: Settings, widgets, Dock and your lists in one file, for another PC or a cloud folder
+"Ajustes, widgets, Dock y tus listas en un archivo, para otro equipo o una carpeta en la nube" = "设置、小组件、程序坞和你的列表合成一个文件，可用于另一台电脑或云文件夹";
+# en: Analog
+"Analógico" = "指针";
+# en: Batteries
+"Baterías" = "电池";
+# en: Drink two litres of water
+"Beber dos litros de agua" = "喝两升水";
+# en: Lock position
+"Bloquear posición" = "锁定位置";
+# en: Searching
+"Buscando" = "正在查找";
+# en: Ethernet
+"Cable" = "有线";
+# en: Walk for 30 minutes
+"Caminar 30 minutos" = "步行 30 分钟";
+# en: Click to add links and folders
+"Clic para añadir enlaces y carpetas" = "点击添加链接和文件夹";
+# en: Click to add habits
+"Clic para añadir hábitos" = "点击添加习惯";
+# en: Click to add a repository
+"Clic para añadir un repositorio" = "点击添加仓库";
+# en: Click to write a note
+"Clic para escribir una nota" = "点击写便签";
+# en: Click to measure
+"Clic para medir" = "点击测速";
+# en: Click to show
+"Clic para ver" = "点击查看";
+# en: Click: add
+"Clic: añadir" = "点击：添加";
+# en: Click: write
+"Clic: escribir" = "点击：书写";
+# en: Click: run again
+"Clic: repetir" = "点击：重新测";
+# en: Code
+"Code" = "Code";
+# en: Connection
+"Conexión" = "连接";
+# en: Checking GitHub…
+"Consultando GitHub…" = "正在查询 GitHub…";
+# en: Counting time per app…
+"Contando el tiempo de cada app…" = "正在统计各应用的时间…";
+# en: Counting…
+"Contando…" = "统计中…";
+# en: Passed
+"Correcto" = "成功";
+# en: Mail
+"Correo" = "邮件";
+# en: From the wallpaper
+"Del fondo de pantalla" = "取自壁纸";
+# en: Downloads
+"Descargas" = "下载";
+# en: Documents
+"Documentos" = "文档";
+# en: Running
+"En curso" = "进行中";
+# en: Links
+"Enlaces" = "链接";
+# en: Links and folders
+"Enlaces y carpetas" = "链接和文件夹";
+# en: This PC
+"Este equipo" = "此电脑";
+# en: Study English
+"Estudiar inglés" = "学英语";
+# en: Export all settings
+"Exportar toda la configuración" = "导出全部设置";
+# en: Failed
+"Fallido" = "失败";
+# en: Quote of the day
+"Frase del día" = "每日一句";
+# en: GitHub
+"GitHub" = "GitHub";
+# en: Today: {}
+"Hoy: {}" = "今天：{}";
+# en: Habits
+"Hábitos" = "习惯";
+# en: Public IP
+"IP pública" = "公网 IP";
+# en: Ideas for the weekend
+"Ideas para el finde" = "周末计划";
+# en: Import all settings
+"Importar toda la configuración" = "导入全部设置";
+# en: Issues
+"Issues" = "Issues";
+# en: Read for 20 minutes
+"Leer 20 minutos" = "阅读 20 分钟";
+# en: Maps
+"Mapas" = "地图";
+# en: Meditate
+"Meditar" = "冥想";
+# en: Measuring
+"Midiendo" = "正在测速";
+# en: Simple mode
+"Modo simple" = "简洁模式";
+# en: Couldn't do it
+"No se pudo" = "未能完成";
+# en: Notes
+"Notas" = "便签";
+# en: Panels, island and widgets stay still, even with Windows animations on
+"Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas" = "面板、灵动岛和小组件保持静止，即使 Windows 开启了动画";
+# en: Streak: {} days
+"Racha: {} días" = "连续：{} 天";
+# en: Remember: the storage room key is in the hall drawer.
+"Recordar: la llave del trastero está en el cajón de la entrada." = "记住：储物间钥匙在门口的抽屉里。";
+# en: Sets at {} · UV {}
+"Se pone a las {} · UV {}" = "{} 日落 · 紫外线 {}";
+# en: No animations
+"Sin animaciones" = "无动画";
+# en: No batteries
+"Sin baterías" = "无电池";
+# en: No CI
+"Sin CI" = "无 CI";
+# en: No battery-powered devices
+"Sin dispositivos con batería" = "没有带电池的设备";
+# en: No screens before bed
+"Sin pantallas antes de dormir" = "睡前不看屏幕";
+# en: Just the bar and the island: turns off widgets and the Dock (they come back as they were when you turn it off)
+"Solo la barra y la isla: apaga los widgets y el Dock (al quitarlo vuelven como estaban)" = "只保留菜单栏和灵动岛：关闭小组件和程序坞（关掉此模式后恢复原样）";
+# en: Screen time
+"Tiempo de pantalla" = "屏幕使用时间";
+# en: All settings
+"Toda la configuración" = "全部设置";
+# en: Speed
+"Velocidad" = "速度";
+# en: Download speed
+"Velocidad de descarga" = "下载速度";
+# en: Word
+"Word" = "Word";
+# en: {} PRs · {} issues
+"{} PR · {} issues" = "{} 个 PR · {} 个 issue";
+# en: {} of {} today
+"{} de {} hoy" = "今天 {}/{}";
+# en: {} · charging
+"{} · cargando" = "{} · 充电中";
+# en: Know thyself.
+"Conócete a ti mismo." = "认识你自己。";
+# en: Life is short, art is long.
+"La vida es breve; el arte, largo." = "生命短暂，艺术长存。";
+# en: It is not the man who has too little, but the man who craves more, who is poor.
+"No es pobre el que tiene poco, sino el que mucho desea." = "贫穷的不是拥有太少的人，而是渴望太多的人。";
+# en: While we teach, we learn.
+"Mientras enseñamos, aprendemos." = "教学相长。";
+# en: Fortune favours the bold.
+"La suerte favorece a los audaces." = "幸运眷顾勇者。";
+# en: Traveller, there is no road; the road is made by walking.
+"Caminante, no hay camino, se hace camino al andar." = "行者，本没有路，路是走出来的。";
+# en: He who reads much and walks much, sees much and knows much.
+"El que lee mucho y anda mucho, ve mucho y sabe mucho." = "读万卷书，行万里路，见多而识广。";
+# en: Good things, when short, are twice as good.
+"Lo bueno, si breve, dos veces bueno." = "好东西若简短，便加倍美好。";
+# en: Nothing is permanent except change.
+"Nada es permanente, salvo el cambio." = "唯一不变的是变化。";
+# en: Happiness depends upon ourselves.
+"La felicidad depende de nosotros mismos." = "幸福取决于我们自己。";
+# en: A journey of a thousand miles begins with a single step.
+"Un viaje de mil millas comienza con un solo paso." = "千里之行，始于足下。";
+# en: It does not matter how slowly you go as long as you do not stop.
+"No importa lo despacio que vayas mientras no te detengas." = "不怕慢，就怕站。";
+# en: Patience is bitter, but its fruit is sweet.
+"La paciencia es amarga, pero su fruto es dulce." = "忍耐是苦涩的，但果实是甜美的。";
+# en: I think, therefore I am.
+"Pienso, luego existo." = "我思故我在。";
+# en: Things do not change; we change.
+"Las cosas no cambian; cambiamos nosotros." = "事物不变，变的是我们。";
+# en: The drop hollows the stone not by force, but by persistence.
+"La gota horada la piedra no por su fuerza, sino por su constancia." = "滴水穿石，不在其力，而在其恒。";
+# en: Make haste slowly.
+"Apresúrate despacio." = "欲速则不达。";
+# en: Well done is better than well said.
+"Bien hecho es mejor que bien dicho." = "做得好胜过说得好。";
+# en: Never leave till tomorrow what you can do today.
+"No dejes para mañana lo que puedas hacer hoy." = "今日事，今日毕。";
+# en: The wise do not say all they think, but they think all they say.
+"El sabio no dice todo lo que piensa, pero piensa todo lo que dice." = "智者不言其所思之全部，但思其所言之全部。";
+# en: The pen is the tongue of the soul.
+"La pluma es la lengua del alma." = "笔是灵魂的舌头。";
+# en: To know what you know and to know what you do not know: that is true knowledge.
+"Saber que se sabe lo que se sabe y que no se sabe lo que no se sabe: ese es el verdadero saber." = "知之为知之，不知为不知，是知也。";
+# en: Time is the most valuable thing a man can spend.
+"El tiempo es lo más valioso que una persona puede gastar." = "时间是一个人所能花费的最宝贵的东西。";
+# en: Do what you must, come what may.
+"Haz lo que debas, pase lo que pase." = "尽你该做的，无论结果如何。";

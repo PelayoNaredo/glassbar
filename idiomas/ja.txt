@@ -2658,3 +2658,199 @@
 "{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso" = "{} · Enter でブラウザーで開く、Ctrl+Enter でプロセスを終了";
 # en: {}: {} tokens today
 "{}: {} tokens hoy" = "{}：今日 {} トークン";
+# en: # One link per line: Name = target (web, folder, file or app)
+"# Un enlace por línea: Nombre = destino (web, carpeta, archivo o app)" = "# 1 行に 1 つのリンク: 名前 = 行き先（Web、フォルダー、ファイル、アプリ）";
+# en: # One habit per line
+"# Un hábito por línea" = "# 1 行に 1 つの習慣";
+# en: # One public repository per line: owner/repo (3 at most)
+"# Un repositorio público por línea: dueño/repo (como mucho 3)" = "# 1 行に 1 つの公開リポジトリ: 所有者/リポジトリ（最大 3 つ）";
+# en: - Try the new bakery on the square
+"- Probar la panadería nueva de la plaza" = "- 広場の新しいパン屋に行ってみる";
+# en: - Hike in the hills if it doesn't rain
+"- Ruta por la sierra si no llueve" = "- 雨が降らなければ山歩き";
+# en: - Finish Ana's book
+"- Terminar el libro de Ana" = "- アナの本を読み終える";
+# en: <1 min
+"<1 min" = "1 分未満";
+# en: Settings, widgets, Dock and your lists in one file, for another PC or a cloud folder
+"Ajustes, widgets, Dock y tus listas en un archivo, para otro equipo o una carpeta en la nube" = "設定、ウィジェット、Dock、リストを 1 つのファイルに。別の PC やクラウドのフォルダー用";
+# en: Analog
+"Analógico" = "アナログ";
+# en: Batteries
+"Baterías" = "バッテリー";
+# en: Drink two litres of water
+"Beber dos litros de agua" = "水を 2 リットル飲む";
+# en: Lock position
+"Bloquear posición" = "位置をロック";
+# en: Searching
+"Buscando" = "検索中";
+# en: Ethernet
+"Cable" = "有線";
+# en: Walk for 30 minutes
+"Caminar 30 minutos" = "30 分歩く";
+# en: Click to add links and folders
+"Clic para añadir enlaces y carpetas" = "クリックしてリンクとフォルダーを追加";
+# en: Click to add habits
+"Clic para añadir hábitos" = "クリックして習慣を追加";
+# en: Click to add a repository
+"Clic para añadir un repositorio" = "クリックしてリポジトリを追加";
+# en: Click to write a note
+"Clic para escribir una nota" = "クリックしてメモを書く";
+# en: Click to measure
+"Clic para medir" = "クリックして計測";
+# en: Click to show
+"Clic para ver" = "クリックして表示";
+# en: Click: add
+"Clic: añadir" = "クリック: 追加";
+# en: Click: write
+"Clic: escribir" = "クリック: 書く";
+# en: Click: run again
+"Clic: repetir" = "クリック: もう一度";
+# en: Code
+"Code" = "Code";
+# en: Connection
+"Conexión" = "接続";
+# en: Checking GitHub…
+"Consultando GitHub…" = "GitHub を確認中…";
+# en: Counting time per app…
+"Contando el tiempo de cada app…" = "アプリごとの時間を集計中…";
+# en: Counting…
+"Contando…" = "集計中…";
+# en: Passed
+"Correcto" = "成功";
+# en: Mail
+"Correo" = "メール";
+# en: From the wallpaper
+"Del fondo de pantalla" = "壁紙から";
+# en: Downloads
+"Descargas" = "ダウンロード";
+# en: Documents
+"Documentos" = "ドキュメント";
+# en: Running
+"En curso" = "実行中";
+# en: Links
+"Enlaces" = "リンク";
+# en: Links and folders
+"Enlaces y carpetas" = "リンクとフォルダー";
+# en: This PC
+"Este equipo" = "この PC";
+# en: Study English
+"Estudiar inglés" = "英語を勉強する";
+# en: Export all settings
+"Exportar toda la configuración" = "すべての設定をエクスポート";
+# en: Failed
+"Fallido" = "失敗";
+# en: Quote of the day
+"Frase del día" = "今日の言葉";
+# en: GitHub
+"GitHub" = "GitHub";
+# en: Today: {}
+"Hoy: {}" = "今日: {}";
+# en: Habits
+"Hábitos" = "習慣";
+# en: Public IP
+"IP pública" = "パブリック IP";
+# en: Ideas for the weekend
+"Ideas para el finde" = "週末のアイデア";
+# en: Import all settings
+"Importar toda la configuración" = "すべての設定をインポート";
+# en: Issues
+"Issues" = "Issues";
+# en: Read for 20 minutes
+"Leer 20 minutos" = "20 分読書する";
+# en: Maps
+"Mapas" = "マップ";
+# en: Meditate
+"Meditar" = "瞑想する";
+# en: Measuring
+"Midiendo" = "計測中";
+# en: Simple mode
+"Modo simple" = "シンプルモード";
+# en: Couldn't do it
+"No se pudo" = "できませんでした";
+# en: Notes
+"Notas" = "メモ";
+# en: Panels, island and widgets stay still, even with Windows animations on
+"Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas" = "Windows のアニメーションがオンでも、パネル・アイランド・ウィジェットを動かさない";
+# en: Streak: {} days
+"Racha: {} días" = "連続: {} 日";
+# en: Remember: the storage room key is in the hall drawer.
+"Recordar: la llave del trastero está en el cajón de la entrada." = "メモ: 物置の鍵は玄関の引き出しの中。";
+# en: Sets at {} · UV {}
+"Se pone a las {} · UV {}" = "{} に日没 · UV {}";
+# en: No animations
+"Sin animaciones" = "アニメーションなし";
+# en: No batteries
+"Sin baterías" = "バッテリーなし";
+# en: No CI
+"Sin CI" = "CI なし";
+# en: No battery-powered devices
+"Sin dispositivos con batería" = "バッテリー搭載のデバイスなし";
+# en: No screens before bed
+"Sin pantallas antes de dormir" = "寝る前は画面を見ない";
+# en: Just the bar and the island: turns off widgets and the Dock (they come back as they were when you turn it off)
+"Solo la barra y la isla: apaga los widgets y el Dock (al quitarlo vuelven como estaban)" = "バーとアイランドだけ: ウィジェットと Dock をオフに（解除すると元に戻ります）";
+# en: Screen time
+"Tiempo de pantalla" = "スクリーンタイム";
+# en: All settings
+"Toda la configuración" = "すべての設定";
+# en: Speed
+"Velocidad" = "速度";
+# en: Download speed
+"Velocidad de descarga" = "ダウンロード速度";
+# en: Word
+"Word" = "Word";
+# en: {} PRs · {} issues
+"{} PR · {} issues" = "PR {} 件 · issue {} 件";
+# en: {} of {} today
+"{} de {} hoy" = "今日 {}/{}";
+# en: {} · charging
+"{} · cargando" = "{} · 充電中";
+# en: Know thyself.
+"Conócete a ti mismo." = "汝自身を知れ。";
+# en: Life is short, art is long.
+"La vida es breve; el arte, largo." = "人生は短く、芸術は長い。";
+# en: It is not the man who has too little, but the man who craves more, who is poor.
+"No es pobre el que tiene poco, sino el que mucho desea." = "貧しいのは持たざる者ではなく、多くを欲する者である。";
+# en: While we teach, we learn.
+"Mientras enseñamos, aprendemos." = "教えることで、我々は学ぶ。";
+# en: Fortune favours the bold.
+"La suerte favorece a los audaces." = "幸運は勇者に味方する。";
+# en: Traveller, there is no road; the road is made by walking.
+"Caminante, no hay camino, se hace camino al andar." = "旅人よ、道はない。歩くことで道はできる。";
+# en: He who reads much and walks much, sees much and knows much.
+"El que lee mucho y anda mucho, ve mucho y sabe mucho." = "多く読み多く歩く者は、多くを見て多くを知る。";
+# en: Good things, when short, are twice as good.
+"Lo bueno, si breve, dos veces bueno." = "良きものは、短ければ二倍良い。";
+# en: Nothing is permanent except change.
+"Nada es permanente, salvo el cambio." = "変化以外に永遠なものはない。";
+# en: Happiness depends upon ourselves.
+"La felicidad depende de nosotros mismos." = "幸福は我々自身にかかっている。";
+# en: A journey of a thousand miles begins with a single step.
+"Un viaje de mil millas comienza con un solo paso." = "千里の道も一歩から。";
+# en: It does not matter how slowly you go as long as you do not stop.
+"No importa lo despacio que vayas mientras no te detengas." = "止まらない限り、どれほどゆっくり進んでも構わない。";
+# en: Patience is bitter, but its fruit is sweet.
+"La paciencia es amarga, pero su fruto es dulce." = "忍耐は苦いが、その実は甘い。";
+# en: I think, therefore I am.
+"Pienso, luego existo." = "我思う、ゆえに我あり。";
+# en: Things do not change; we change.
+"Las cosas no cambian; cambiamos nosotros." = "物事は変わらない。変わるのは我々だ。";
+# en: The drop hollows the stone not by force, but by persistence.
+"La gota horada la piedra no por su fuerza, sino por su constancia." = "雨垂れが石を穿つのは力ではなく、絶え間なさによる。";
+# en: Make haste slowly.
+"Apresúrate despacio." = "ゆっくり急げ。";
+# en: Well done is better than well said.
+"Bien hecho es mejor que bien dicho." = "うまく言うより、うまくやる方がよい。";
+# en: Never leave till tomorrow what you can do today.
+"No dejes para mañana lo que puedas hacer hoy." = "今日できることを明日に延ばすな。";
+# en: The wise do not say all they think, but they think all they say.
+"El sabio no dice todo lo que piensa, pero piensa todo lo que dice." = "賢者は思うことをすべて言わないが、言うことはすべて考えている。";
+# en: The pen is the tongue of the soul.
+"La pluma es la lengua del alma." = "ペンは魂の舌である。";
+# en: To know what you know and to know what you do not know: that is true knowledge.
+"Saber que se sabe lo que se sabe y que no se sabe lo que no se sabe: ese es el verdadero saber." = "知っていることを知り、知らないことを知らないと知る。それが真の知である。";
+# en: Time is the most valuable thing a man can spend.
+"El tiempo es lo más valioso que una persona puede gastar." = "時間は人が費やしうる最も貴重なものである。";
+# en: Do what you must, come what may.
+"Haz lo que debas, pase lo que pase." = "なすべきことをなせ、何が起ころうとも。";
