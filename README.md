@@ -205,6 +205,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Pomodoro stats** | Each finished focus block is kept with its date. Search `pomodoros` for this week (blocks per day and total time); Enter copies a CSV of every day |
 | **Screen recording and printing** | When an app records or shares the screen (Windows' capture API, the same privacy list as the camera), a red dot with the elapsed time sits next to the island. Printing shows the document's name in the island, and again when it's done |
 | **Two players at once** | When two apps are playing (Spotify and a browser, say), right-click the island → *Follow in the island* to pick which one it shows |
+| **Notice sound** | *Configuración → Isla y tarjeta → Avisos → Sound*: Windows' own notification sound with the notices that go to the history (off by default) |
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |

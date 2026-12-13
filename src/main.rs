@@ -3724,7 +3724,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             live::WM_VDESK => { desk::virtual_desktop_changed(); LRESULT(0) }
             WM_WEATHER | live::WM_HUD | live::WM_NET => {
                 // Lo que merece recordarse, al historial de la tarjeta (aquí: show() puede llamarse con cerrojos tomados)
-                if msg == live::WM_HUD { if let Some(h) = live::current().filter(|h| live::en_historial(*h)) { let (gl, txt, _) = hud_parts(h); live::anotar(gl, txt); } }
+                if msg == live::WM_HUD { if let Some(h) = live::current().filter(|h| live::en_historial(*h)) { let (gl, txt, _) = hud_parts(h); live::anotar(gl, txt); if live::sonido_on() { live::sonar(); } } }
                 card::media_changed(); let _ = InvalidateRect(Some(hwnd), None, false); LRESULT(0) }
             WM_POWERBROADCAST if wp.0 == 0x12 /* PBT_APMRESUMEAUTOMATIC */ || wp.0 == 7 /* PBT_APMRESUMESUSPEND */ => {
                 // Al volver de suspensión Windows rehace las pantallas: la barra vuelve a mostrarse y pide el hueco otra vez (ahora y en 2 s)

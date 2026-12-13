@@ -134,6 +134,26 @@ pub fn en_historial(h: Hud) -> bool {
         | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_))
 }
 
+/// ¿Sonido del sistema con los avisos que van al historial? («avisos_sonido = 1»)
+static SONIDO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn sonido_on() -> bool {
+    let v = SONIDO.load(Ordering::Relaxed);
+    if v != 0 { return v == 1; }
+    let on = sys::config_value("avisos_sonido").is_some_and(|v| v.trim() == "1");
+    SONIDO.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    on
+}
+pub fn set_sonido(on: bool) {
+    SONIDO.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    if on { sys::set_config_value("avisos_sonido", "1") } else { sys::remove_config_value("avisos_sonido") }
+    if on { sonar(); }
+}
+/// El sonido de notificación de Windows (el que el usuario tenga puesto), sin esperar.
+pub fn sonar() {
+    use windows::Win32::Media::Audio::*;
+    unsafe { let _ = PlaySoundW(windows::core::w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT); }
+}
+
 /// Últimos avisos: (hora «14:05», glifo, texto), el más nuevo al final.
 pub static HISTORIAL: Mutex<Vec<(String, &'static str, String)>> = Mutex::new(Vec::new());
 
