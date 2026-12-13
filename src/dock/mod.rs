@@ -374,6 +374,8 @@ struct Dock {
     res: paint::Res,
     opts: Opts,
     pins: Vec<Target>,
+    /// Cambiando el tamaño arrastrando un separador: (y del ratón al empezar, lado del icono entonces)
+    resize: Option<(f32, f32)>,
     /// Apps cerradas hace poco (la más reciente primero, tres como mucho) y cómo se reconocen sus ventanas
     recent: Vec<(Target, Ident)>,
     items: Vec<Item>,
@@ -536,6 +538,17 @@ impl Dock {
         let s = self.s();
         let (h, m) = ((half * s).round() as i32, (ALIGN_MARGIN * s).round() as i32);
         match self.opts.align { 1 => (lo + m + h).min((lo + hi) / 2), 2 => (hi - m - h).max((lo + hi) / 2), _ => (lo + hi) / 2 }
+    }
+
+    /// ¿Está ese punto sobre un separador? (arrastrándolo se cambia el tamaño, como en macOS)
+    fn sep_at(&self, pt: POINT) -> bool {
+        let (x, y) = self.to_log(pt);
+        let (m, slab, placed, _) = self.layout();
+        if y < slab.top || y > slab.bottom { return false; }
+        placed.iter().any(|p| {
+            let sep = match p.of { Of::Sep => true, Of::Item(i) => self.items[i].deco() == Some(true), Of::Gap => false };
+            sep && (x - (p.left + p.width / 2.0)).abs() <= m.sep / 2.0 + 2.0
+        })
     }
 
     /// Dónde queda la placa a la vista (píxeles de pantalla), aunque ahora esté escondida.
@@ -1517,7 +1530,7 @@ fn open() {
             hwnd: h, gpu: None, res: paint::Res::new(), opts: o, pins, items, seen: Vec::new(), wc: Default::default(), names: HashMap::new(), fg: 0,
             bmps: HashMap::new(), bmp_dev: None, missing: HashMap::new(), trash_at: Instant::now(),
             mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: model::Tip::default(), tip_at: None, pressed: None, down: None, rdown: None, drag: None, drop: None, zone: None,
-            shown: model::Spring::at(if o.hides() { 0.0 } else { 1.0 }), show_to: !o.hides(), hide_at: None, expanded: false, reserved: false, covered: false, recent: Vec::new(),
+            shown: model::Spring::at(if o.hides() { 0.0 } else { 1.0 }), show_to: !o.hides(), hide_at: None, expanded: false, reserved: false, covered: false, recent: Vec::new(), resize: None,
             light: popup::light_theme(), floor: mon.bottom, edge_reserved: o.edge, rect: RECT::default(), notes: Vec::new(), busy: false,
             t: 0.0, dirty: true, light_k: if popup::light_theme() { 1.0 } else { 0.0 }, clear_k: if o.clear { 1.0 } else { 0.0 },
             shell_msg: RegisterWindowMessageW(w!("SHELLHOOK")), en: i18n::en(),
@@ -2007,6 +2020,17 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_MOUSEMOVE => {
                 let pt = screen_pt(h, lp);
+                // Arrastrando un separador: hacia fuera del borde crece, hacia el borde encoge
+                let sizing = with(|d| {
+                    let (y0, i0) = d.resize?;
+                    let px = (i0 + (y0 - d.to_log(pt).1)).round().clamp(model::PX_RANGE.0 as f32, model::PX_RANGE.1 as f32) as u8;
+                    if px != d.opts.px { d.opts.px = px; d.dirty = true; }
+                    Some(())
+                }).flatten().is_some();
+                if sizing || with(|d| d.drag.is_none() && d.pressed.is_none() && d.sep_at(pt)).unwrap_or(false) {
+                    let _ = SetCursor(LoadCursorW(None, if opts().edge.vertical() { IDC_SIZEWE } else { IDC_SIZENS }).ok());
+                }
+                if sizing { sync_window(); let _ = InvalidateRect(Some(h), None, false); return LRESULT(0); }
                 // Con la vista previa abierta y el ratón yendo hacia ella (fuera de la placa), el Dock se
                 // queda como estaba: así no se encoge ni mueve la tarjeta de sitio por el camino
                 let showing = preview::showing();
@@ -2094,7 +2118,11 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_LBUTTONDOWN => {
                 let pt = screen_pt(h, lp);
-                with(|d| { d.mouse = Some(pt); d.pressed = d.hit(); d.down = Some(pt); });
+                with(|d| {
+                    d.mouse = Some(pt);
+                    if d.sep_at(pt) { d.resize = Some((d.to_log(pt).1, d.opts.icon())); d.pressed = None; d.down = None; return; }
+                    d.pressed = d.hit(); d.down = Some(pt);
+                });
                 cancel_preview();
                 SetCapture(h);
                 let _ = InvalidateRect(Some(h), None, false);
@@ -2102,6 +2130,12 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_LBUTTONUP => {
                 let pt = screen_pt(h, lp);
+                // Fin del cambio de tamaño: se guarda y se vuelve a pedir el hueco
+                if let Some(px) = with(|d| d.resize.take().map(|_| d.opts.px)).flatten() {
+                    let _ = ReleaseCapture();
+                    set(Set::Px(px));
+                    return LRESULT(0);
+                }
                 let run = with(|d| {
                     d.mouse = Some(pt);
                     let pressed = d.pressed.take();

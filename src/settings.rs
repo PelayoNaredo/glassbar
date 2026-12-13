@@ -550,7 +550,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         ClockPattern if sub == 2 => Act::PatternClear,
         CalIcs if sub == 1 => if crate::eventos::enlace().is_some() { Act::CalClear } else { Act::CalPaste },
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
-        DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
+        DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size || st.dock.px > 0 => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
         DockStyle if st.dock.on => match pick(2) { Some(i) if (i == 1) != st.dock.clear => Act::Dock(crate::dock::Set::Clear(i == 1)), _ => Act::Nothing },
         BarBat => match pick(3) { Some(i) if baritems::Bat::ALL[i as usize] != st.bat => Act::BarBat(i as usize), _ => Act::Nothing },
         BarItem(i) if i < baritems::Item::ALL.len() => {
@@ -734,7 +734,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Folder => (t("Carpeta de configuración"), "%APPDATA%\\glassbar".to_string(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir")), ("\u{E70F}", t("Editar config.ini"))]), true),
         DockOn => (t("Dock"), t("Apps ancladas y ventanas abiertas, como en macOS"), Ctl::Switch(st.dock.on), true),
         DockTaskbar => (t("Ocultar la barra de tareas de Windows"), t("Vuelve sola al salir de Glassbar o al apagar esta opción"), Ctl::Switch(st.dock.hide_taskbar && st.dock.on), st.dock.on),
-        DockSize => (t("Tamaño de los iconos"), String::new(), seg(&["Pequeño", "Mediano", "Grande"], Some(st.dock.size as usize)), st.dock.on),
+        DockSize => (t("Tamaño de los iconos"), if st.dock.px > 0 { crate::i18n::tf("A mano: {} (arrastrando un separador del Dock)", &[&st.dock.px]) } else { t("También se cambia arrastrando un separador del Dock") }, seg(&["Pequeño", "Mediano", "Grande"], (st.dock.px == 0).then_some(st.dock.size as usize)), st.dock.on),
         DockStyle => (t("Estilo"), String::new(), seg(&["Cristal", "Transparente"], Some(st.dock.clear as usize)), st.dock.on),
         DockMagnify => (t("Ampliación al pasar el ratón"), t("Nunca con «Reducir movimiento» de Windows"), Ctl::Switch(st.dock.magnify && st.dock.on), st.dock.on),
         DockEdge => (t("Posición en la pantalla"), String::new(), seg(&["Izquierda", "Abajo", "Derecha"], crate::dock::model::Edge::ALL.iter().position(|e| *e == st.dock.edge)), st.dock.on),
