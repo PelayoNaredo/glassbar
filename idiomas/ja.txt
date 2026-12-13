@@ -2946,3 +2946,103 @@
 "Captura para compartir" = "共有用のスクリーンショット";
 # en: The screen with Glassbar, saved to Pictures and copied
 "La pantalla con Glassbar, guardada en Imágenes y copiada" = "Glassbar を含む画面を「ピクチャ」に保存してコピー";
+# en: Alt and the key above Tab
+"Alt y la tecla de encima de Tab" = "Alt と Tab の上のキー";
+# en: Alt+Tab
+"Alt+Tab" = "Alt+Tab";
+# en: Use Glassbar's Alt+Tab
+"Usar el Alt+Tab de Glassbar" = "Glassbar の Alt+Tab を使う";
+# en: Replaces the Windows one, with live thumbnails
+"Sustituye al de Windows, con miniaturas en vivo" = "Windows のものを置き換え、ライブのサムネイル付き";
+# en: Thumbnails
+"Miniaturas" = "サムネイル";
+# en: Windows of the same app
+"Ventanas de la misma app" = "同じアプリのウィンドウ";
+# en: Stack with…
+"Apilar con…" = "…と重ねる";
+# en: Remove from stack
+"Sacar de la pila" = "スタックから外す";
+# en: Smart rotation
+"Rotación inteligente" = "スマートローテーション";
+# en: {} (stack of {})
+"{} (pila de {})" = "{}（{} 個のスタック）";
+# en: Stacks
+"Pilas" = "スタック";
+# en: Each stack shows what's most useful for the time of day, and music when something is playing
+"Cada pila enseña sola lo más útil según la hora, y la música si suena algo" = "各スタックは時間帯に合わせて最も役立つものを表示し、音楽再生中は音楽を表示します";
+# en: Annotated screenshot
+"Captura anotada" = "注釈付きスクリーンショット";
+# en: Pick an area, mark it up, then copy, save or pin it on screen
+"Elige una zona, márcala y cópiala, guárdala o fíjala en pantalla" = "範囲を選んで注釈を付け、コピー・保存・画面に固定";
+# en: Annotate
+"Anotar" = "注釈";
+# en: Drag to pick an area · Click: whole screen · Esc: cancel
+"Arrastra para elegir una zona · Clic: pantalla entera · Esc: cancelar" = "ドラッグで範囲を選択 · クリック：画面全体 · Esc：キャンセル";
+# en: Arrow
+"Flecha" = "矢印";
+# en: Rectangle
+"Rectángulo" = "四角形";
+# en: Pixelate
+"Pixelar" = "モザイク";
+# en: Marker
+"Rotulador" = "マーカー";
+# en: Pin on screen
+"Fijar en pantalla" = "画面に固定";
+# en: Couldn't save the screenshot
+"No se pudo guardar la captura" = "スクリーンショットを保存できませんでした";
+# en: Launchpad
+"Launchpad" = "Launchpad";
+# en: Launchpad: all apps
+"Launchpad: todas las apps" = "Launchpad：すべてのアプリ";
+# en: All apps in a grid, at the start of the Dock
+"Todas las apps en una rejilla, al principio del Dock" = "すべてのアプリをグリッドで、Dock の先頭に";
+# en: Loading apps…
+"Cargando las apps…" = "アプリを読み込み中…";
+# en: No apps
+"No hay apps" = "アプリがありません";
+# en: No results
+"Sin resultados" = "結果なし";
+# en: Minimize effect
+"Efecto al minimizar" = "最小化エフェクト";
+# en: Into its icon; best with Windows' minimize animation turned off
+"Hacia su icono; mejor sin la animación de minimizar de Windows" = "アイコンへ。Windows の最小化アニメーションはオフ推奨";
+# en: Scale
+"Escala" = "拡大縮小";
+# en: Genie
+"Genio" = "ジニー";
+# en: Blur
+"Desenfoque" = "ぼかし";
+# en: Tint
+"Tinte" = "ティント";
+# en: Light edge
+"Borde de luz" = "光の縁";
+# en: Corners
+"Esquinas" = "角";
+# en: Shadow
+"Sombra" = "影";
+# en: Default glass
+"Cristal de serie" = "標準のガラス";
+# en: Strong
+"Intenso" = "強め";
+# en: Less
+"Menos" = "少なめ";
+# en: More
+"Más" = "多め";
+# en: Strong
+"Marcada" = "くっきり";
+# en: Behind panels and menus
+"Detrás de paneles y menús" = "パネルとメニューの背後";
+# en: Panel and Dock veil
+"Velo de paneles y Dock" = "パネルと Dock のベール";
+# en: Edge and Dock refraction
+"Canto y refracción del Dock" = "縁と Dock の屈折";
+# en: Dock, card and panels
+"Dock, tarjeta y paneles" = "Dock、カード、パネル";
+# en: Under the Dock and the card
+"Bajo el Dock y la tarjeta" = "Dock とカードの下";
+# en: The usual look
+"El aspecto de siempre" = "いつもの見た目";
+# en: Saves accent, style, glass and font
+"Guarda acento, estilo, cristal y tipografía" = "アクセント、スタイル、ガラス、フォントを保存";
+# en: Screenshot copied
+"Captura copiada" = "スクリーンショットをコピーしました";

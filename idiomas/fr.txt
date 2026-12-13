@@ -2946,3 +2946,103 @@
 "Captura para compartir" = "Capture à partager";
 # en: The screen with Glassbar, saved to Pictures and copied
 "La pantalla con Glassbar, guardada en Imágenes y copiada" = "L'écran avec Glassbar, enregistré dans Images et copié";
+# en: Alt and the key above Tab
+"Alt y la tecla de encima de Tab" = "Alt et la touche au-dessus de Tab";
+# en: Alt+Tab
+"Alt+Tab" = "Alt+Tab";
+# en: Use Glassbar's Alt+Tab
+"Usar el Alt+Tab de Glassbar" = "Utiliser l'Alt+Tab de Glassbar";
+# en: Replaces the Windows one, with live thumbnails
+"Sustituye al de Windows, con miniaturas en vivo" = "Remplace celui de Windows, avec des miniatures en direct";
+# en: Thumbnails
+"Miniaturas" = "Miniatures";
+# en: Windows of the same app
+"Ventanas de la misma app" = "Fenêtres de la même app";
+# en: Stack with…
+"Apilar con…" = "Empiler avec…";
+# en: Remove from stack
+"Sacar de la pila" = "Retirer de la pile";
+# en: Smart rotation
+"Rotación inteligente" = "Rotation intelligente";
+# en: {} (stack of {})
+"{} (pila de {})" = "{} (pile de {})";
+# en: Stacks
+"Pilas" = "Piles";
+# en: Each stack shows what's most useful for the time of day, and music when something is playing
+"Cada pila enseña sola lo más útil según la hora, y la música si suena algo" = "Chaque pile affiche d'elle-même le plus utile selon l'heure, et la musique si quelque chose joue";
+# en: Annotated screenshot
+"Captura anotada" = "Capture annotée";
+# en: Pick an area, mark it up, then copy, save or pin it on screen
+"Elige una zona, márcala y cópiala, guárdala o fíjala en pantalla" = "Choisissez une zone, annotez-la puis copiez-la, enregistrez-la ou épinglez-la à l'écran";
+# en: Annotate
+"Anotar" = "Annoter";
+# en: Drag to pick an area · Click: whole screen · Esc: cancel
+"Arrastra para elegir una zona · Clic: pantalla entera · Esc: cancelar" = "Faites glisser pour choisir une zone · Clic : écran entier · Échap : annuler";
+# en: Arrow
+"Flecha" = "Flèche";
+# en: Rectangle
+"Rectángulo" = "Rectangle";
+# en: Pixelate
+"Pixelar" = "Pixeliser";
+# en: Marker
+"Rotulador" = "Marqueur";
+# en: Pin on screen
+"Fijar en pantalla" = "Épingler à l'écran";
+# en: Couldn't save the screenshot
+"No se pudo guardar la captura" = "Impossible d'enregistrer la capture";
+# en: Launchpad
+"Launchpad" = "Launchpad";
+# en: Launchpad: all apps
+"Launchpad: todas las apps" = "Launchpad : toutes les apps";
+# en: All apps in a grid, at the start of the Dock
+"Todas las apps en una rejilla, al principio del Dock" = "Toutes les apps dans une grille, au début du Dock";
+# en: Loading apps…
+"Cargando las apps…" = "Chargement des apps…";
+# en: No apps
+"No hay apps" = "Aucune app";
+# en: No results
+"Sin resultados" = "Aucun résultat";
+# en: Minimize effect
+"Efecto al minimizar" = "Effet de réduction";
+# en: Into its icon; best with Windows' minimize animation turned off
+"Hacia su icono; mejor sin la animación de minimizar de Windows" = "Vers son icône ; mieux sans l'animation de réduction de Windows";
+# en: Scale
+"Escala" = "Échelle";
+# en: Genie
+"Genio" = "Génie";
+# en: Blur
+"Desenfoque" = "Flou";
+# en: Tint
+"Tinte" = "Teinte";
+# en: Light edge
+"Borde de luz" = "Bord lumineux";
+# en: Corners
+"Esquinas" = "Coins";
+# en: Shadow
+"Sombra" = "Ombre";
+# en: Default glass
+"Cristal de serie" = "Verre par défaut";
+# en: Strong
+"Intenso" = "Intense";
+# en: Less
+"Menos" = "Moins";
+# en: More
+"Más" = "Plus";
+# en: Strong
+"Marcada" = "Marquée";
+# en: Behind panels and menus
+"Detrás de paneles y menús" = "Derrière les panneaux et menus";
+# en: Panel and Dock veil
+"Velo de paneles y Dock" = "Voile des panneaux et du Dock";
+# en: Edge and Dock refraction
+"Canto y refracción del Dock" = "Bord et réfraction du Dock";
+# en: Dock, card and panels
+"Dock, tarjeta y paneles" = "Dock, carte et panneaux";
+# en: Under the Dock and the card
+"Bajo el Dock y la tarjeta" = "Sous le Dock et la carte";
+# en: The usual look
+"El aspecto de siempre" = "L'aspect habituel";
+# en: Saves accent, style, glass and font
+"Guarda acento, estilo, cristal y tipografía" = "Enregistre l'accent, le style, le verre et la police";
+# en: Screenshot copied
+"Captura copiada" = "Capture copiée";

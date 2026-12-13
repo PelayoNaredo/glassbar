@@ -2946,3 +2946,103 @@
 "Captura para compartir" = "用于分享的截图";
 # en: The screen with Glassbar, saved to Pictures and copied
 "La pantalla con Glassbar, guardada en Imágenes y copiada" = "带 Glassbar 的屏幕截图，已保存到“图片”并复制";
+# en: Alt and the key above Tab
+"Alt y la tecla de encima de Tab" = "Alt 加 Tab 上方的键";
+# en: Alt+Tab
+"Alt+Tab" = "Alt+Tab";
+# en: Use Glassbar's Alt+Tab
+"Usar el Alt+Tab de Glassbar" = "使用 Glassbar 的 Alt+Tab";
+# en: Replaces the Windows one, with live thumbnails
+"Sustituye al de Windows, con miniaturas en vivo" = "替代 Windows 自带的，带实时缩略图";
+# en: Thumbnails
+"Miniaturas" = "缩略图";
+# en: Windows of the same app
+"Ventanas de la misma app" = "同一应用的窗口";
+# en: Stack with…
+"Apilar con…" = "与…叠放";
+# en: Remove from stack
+"Sacar de la pila" = "从叠放中移出";
+# en: Smart rotation
+"Rotación inteligente" = "智能轮换";
+# en: {} (stack of {})
+"{} (pila de {})" = "{}（{} 个叠放）";
+# en: Stacks
+"Pilas" = "叠放";
+# en: Each stack shows what's most useful for the time of day, and music when something is playing
+"Cada pila enseña sola lo más útil según la hora, y la música si suena algo" = "每个叠放会按时间自动显示最有用的内容，播放音乐时显示音乐";
+# en: Annotated screenshot
+"Captura anotada" = "带标注的截图";
+# en: Pick an area, mark it up, then copy, save or pin it on screen
+"Elige una zona, márcala y cópiala, guárdala o fíjala en pantalla" = "选择区域并标注，然后复制、保存或固定在屏幕上";
+# en: Annotate
+"Anotar" = "标注";
+# en: Drag to pick an area · Click: whole screen · Esc: cancel
+"Arrastra para elegir una zona · Clic: pantalla entera · Esc: cancelar" = "拖动选择区域 · 点击：整个屏幕 · Esc：取消";
+# en: Arrow
+"Flecha" = "箭头";
+# en: Rectangle
+"Rectángulo" = "矩形";
+# en: Pixelate
+"Pixelar" = "像素化";
+# en: Marker
+"Rotulador" = "记号笔";
+# en: Pin on screen
+"Fijar en pantalla" = "固定在屏幕上";
+# en: Couldn't save the screenshot
+"No se pudo guardar la captura" = "无法保存截图";
+# en: Launchpad
+"Launchpad" = "启动台";
+# en: Launchpad: all apps
+"Launchpad: todas las apps" = "启动台：所有应用";
+# en: All apps in a grid, at the start of the Dock
+"Todas las apps en una rejilla, al principio del Dock" = "所有应用以网格显示，位于程序坞开头";
+# en: Loading apps…
+"Cargando las apps…" = "正在加载应用…";
+# en: No apps
+"No hay apps" = "没有应用";
+# en: No results
+"Sin resultados" = "无结果";
+# en: Minimize effect
+"Efecto al minimizar" = "最小化效果";
+# en: Into its icon; best with Windows' minimize animation turned off
+"Hacia su icono; mejor sin la animación de minimizar de Windows" = "缩向其图标；最好关闭 Windows 的最小化动画";
+# en: Scale
+"Escala" = "缩放";
+# en: Genie
+"Genio" = "神奇效果";
+# en: Blur
+"Desenfoque" = "模糊";
+# en: Tint
+"Tinte" = "色调";
+# en: Light edge
+"Borde de luz" = "光边";
+# en: Corners
+"Esquinas" = "圆角";
+# en: Shadow
+"Sombra" = "阴影";
+# en: Default glass
+"Cristal de serie" = "默认玻璃";
+# en: Strong
+"Intenso" = "强";
+# en: Less
+"Menos" = "较少";
+# en: More
+"Más" = "较多";
+# en: Strong
+"Marcada" = "明显";
+# en: Behind panels and menus
+"Detrás de paneles y menús" = "面板和菜单后方";
+# en: Panel and Dock veil
+"Velo de paneles y Dock" = "面板和程序坞的遮罩";
+# en: Edge and Dock refraction
+"Canto y refracción del Dock" = "边缘和程序坞折射";
+# en: Dock, card and panels
+"Dock, tarjeta y paneles" = "程序坞、卡片和面板";
+# en: Under the Dock and the card
+"Bajo el Dock y la tarjeta" = "程序坞和卡片下方";
+# en: The usual look
+"El aspecto de siempre" = "一贯的外观";
+# en: Saves accent, style, glass and font
+"Guarda acento, estilo, cristal y tipografía" = "保存强调色、样式、玻璃和字体";
+# en: Screenshot copied
+"Captura copiada" = "截图已复制";
