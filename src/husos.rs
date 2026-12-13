@@ -289,7 +289,8 @@ mod tests {
         // Zonas reales de Windows
         assert!(zona("Tokyo Standard Time").is_some());
         let (t, _) = hora_en("hora en tokio").unwrap();
-        assert!(t.ends_with("Tokio") || t.contains("Tokio"));
+        // El nombre sale en el idioma de la interfaz (en inglés en el runner de GitHub)
+        assert!(t.contains("Tokio") || t.contains("Tokyo"), "{t}");
         let (t, _) = hora_en("12:00 utc en tokio").unwrap();
         assert!(t.starts_with("21:00"), "{t}");
     }
