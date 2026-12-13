@@ -312,6 +312,12 @@ fn bt_radio() -> Option<windows::Devices::Radios::Radio> {
     (0..l.Size().unwrap_or(0)).filter_map(|i| l.GetAt(i).ok()).find(|r| r.Kind().ok() == Some(RadioKind::Bluetooth))
 }
 
+/// Dispositivos conocidos y su batería (los del modo demostración si está activo).
+pub fn devs() -> Vec<Dev> {
+    if sys::demo() { return demo_devs(); }
+    ST.lock().map(|s| s.devs.clone()).unwrap_or_default()
+}
+
 /// Dispositivos inventados del modo demostración (MACBAR_DEMO=1).
 pub fn demo_devs() -> Vec<Dev> {
     let d = |id: &str, n: &str, t, c, b| Dev { id: id.into(), name: n.into(), tipo: t, connected: c, battery: b };

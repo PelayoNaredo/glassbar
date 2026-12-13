@@ -202,6 +202,7 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::Notes => Box::new(crate::deskw4::NotesW::default()),
         Kind::Links => Box::new(crate::deskw4::LinksW::default()),
         Kind::Habits => Box::new(crate::deskw4::HabitsW::default()),
+        Kind::Batteries => Box::new(crate::deskw4::BatteryW::default()),
     }
 }
 
@@ -347,7 +348,7 @@ fn vline(ui: &Ui, x: f32, y0: f32, y1: f32) { unsafe { ui.rt.FillRectangle(&rect
 fn caption(ui: &Ui, s: &str, x: f32, y: f32) { ui.text(&ui.f.small, s, x, y, 16.0, &ui.faint); }
 
 /// Anillo de progreso: pista y arco desde las 12, con los extremos redondeados.
-fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, th: f32, frac: f32, b: &ID2D1Brush) {
+pub(crate) fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, th: f32, frac: f32, b: &ID2D1Brush) {
     unsafe {
         ui.rt.DrawEllipse(&ellipse(cx, cy, r), &ui.track, th, None);
         if frac > 0.003 { if let Some(g) = arc_geo(ui.rt, cx, cy, r, frac) { ui.rt.DrawGeometry(&g, b, th, round_stroke(ui.rt).as_ref()); } }

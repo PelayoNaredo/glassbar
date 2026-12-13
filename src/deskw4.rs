@@ -893,6 +893,150 @@ fn arc(ui: &Ui, cx: f32, cy: f32, r: f32, frac: f32, wid: f32) {
     }
 }
 
+// ================================================================ baterías de todos los dispositivos
+/// Un aparato con batería: glifo, nombre, porcentaje y si está cargando.
+#[derive(Clone, PartialEq, Debug)]
+struct Cell { glyph: &'static str, name: String, pct: u8, charging: bool }
+
+/// El equipo (si tiene batería) y los dispositivos Bluetooth conectados que dicen la suya.
+fn battery_cells() -> Vec<Cell> {
+    if desk::shot_empty() { return Vec::new(); }
+    let mut v = Vec::new();
+    if let Some((p, plug)) = deskw::pc_battery() {
+        v.push(Cell { glyph: crate::bluetooth::Tipo::Ordenador.glyph(), name: i18n::t("Este equipo").to_string(), pct: p.min(100), charging: plug && p < 100 });
+    }
+    let mut bt: Vec<Cell> = crate::bluetooth::devs().into_iter().filter(|d| d.connected)
+        .filter_map(|d| d.battery.map(|b| Cell { glyph: d.tipo.glyph(), name: d.name.clone(), pct: b.min(100), charging: false })).collect();
+    // Los que tienen menos, primero: son los que hay que cargar
+    bt.sort_by_key(|c| c.pct);
+    v.extend(bt);
+    v
+}
+
+/// Blanco; rojo suave del 20 % para abajo (sin cargar).
+fn batt_brush(ui: &Ui, c: &Cell) -> ID2D1Brush { if c.pct <= 20 && !c.charging { ui.brush(rgba(1.0, 0.42, 0.38, 1.0)) } else { ui.white.clone() } }
+
+/// Rayo pequeño de «cargando», centrado en (cx, cy) y de alto `s`.
+fn bolt(ui: &Ui, cx: f32, cy: f32, s: f32) {
+    unsafe {
+        let Ok(f) = ui.rt.GetFactory() else { return };
+        let Ok(g) = f.CreatePathGeometry() else { return };
+        let Ok(k) = g.Open() else { return };
+        let p = |x: f32, y: f32| Vector2 { X: cx + x * s, Y: cy + y * s };
+        k.BeginFigure(p(0.08, -0.5), D2D1_FIGURE_BEGIN_FILLED);
+        for (x, y) in [(-0.28, 0.06), (-0.02, 0.06), (-0.1, 0.5), (0.28, -0.08), (0.02, -0.08)] { k.AddLine(p(x, y)); }
+        k.EndFigure(D2D1_FIGURE_END_CLOSED);
+        let _ = k.Close();
+        ui.rt.FillGeometry(&g, &ui.white, None);
+    }
+}
+
+#[derive(Default)]
+pub struct BatteryW { cells: Vec<Cell>, shown: Vec<f32>, loaded: bool, moving: bool }
+
+impl BatteryW {
+    /// Anillo con el glifo dentro (y el rayo si está cargando).
+    fn ring_cell(ui: &Ui, d: &DFonts, c: &Cell, cx: f32, cy: f32, r: f32, v: f32) {
+        let th = if r >= 30.0 { 6.0 } else { 5.0 };
+        deskw::ring(ui, cx, cy, r, th, v, &batt_brush(ui, c));
+        ui.glyph(&d.glyph_m, c.glyph, cx - 14.0, cy - 14.0, 28.0, 28.0, &ui.white);
+        if c.charging {
+            // Rayo en una pastilla sobre el anillo, abajo a la derecha
+            let (bx, by) = (cx + r * 0.72, cy + r * 0.72);
+            unsafe { ui.rt.FillEllipse(&ellipse(bx, by, 8.0), &ui.brush(rgba(0.12, 0.12, 0.13, 0.92))); }
+            bolt(ui, bx, by, 11.0);
+        }
+    }
+}
+
+impl Widget for BatteryW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32) {
+        let l = desk::lay(Kind::Batteries);
+        let (w, h) = (l.w, l.h);
+        if !self.loaded { self.cells = battery_cells(); self.loaded = true; }
+        let n = self.cells.len();
+        self.shown.resize(n, 0.0);
+        let mut moving = false;
+        for (i, c) in self.cells.iter().enumerate() { moving |= approach(&mut self.shown[i], c.pct as f32 / 100.0 * ez(t, 0.1 + 0.06 * i as f32, 0.6), dt, 0.3); }
+        self.moving = moving;
+        if n == 0 {
+            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Baterías"), "", w); }
+            ui.glyph(&d.glyph_l, "\u{E996}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
+            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Sin baterías") } else { i18n::t("Sin dispositivos con batería") };
+            ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, msg, w - 2.0 * PAD), w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
+            return;
+        }
+        match l.sz {
+            // Anillos: 2×2 en el pequeño, en fila en los apaisados bajos
+            Sz::Pequeno | Sz::Mediano | Sz::Banda => {
+                let (cols, rows) = match l.sz { Sz::Pequeno => (2, 2), Sz::Mediano => (4, 1), _ => (n.clamp(5, 8), 1) };
+                let slots = cols * rows;
+                let (cw, ch) = ((w - 2.0 * PAD + 12.0) / cols as f32, (h - 2.0 * PAD + 8.0) / rows as f32);
+                let r = if l.sz == Sz::Pequeno { 26.0 } else { 30.0 };
+                for i in 0..slots {
+                    let (cx, cy) = (PAD - 6.0 + cw * ((i % cols) as f32 + 0.5), PAD - 4.0 + ch * ((i / cols) as f32 + 0.5) - if l.sz == Sz::Pequeno { 0.0 } else { 14.0 });
+                    let k = ez(t, 0.05 + 0.05 * i as f32, 0.5);
+                    popup::push_alpha(ui.rt, k);
+                    match self.cells.get(i) {
+                        Some(c) => {
+                            Self::ring_cell(ui, d, c, cx, cy, r, self.shown[i]);
+                            if l.sz != Sz::Pequeno {
+                                ui.text_c(&ui.f.lbl, &format!("{} %", c.pct), cx, cy + r + 8.0, 20.0, &ui.white);
+                                if l.sz == Sz::Banda { ui.text_c(&ui.f.small, &fit(ui, &ui.f.small, &c.name, cw - 8.0), cx, cy + r + 28.0, 16.0, &ui.dim); }
+                            }
+                        }
+                        // Huecos vacíos, como en iOS
+                        None => unsafe { ui.rt.DrawEllipse(&ellipse(cx, cy, r), &ui.wa(0.08), 5.0, None); },
+                    }
+                    unsafe { ui.rt.PopLayer(); }
+                }
+            }
+            // Lista: glifo, nombre, barra y porcentaje
+            _ => {
+                header(ui, d, i18n::t("Baterías"), "", w);
+                let rh = 58.0;
+                let fit_rows = ((h - 52.0 - 8.0) / rh).floor().max(1.0) as usize;
+                let cols = if l.sz == Sz::Extragrande && n > fit_rows { 2 } else { 1 };
+                let gapc = 2.0 * PAD;
+                let colw = (w - 2.0 * PAD - (cols - 1) as f32 * gapc) / cols as f32;
+                let top = 52.0;
+                let rows = ((h - top - 8.0) / rh).floor().max(1.0) as usize;
+                for (i, c) in self.cells.iter().take(rows * cols).enumerate() {
+                    let (x0, y) = (PAD + (i / rows) as f32 * (colw + gapc), top + (i % rows) as f32 * rh);
+                    let k = ez(t, 0.06 + 0.05 * i as f32, 0.5);
+                    popup::push_alpha(ui.rt, k);
+                    ui.glyph(&d.glyph_m, c.glyph, x0, y + 6.0, 28.0, 28.0, &ui.white);
+                    let tx = x0 + 40.0;
+                    let pct = format!("{} %", c.pct);
+                    let pw = 52.0;
+                    ui.text_r(&ui.f.lbl, &pct, x0 + colw, y + 26.0, 24.0, &ui.white);
+                    let name = if c.charging { i18n::tf("{} · cargando", &[&c.name]) } else { c.name.clone() };
+                    ui.text(&ui.f.name, &fit(ui, &ui.f.name, &name, x0 + colw - tx), tx, y + 2.0, 26.0, &ui.white);
+                    unsafe {
+                        let (bx0, bx1, by) = (tx, x0 + colw - pw, y + 36.0);
+                        ui.rt.FillRoundedRectangle(&rrect(rect(bx0, by, bx1, by + 4.0), 2.0), &ui.track);
+                        let v = self.shown[i];
+                        if v > 0.005 { ui.rt.FillRoundedRectangle(&rrect(rect(bx0, by, bx0 + ((bx1 - bx0) * v).max(4.0), by + 4.0), 2.0), &batt_brush(ui, c)); }
+                        ui.rt.PopLayer();
+                    }
+                }
+            }
+        }
+    }
+    fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
+    fn tick(&mut self) -> bool {
+        // Se mira cada segundo: conectar unos auriculares los añade al momento
+        let c = battery_cells();
+        if c == self.cells { return false; }
+        self.cells = c;
+        true
+    }
+    fn animating(&self, t: f32) -> bool { t < 1.3 || self.moving }
+    fn smooth(&self) -> bool { self.moving }
+    fn frame_ms(&self) -> u32 { 16 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
