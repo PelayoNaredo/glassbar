@@ -46,6 +46,9 @@ pub enum Cuando {
     /// Al quedar tantas pantallas
     Pantallas(u8),
     Arranque,
+    /// Al salir y al ponerse el sol (horas del tiempo de Open-Meteo para tu ubicación)
+    Amanecer,
+    Anochecer,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +64,8 @@ pub enum Hacer {
     Temporizador(u32),
     Pomodoro,
     Ordenar,
+    /// Color de acento: nombre de la lista (en español o inglés), «#RRGGBB», «fondo» o «windows»
+    Acento(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +114,8 @@ pub fn leer_cuando(s: &str) -> Option<Cuando> {
     if let Some(r) = tras(s, &["escritorio", "desktop"]) { let n: u8 = r.parse().ok()?; return (n >= 1).then_some(Cuando::Escritorio(n)); }
     if let Some(r) = tras(s, &["pantallas", "displays", "screens"]) { let n: u8 = r.parse().ok()?; return (n >= 1).then_some(Cuando::Pantallas(n)); }
     if tras(s, &["arranque", "al arrancar", "startup"]).is_some_and(str::is_empty) { return Some(Cuando::Arranque); }
+    if tras(s, &["amanecer", "al amanecer", "sunrise"]).is_some_and(str::is_empty) { return Some(Cuando::Amanecer); }
+    if tras(s, &["anochecer", "al anochecer", "sunset"]).is_some_and(str::is_empty) { return Some(Cuando::Anochecer); }
     None
 }
 
@@ -129,6 +136,7 @@ pub fn leer_hacer(s: &str) -> Option<Hacer> {
     if let Some(r) = tras(s, &["temporizador", "timer"]) { let n: u32 = r.trim_end_matches("min").trim().parse().ok()?; return (1..=24 * 60).contains(&n).then_some(Hacer::Temporizador(n)); }
     if tras(s, &["pomodoro"]).is_some_and(str::is_empty) { return Some(Hacer::Pomodoro); }
     if tras(s, &["ordenar widgets", "arrange widgets"]).is_some_and(str::is_empty) { return Some(Hacer::Ordenar); }
+    if let Some(r) = tras(s, &["acento", "color de acento", "accent"]) { return (!r.is_empty()).then(|| Hacer::Acento(r.to_string())); }
     None
 }
 
@@ -160,6 +168,16 @@ pub struct Estado {
     pub bateria: Option<u8>,
     pub escritorio: u8,
     pub pantallas: u8,
+    /// ¿Es de día? (None: aún no hay horas del sol)
+    pub dia: Option<bool>,
+}
+
+/// ¿De día a esa hora, con el sol saliendo y poniéndose a esas horas («08:12», «17:53»)?
+pub fn de_dia(h: u8, m: u8, sol: Option<&(String, String)>) -> Option<bool> {
+    let (sale, pone) = sol?;
+    let min = |s: &str| -> Option<u32> { let (a, b) = s.split_once(':')?; Some(a.parse::<u32>().ok()? * 60 + b.parse::<u32>().ok()?) };
+    let (a, b, t) = (min(sale)?, min(pone)?, h as u32 * 60 + m as u32);
+    Some(t >= a && t < b)
 }
 
 /// ¿Salta la regla al pasar de `antes` a `ahora`? (`antes` None: la primera vez, solo «arranque»)
@@ -180,6 +198,8 @@ pub fn salta(c: &Cuando, antes: Option<&Estado>, ahora: &Estado) -> bool {
         Cuando::Escritorio(n) => ahora.escritorio == *n && a.escritorio != *n,
         Cuando::Pantallas(n) => ahora.pantallas == *n && a.pantallas != *n,
         Cuando::Arranque => false,
+        Cuando::Amanecer => ahora.dia == Some(true) && a.dia == Some(false),
+        Cuando::Anochecer => ahora.dia == Some(false) && a.dia == Some(true),
     }
 }
 
@@ -201,16 +221,18 @@ const EJEMPLO: &str = "# Glassbar automations: one per line, «when => do» (sev
 # Automatizaciones de Glassbar: una por línea, «cuando => hacer» (varias acciones separadas por ;)
 #
 # When / cuando:   hora 09:00 [entre semana | fin de semana] · abrir app.exe · cerrar app.exe · wifi Nombre
-#                  enchufar · desenchufar · batería 20 · escritorio 2 · pantallas 2 · arranque
+#                  enchufar · desenchufar · batería 20 · escritorio 2 · pantallas 2 · arranque · amanecer · anochecer
 # Do / hacer:      perfil Trabajo · perfil de widgets Nombre · cafeína sí|no|30 · presentación sí|no
 #                  volumen 40 · aviso Texto · abrir ruta-o-web · ejecutar comando · temporizador 25
-#                  pomodoro · ordenar widgets
+#                  pomodoro · ordenar widgets · acento Violeta|#8B5CF6|fondo|windows
 #
 # hora 09:00 entre semana => perfil de widgets Trabajo; aviso Buenos días
 # abrir code.exe => cafeína sí
 # cerrar code.exe => cafeína no
 # desenchufar => volumen 30
 # batería 20 => aviso Enchufa el portátil
+# anochecer => acento Naranja
+# amanecer => acento Azul
 ";
 
 /// Abre el archivo (lo crea con ejemplos si no está).
@@ -240,6 +262,7 @@ fn estado() -> Estado {
         enchufado, bateria,
         escritorio: live::escritorios().iter().position(|e| e.1).map(|i| i as u8 + 1).unwrap_or(1),
         pantallas: unsafe { GetSystemMetrics(SM_CMONITORS) }.clamp(1, 255) as u8,
+        dia: de_dia(t.wHour as u8, t.wMinute as u8, crate::weather::FORECAST.lock().unwrap().as_ref().and_then(|f| f.sun.as_ref())),
     }
 }
 
@@ -298,12 +321,47 @@ fn hacer(h: Hacer) {
         Hacer::Temporizador(m) => live::timer_start(m * 60),
         Hacer::Pomodoro => live::pomodoro_start(),
         Hacer::Ordenar => crate::desk::arrange::now_direct(),
+        Hacer::Acento(n) => {
+            let l = llano(&n);
+            let i = crate::profiles::ACCENTS.iter().position(|a| llano(a.0) == l || llano(i18n::t(a.0)) == l)
+                .or_else(|| match l.as_str() { "fondo" | "wallpaper" => Some(crate::profiles::ACCENTS.len() - 2), "windows" => Some(crate::profiles::ACCENTS.len() - 1), _ => None });
+            match i {
+                Some(i) => crate::profiles::set_accent(i),
+                // Un color propio «#RRGGBB»
+                None if n.trim().starts_with('#') && n.trim().len() == 7 && u32::from_str_radix(&n.trim()[1..], 16).is_ok() => {
+                    sys::set_config_value("acento", n.trim());
+                    crate::profiles::load_accent();
+                    crate::repaint_bars();
+                    crate::desk::repaint_all();
+                }
+                None => {}
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sol_y_acento() {
+        let sol = ("08:12".to_string(), "17:53".to_string());
+        assert_eq!(de_dia(8, 11, Some(&sol)), Some(false));
+        assert_eq!(de_dia(8, 12, Some(&sol)), Some(true));
+        assert_eq!(de_dia(17, 53, Some(&sol)), Some(false));
+        assert_eq!(de_dia(12, 0, None), None);
+        let (r, malas) = leer("anochecer => acento Naranja\nsunrise => accent #3B82F5\n");
+        assert!(malas.is_empty());
+        assert_eq!(r[0], Regla { cuando: Cuando::Anochecer, hacer: vec![Hacer::Acento("Naranja".into())] });
+        assert_eq!(r[1].cuando, Cuando::Amanecer);
+        let mut a = Estado { dia: Some(true), ..Default::default() };
+        let b = Estado { dia: Some(false), ..Default::default() };
+        assert!(salta(&Cuando::Anochecer, Some(&a), &b) && !salta(&Cuando::Amanecer, Some(&a), &b));
+        // Sin horas del sol antes: no salta (no se sabe si cambió)
+        a.dia = None;
+        assert!(!salta(&Cuando::Anochecer, Some(&a), &b));
+    }
 
     #[test]
     fn se_leen_las_reglas_en_los_dos_idiomas() {
@@ -323,7 +381,7 @@ mod tests {
         // Y descomentado, todas valen
         let des: String = EJEMPLO.lines().filter(|l| l.contains("=>") && !l.contains("«")).map(|l| l.trim_start_matches("# ").to_string() + "\n").collect();
         let (r, m) = leer(&des);
-        assert_eq!((r.len(), m), (5, vec![]));
+        assert_eq!((r.len(), m), (7, vec![]));
     }
 
     #[test]

@@ -321,9 +321,10 @@ battery 20           => notify Plug in the laptop
 desktop 2            => presentation on
 displays 2           => arrange widgets
 startup              => open https://calendar.google.com
+sunset               => accent Orange
 ```
 
-When: `time HH:MM [weekdays|weekend]`, `open`/`close <app.exe>`, `wifi <name>`, `plug`, `unplug`, `battery <percent>`, `desktop <n>`, `displays <n>`, `startup`. Do: `profile`, `widget profile`, `caffeine on|off|<minutes>`, `presentation on|off`, `volume <0-100>`, `notify <text>` (shown in the island), `open <path or URL>`, `run <command>`, `timer <minutes>`, `pomodoro`, `arrange widgets`. The Settings row says how many rules are active and which lines it could not understand.
+When: `time HH:MM [weekdays|weekend]`, `open`/`close <app.exe>`, `wifi <name>`, `plug`, `unplug`, `battery <percent>`, `desktop <n>`, `displays <n>`, `startup`, `sunrise`, `sunset` (times from the weather location). Do: `profile`, `widget profile`, `caffeine on|off|<minutes>`, `presentation on|off`, `volume <0-100>`, `notify <text>` (shown in the island), `open <path or URL>`, `run <command>`, `timer <minutes>`, `pomodoro`, `arrange widgets`, `accent <name|#RRGGBB|wallpaper|windows>` (so the look can follow the time of day without touching Windows' light or dark mode). The Settings row says how many rules are active and which lines it could not understand.
 
 ### Search extensions
 
