@@ -1234,7 +1234,8 @@ impl Dock {
         let (now, reduced) = (self.now(), crate::deskv3::reduced());
         let it = self.items.get_mut(i)?;
         if it.deco().is_some() { return None; }
-        if it.kind == Kind::Trash { return Some(Box::new(|| sys::open("shell:RecycleBinFolder"))); }
+        // La Papelera: lo último que se borró, deshacer el último borrado, abrirla o vaciarla
+        if it.kind == Kind::Trash { let at = self.menu_point(i); return Some(Box::new(move || open_trash(at))); }
         // Una carpeta: enseña lo último que hay dentro, encima de su icono
         if let Some(dir) = it.folder() {
             let name = it.name.clone();
@@ -1434,7 +1435,7 @@ impl Dock {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), Open(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings, Min(isize), Max(isize), Shut(isize), Deco(bool) }
+enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), Open(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings, Min(isize), Max(isize), Shut(isize), Deco(bool), Undelete }
 
 /// Menú (el propio, `popmenu`, como los de la barra) que sale hacia arriba, centrado en `pt`.
 fn popup_menu(items: &[(String, bool, bool, Option<MAct>)], pt: POINT) -> Option<MAct> {
@@ -1470,6 +1471,42 @@ fn stack_items(dir: &str, name: &str) -> Vec<(String, bool, bool, Option<MAct>)>
     v.push((String::new(), false, false, None));
     v.push((t("Abrir en el Explorador"), false, true, Some(MAct::Open(dir.to_string()))));
     v
+}
+
+/// «hace 5 min», «hace 3 h», «hace 2 días»
+fn hace(s: u64) -> String {
+    match s {
+        0..=59 => i18n::t("ahora mismo").into(),
+        60..=3599 => i18n::tf("hace {} min", &[&(s / 60)]),
+        3600..=86399 => i18n::tf("hace {} h", &[&(s / 3600)]),
+        _ => i18n::tf("hace {} días", &[&(s / 86400)]),
+    }
+}
+
+/// Clic en la Papelera: lo último que se borró y qué hacer con ello.
+fn open_trash(at: POINT) {
+    cancel_preview();
+    let t = |s: &'static str| i18n::t(s).to_string();
+    let (recent, n) = shell::trash_recent(8);
+    let mut v = vec![(t("Papelera"), false, false, None), (String::new(), false, false, None)];
+    if recent.is_empty() { v.push((t("Vacía"), false, false, None)); }
+    for (name, s) in &recent { v.push((format!("{}  ·  {}", crate::trunc(name, 40), hace(*s)), false, false, None)); }
+    if n > recent.len() { v.push((i18n::tf("y {} más", &[&(n - recent.len())]), false, false, None)); }
+    v.push((String::new(), false, false, None));
+    if let Some((name, _)) = recent.first() { v.push((i18n::tf("Deshacer el último borrado («{}»)", &[&crate::trunc(name, 30)]), false, true, Some(MAct::Undelete))); }
+    v.push((t("Abrir la Papelera"), false, true, Some(MAct::OpenTrash)));
+    v.push((t("Vaciar la Papelera…"), false, n > 0, Some(MAct::EmptyTrash)));
+    with(|d| d.busy = true);
+    let fg = unsafe { GetForegroundWindow() };
+    let chosen = popup_menu(&v, at);
+    with(|d| { d.busy = false; d.mouse = None; d.hover = None; });
+    match chosen {
+        Some(MAct::Undelete) => { if let Some(name) = shell::restore_last() { crate::live::nota("\u{E7A7}", &i18n::tf("Recuperado: {}", &[&crate::trunc(&name, 30)])); } }
+        Some(MAct::OpenTrash) => sys::open("shell:RecycleBinFolder"),
+        Some(MAct::EmptyTrash) => shell::empty_trash(),
+        _ => crate::give_back_focus(bar_hwnd(), fg),
+    }
+    poke();
 }
 
 /// Clic en una carpeta del Dock: su menú, y abre lo elegido.
@@ -2238,6 +2275,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 match chosen {
                     Some(MAct::Min(_) | MAct::Max(_) | MAct::Shut(_)) => {}
                     Some(MAct::Deco(sep)) => add_deco(sep),
+                    Some(MAct::Undelete) => { let _ = shell::restore_last(); }
                     Some(MAct::Win(w)) => shell::activate(w),
                     // (por su clave: mientras el menú estaba abierto la lista pudo cambiar)
                     Some(MAct::New(k)) => { if let Some(f) = with(|d| d.index(&k).and_then(|i| d.new_window(i))).flatten() { f(); } }

@@ -499,3 +499,88 @@ pub(super) fn notif_counts() -> Option<Vec<(String, u32)>> {
     }
     Some(out)
 }
+
+// ---------------------------------------------------------------- lo último de la Papelera
+/// System.Recycle.DateDeleted
+const DATE_DELETED: windows::Win32::Foundation::PROPERTYKEY = windows::Win32::Foundation::PROPERTYKEY { fmtid: GUID::from_u128(0x9B174B33_40FF_11D2_A27E_00C04FC30871), pid: 3 };
+
+/// Lo que hay en la Papelera: (elemento, nombre, cuándo se borró en FILETIME), lo más reciente primero.
+fn trash_list() -> Vec<(IShellItem, String, u64)> {
+    let mut v = Vec::new();
+    unsafe {
+        let Ok(bin) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None) else { return v };
+        let Ok(en) = bin.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return v };
+        loop {
+            let mut one = [None];
+            let mut n = 0u32;
+            if en.Next(&mut one, Some(&mut n)).is_err() || n == 0 { break; }
+            let Some(it) = one[0].take() else { break };
+            let name = it.GetDisplayName(SIGDN_NORMALDISPLAY).ok().map(|p| { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s }).unwrap_or_default();
+            let when = it.cast::<IShellItem2>().ok().and_then(|i2| i2.GetFileTime(&DATE_DELETED).ok()).map(|f| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64).unwrap_or(0);
+            // (la Papelera dice la ruta de donde salió: basta el nombre)
+            let name = name.rsplit('\\').next().unwrap_or(&name).to_string();
+            v.push((it, name, when));
+            if v.len() > 5000 { break; }
+        }
+    }
+    v.sort_by(|a, b| b.2.cmp(&a.2));
+    v
+}
+
+/// Lo último de la Papelera (nombre, segundos desde que se borró), y cuántos hay en total.
+pub(super) fn trash_recent(max: usize) -> (Vec<(String, u64)>, usize) {
+    let v = trash_list();
+    let now = unsafe { let f = windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime(); ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64 };
+    let n = v.len();
+    (v.into_iter().take(max).map(|(_, s, w)| (s, now.saturating_sub(w) / 10_000_000)).collect(), n)
+}
+
+/// Saca de la Papelera lo último que se borró (a su sitio de antes). Devuelve su nombre.
+pub(super) fn restore_last() -> Option<String> {
+    let (it, name, _) = trash_list().into_iter().next()?;
+    unsafe {
+        let cm: IContextMenu = it.BindToHandler(None, &BHID_SFUIObject).ok()?;
+        let menu = CreatePopupMenu().ok()?;
+        let _ = cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL);
+        let ci = CMINVOKECOMMANDINFO { cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32, fMask: SEE_MASK_FLAG_NO_UI, hwnd: bar_hwnd(), lpVerb: windows::core::PCSTR(c"undelete".as_ptr() as _), nShow: SW_SHOWNORMAL.0, ..Default::default() };
+        let r = cm.InvokeCommand(&ci);
+        let _ = DestroyMenu(menu);
+        r.ok().map(|_| name)
+    }
+}
+
+#[cfg(test)]
+mod papelera {
+    /// De verdad, con un archivo propio: `cargo test -- --ignored papelera_real --nocapture`. Lo manda a la
+    /// Papelera, comprueba que es lo último y lo recupera (después lo borra del todo).
+    #[test]
+    #[ignore]
+    fn papelera_real() {
+        use super::*;
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        let p = std::env::temp_dir().join(format!("glassbar_prueba_{}.txt", std::process::id()));
+        std::fs::write(&p, "prueba").unwrap();
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        recycle(vec![p.to_string_lossy().into_owned()]);
+        let t0 = std::time::Instant::now();
+        while p.exists() && t0.elapsed().as_secs() < 10 { std::thread::sleep(std::time::Duration::from_millis(100)); }
+        assert!(!p.exists(), "no se fue a la Papelera");
+        let (v, n) = trash_recent(3);
+        println!("{n} en la Papelera; la última: {:?}", v.first());
+        assert_eq!(v.first().map(|x| x.0.as_str()), Some(name.as_str()));
+        assert_eq!(restore_last().as_deref(), Some(name.as_str()));
+        let t0 = std::time::Instant::now();
+        while !p.exists() && t0.elapsed().as_secs() < 10 { std::thread::sleep(std::time::Duration::from_millis(100)); }
+        assert!(p.exists(), "no volvió");
+        std::fs::remove_file(&p).unwrap();
+        // Restos de pruebas anteriores que se quedaron en la Papelera: fuera también
+        while let Some(n) = trash_recent(1).0.first().map(|x| x.0.clone()).filter(|n| n.starts_with("glassbar_prueba_")) {
+            assert_eq!(restore_last().as_deref(), Some(n.as_str()));
+            let q = std::env::temp_dir().join(&n);
+            let t0 = std::time::Instant::now();
+            while !q.exists() && t0.elapsed().as_secs() < 10 { std::thread::sleep(std::time::Duration::from_millis(100)); }
+            std::fs::remove_file(&q).unwrap();
+            println!("recuperado y borrado {n}");
+        }
+    }
+}

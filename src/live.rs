@@ -61,7 +61,17 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     /// Terminó una ejecución de GitHub Actions (true = bien); el texto en `ci::NOTA`
     Ci(bool),
     /// Traducción hecha y copiada (true; el texto en `traducir::NOTA`) o que no se pudo hacer
-    Traduce(bool) }
+    Traduce(bool),
+    /// Aviso corto con su glifo y su texto (en `NOTA`): lo usan acciones sueltas (recuperar de la Papelera…)
+    Nota(&'static str) }
+
+/// Texto del aviso `Hud::Nota`.
+pub static NOTA: Mutex<String> = Mutex::new(String::new());
+/// Enseña en la isla un aviso corto con ese glifo de Segoe Fluent Icons.
+pub fn nota(glifo: &'static str, texto: &str) {
+    *NOTA.lock().unwrap() = texto.to_string();
+    show(Hud::Nota(glifo), 2600);
+}
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
@@ -136,7 +146,7 @@ pub fn set_categoria(i: usize, on: bool) {
 pub fn en_historial(h: Hud) -> bool {
     use Hud::*;
     matches!(h, TimerDone | Net(_) | LowBat(_) | Usb(_) | Download | Shot | Phone | Full | Saver(_) | Wifi | Disk(_) | Cpu(_) | Mem(_)
-        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_) | Ci(_) | Traduce(true))
+        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_) | Ci(_) | Traduce(true) | Nota(_))
 }
 
 /// ¿Sonido del sistema con los avisos que van al historial? («avisos_sonido = 1»)
