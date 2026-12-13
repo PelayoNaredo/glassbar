@@ -33,7 +33,7 @@ fn cases() -> Vec<Case> {
     let mut acts = Vec::new();
     let mut v = Vec::new();
     v.push(Case { name: "sistema", rows: menus::rows(menus::system_menu().items, &mut acts), sel: Some(lbl(t("Configuración…\tWin+I"))), sub: None });
-    let ctx = menus::Ctx { pid: 0, app: "Firefox".into(), exe: Some(r"C:\Program Files\Mozilla Firefox\firefox.exe".into()), desktop: false };
+    let ctx = menus::Ctx { pid: 0, app: "Firefox".into(), exe: Some(r"C:\Program Files\Mozilla Firefox\firefox.exe".into()), desktop: false, win: 0 };
     v.push(Case { name: "app", rows: menus::rows(menus::app_menu(&ctx).items, &mut acts), sel: Some(tf("Ocultar {}", &[&"Firefox"])), sub: None });
     let bar = menus::rows(menus::bar_menu_for(true).items, &mut acts);
     let profiles = bar.iter().find_map(|r| match r { Row::Sub { kids, .. } => Some(kids.clone()), _ => None }).unwrap_or_default();

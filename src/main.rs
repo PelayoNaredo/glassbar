@@ -1559,6 +1559,7 @@ fn open_menu(hwnd: HWND, start: Act) {
         pid, desktop,
         app: GFX.with(|g| g.borrow().as_ref().map(|g| g.app_name.clone()).unwrap_or_default()),
         exe: if desktop { None } else { sys::process_path(pid) },
+        win: if desktop { 0 } else { fg.0 as isize },
     };
     let s = scale_of(hwnd);
     let mut cur = start;

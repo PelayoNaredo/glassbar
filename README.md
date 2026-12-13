@@ -30,6 +30,7 @@
 
 - **macOS-like top bar** that reserves its own space on screen (AppBar), so maximized windows never cover it — it even recovers after sleep, lock/unlock, display or DPI changes and Explorer restarts.
 - **Global app menu** (File, Edit, View, Go, Window, Help) acting on the active window, with macOS-style menu hopping.
+- **Always on top** and **transparency** (100 % to 50 %) for the active window, from the app's name menu in the bar.
 - **Dynamic Island for Windows**: a central pill that shows now-playing music (album-art colors, live equalizer, progress), timers, volume/brightness HUDs and low-memory alerts.
 - **Island card**: click the island and it grows into a large card (like the expanded Dynamic Island), then shrinks back into it — see below.
 - **Media controls** for Spotify, YouTube Music and any app using Windows media sessions.

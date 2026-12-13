@@ -32,6 +32,9 @@ pub enum A {
     Settings,
     /// Acciones que resuelve la barra (tiempo, salir…): se devuelven a main.
     Bar(u32),
+    /// Siempre encima sí o no, y opacidad, de esa ventana
+    Topmost(isize, bool),
+    Opacity(isize, u8),
 }
 
 /// Sub: submenú con sus entradas.
@@ -164,6 +167,8 @@ pub fn perform(owner: HWND, target: HWND, a: A) -> Option<u32> {
                 if sys::real_pid(h) != pid && unsafe { !IsIconic(h).as_bool() } { hidden.push(h.0 as isize); sys::minimize(h); }
             }
         }
+        A::Topmost(h, on) => unsafe { let _ = SetWindowPos(HWND(h as _), Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); },
+        A::Opacity(h, a) => set_opacity(h, a),
         A::ShowAll => {
             let list: Vec<isize> = std::mem::take(&mut *HIDDEN.lock().unwrap());
             for h in list { unsafe { let _ = ShowWindow(HWND(h as _), SW_SHOWNOACTIVATE); } }
@@ -190,6 +195,35 @@ pub struct Ctx {
     pub app: String,
     pub exe: Option<String>,
     pub desktop: bool,
+    /// Ventana activa de la app (0 en el escritorio)
+    pub win: isize,
+}
+
+/// ¿Está la ventana siempre encima?
+fn topmost(h: isize) -> bool { unsafe { GetWindowLongPtrW(HWND(h as _), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 } }
+
+/// Opacidad de la ventana (255 = opaca), si se la puso a mano con capas.
+fn opacity(h: isize) -> u8 {
+    unsafe {
+        let hw = HWND(h as _);
+        if GetWindowLongPtrW(hw, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0 { return 255; }
+        let (mut a, mut f) = (255u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+        if GetLayeredWindowAttributes(hw, None, Some(&mut a), Some(&mut f)).is_ok() && f.0 & LWA_ALPHA.0 != 0 { a } else { 255 }
+    }
+}
+
+/// Pone la opacidad (255 quita las capas que se añadieron para ello).
+fn set_opacity(h: isize, a: u8) {
+    unsafe {
+        let hw = HWND(h as _);
+        let ex = GetWindowLongPtrW(hw, GWL_EXSTYLE);
+        if a >= 255 {
+            if ex as u32 & WS_EX_LAYERED.0 != 0 { let _ = SetLayeredWindowAttributes(hw, COLORREF(0), 255, LWA_ALPHA); SetWindowLongPtrW(hw, GWL_EXSTYLE, ex & !(WS_EX_LAYERED.0 as isize)); }
+            return;
+        }
+        SetWindowLongPtrW(hw, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as isize);
+        let _ = SetLayeredWindowAttributes(hw, COLORREF(0), a, LWA_ALPHA);
+    }
 }
 
 fn k(keys: &[VIRTUAL_KEY]) -> A { A::Keys(keys.to_vec()) }
@@ -225,6 +259,18 @@ pub fn app_menu(c: &Ctx) -> Menu {
         if !exe.to_lowercase().contains("\\windowsapps\\") {
             m.item(tf("Abrir otra ventana de {}", &[&c.app]), A::Relaunch(exe.clone()));
         }
+        m.sep();
+    }
+    // La ventana activa: siempre encima y transparencia
+    if c.win != 0 {
+        let top = topmost(c.win);
+        m.check(t("Siempre encima"), top, A::Topmost(c.win, !top));
+        let now = opacity(c.win);
+        let mut s = Menu::default();
+        for (pct, a) in [(100, 255u8), (90, 230), (80, 204), (70, 178), (50, 128)] {
+            s.check(format!("{pct} %"), (now as i32 - a as i32).abs() < 6, A::Opacity(c.win, a));
+        }
+        m.sub(t("Transparencia"), s);
         m.sep();
     }
     m.item(tf("Ocultar {}", &[&c.app]), A::HideApp(c.pid))
@@ -356,4 +402,27 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
         .sep()
         .item(t("Salir de Glassbar"), A::Bar(crate::BAR_QUIT));
     m
+}
+#[cfg(test)]
+mod ventana {
+    use super::*;
+    /// Siempre encima y opacidad sobre una ventana oculta de la propia prueba.
+    #[test]
+    fn encima_y_transparencia() {
+        unsafe {
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), windows::core::w!("STATIC"), windows::core::w!("prueba"), WS_POPUP, 0, 0, 50, 50, None, None, None, None).unwrap();
+            let k = h.0 as isize;
+            assert_eq!(opacity(k), 255);
+            set_opacity(k, 128);
+            assert!((opacity(k) as i32 - 128).abs() <= 1);
+            set_opacity(k, 255);
+            assert_eq!(opacity(k), 255);
+            assert!(!topmost(k));
+            perform(HWND::default(), HWND::default(), A::Topmost(k, true));
+            assert!(topmost(k));
+            perform(HWND::default(), HWND::default(), A::Topmost(k, false));
+            assert!(!topmost(k));
+            let _ = DestroyWindow(h);
+        }
+    }
 }
