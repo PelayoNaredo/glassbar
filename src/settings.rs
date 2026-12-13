@@ -908,6 +908,28 @@ pub fn open_at_dock() { open_at(Sec::Dock); }
 pub(crate) const SHOT_SECS: [(&str, Sec); 12] = [("atajos", Sec::Shortcuts), ("general", Sec::General), ("barra", Sec::Bar), ("isla", Sec::Island), ("escritorio", Sec::Desk), ("dock", Sec::Dock), ("noticias", Sec::News), ("bolsa", Sec::Stocks), ("herramientas", Sec::Tools), ("perfiles", Sec::Profiles), ("tiempo", Sec::Weather), ("acerca", Sec::About)];
 pub(crate) fn shot_section(s: Sec) { PENDING.store(s.index(), std::sync::atomic::Ordering::Relaxed); }
 
+/// Las filas de Configuración para el buscador: (título, sección, índice de la sección). Se rehace en el hilo
+/// de la interfaz al abrir el buscador (lee estado de ventanas) como mucho cada minuto; el hilo del buscador
+/// solo lee la copia.
+pub static INDICE: std::sync::Mutex<(Option<std::time::Instant>, Vec<(String, String, usize)>)> = std::sync::Mutex::new((None, Vec::new()));
+
+pub fn indexar() {
+    if INDICE.lock().unwrap().0.is_some_and(|t| t.elapsed().as_secs() < 60) { return; }
+    let st = read();
+    let mut v = Vec::new();
+    for sec in SECS {
+        for (_, rows) in groups(sec, st.each.len(), (st.wps.len(), false)) {
+            for r in rows {
+                let (t, _, _, _) = spec(r, &st);
+                if !t.is_empty() && !v.iter().any(|(x, _, s): &(String, String, usize)| *x == t && *s == sec.index()) { v.push((t, sec.label().to_string(), sec.index())); }
+            }
+        }
+    }
+    *INDICE.lock().unwrap() = (Some(std::time::Instant::now()), v);
+}
+
+pub fn open_at_index(i: usize) { if let Some(s) = SECS.get(i) { open_at(*s); } }
+
 /// Abre «Acerca de» (clic en el aviso de una versión nueva).
 pub fn open_at_about() { open_at(Sec::About); }
 

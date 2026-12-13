@@ -155,6 +155,7 @@ Search **learns from you**: what you pick for a given text climbs to the top the
 | Type | What it does |
 |---|---|
 | an app, file, folder or setting name | Opens it (Start menu apps, Windows Search index, Settings pages, including **mobile hotspot**, **battery saver**, **wireless display** and **project**) |
+| a Glassbar setting (`accent`, `hot corners`, `dock`…) | Opens Glassbar's Settings on that section |
 | `2*(3+4)` | Calculator (`Enter` copies the result) |
 | `10 km to mi`, `5 kg en lb`, `30 c to f` | Unit conversion |
 | `5 min`, `timer 90s`, `1h 30m` | Starts a timer in the island |

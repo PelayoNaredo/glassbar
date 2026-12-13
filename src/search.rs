@@ -213,6 +213,13 @@ fn settings_for(q: &str) -> Vec<Item> {
         if s < 400 { return None; }
         Some(Item { cat: Cat::Setting, title: name.to_string(), sub: i18n::t("Configuración").into(), target: uri.to_string(), icon: None, score: s - 30 })
     }).collect();
+    // Las de Glassbar (por su título, en el idioma de la interfaz)
+    if q.chars().count() >= 3 {
+        for (t, sec, i) in crate::settings::INDICE.lock().unwrap().1.iter() {
+            let Some(s) = score(q, &fold(t)).filter(|s| *s >= 400) else { continue };
+            v.push(Item { cat: Cat::Cmd, title: t.clone(), sub: format!("Glassbar · {sec}"), target: format!("ajuste:{i}"), icon: None, score: s - 40 });
+        }
+    }
     v.sort_by(|a, b| b.score.cmp(&a.score));
     v.truncate(3);
     v
@@ -514,7 +521,7 @@ pub fn selftest(q: &str) {
         for c in cons.chars() { p.chr(c); }
         std::thread::sleep(Duration::from_millis(400));
         p.data();
-        let s: String = p.rows.iter().map(|r| format!("{} | {} | {}\n", r.it.title, r.it.sub, r.it.target)).collect();
+        let s: String = format!("indice {}\n", crate::settings::INDICE.lock().unwrap().1.len()) + &p.rows.iter().map(|r| format!("{} | {} | {}\n", r.it.title, r.it.sub, r.it.target)).collect::<String>();
         let _ = std::fs::write(std::env::temp_dir().join("glassbar_search.txt"), s);
         return;
     }
@@ -1131,6 +1138,7 @@ impl Content for SearchPanel {
     fn size(&self) -> (f32, f32) { (W, self.layout().1) }
 
     fn shown(&mut self) {
+        crate::settings::indexar();
         self.query.clear();
         // Abierto desde otro sitio con algo ya escrito (Configuración → «Elegir ciudad»…)
         if let Some(t) = PREVIO.lock().unwrap().take() { self.query = t; }
