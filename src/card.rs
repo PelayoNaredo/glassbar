@@ -1891,6 +1891,7 @@ fn item_menu(hwnd: HWND, i: usize) {
         10 => fileops::halve(path),
         11 => fileops::hash(path),
         12 => fileops::shrink_video(path),
+        13 => crate::vistazo::rapida(&path),
         n @ 100..=111 => { if let Some((_, s)) = fileops::custom_actions(&path).into_iter().nth(n - 100) { fileops::run_custom(s, path); } }
         _ => {}
     }
@@ -1909,7 +1910,7 @@ pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
         v.push(it(10, i18n::t("Reducir a la mitad")));
     }
     if fileops::is_video(path) && fileops::ffmpeg() { v.push(it(12, i18n::t("Comprimir el vídeo"))); }
-    if std::path::Path::new(path).is_file() { v.push(it(11, i18n::t("Copiar el SHA-256"))); }
+    if std::path::Path::new(path).is_file() { v.push(it(11, i18n::t("Copiar el SHA-256"))); v.push(it(13, i18n::t("Vista rápida"))); }
     // Las propias del usuario (scripts en la carpeta «acciones» de Glassbar)
     let propias = fileops::custom_actions(path);
     if !propias.is_empty() {

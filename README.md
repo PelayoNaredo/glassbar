@@ -137,7 +137,7 @@ Card keys: `Space` play/pause · `←`/`→` ±5 s · `↑`/`↓` volume · `Esc
 
 ### Search
 
-Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+Enter` opens a file's folder, `Ctrl+K` shows the result's actions (open with, copy path or name, send to the shelf, properties, run as administrator). With the box empty you see recent items and the last copied texts.
+Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+Enter` opens a file's folder, `Ctrl+K` shows the result's actions (open with, quick look, copy path or name, send to the shelf, properties, run as administrator), `Ctrl+Y` turns on a **preview to the right** that follows the selected file (PDF, Office, text and code, images and videos, through the same previewers as File Explorer). With the box empty you see recent items and the last copied texts.
 
 **Bookmarks** from Chrome, Edge, Brave, Vivaldi and Opera show up as you type (read on your PC, never sent anywhere; Firefox keeps them in a database Glassbar doesn't read).
 

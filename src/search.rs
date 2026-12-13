@@ -40,6 +40,8 @@ struct Item { cat: Cat, title: String, sub: String, target: String, icon: Option
 #[derive(Default)]
 struct Out { ver: u64, apps: Vec<Item>, settings: Vec<Item>, files: Vec<Item>, recent: Vec<Item>, files_done: bool }
 static OUT: Mutex<Out> = Mutex::new(Out { ver: 0, apps: Vec::new(), settings: Vec::new(), files: Vec::new(), recent: Vec::new(), files_done: true });
+/// Vista previa a la derecha del buscador (Ctrl+Y); dura lo que dure Glassbar abierto.
+static PREVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Última consulta pedida: el hilo abandona las que ya no interesan.
 static LATEST: AtomicU64 = AtomicU64::new(0);
 
@@ -935,6 +937,20 @@ impl SearchPanel {
         (out, total)
     }
 
+    /// Vista previa a la derecha (Ctrl+Y la enciende o apaga): sigue al archivo elegido.
+    fn sync_preview(&self) {
+        if !PREVIEW.load(Ordering::Relaxed) { return; }
+        let file = self.rows.get(self.sel).filter(|r| r.it.cat == Cat::File).map(|r| r.it.target.clone());
+        let Some(f) = file else { crate::vistazo::cerrar(); return };
+        if crate::vistazo::abierta().as_deref() == Some(f.as_str()) { return; }
+        let Some(h) = popup::hwnd_of(popup::Kind::Search) else { return };
+        let mut rc = RECT::default();
+        unsafe { let _ = GetWindowRect(h, &mut rc); }
+        let w = (rc.right - rc.left).min(720);
+        let r = RECT { left: rc.right + 12, top: rc.top, right: rc.right + 12 + w, bottom: rc.top + w * 4 / 5 };
+        crate::vistazo::mostrar(&f, r, false);
+    }
+
     /// Menú de acciones del resultado: se cierra el buscador y sale donde estaba la fila.
     fn actions(&self, i: usize) -> Re {
         let Some(r) = self.rows.get(i) else { return Re::Stay };
@@ -949,7 +965,7 @@ impl SearchPanel {
             match it.cat {
                 Cat::File | Cat::Folder => {
                     rows.push(it_(2, i18n::t("Mostrar en la carpeta")));
-                    if it.cat == Cat::File { rows.push(it_(3, i18n::t("Abrir con…"))); }
+                    if it.cat == Cat::File { rows.push(it_(3, i18n::t("Abrir con…"))); rows.push(it_(10, i18n::t("Vista rápida"))); }
                     rows.push(Row::Sep);
                     rows.push(it_(4, i18n::t("Copiar la ruta")));
                     rows.push(it_(5, i18n::t("Copiar el nombre")));
@@ -974,6 +990,7 @@ impl SearchPanel {
                 7 => sys::verb(&it.target, "properties"),
                 8 => sys::verb(&format!("shell:AppsFolder\\{}", it.target), "runas"),
                 9 => deskw::copy_text(&it.target),
+                10 => crate::vistazo::rapida(&it.target),
                 _ => {}
             }
         }))
@@ -1044,6 +1061,7 @@ impl Content for SearchPanel {
     }
 
     fn paint(&mut self, ui: &mut Ui) {
+        self.sync_preview();
         let rt = ui.rt;
         let since = self.opened.elapsed().as_secs_f32();
         let dt = self.last.elapsed().as_secs_f32().min(1.0 / 30.0);
@@ -1166,6 +1184,8 @@ impl Content for SearchPanel {
             v if v == VK_RETURN.0 => Some(if n > 0 { self.launch(self.sel, ctrl) } else { Re::Stay }),
             // Ctrl+K: las acciones del resultado (copiar la ruta, abrir con, a la bandeja…)
             v if v == u16::from(b'K') && ctrl => Some(if n > 0 { self.actions(self.sel) } else { Re::Stay }),
+            // Ctrl+Y: vista previa a la derecha
+            v if v == u16::from(b'Y') && ctrl => { let on = !PREVIEW.fetch_xor(true, Ordering::Relaxed); if !on { crate::vistazo::cerrar(); } else { self.sync_preview(); } Some(Re::Stay) }
             v if v == VK_ESCAPE.0 && !self.query.is_empty() => { self.query.clear(); self.all = false; self.changed(); Some(Re::Stay) }
             _ => None,
         }

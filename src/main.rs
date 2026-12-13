@@ -109,6 +109,7 @@ mod preguntar;
 mod marcadores;
 mod pestanas;
 mod fragmentos;
+mod vistazo;
 mod traducir;
 mod letras;
 mod textfield;
