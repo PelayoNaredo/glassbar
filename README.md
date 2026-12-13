@@ -442,6 +442,8 @@ Run it with `MACBAR_DEMO=1` to replace personal data (name, account picture, Wiâ
 
 The binary ends up in `target/release/glassbar.exe`. Needs a recent stable Rust toolchain (edition 2024) for `x86_64-pc-windows-msvc` or `-gnu`.
 
+Testing, screenshots and debugging variables for contributors: see [docs/TESTING.md](docs/TESTING.md).
+
 ## Translations
 
 Spanish is the original and English ships in the code. Every other language is one plain text file in [`idiomas/`](idiomas/) (`pt`, `fr`, `de`, `zh`, `ja`), so you can improve one without touching Rust:
