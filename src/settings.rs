@@ -73,7 +73,7 @@ impl Sec {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
-    Autostart, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
+    Autostart, Simple, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
     ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow, Esquina(u8), AltDrag, Redondear,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
@@ -135,7 +135,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
     use Row::*;
     match sec {
         Sec::General => vec![
-            (None, vec![Autostart, Lang, LangMore]),
+            (None, vec![Autostart, Simple, Lang, LangMore]),
             (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarTitle]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow]),
             (Some("Aspecto"), vec![Accent, Present]),
@@ -442,6 +442,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
     let pick = |n: u32| (1..=n).contains(&sub).then(|| sub - 1);
     match row {
         Autostart if sub == 0 => Act::Autostart(!st.autostart),
+        Simple if sub == 0 => Act::Bar(crate::BAR_SIMPLE),
         Lang => match pick(3) { Some(i) if i as i8 != st.lang => Act::Bar(crate::BAR_LANG0 + i), _ => Act::Nothing },
         LangMore => match pick(i18n::OTROS.len() as u32) { Some(i) if i as i8 + 3 != st.lang => Act::Bar(crate::BAR_LANG0 + 3 + i), _ => Act::Nothing },
         ScreenAll if sub == 0 && st.screens.0.len() > 1 => Act::ScreenAll(!st.screens_all),
@@ -623,6 +624,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
     let seg = |v: &[&'static str], sel: Option<usize>| Ctl::Seg(v.iter().map(|s| i18n::t(s).to_string()).collect(), sel);
     match row {
         Autostart => (t("Iniciar con Windows"), t("Abre Glassbar al iniciar sesión"), Ctl::Switch(st.autostart), true),
+        Simple => (t("Modo simple"), t("Solo la barra y la isla: apaga los widgets y el Dock (al quitarlo vuelven como estaban)"), Ctl::Switch(crate::modo_simple()), true),
         Lang => (t("Idioma"), String::new(), seg(&["Automático", "Español", "English"], (st.lang <= 2).then(|| st.lang.max(0) as usize)), true),
         LangMore => {
             let desc = match st.lang { l if l >= 3 => i18n::tf("{} % traducido · lo que falta sale en inglés", &[&i18n::cobertura(l as usize - 3)]), _ => t("Traducidos por la comunidad (carpeta idiomas del repositorio)").into() };

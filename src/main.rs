@@ -270,6 +270,24 @@ pub const BAR_THEME_EXPORT: u32 = 70;
 pub const BAR_THEME_IMPORT: u32 = 71;
 pub const BAR_CONFIG_EXPORT: u32 = 72;
 pub const BAR_CONFIG_IMPORT: u32 = 73;
+pub const BAR_SIMPLE: u32 = 74;
+
+/// Modo simple: activado mientras quede apuntado lo que había antes (para devolverlo al quitarlo).
+pub fn modo_simple() -> bool { sys::config_value("modo_simple").is_some() }
+
+fn alternar_modo_simple() {
+    if let Some(antes) = sys::config_value("modo_simple") {
+        sys::remove_config_value("modo_simple");
+        let (w, d) = antes.split_once(',').unwrap_or(("1", "1"));
+        if w == "1" && !desk::enabled() { desk::toggle(); }
+        if d == "1" { dock::set(dock::Set::On(true)); }
+    } else {
+        let (w, d) = (desk::enabled(), dock::opts().on);
+        sys::set_config_value("modo_simple", &format!("{},{}", w as u8, d as u8));
+        if w { desk::toggle(); }
+        if d { dock::set(dock::Set::On(false)); }
+    }
+}
 pub const BAR_PROFILE0: u32 = 80;
 pub const BAR_PROFILES_DIR: u32 = 84;
 pub const BAR_PRESENT: u32 = 85;
@@ -1400,6 +1418,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_THEME_IMPORT => profiles::import_theme(),
         BAR_CONFIG_EXPORT => profiles::exportar_todo(),
         BAR_CONFIG_IMPORT => profiles::importar_todo(),
+        BAR_SIMPLE => alternar_modo_simple(),
         i if (BAR_PROFILE0..BAR_PROFILE0 + 3).contains(&i) => profiles::choose((i - BAR_PROFILE0) as usize),
         BAR_PROFILES_DIR => profiles::open_folder(),
         BAR_PRESENT => profiles::toggle_present(),
