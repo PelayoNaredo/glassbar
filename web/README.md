@@ -90,15 +90,18 @@ The new locale is then built under `/<code>/`. `hreflang` + `x-default`, sitemap
 
 ## Deploy
 
-The output is a static folder (`web/dist`). Nothing is deployed automatically.
+The output is a static folder (`web/dist`).
 
-### Cloudflare Pages (recommended)
+### Cloudflare Pages (how the official site is published)
 
-1. Create a Pages project connected to the GitHub repo.
-2. Build settings: **Root directory** `web`, **Build command** `npm run build`, **Output directory** `dist`, environment variable `NODE_VERSION=22`.
-3. Add the custom domain, then set `SITE_URL` (or `PUBLIC_SITE_URL`) to it.
+[`.github/workflows/web.yml`](../.github/workflows/web.yml) builds the site and publishes it to the Cloudflare Pages project `glassbar` on every push to `main` that changes `web/` or the screenshots in `docs/`. It can also be run by hand from the *Actions* tab. It needs two repository secrets:
 
-The build reads screenshots from `../docs`, which is inside the repository clone, so it works as is.
+- `CLOUDFLARE_API_TOKEN`: an API token with the **Cloudflare Pages: Edit** permission.
+- `CLOUDFLARE_ACCOUNT_ID`: the account that owns the project.
+
+To publish from your own machine instead: `npm run build`, then `npx wrangler pages deploy dist --project-name glassbar --branch main`.
+
+For a custom domain, add it to the Pages project and set `SITE_URL` (or `PUBLIC_SITE_URL`) to it. The build reads screenshots from `../docs`, which is inside the repository clone, so it works as is.
 
 ### GitHub Pages
 

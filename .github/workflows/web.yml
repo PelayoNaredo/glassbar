@@ -1,0 +1,52 @@
+# Builds the website (web/) and publishes it to the Cloudflare Pages project "glassbar"
+# (https://glassbar.pages.dev) on every push to main that touches the site or its screenshots.
+# Needs two repository secrets: CLOUDFLARE_API_TOKEN (permission "Cloudflare Pages: Edit") and
+# CLOUDFLARE_ACCOUNT_ID. Pull requests from forks never get them, so they never deploy.
+name: Website
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "docs/*.png"
+      - "docs/*.gif"
+      - ".github/workflows/web.yml"
+
+permissions:
+  contents: read
+
+# Only the latest push is published
+concurrency:
+  group: website
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Publish to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: web
+          command: pages deploy dist --project-name glassbar --branch main --commit-hash ${{ github.sha }}
