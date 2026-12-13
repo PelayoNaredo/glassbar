@@ -774,6 +774,13 @@ pub fn ago(unix: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::git_safe;
+    /// Prueba una config en un repo de usar y tirar (y lo borra: si no, quedaba una carpeta por prueba en el temporal).
+    fn seguro(cfg: &str) -> bool {
+        let d = repo(cfg);
+        let r = git_safe(&d);
+        let _ = std::fs::remove_dir_all(&d);
+        r
+    }
     fn repo(cfg: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("glassbar-gs-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(d.join(".git")).unwrap();
@@ -782,19 +789,19 @@ mod tests {
     }
     #[test]
     fn normal_repo_passes() {
-        assert!(git_safe(&repo("[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n")));
+        assert!(seguro("[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n"));
     }
     #[test]
     fn bom_filter_rejected() {
-        assert!(!git_safe(&repo("\u{feff}[filter \"x\"]\n\tclean = calc.exe\n")));
-        assert!(!git_safe(&repo("[core]\n\tbare = false\n\u{feff}[filter \"x\"]\n\tclean = calc.exe\n")));
+        assert!(!seguro("\u{feff}[filter \"x\"]\n\tclean = calc.exe\n"));
+        assert!(!seguro("[core]\n\tbare = false\n\u{feff}[filter \"x\"]\n\tclean = calc.exe\n"));
     }
     #[test]
     fn junk_lines_rejected() {
-        assert!(!git_safe(&repo("clean = calc.exe\n")));
-        assert!(!git_safe(&repo("[core]\n\tbare = false\n\t[weird stuff\n")));
-        assert!(!git_safe(&repo("[filter \"x\"]\n\tclean = calc.exe\n")));
-        assert!(!git_safe(&repo("[core]\n\tfsmonitor = calc.exe\n")));
+        assert!(!seguro("clean = calc.exe\n"));
+        assert!(!seguro("[core]\n\tbare = false\n\t[weird stuff\n"));
+        assert!(!seguro("[filter \"x\"]\n\tclean = calc.exe\n"));
+        assert!(!seguro("[core]\n\tfsmonitor = calc.exe\n"));
     }
 }
 
