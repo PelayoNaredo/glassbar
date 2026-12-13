@@ -84,6 +84,8 @@ pub(crate) struct Opts {
     pub winkeys: bool,
     /// Lado del icono a mano (DIP, 0 = el de `size`): se cambia arrastrando un separador
     pub px: u8,
+    /// Icono del Launchpad (todas las apps) al principio
+    pub launchpad: bool,
 }
 
 /// Claves de la alineación en dock.ini
@@ -141,7 +143,7 @@ pub(crate) fn place_card_side(ax: i32, ay: i32, w: i32, h: i32, work: (i32, i32,
 }
 
 impl Default for Opts {
-    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false, edge: Edge::Bottom, mag_size: 1, dots: true, bounce: true, align: 0, smart: false, group: true, recent: false, winkeys: false, px: 0 } }
+    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false, edge: Edge::Bottom, mag_size: 1, dots: true, bounce: true, align: 0, smart: false, group: true, recent: false, winkeys: false, px: 0, launchpad: true } }
 }
 
 impl Opts {
@@ -188,6 +190,7 @@ pub(crate) fn parse(txt: &str) -> (Opts, Option<Vec<Target>>) {
             "recientes" => if let Some(b) = yes(v) { o.recent = b },
             "atajos_numero" => if let Some(b) = yes(v) { o.winkeys = b },
             "tamano_px" => if let Ok(n) = v.parse::<u8>() { o.px = if n >= PX_RANGE.0 { n.min(PX_RANGE.1) } else { 0 } },
+            "launchpad" => if let Some(b) = yes(v) { o.launchpad = b },
             "anclas" => saved = yes(v).unwrap_or(false) || saved,
             "anclada" => if let Some(t) = Target::from_ini(v) {
                 if !pins.iter().any(|p: &Target| p.key() == t.key()) { pins.push(t); }
@@ -206,6 +209,7 @@ pub(crate) fn write(o: &Opts, pins: Option<&[Target]>) -> String {
     s += &format!("tamano = {}\nabiertas = {}\npapelera = {}\nestilo = {}\n", SIZE_KEYS[(o.size as usize).min(2)], b(o.running), b(o.trash), if o.clear { "transparente" } else { "cristal" });
     s += &format!("posicion = {}\nampliacion_tamano = {}\nindicadores = {}\nrebote_al_abrir = {}\n", o.edge.key(), MAG_KEYS[(o.mag_size as usize).min(2)], b(o.dots), b(o.bounce));
     s += &format!("alineacion = {}\napartarse = {}\nagrupar = {}\nrecientes = {}\natajos_numero = {}\ntamano_px = {}\n", ALIGN_KEYS[(o.align as usize).min(2)], b(o.smart), b(o.group), b(o.recent), b(o.winkeys), o.px);
+    s += &format!("launchpad = {}\n", b(o.launchpad));
     if let Some(p) = pins {
         s += "anclas = 1\n";
         for t in p { s += &format!("anclada = {}\n", t.to_ini()); }
@@ -960,8 +964,10 @@ mod tests {
         assert!(!o.on && !o.hide_taskbar);
         assert!(p.is_none());
         let pins = vec![Target::Path("C:\\Windows\\explorer.exe".into()), Target::App("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into())];
-        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true, edge: Edge::Left, mag_size: 2, dots: false, bounce: false, align: 2, smart: true, group: false, recent: true, winkeys: true, px: 64 };
+        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true, edge: Edge::Left, mag_size: 2, dots: false, bounce: false, align: 2, smart: true, group: false, recent: true, winkeys: true, px: 64, launchpad: false };
         let txt = write(&o2, Some(&pins));
+        // El Launchpad sale de serie y se puede quitar
+        assert!(Opts::default().launchpad && !parse("launchpad = 0").0.launchpad);
         let (o3, p3) = parse(&txt);
         assert_eq!(o3, o2);
         assert_eq!(p3.as_deref(), Some(&pins[..]));
