@@ -462,6 +462,8 @@ The binary ends up in `target/release/glassbar.exe`. Needs a recent stable Rust 
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md) (building, tests, translations, good first issues). Testing, screenshots and debugging variables: [docs/TESTING.md](docs/TESTING.md).
 
+Release binaries can be checked against the source: the [Build workflow](.github/workflows/build.yml) compiles `glassbar.exe` from a clean checkout with a pinned Rust version and prints its SHA-256 in the run summary.
+
 ## Translations
 
 Spanish is the original and English ships in the code. Every other language is one plain text file in [`idiomas/`](idiomas/) (`pt`, `fr`, `de`, `zh`, `ja`), so you can improve one without touching Rust:
