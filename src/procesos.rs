@@ -10,7 +10,7 @@ use windows::Win32::System::Threading::*;
 /// Los de Windows que nunca se ofrecen (cerrarlos cuelga o reinicia el equipo), y Glassbar.
 const INTOCABLES: &[&str] = &["system", "registry", "idle", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe", "fontdrvhost.exe", "dwm.exe", "memory compression", "secure system", "glassbar.exe"];
 
-pub struct Grupo { pub exe: String, pub n: usize, pub ram: u64 }
+pub struct Grupo { pub exe: String, pub n: usize, pub ram: u64, /** % de procesador (entre dos consultas seguidas) */ pub cpu: Option<f32> }
 
 /// «kill chrome» → «chrome»; «procesos» → «» (todos). None si no va de procesos.
 pub fn consulta(q: &str) -> Option<String> {
@@ -36,15 +36,24 @@ fn todos() -> Vec<(u32, String)> {
     v
 }
 
-fn memoria(pid: u32) -> u64 {
+/// Memoria y tiempo de procesador gastado (en unidades de 100 ns) del proceso.
+fn medir(pid: u32) -> (u64, u64) {
     unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0 };
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return (0, 0) };
         let mut c = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
         let r = if GetProcessMemoryInfo(h, &mut c, c.cb).is_ok() { c.WorkingSetSize as u64 } else { 0 };
+        let (mut a, mut b, mut k, mut u) = Default::default();
+        let t = if GetProcessTimes(h, &mut a, &mut b, &mut k, &mut u).is_ok() {
+            let f = |x: windows::Win32::Foundation::FILETIME| ((x.dwHighDateTime as u64) << 32) | x.dwLowDateTime as u64;
+            f(k) + f(u)
+        } else { 0 };
         let _ = CloseHandle(h);
-        r
+        (r, t)
     }
 }
+
+/// Toma anterior: (cuándo, tiempo de cada pid) para sacar el % de procesador sin esperar.
+static ANTES: std::sync::Mutex<Option<(std::time::Instant, HashMap<u32, u64>)>> = std::sync::Mutex::new(None);
 
 /// Agrupa por ejecutable y ordena por memoria (como mucho 6).
 pub fn agrupar(lista: &[(u32, String, u64)], filtro: &str) -> Vec<Grupo> {
@@ -53,7 +62,7 @@ pub fn agrupar(lista: &[(u32, String, u64)], filtro: &str) -> Vec<Grupo> {
     for (_, exe, ram) in lista {
         let l = exe.to_lowercase();
         if INTOCABLES.contains(&l.as_str()) || !l.contains(&f) { continue; }
-        let g = por.entry(l).or_insert_with(|| Grupo { exe: exe.clone(), n: 0, ram: 0 });
+        let g = por.entry(l).or_insert_with(|| Grupo { exe: exe.clone(), n: 0, ram: 0, cpu: None });
         g.n += 1;
         g.ram += ram;
     }
@@ -69,8 +78,30 @@ pub fn buscar(filtro: &str) -> Vec<Grupo> {
         let lista: Vec<(u32, String, u64)> = ej.iter().flat_map(|(e, r, n)| (0..*n).map(move |_| (0, e.to_string(), r / *n as u64))).collect();
         return agrupar(&lista, filtro);
     }
-    let lista: Vec<(u32, String, u64)> = todos().into_iter().map(|(p, e)| (p, e, memoria(p))).collect();
-    agrupar(&lista, filtro)
+    let medidas: Vec<(u32, String, u64, u64)> = todos().into_iter().map(|(p, e)| { let (r, t) = medir(p); (p, e, r, t) }).collect();
+    let lista: Vec<(u32, String, u64)> = medidas.iter().map(|(p, e, r, _)| (*p, e.clone(), *r)).collect();
+    let mut v = agrupar(&lista, filtro);
+    // % de procesador desde la consulta anterior (si fue hace entre 0,2 y 10 s: escribir da varias)
+    let ahora: HashMap<u32, u64> = medidas.iter().map(|(p, _, _, t)| (*p, *t)).collect();
+    let mut g = ANTES.lock().unwrap();
+    if let Some((cuando, antes)) = g.as_ref().filter(|(c, _)| (0.2..10.0).contains(&c.elapsed().as_secs_f32())) {
+        let dt = cuando.elapsed().as_secs_f64() * 1e7 * std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64;
+        for gr in &mut v {
+            let l = gr.exe.to_lowercase();
+            let gasto: u64 = medidas.iter().filter(|m| m.1.to_lowercase() == l).map(|m| m.3.saturating_sub(*antes.get(&m.0).unwrap_or(&m.3))).sum();
+            gr.cpu = Some((gasto as f64 / dt * 100.0).min(100.0) as f32);
+        }
+    }
+    if g.as_ref().is_none_or(|(c, _)| c.elapsed().as_secs_f32() >= 0.2) { *g = Some((std::time::Instant::now(), ahora)); }
+    v
+}
+
+/// Pide cerrar sus ventanas (como la X: la app puede preguntar si guardar). Las que no tienen ventana siguen.
+pub fn cerrar_suave(exe: &str) {
+    let l = exe.to_lowercase();
+    if INTOCABLES.contains(&l.as_str()) || crate::sys::demo() { return; }
+    let pids: Vec<u32> = todos().into_iter().filter(|(_, e)| e.to_lowercase() == l).map(|(p, _)| p).collect();
+    for h in crate::sys::app_windows() { if pids.contains(&crate::sys::real_pid(h)) { crate::sys::close(h); } }
 }
 
 /// Fuerza el cierre de todos los procesos con ese ejecutable.
@@ -91,6 +122,17 @@ pub fn cerrar(exe: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Real: la segunda consulta seguida trae el % de procesador (solo lee procesos).
+    #[test]
+    #[ignore]
+    fn procesador_real() {
+        let _ = buscar("");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let v = buscar("");
+        assert!(!v.is_empty() && v.iter().all(|g| g.cpu.is_some_and(|c| (0.0..=100.0).contains(&c))));
+        for g in &v { eprintln!("{} {:?}", g.exe, g.cpu); }
+    }
 
     #[test]
     fn que_es_de_procesos() {

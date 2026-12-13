@@ -760,7 +760,8 @@ impl SearchPanel {
             // «kill chrome», «procesos»: Intro fuerza el cierre de todos los de ese ejecutable
             if let Some(f) = crate::procesos::consulta(&q) {
                 for g in crate::procesos::buscar(&f) {
-                    let sub = i18n::tf("{} · {} · Intro fuerza el cierre", &[&i18n::tf(if g.n == 1 { "{} proceso" } else { "{} procesos" }, &[&g.n]), &crate::deskdata::fmt_bytes(g.ram)]);
+                    let cpu = g.cpu.map(|c| format!(" · {} % CPU", if c < 10.0 { format!("{c:.1}") } else { format!("{c:.0}") })).unwrap_or_default();
+                    let sub = i18n::tf("{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide", &[&i18n::tf(if g.n == 1 { "{} proceso" } else { "{} procesos" }, &[&g.n]), &crate::deskdata::fmt_bytes(g.ram), &cpu]);
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Cerrar {}", &[&g.exe]), sub, target: format!("kill:{}", g.exe), icon: None, score: 0 }, Sec::Best));
                 }
             }
@@ -928,6 +929,7 @@ impl SearchPanel {
                 // Contraseñas generadas: se copian como privadas
                 Cat::Calc if it.target.starts_with(search_extra::SECRET) => deskw::copy_secret(&it.target[search_extra::SECRET.len()..]),
                 Cat::Clip if alt => search_extra::toggle_pin_clip(&it.target),
+                Cat::Cmd if alt && it.target.starts_with("kill:") => crate::procesos::cerrar_suave(&it.target[5..]),
                 Cat::Calc | Cat::Clip | Cat::Emoji | Cat::Color => deskw::copy_text(&it.target),
                 Cat::Cmd => search_extra::run_cmd(&it.target),
                 Cat::Link => sys::open(&it.target),
