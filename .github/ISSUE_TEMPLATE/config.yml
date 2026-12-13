@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Privacy and network connections
+    url: https://github.com/PelayoNaredo/glassbar/blob/main/docs/PRIVACY.md
+    about: What Glassbar connects to, and why.

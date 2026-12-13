@@ -460,7 +460,7 @@ Run it with `MACBAR_DEMO=1` to replace personal data (name, account picture, Wiâ
 
 The binary ends up in `target/release/glassbar.exe`. Needs a recent stable Rust toolchain (edition 2024) for `x86_64-pc-windows-msvc` or `-gnu`.
 
-Testing, screenshots and debugging variables for contributors: see [docs/TESTING.md](docs/TESTING.md).
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md) (building, tests, translations, good first issues). Testing, screenshots and debugging variables: [docs/TESTING.md](docs/TESTING.md).
 
 ## Translations
 

@@ -1,0 +1,27 @@
+name: Bug report
+description: Something doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Dock settings
+        2. Turn on magnification
+        3. ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In Glassbar, *Settings → About → Diagnostics → Copy*, then paste here. It has the version, Windows build, displays and recent errors, with your user name removed.
+      render: text
+    validations:
+      required: true
