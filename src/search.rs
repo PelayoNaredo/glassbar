@@ -71,7 +71,7 @@ pub fn toggle() {
 
 // ---------------------------------------------------------------- texto
 /// Minúsculas y sin tildes, para comparar como lo haría una persona.
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.chars().flat_map(|c| c.to_lowercase()).map(|c| match c {
         'á' | 'à' | 'ä' | 'â' => 'a', 'é' | 'è' | 'ë' | 'ê' => 'e', 'í' | 'ì' | 'ï' | 'î' => 'i',
         'ó' | 'ò' | 'ö' | 'ô' => 'o', 'ú' | 'ù' | 'ü' | 'û' => 'u', 'ñ' => 'n', 'ç' => 'c', c => c,
@@ -79,7 +79,7 @@ fn fold(s: &str) -> String {
 }
 
 /// Cuánto se parece `name` a lo escrito (ambos ya pasados por `fold`). None = nada que ver.
-fn score(q: &str, name: &str) -> Option<i32> {
+pub(crate) fn score(q: &str, name: &str) -> Option<i32> {
     if q.is_empty() { return None; }
     if name == q { return Some(1000); }
     if name.starts_with(q) { return Some(900 - (name.len() as i32 - q.len() as i32).min(100)); }
@@ -251,10 +251,12 @@ fn remember(it: &Item) {
 }
 
 // ---------------------------------------------------------------- hilo de búsqueda
-struct App { name: String, key: String, parsing: String, item: IShellItem }
+/// Una app de Inicio: nombre, nombre ya pasado por `fold`, su nombre en `shell:AppsFolder` y el elemento
+/// del shell (de él sale su icono). También la usa el Launchpad.
+pub(crate) struct App { pub name: String, pub key: String, pub parsing: String, pub item: IShellItem }
 
 /// Las apps de "Todas las aplicaciones" de Inicio (escritorio y Store), como las enumera el Explorador.
-fn load_apps() -> Vec<App> {
+pub(crate) fn load_apps() -> Vec<App> {
     let mut out = Vec::new();
     unsafe {
         let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return out };
@@ -287,20 +289,26 @@ fn shell_name(item: &IShellItem, kind: SIGDN) -> String {
 }
 
 /// Icono del shell a 64 px (el mismo que enseña Inicio / el Explorador).
-fn shell_icon(wic: &IWICImagingFactory, item: &IShellItem) -> Option<Vec<u8>> {
+fn shell_icon(wic: &IWICImagingFactory, item: &IShellItem) -> Option<Vec<u8>> { shell_icon_px(wic, item, ICON_PX) }
+
+/// Icono del shell a `px` píxeles de lado (BGRA premultiplicado, cuadrado).
+pub(crate) fn shell_icon_px(wic: &IWICImagingFactory, item: &IShellItem, px: u32) -> Option<Vec<u8>> {
     unsafe {
         let f: IShellItemImageFactory = item.cast().ok()?;
-        let hb = f.GetImage(SIZE { cx: ICON_PX as i32, cy: ICON_PX as i32 }, SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0)).ok()?;
+        let hb = f.GetImage(SIZE { cx: px as i32, cy: px as i32 }, SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0)).ok()?;
         let b = wic.CreateBitmapFromHBITMAP(hb, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok();
         let _ = DeleteObject(HGDIOBJ(hb.0));
-        wic_square_n(wic, &b?.into(), ICON_PX)
+        wic_square_n(wic, &b?.into(), px)
     }
 }
 
-fn path_icon(wic: &IWICImagingFactory, path: &str) -> Option<Vec<u8>> {
+fn path_icon(wic: &IWICImagingFactory, path: &str) -> Option<Vec<u8>> { path_icon_px(wic, path, ICON_PX) }
+
+/// Icono de un archivo o de un nombre del shell a `px` píxeles.
+pub(crate) fn path_icon_px(wic: &IWICImagingFactory, path: &str, px: u32) -> Option<Vec<u8>> {
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
-        shell_icon(wic, &item)
+        shell_icon_px(wic, &item, px)
     }
 }
 

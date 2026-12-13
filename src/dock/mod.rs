@@ -134,7 +134,7 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 
 /// Lo que se cambia desde Configuración.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool), Align(u8), Smart(bool), Group(bool), Recent(bool), WinKeys(bool), Px(u8) }
+pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool), Align(u8), Smart(bool), Group(bool), Recent(bool), WinKeys(bool), Px(u8), Launchpad(bool) }
 
 /// A la Papelera (recuperable), con la ventana de progreso de Windows.
 pub(crate) fn a_papelera(paths: Vec<String>) { shell::recycle(paths); }
@@ -255,6 +255,7 @@ pub(crate) fn set(v: Set) {
         Set::Recent(b) => o.recent = b,
         Set::WinKeys(b) => o.winkeys = b,
         Set::Px(n) => o.px = if n >= model::PX_RANGE.0 { n.min(model::PX_RANGE.1) } else { 0 },
+        Set::Launchpad(b) => o.launchpad = b,
     }
     *OPTS.lock().unwrap() = Some(o);
     save(&o, None);
@@ -293,7 +294,7 @@ pub(crate) fn set(v: Set) {
 
 // ---------------------------------------------------------------- estado
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Kind { Pin, Run, Trash, Recent }
+enum Kind { Pin, Run, Trash, Recent, Launchpad }
 
 struct Item {
     key: String,
@@ -517,6 +518,11 @@ impl Item {
         Item { key: "papelera".into(), kind: Kind::Trash, target: None, id: Ident::default(), name: i18n::t("Papelera").into(), src: shell::TRASH.into(), src2: None,
             wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, called: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
     }
+    /// El Launchpad (todas las apps): va el primero y su icono lo pinta Glassbar (`launchpad::icono`).
+    fn launchpad() -> Item {
+        Item { key: "launchpad".into(), kind: Kind::Launchpad, target: None, id: Ident::default(), name: i18n::t("Launchpad").into(), src: String::new(), src2: None,
+            wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, called: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
+    }
     fn dot(&self, fg: isize) -> Dot {
         if self.wins.iter().any(|w| w.hwnd == fg) { Dot::Front }
         else if !self.wins.is_empty() { Dot::Open }
@@ -648,6 +654,8 @@ impl Dock {
         let a = |it: &Item| if full { 1.0 } else { it.appear };
         let mut v: Vec<(Slot, Of)> = Vec::new();
         let drag = if full { None } else { self.drag.as_ref() };
+        // El Launchpad, el primero (como en macOS); va al final de la lista de elementos para no mover lo anclado
+        if let Some(l) = (0..self.items.len()).find(|&i| self.items[i].kind == Kind::Launchpad) { v.push((Slot::Icon(a(&self.items[l])), Of::Item(l))); }
         let mut pins: Vec<usize> = (0..self.items.len()).filter(|&i| self.items[i].kind == Kind::Pin).collect();
         if let Some(d) = drag {
             pins.retain(|&i| i != d.item);
@@ -830,6 +838,7 @@ impl Dock {
             for it in &mut self.items {
                 match it.kind {
                     Kind::Trash => it.name = i18n::t("Papelera").into(),
+                    Kind::Launchpad => it.name = i18n::t("Launchpad").into(),
                     Kind::Recent => {}
                     Kind::Pin => if let Some(t) = &it.target { it.name = shell::name_of(t); },
                     Kind::Run => if it.id.aumid.is_none() { if let Some(e) = &it.id.exe { it.name = shell::exe_name(e); } },
@@ -937,6 +946,12 @@ impl Dock {
         match self.items.iter_mut().find(|it| it.kind == Kind::Trash) {
             Some(t) => t.leaving = !self.opts.trash,
             None if self.opts.trash => self.items.push(Item::trash()),
+            None => {}
+        }
+        // El Launchpad
+        match self.items.iter_mut().find(|it| it.kind == Kind::Launchpad) {
+            Some(l) => l.leaving = !self.opts.launchpad,
+            None if self.opts.launchpad => self.items.push(Item::launchpad()),
             None => {}
         }
         self.badges();
@@ -1126,7 +1141,7 @@ impl Dock {
             if self.bmps.get(&it.key).is_some_and(fits) || self.missing.get(&it.key).is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { continue; }
             if done >= 3 { left = true; break; }
             done += 1;
-            let get = |px: u32| shell::icon(&it.src, px).or_else(|| it.src2.as_deref().and_then(|s| shell::icon(s, px))).and_then(|v| upload(v, px));
+            let get = |px: u32| if it.kind == Kind::Launchpad { upload(crate::launchpad::icono(px), px) } else { shell::icon(&it.src, px).or_else(|| it.src2.as_deref().and_then(|s| shell::icon(s, px))).and_then(|v| upload(v, px)) };
             match get(px) {
                 Some(b) => { let big = big.and_then(get); self.bmps.insert(it.key.clone(), Icons { base: b, big }); self.missing.remove(&it.key); }
                 None => { self.missing.insert(it.key.clone(), Instant::now()); }
@@ -1248,6 +1263,7 @@ impl Dock {
         let (now, reduced) = (self.now(), crate::deskv3::reduced());
         let it = self.items.get_mut(i)?;
         if it.deco().is_some() { return None; }
+        if it.kind == Kind::Launchpad { return Some(Box::new(crate::launchpad::alternar)); }
         // La Papelera: lo último que se borró, deshacer el último borrado, abrirla o vaciarla
         if it.kind == Kind::Trash { let at = self.menu_point(i); return Some(Box::new(move || open_trash(at))); }
         // Una carpeta: enseña lo último que hay dentro, encima de su icono
@@ -1285,6 +1301,7 @@ impl Dock {
         let (now, reduced) = (self.now(), crate::deskv3::reduced());
         let it = self.items.get_mut(i)?;
         if it.deco().is_some() { return None; }
+        if it.kind == Kind::Launchpad { return Some(Box::new(crate::launchpad::alternar)); }
         if it.kind == Kind::Trash { return Some(Box::new(|| sys::open("shell:RecycleBinFolder"))); }
         let exe = it.id.exe.clone();
         // Una abierta sin anclar: lo mismo que se anclaría (su AUMID de «Todas las aplicaciones» si lo tiene).
@@ -1407,6 +1424,10 @@ impl Dock {
                 v.push((t("Abrir"), false, true, Some(MAct::OpenTrash)));
                 v.push((t("Vaciar la Papelera…"), false, !shell::trash_empty(), Some(MAct::EmptyTrash)));
             }
+            Some((_, it)) if it.kind == Kind::Launchpad => {
+                v.push((t("Abrir"), false, true, Some(MAct::Launchpad)));
+                v.push((t("Quitar del Dock"), false, true, Some(MAct::NoLaunchpad)));
+            }
             Some((_, it)) if it.deco().is_some() => {
                 v.push((t("Quitar del Dock"), false, true, Some(MAct::Unpin(it.key.clone()))));
             }
@@ -1458,7 +1479,7 @@ impl Dock {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), Open(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings, Min(isize), Max(isize), Shut(isize), Deco(bool), Undelete }
+enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), Open(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings, Min(isize), Max(isize), Shut(isize), Deco(bool), Undelete, Launchpad, NoLaunchpad }
 
 /// Menú (el propio, `popmenu`, como los de la barra) que sale hacia arriba, centrado en `pt`.
 fn popup_menu(items: &[(String, bool, bool, Option<MAct>)], pt: POINT) -> Option<MAct> {
@@ -1585,6 +1606,7 @@ fn open() {
         };
         let mut items: Vec<Item> = pins.iter().cloned().map(Item::pinned).collect();
         if o.trash { items.push(Item::trash()); }
+        if o.launchpad { items.push(Item::launchpad()); }
         let mon = primary();
         DOCK.with(|d| *d.borrow_mut() = Some(Dock {
             hwnd: h, gpu: None, res: paint::Res::new(), opts: o, pins, items, seen: Vec::new(), wc: Default::default(), names: HashMap::new(), fg: 0,
@@ -1655,6 +1677,11 @@ pub fn on_crash() { taskbar::restore(); }
 /// Cambió la ventana activa: se mira enseguida.
 pub fn poke() {
     if let Some(h) = hwnd() { unsafe { SetTimer(Some(h), TIMER_POKE, 40, None); } }
+}
+
+/// El Dock por encima de otra ventana siempre encima (el Launchpad: como en macOS, sigue a mano).
+pub fn al_frente() {
+    if let Some(h) = hwnd() { unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 }
 
 /// «Mostrar escritorio» esconde lo que está siempre encima: el Dock vuelve.
@@ -2240,7 +2267,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 // El elemento n de la fila (sin separadores, espacios ni la Papelera), como un clic
                 let n = wp.0;
                 let run = with(|d| {
-                    let v: Vec<usize> = d.cells(true).iter().filter_map(|c| match c.1 { Of::Item(i) if d.items[i].kind != Kind::Trash && d.items[i].deco().is_none() && !d.items[i].leaving => Some(i), _ => None }).collect();
+                    let v: Vec<usize> = d.cells(true).iter().filter_map(|c| match c.1 { Of::Item(i) if !matches!(d.items[i].kind, Kind::Trash | Kind::Launchpad) && d.items[i].deco().is_none() && !d.items[i].leaving => Some(i), _ => None }).collect();
                     v.get(n).and_then(|&i| d.click(i))
                 }).flatten();
                 if let Some(f) = run { cancel_preview(); f(); }
@@ -2313,8 +2340,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     let _ = TrackMouseEvent(&mut tme);
                 }
                 sync_window();
-                let refocus = !matches!(chosen, Some(MAct::Win(_)) | Some(MAct::New(_)) | Some(MAct::Open(_)) | Some(MAct::OpenTrash) | Some(MAct::Settings));
+                let refocus = !matches!(chosen, Some(MAct::Win(_)) | Some(MAct::New(_)) | Some(MAct::Open(_)) | Some(MAct::OpenTrash) | Some(MAct::Settings) | Some(MAct::Launchpad));
                 match chosen {
+                    Some(MAct::Launchpad) => crate::launchpad::alternar(),
+                    Some(MAct::NoLaunchpad) => set(Set::Launchpad(false)),
                     Some(MAct::Min(_) | MAct::Max(_) | MAct::Shut(_)) => {}
                     Some(MAct::Deco(sep)) => add_deco(sep),
                     Some(MAct::Undelete) => { let _ = shell::restore_last(); }

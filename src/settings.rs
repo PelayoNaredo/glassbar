@@ -118,7 +118,7 @@ enum Row {
     // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
     WpSave, WpName, WpItem(usize),
     // ---- Dock
-    DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash, DockFolder(u8), DockAlign, DockSmart, DockGroup, DockRecent, DockWinKeys,
+    DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash, DockFolder(u8), DockAlign, DockSmart, DockGroup, DockRecent, DockWinKeys, DockLaunchpad,
     // ---- barra de menús: cómo se ve la batería, cada elemento (su posición en `baritems::Item::ALL`) y volver a la de siempre
     BarBat, BarItem(usize), BarReset,
     /// Asistentes de IA: qué cifra va junto a cada uno y los avisos de uso
@@ -187,7 +187,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![DockOn]),
             (Some("Barra de tareas de Windows"), vec![DockTaskbar]),
             (Some("Aspecto"), vec![DockEdge, DockAlign, DockStyle, DockSize, DockMagnify, DockMagSize, DockAuto, DockSmart, DockBounce]),
-            (Some("Contenido"), vec![DockRunning, DockGroup, DockRecent, DockDots, DockFolder(0), DockFolder(1), DockTrash, DockWinKeys]),
+            (Some("Contenido"), vec![DockLaunchpad, DockRunning, DockGroup, DockRecent, DockDots, DockFolder(0), DockFolder(1), DockTrash, DockWinKeys]),
         ],
         Sec::Shortcuts => vec![
             (Some("Glassbar"), (0..crate::atajos::PROPIOS).map(Hotkey).collect()),
@@ -573,6 +573,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         ClockPattern if sub == 2 => Act::PatternClear,
         CalIcs if sub == 1 => if crate::eventos::enlace().is_some() { Act::CalClear } else { Act::CalPaste },
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
+        DockLaunchpad if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Launchpad(!st.dock.launchpad)),
         DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size || st.dock.px > 0 => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
         DockStyle if st.dock.on => match pick(2) { Some(i) if (i == 1) != st.dock.clear => Act::Dock(crate::dock::Set::Clear(i == 1)), _ => Act::Nothing },
         BarBat => match pick(3) { Some(i) if baritems::Bat::ALL[i as usize] != st.bat => Act::BarBat(i as usize), _ => Act::Nothing },
@@ -826,6 +827,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         CalIcs => (t("Calendario"), crate::eventos::estado(), Ctl::Buttons(if crate::eventos::enlace().is_some() { vec![("\u{E711}", t("Quitar"))] } else { vec![("\u{E77F}", t("Pegar enlace"))] }), true),
         DockFolder(i) => (t(if i == 0 { "Carpeta Descargas" } else { "Carpeta Documentos" }), t("Un clic enseña lo más reciente"), Ctl::Switch(st.dock.on && crate::dock::has_folder(i)), st.dock.on),
         DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
+        DockLaunchpad => (t("Launchpad"), t("Todas las apps en una rejilla, al principio del Dock"), Ctl::Switch(st.dock.launchpad && st.dock.on), st.dock.on),
         BarBat => (t("Batería"), t("El porcentaje a la vista, sin tener que pulsar"), seg(&["Icono", "Icono y %", "Solo %"], baritems::Bat::ALL.iter().position(|b| *b == st.bat)), true),
         BarItem(i) => {
             let it = baritems::Item::ALL[i.min(baritems::Item::ALL.len() - 1)];

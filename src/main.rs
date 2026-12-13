@@ -79,6 +79,7 @@ mod instalar;
 mod live;
 mod menus;
 mod mision;
+mod launchpad;
 mod galeria;
 mod automatizar;
 mod relojes;
@@ -4162,6 +4163,8 @@ fn main() {
     }
     // Lo mismo para el Dock (ver dock/shot.rs)
     if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
+    // Y para el Launchpad (ver launchpad.rs)
+    if let Ok(dir) = std::env::var("MACBAR_LAUNCHPADSHOT") { std::process::exit(launchpad::shot(&dir)); }
     // Y para los paneles de la barra y el centro de control (ver panelshot.rs)
     if let Ok(dir) = std::env::var("MACBAR_PANELSHOT") { std::process::exit(panelshot::run(&dir)); }
     // Render fuera de pantalla de los menús propios (oscuro y claro, 1x y 1,5x) y su hoja de contactos

@@ -19,9 +19,9 @@ const WIN: u32 = 8;
 
 /// Qué hace un atajo.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Que { Buscar, Ajustes, Control, Mision, Orden(u32), Ventana(&'static str) }
+pub enum Que { Buscar, Ajustes, Control, Mision, Launchpad, Orden(u32), Ventana(&'static str) }
 
-/// (id de config.ini, nombre, atajo de fábrica, qué hace). Los 9 primeros son de Glassbar; el resto, ventanas.
+/// (id de config.ini, nombre, atajo de fábrica, qué hace). Los 10 primeros son de Glassbar; el resto, ventanas.
 pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("buscador", "Buscador", "Alt+Space", Que::Buscar),
     ("ajustes", "Configuración", "", Que::Ajustes),
@@ -32,6 +32,7 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("cuentagotas", "Cuentagotas de color", "", Que::Orden(crate::BAR_PICKER)),
     ("nota", "Nota rápida", "", Que::Orden(crate::BAR_NOTE)),
     ("presentacion", "Modo presentación", "", Que::Orden(crate::BAR_PRESENT)),
+    ("launchpad", "Launchpad", "", Que::Launchpad),
     ("v_izquierda", "Mitad izquierda", "Ctrl+Alt+Left", Que::Ventana("left")),
     ("v_derecha", "Mitad derecha", "Ctrl+Alt+Right", Que::Ventana("right")),
     ("v_arriba", "Mitad de arriba", "Ctrl+Alt+Up", Que::Ventana("top")),
@@ -45,7 +46,7 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("v_dostercios2", "Dos tercios a la derecha", "", Que::Ventana("r23")),
 ];
 /// Cuántos de `TODOS` son de Glassbar (los demás colocan ventanas).
-pub const PROPIOS: usize = 9;
+pub const PROPIOS: usize = 10;
 
 /// Teclas con nombre (el que se guarda en config.ini).
 const TECLAS: &[(&str, u16)] = &[
@@ -198,6 +199,7 @@ pub fn pulsado(id: i32) {
         Que::Ajustes => crate::settings::open(),
         Que::Control => crate::ccenter::toggle(crate::bar_hwnd()),
         Que::Mision => crate::mision::alternar(),
+        Que::Launchpad => crate::launchpad::alternar(),
         Que::Orden(c) => crate::bar_action(crate::bar_hwnd(), c),
         Que::Ventana(code) => { let h = unsafe { GetForegroundWindow() }; if colocable(h) { crate::search_extra::win_apply(code, h); } }
     }
