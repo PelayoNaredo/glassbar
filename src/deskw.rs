@@ -1105,7 +1105,11 @@ fn weather_tiles(ui: &Ui, d: &DFonts, f: &weather::Forecast, rs: &[D2D_RECT_F], 
     let rain_now = f.rain.first().copied().unwrap_or(0.0);
     let rain_max = f.rain.iter().take(12).cloned().fold(0.0f32, f32::max);
     tiles.push((i18n::t("LLUVIA").into(), format!("{rain_now:.0} %"), i18n::tf("Hasta {} % en 12 h", &[&format!("{rain_max:.0}")])));
-    if let Some((rise, set)) = &f.sun { tiles.push((i18n::t("SOL").into(), rise.clone(), i18n::tf("Se pone a las {}", &[set]))); }
+    // Con el índice UV máximo de hoy, si lo hay
+    if let Some((rise, set)) = &f.sun {
+        let sub = match f.uv { Some(uv) => i18n::tf("Se pone a las {} · UV {}", &[set, &format!("{uv:.0}")]), None => i18n::tf("Se pone a las {}", &[set]) };
+        tiles.push((i18n::t("SOL").into(), rise.clone(), sub));
+    }
     if let Some(d1) = f.days.get(1) { tiles.push((i18n::t("MAÑANA").into(), format!("{:.0}° / {:.0}°", d1.3, d1.2), weather_desc(d1.1).to_string())); }
     let n = f.hours.len().min(25);
     if n >= 2 {

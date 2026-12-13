@@ -1176,7 +1176,7 @@ fn fetch_weather(lat: f64, lon: f64) -> Option<Weather> {
     // El brillo automático sigue al sol de esta misma ubicación
     brillo::ubicacion(lat, lon);
     // Coordenadas redondeadas a ~1 km: suficiente para el tiempo y más privado
-    let body = http_get(format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&forecast_days=6&timezone=auto"))?;
+    let body = http_get(format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max&forecast_days=6&timezone=auto"))?;
     // Previsión para el panel del tiempo (si falla, el dato actual sigue valiendo)
     if let Some(f) = weather::parse(&body) { *weather::FORECAST.lock().unwrap() = Some(f); }
     let cur = &body[body.find("\"current\":{")?..];

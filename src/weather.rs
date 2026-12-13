@@ -18,6 +18,8 @@ pub struct Forecast {
     pub rain: Vec<f32>,
     /// Hora de amanecer y de anochecer de hoy.
     pub sun: Option<(String, String)>,
+    /// Índice UV máximo de hoy.
+    pub uv: Option<f32>,
     #[allow(dead_code)]
     pub at: Instant,
 }
@@ -71,7 +73,8 @@ pub fn parse(body: &str) -> Option<Forecast> {
     // Amanecer y anochecer de hoy ("2026-11-18T08:12" → "08:12")
     let hm = |k: &str| arr(d, k).first().and_then(|s| s.get(11..16)).map(str::to_string);
     let sun = hm("sunrise").zip(hm("sunset"));
-    Some(Forecast { hours, days, rain, sun, at: Instant::now() })
+    let uv = nums(d, "uv_index_max").first().copied().filter(|v| v.is_finite());
+    Some(Forecast { hours, days, rain, sun, uv, at: Instant::now() })
 }
 
 fn arr_str_field(sec: &str, key: &str) -> String {
