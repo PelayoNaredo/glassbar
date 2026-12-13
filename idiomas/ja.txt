@@ -2862,3 +2862,45 @@
 "Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué" = "アカウントもテレメトリーもなし: Glassbar の接続先とその目的";
 # en: Beta versions
 "Versiones beta" = "ベータ版";
+# en: Shadow colour
+"Color de la sombra" = "影の色";
+# en: Neutral or tinted with the accent colour
+"Neutro o teñido del color de acento" = "ニュートラルまたはアクセントカラーで色付け";
+# en: Neutral
+"Neutro" = "ニュートラル";
+# en: Accent
+"Del acento" = "アクセント";
+# en: AIR
+"AIRE" = "空気";
+# en: European index {}
+"Índice europeo {}" = "欧州指数 {}";
+# en: Very good
+"Muy buena" = "とても良い";
+# en: Good
+"Buena" = "良い";
+# en: Moderate
+"Moderada" = "普通";
+# en: Poor
+"Mala" = "悪い";
+# en: Very poor
+"Muy mala" = "とても悪い";
+# en: Extremely poor
+"Extrema" = "非常に悪い";
+# en: None
+"Ninguno" = "なし";
+# en: With profile
+"Con el perfil" = "プロファイルを使用";
+# en: Animation speed
+"Velocidad de las animaciones" = "アニメーションの速度";
+# en: Slower or faster in panels, the island, the Dock and widgets
+"Más lentas o más rápidas en paneles, isla, Dock y widgets" = "パネル、アイランド、Dock、ウィジェットのアニメーションを遅く、または速く";
+# en: Slow
+"Lenta" = "遅い";
+# en: Fast
+"Rápida" = "速い";
+# en: Typeface
+"Tipografía" = "書体";
+# en: Font for the bar, the island and panels. Glassbar restarts when you change it
+"Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "バー、アイランド、パネルの書体。変更すると Glassbar が再起動します";
+# en: System
+"Del sistema" = "システム";

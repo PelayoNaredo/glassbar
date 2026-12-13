@@ -2862,3 +2862,45 @@
 "Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué" = "无需账户，无遥测：Glassbar 会连接哪些服务以及用途";
 # en: Beta versions
 "Versiones beta" = "测试版";
+# en: Shadow colour
+"Color de la sombra" = "阴影颜色";
+# en: Neutral or tinted with the accent colour
+"Neutro o teñido del color de acento" = "中性色或带强调色";
+# en: Neutral
+"Neutro" = "中性";
+# en: Accent
+"Del acento" = "强调色";
+# en: AIR
+"AIRE" = "空气";
+# en: European index {}
+"Índice europeo {}" = "欧洲指数 {}";
+# en: Very good
+"Muy buena" = "很好";
+# en: Good
+"Buena" = "良";
+# en: Moderate
+"Moderada" = "中等";
+# en: Poor
+"Mala" = "差";
+# en: Very poor
+"Muy mala" = "很差";
+# en: Extremely poor
+"Extrema" = "极差";
+# en: None
+"Ninguno" = "无";
+# en: With profile
+"Con el perfil" = "使用配置文件";
+# en: Animation speed
+"Velocidad de las animaciones" = "动画速度";
+# en: Slower or faster in panels, the island, the Dock and widgets
+"Más lentas o más rápidas en paneles, isla, Dock y widgets" = "面板、灵动岛、程序坞和小组件中的动画更慢或更快";
+# en: Slow
+"Lenta" = "慢";
+# en: Fast
+"Rápida" = "快";
+# en: Typeface
+"Tipografía" = "字体";
+# en: Font for the bar, the island and panels. Glassbar restarts when you change it
+"Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "菜单栏、灵动岛和面板的字体。更改后 Glassbar 会重新启动";
+# en: System
+"Del sistema" = "系统";

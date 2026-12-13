@@ -2862,3 +2862,45 @@
 "Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué" = "Sem contas nem telemetria: quais conexões o Glassbar faz e para quê";
 # en: Beta versions
 "Versiones beta" = "Versões beta";
+# en: Shadow colour
+"Color de la sombra" = "Cor da sombra";
+# en: Neutral or tinted with the accent colour
+"Neutro o teñido del color de acento" = "Neutra ou tingida com a cor de destaque";
+# en: Neutral
+"Neutro" = "Neutra";
+# en: Accent
+"Del acento" = "Destaque";
+# en: AIR
+"AIRE" = "AR";
+# en: European index {}
+"Índice europeo {}" = "Índice europeu {}";
+# en: Very good
+"Muy buena" = "Muito boa";
+# en: Good
+"Buena" = "Boa";
+# en: Moderate
+"Moderada" = "Moderada";
+# en: Poor
+"Mala" = "Ruim";
+# en: Very poor
+"Muy mala" = "Muito ruim";
+# en: Extremely poor
+"Extrema" = "Extremamente ruim";
+# en: None
+"Ninguno" = "Nenhum";
+# en: With profile
+"Con el perfil" = "Com o perfil";
+# en: Animation speed
+"Velocidad de las animaciones" = "Velocidade das animações";
+# en: Slower or faster in panels, the island, the Dock and widgets
+"Más lentas o más rápidas en paneles, isla, Dock y widgets" = "Mais lentas ou mais rápidas nos painéis, na ilha, no Dock e nos widgets";
+# en: Slow
+"Lenta" = "Lenta";
+# en: Fast
+"Rápida" = "Rápida";
+# en: Typeface
+"Tipografía" = "Tipografia";
+# en: Font for the bar, the island and panels. Glassbar restarts when you change it
+"Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "Fonte da barra, da ilha e dos painéis. O Glassbar reinicia ao mudá-la";
+# en: System
+"Del sistema" = "Do sistema";
