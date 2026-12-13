@@ -165,6 +165,7 @@ Search **learns from you**: what you pick for a given text climbs to the top the
 | `uuid` · `password 24` · `b64 text` · `ts 1700000000` · `ip` · `lorem` | Dev tools (`Enter` copies) |
 | `lock`, `sleep`, `dark`, `mute`, `shot`, `desktop`, `trash`, `taskmgr`, `restart`, `shutdown` | System commands |
 | `clean` (*limpiar*) · `old downloads` | **Deletes temp files** older than a day (files in use stay) · moves downloads older than 90 days **to the Recycle Bin** · *Startup apps* opens the list of apps that start with Windows |
+| `ports` (*puertos*) | Dev servers listening on this PC: `Enter` opens `localhost:<port>`, `Ctrl+Enter` stops that process |
 | `caffeine`, `pomodoro`, `picker`, `note`, `face`, `present`, `settings` | Glassbar tools |
 | anything else | Web search |
 

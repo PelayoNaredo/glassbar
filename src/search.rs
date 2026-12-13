@@ -830,6 +830,14 @@ impl SearchPanel {
                     }
                 }
             }
+            // «puertos»: servidores de desarrollo en escucha
+            if crate::puertos::consulta(&q) {
+                let v = crate::puertos::escuchando();
+                if v.is_empty() { list.push((Item { cat: Cat::Cmd, title: i18n::t("Nada escuchando").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)); }
+                for p in v {
+                    list.push((Item { cat: Cat::Cmd, title: format!("localhost:{}", p.puerto), sub: i18n::tf("{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso", &[&p.exe]), target: format!("puerto:{}|{}", p.puerto, p.pid), icon: None, score: 0 }, Sec::Best));
+                }
+            }
             // «kill chrome», «procesos»: Intro fuerza el cierre de todos los de ese ejecutable
             if let Some(f) = crate::procesos::consulta(&q) {
                 for g in crate::procesos::buscar(&f) {
@@ -1023,6 +1031,7 @@ impl SearchPanel {
                 Cat::Clip if alt => search_extra::toggle_pin_clip(&it.target),
                 Cat::Cmd if alt && it.target.starts_with("definir:") => sys::open(&crate::traducir::wiki_url(&it.target[8..])),
                 Cat::Cmd if alt && it.target.starts_with("kill:") => crate::procesos::cerrar_suave(&it.target[5..]),
+                Cat::Cmd if alt && it.target.starts_with("puerto:") => { if let Some(pid) = it.target.rsplit('|').next().and_then(|p| p.parse().ok()) { crate::puertos::cerrar(pid); } }
                 Cat::Calc | Cat::Clip | Cat::Emoji | Cat::Color => deskw::copy_text(&it.target),
                 Cat::Cmd => search_extra::run_cmd(&it.target),
                 Cat::Link => sys::open(&it.target),

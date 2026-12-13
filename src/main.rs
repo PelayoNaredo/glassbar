@@ -113,6 +113,7 @@ mod vistazo;
 mod bateria;
 mod ddc;
 mod limpieza;
+mod puertos;
 mod traducir;
 mod letras;
 mod textfield;
