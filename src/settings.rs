@@ -109,7 +109,7 @@ enum Row {
     Hotkey(usize),
     /// «Instalar Glassbar» (solo si este exe no es la copia instalada)
     Install,
-    Face, Caffeine, Pomodoro, Picker, Note,
+    Face, Caffeine, Pomodoro, Picker, Annotate, Note,
     // ---- tamaños de los widgets (PLAN_TAMANOS_WIDGETS, F0)
     /// Tamaño de cada widget (debajo de su interruptor, encima de su diseño)
     Size(usize),
@@ -195,7 +195,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         ],
         Sec::Tools => vec![
             (None, vec![Caffeine, Pomodoro]),
-            (None, vec![Picker, Note]),
+            (None, vec![Picker, Annotate, Note]),
             (Some("Buscador"), vec![SearchExtDir]),
             (Some("Automatizaciones"), vec![AutoFile]),
         ],
@@ -534,6 +534,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Caffeine if sub == 0 => Act::Bar(crate::BAR_CAFFEINE),
         Pomodoro if sub == 0 => Act::Bar(crate::BAR_POMODORO),
         Picker if sub == 1 => Act::BarClose(crate::BAR_PICKER),
+        Annotate if sub == 1 => Act::BarClose(crate::BAR_ANOTAR),
         Note if sub == 0 => Act::BarClose(crate::BAR_NOTE),
         Hotkey(i) if sub == 1 => Act::HotkeyRec(i),
         Hotkey(i) if sub == 2 => Act::HotkeyClear(i),
@@ -761,6 +762,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
         Pomodoro => (t("Pomodoro"), t("25 min de concentración y descansos de 5"), Ctl::Switch(st.pomo), true),
         Picker => (t("Cuentagotas de color"), t("Copia el color de cualquier punto de la pantalla"), Ctl::Buttons(vec![("\u{E790}", t("Elegir color"))]), true),
+        Annotate => (t("Captura anotada"), t("Elige una zona, márcala y cópiala, guárdala o fíjala en pantalla"), Ctl::Buttons(vec![("\u{E722}", t("Anotar"))]), true),
         Hotkey(i) => {
             let combo = crate::atajos::de(i);
             let grabando = crate::atajos::grabando() == Some(i);

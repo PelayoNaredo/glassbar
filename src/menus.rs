@@ -410,6 +410,7 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
         .check(t("Cafeína (no dejar que el equipo se duerma)"), crate::live::caffeine_on(), A::Bar(crate::BAR_CAFFEINE))
         .check(t("Pomodoro (25 min de concentración)"), crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0, A::Bar(crate::BAR_POMODORO))
         .item(t("Cuentagotas de color"), A::Bar(crate::BAR_PICKER))
+        .item(t("Captura anotada"), A::Bar(crate::BAR_ANOTAR))
         .check(t("Nota rápida (no sale al compartir pantalla)"), crate::notes::is_open(), A::Bar(crate::BAR_NOTE))
         .sep()
         .item(t("Salir de Glassbar"), A::Bar(crate::BAR_QUIT));

@@ -21,7 +21,7 @@ const WIN: u32 = 8;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Que { Buscar, Ajustes, Control, Mision, Orden(u32), Ventana(&'static str) }
 
-/// (id de config.ini, nombre, atajo de fábrica, qué hace). Los 9 primeros son de Glassbar; el resto, ventanas.
+/// (id de config.ini, nombre, atajo de fábrica, qué hace). Los 10 primeros son de Glassbar; el resto, ventanas.
 pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("buscador", "Buscador", "Alt+Space", Que::Buscar),
     ("ajustes", "Configuración", "", Que::Ajustes),
@@ -30,6 +30,7 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("cafeina", "Cafeína", "", Que::Orden(crate::BAR_CAFFEINE)),
     ("pomodoro", "Pomodoro", "", Que::Orden(crate::BAR_POMODORO)),
     ("cuentagotas", "Cuentagotas de color", "", Que::Orden(crate::BAR_PICKER)),
+    ("anotar", "Captura anotada", "", Que::Orden(crate::BAR_ANOTAR)),
     ("nota", "Nota rápida", "", Que::Orden(crate::BAR_NOTE)),
     ("presentacion", "Modo presentación", "", Que::Orden(crate::BAR_PRESENT)),
     ("v_izquierda", "Mitad izquierda", "Ctrl+Alt+Left", Que::Ventana("left")),
@@ -45,7 +46,7 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("v_dostercios2", "Dos tercios a la derecha", "", Que::Ventana("r23")),
 ];
 /// Cuántos de `TODOS` son de Glassbar (los demás colocan ventanas).
-pub const PROPIOS: usize = 9;
+pub const PROPIOS: usize = 10;
 
 /// Teclas con nombre (el que se guarda en config.ini).
 const TECLAS: &[(&str, u16)] = &[
