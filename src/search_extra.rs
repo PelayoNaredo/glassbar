@@ -798,3 +798,60 @@ mod palabras {
         assert!(super::palabra_en(&l, "wiki", enc).is_none());
     }
 }
+
+// ---------------------------------------------------------------- aprender del uso
+/// Lo que se eligió para cada texto: (texto escrito, destino, veces). En `aprendido.txt`.
+static APRENDIDO: Mutex<Option<Vec<(String, String, u32)>>> = Mutex::new(None);
+const APRENDIDO_MAX: usize = 300;
+
+fn aprendido_archivo() -> String { sys::config_dir() + "\\aprendido.txt" }
+
+fn con_aprendido<R>(f: impl FnOnce(&mut Vec<(String, String, u32)>) -> R) -> R {
+    let mut g = APRENDIDO.lock().unwrap();
+    let v = g.get_or_insert_with(|| std::fs::read_to_string(aprendido_archivo()).unwrap_or_default().lines().filter_map(|l| {
+        let mut p = l.split('\t');
+        Some((p.next()?.to_string(), p.next()?.to_string(), p.next()?.parse().ok()?))
+    }).collect());
+    f(v)
+}
+
+/// Anota que para `q` (ya plegado) se eligió `destino`.
+pub fn aprender(q: &str, destino: &str) {
+    let q = q.trim();
+    if q.is_empty() || destino.is_empty() || crate::profiles::presenting() { return; }
+    let txt = con_aprendido(|v| {
+        match v.iter_mut().find(|x| x.0 == q && x.1 == destino) {
+            Some(x) => x.2 = (x.2 + 1).min(50),
+            None => v.push((q.to_string(), destino.to_string(), 1)),
+        }
+        // Lo más usado primero; lo de una sola vez y viejo cae por el final
+        v.sort_by(|a, b| b.2.cmp(&a.2));
+        v.truncate(APRENDIDO_MAX);
+        v.iter().map(|(a, b, n)| format!("{}\t{}\t{n}\n", a.replace(['\t', '\n'], " "), b.replace(['\t', '\n'], " "))).collect::<String>()
+    });
+    let _ = std::fs::write(aprendido_archivo(), txt);
+}
+
+/// Empuje para ese destino al escribir `q`: cuenta lo elegido con un texto que empieza igual.
+pub fn empuje(q: &str, destino: &str) -> i32 {
+    let q = q.trim();
+    if q.is_empty() { return 0; }
+    con_aprendido(|v| empuje_en(v, q, destino))
+}
+
+pub fn empuje_en(v: &[(String, String, u32)], q: &str, destino: &str) -> i32 {
+    let n: u32 = v.iter().filter(|x| x.1 == destino && (x.0.starts_with(q) || q.starts_with(x.0.as_str()))).map(|x| x.2).sum();
+    (n.min(6) * 50) as i32
+}
+
+#[cfg(test)]
+mod aprende {
+    #[test]
+    fn empuja_lo_elegido() {
+        let v = vec![("co".to_string(), "code".to_string(), 3), ("cal".to_string(), "calc".to_string(), 1), ("codex".to_string(), "codex".to_string(), 9)];
+        assert_eq!(super::empuje_en(&v, "c", "code"), 150);
+        assert_eq!(super::empuje_en(&v, "cod", "code"), 150);
+        assert_eq!(super::empuje_en(&v, "cod", "codex"), 300);
+        assert_eq!(super::empuje_en(&v, "ca", "code"), 0);
+    }
+}

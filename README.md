@@ -141,6 +141,8 @@ Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+
 
 **Your own keywords**: put lines like `wiki = https://en.wikipedia.org/wiki/{}` or `work = C:\Projects` in `%APPDATA%\glassbar\palabras.txt`; typing the keyword (plus the text for `{}`) opens that site, folder, file or program.
 
+Search **learns from you**: what you pick for a given text climbs to the top the next time you type it (kept locally in `aprendido.txt`; nothing is learned in presentation mode).
+
 | Type | What it does |
 |---|---|
 | an app, file, folder or setting name | Opens it (Start menu apps, Windows Search index, Settings pages) |

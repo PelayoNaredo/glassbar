@@ -403,7 +403,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
         // 1) Apps y configuración: al momento
         let mut found: Vec<(i32, usize)> = apps.iter().enumerate().filter_map(|(i, a)| {
             let s = score(&fq, &a.key)?;
-            let boost = if recent.iter().any(|(_, _, t)| *t == a.parsing) { 120 } else { 0 };
+            let boost = if recent.iter().any(|(_, _, t)| *t == a.parsing) { 120 } else { 0 } + search_extra::empuje(&fq, &a.parsing);
             Some((s + boost, i))
         }).collect();
         found.sort_by(|a, b| b.0.cmp(&a.0).then(apps[a.1].name.len().cmp(&apps[b.1].name.len())));
@@ -440,6 +440,9 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
             conn = None;
         }
         if LATEST.load(Ordering::Relaxed) != ver { continue; }
+        // Lo que más se eligió con este texto, primero (orden estable para el resto)
+        let mut files = files;
+        files.sort_by_key(|(p, _)| -search_extra::empuje(&fq, p));
         let file_items: Vec<Item> = files.into_iter().take(5).map(|(p, n)| {
             let dir = std::fs::metadata(&p).map(|m| m.is_dir()).unwrap_or(false);
             let icon = icon_of(&mut icons, &p, &|| path_icon(&wic, &p));
@@ -914,6 +917,7 @@ impl SearchPanel {
     fn launch(&self, i: usize, alt: bool) -> Re {
         let Some(r) = self.rows.get(i) else { return Re::Stay };
         let it = r.it.clone();
+        if matches!(it.cat, Cat::App | Cat::File | Cat::Folder | Cat::Setting) { search_extra::aprender(&fold(self.query.trim()), &it.target); }
         Re::CloseRun(Box::new(move || {
             remember(&it);
             match it.cat {
