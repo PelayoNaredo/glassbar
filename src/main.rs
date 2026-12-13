@@ -130,7 +130,7 @@ impl Mode {
             Mode::Hud(live::Hud::Full) => 28, Mode::Hud(live::Hud::Saver(_)) => 29, Mode::Hud(live::Hud::Wifi) => 30,
             Mode::Hud(live::Hud::Disk(_)) => 31,
             Mode::Hud(live::Hud::Pomo(..)) => 32, Mode::Hud(live::Hud::Caffeine(_)) => 33, Mode::Hud(live::Hud::Color(_)) => 34, Mode::Hud(live::Hud::Cpu(_)) => 35, Mode::Hud(live::Hud::FileOp(..)) => 36, Mode::Hud(live::Hud::Face(_)) => 37, Mode::Hud(live::Hud::DlStart) => 39,
-            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Codex(_)) => 45, Mode::Hud(live::Hud::Update) => 44, Mode::Hud(live::Hud::Novedades) => 46, Mode::Hud(live::Hud::Auto) => 52, Mode::Hud(live::Hud::Reloj(_)) => 53,
+            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Codex(_)) => 45, Mode::Hud(live::Hud::Update) => 44, Mode::Hud(live::Hud::Novedades) => 46, Mode::Hud(live::Hud::Auto) => 52, Mode::Hud(live::Hud::Reloj(_)) => 53, Mode::Hud(live::Hud::Graba) => 54, Mode::Hud(live::Hud::Print(_)) => 55,
         }
     }
 }
@@ -180,6 +180,9 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Phone => { let (app, title) = live::PHONE_NOTE.lock().unwrap().clone(); ("\u{E8EA}", trunc(&if app.is_empty() { title } else { format!("{app} · {title}") }, 38), false) }
         CamOn => ("\u{E722}", i18n::t("La cámara se está usando").into(), false),
         MicOn => ("\u{E720}", i18n::t("El micrófono se está usando").into(), false),
+        Graba => ("\u{E7C8}", i18n::t("Se está grabando la pantalla").into(), false),
+        Print(true) => ("\u{E749}", trunc(&i18n::tf("Imprimiendo {}", &[&*live::PRINT_DOC.lock().unwrap()]), 40), false),
+        Print(false) => ("\u{E749}", i18n::t("Impresión terminada").into(), false),
         Full => ("\u{EBB5}", i18n::t("Batería cargada").into(), true),
         Saver(on) => ("\u{EBB6}", if on { i18n::t("Ahorro de batería activado").into() } else { i18n::t("Ahorro de batería desactivado").into() }, false),
         Wifi => ("\u{E701}", trunc(&i18n::tf("Conectado a {}", &[&*live::WIFI_NAME.lock().unwrap()]), 34), false),
@@ -933,7 +936,7 @@ fn clock_fmt(wd: usize, day: u32, month: usize, h: u16, m: u16, hora: baritems::
 /// cambio de minuto (con un tick fijo de 10 s el reloj iba hasta 10 s por detrás del de Windows).
 fn next_tick_ms(sec: u16, ms: u16) -> u32 {
     // Con segundos en el reloj, al cambiar cada segundo
-    if baritems::segundos() { return 1000 - ms.min(999) as u32 + 20; }
+    if baritems::segundos() || live::GRABA.lock().unwrap().is_some() { return 1000 - ms.min(999) as u32 + 20; }
     let to_minute = (60 - sec.min(59) as u32) * 1000 - ms.min(999) as u32;
     // Un pelín después del cambio, para leer ya el minuto nuevo
     (to_minute + 40).min(10_000)
@@ -2177,7 +2180,8 @@ fn paint(hwnd: HWND) {
             // pantallas estrechas o con escala (1280 DIP de ancho a 150 %) la isla desplegada con una canción
             // larga se metía por debajo de los iconos de la derecha
             let room = {
-                let dots = [live::CAM.load(Ordering::Relaxed), live::MIC.load(Ordering::Relaxed), live::enfoque().is_some()].iter().filter(|x| **x).count() as f32 * 10.0;
+                let dots = [live::CAM.load(Ordering::Relaxed), live::MIC.load(Ordering::Relaxed), live::enfoque().is_some()].iter().filter(|x| **x).count() as f32 * 10.0
+                    + if live::GRABA.lock().unwrap().is_some() { 46.0 } else { 0.0 };
                 let sides: Vec<(f32, f32)> = g.hits.iter().filter(|(_, a)| a.on_bar()).map(|(r, _)| (r.left, r.right)).collect();
                 island_room(w, &sides, 12.0 + dots)
             };
@@ -2738,6 +2742,14 @@ fn paint(hwnd: HWND) {
                 let e = D2D1_ELLIPSE { point: Vector2 { X: dx, Y: cy }, radiusX: 3.2 * k, radiusY: 3.2 * k };
                 rt.FillEllipse(&e, br);
                 dx += 10.0;
+            }
+            // Pantalla grabándose: punto rojo y el tiempo que lleva
+            if let Some(desde) = *live::GRABA.lock().unwrap() {
+                let k = appear("graba", &mut animating);
+                let e = D2D1_ELLIPSE { point: Vector2 { X: dx, Y: cy }, radiusX: 3.4 * k, radiusY: 3.4 * k };
+                rt.FillEllipse(&e, &p.brush(rgba(1.0, 0.27, 0.23, 1.0)));
+                p.text(&g.f.small, &live::mmss(desde.elapsed().as_secs() as u32), dx + 7.0, &p.brush(rgba(1.0, 1.0, 1.0, 0.75 * k)), None);
+                dx += 46.0;
             }
             // Enfoque: una lunita lila junto a la isla mientras dura
             if live::enfoque().is_some() {

@@ -53,7 +53,11 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     /// Evento del calendario: empieza ya (true) o en 5 min, y si trae enlace para unirse; está en `eventos::AVISO`
     Evento(bool, bool),
     /// Aviso de una app de Windows (texto en `avisos_win::AVISO`)
-    AvisoWin }
+    AvisoWin,
+    /// Una app empieza a grabar o compartir la pantalla
+    Graba,
+    /// Empieza a imprimirse un documento (true; el nombre en `PRINT_DOC`) o terminan todos (false)
+    Print(bool) }
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
@@ -99,9 +103,9 @@ pub fn categoria(h: Hud) -> Option<usize> {
         Caps(_) | Num(_) | Lang => 3,
         Desk(..) => 4,
         Copied | Color(_) => 5,
-        Usb(_) | Audio => 6,
+        Usb(_) | Audio | Print(_) => 6,
         Download | DlStart | Shot => 7,
-        CamOn | MicOn | Mic(_) => 8,
+        CamOn | MicOn | Mic(_) | Graba => 8,
         Cpu(_) | Mem(_) | Disk(_) => 9,
         Claude(_) | Codex(_) | Agente(..) => 10,
         Stock(_) => 11,
@@ -127,7 +131,7 @@ pub fn set_categoria(i: usize, on: bool) {
 pub fn en_historial(h: Hud) -> bool {
     use Hud::*;
     matches!(h, TimerDone | Net(_) | LowBat(_) | Usb(_) | Download | Shot | Phone | Full | Saver(_) | Wifi | Disk(_) | Cpu(_) | Mem(_)
-        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..))
+        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_))
 }
 
 /// Últimos avisos: (hora «14:05», glifo, texto), el más nuevo al final.
@@ -601,6 +605,21 @@ fn net_thread() {
         // Al empezar a usarse (no al soltarlos) la isla lo dice un momento, como el aviso de privacidad de iOS
         if n > 0 && cc && cam { show(Hud::CamOn, 2200); } else if n > 0 && pc && mic { show(Hud::MicOn, 2200); }
         if pc || cc { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); } }
+        // Pantalla grabándose o compartiéndose: punto rojo con el tiempo junto a la isla
+        let graba = if sys::demo() { std::env::var_os("MACBAR_GRABATEST").is_some() } else { graba_pantalla() };
+        let antes = { let mut g = GRABA.lock().unwrap(); let antes = g.is_some(); if graba != antes { *g = graba.then(Instant::now); } antes };
+        if graba != antes {
+            if graba && n > 0 { show(Hud::Graba, 2600); }
+            unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); }
+        }
+        // Impresión: cada 6 s (solo impresoras de este equipo)
+        if n % 3 == 1 && !sys::demo() {
+            static TRABAJOS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let (j, doc) = impresion();
+            let antes = TRABAJOS.swap(j, Ordering::Relaxed);
+            if j > 0 && antes == 0 { *PRINT_DOC.lock().unwrap() = doc; show(Hud::Print(true), 3000); }
+            else if j == 0 && antes > 0 { show(Hud::Print(false), 2400); }
+        }
         // Red: cada 4 s; la radio Wi-Fi, cada ~30 s
         if n % 2 == 0 {
             let radio_off = if n % 15 == 0 || NET.lock().unwrap().radio_off {
@@ -678,6 +697,48 @@ pub fn toggle_mic() {
 // ---------------------------------------------------------------- privacidad (punto naranja / verde)
 pub static MIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static CAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Desde cuándo una app graba o comparte la pantalla (None = nadie).
+pub static GRABA: Mutex<Option<Instant>> = Mutex::new(None);
+/// Documento que se está imprimiendo.
+pub static PRINT_DOC: Mutex<String> = Mutex::new(String::new());
+
+/// ¿Alguna app (que no sea Glassbar) captura la pantalla con la API de Windows? Lo apunta Windows en
+/// la misma lista de privacidad que la cámara (Teams, la Recortes al grabar, OBS con esa captura…).
+fn graba_pantalla() -> bool {
+    ["graphicsCaptureProgrammatic", "graphicsCaptureWithoutBorder"].iter().any(|c| in_use_app(c).is_some_and(|a| !a.to_lowercase().contains("glassbar")))
+}
+
+/// Trabajos en las impresoras de este equipo: (cuántos, nombre del primero).
+fn impresion() -> (u32, String) {
+    use windows::Win32::Graphics::Printing::*;
+    unsafe {
+        let (mut need, mut n) = (0u32, 0u32);
+        let _ = EnumPrintersW(PRINTER_ENUM_LOCAL, PCWSTR::null(), 2, None, &mut need, &mut n);
+        if need == 0 { return (0, String::new()); }
+        let mut buf = vec![0u8; need as usize];
+        if EnumPrintersW(PRINTER_ENUM_LOCAL, PCWSTR::null(), 2, Some(&mut buf), &mut need, &mut n).is_err() { return (0, String::new()); }
+        let ps = std::slice::from_raw_parts(buf.as_ptr() as *const PRINTER_INFO_2W, n as usize);
+        let mut total = 0;
+        let mut doc = String::new();
+        for p in ps.iter().filter(|p| p.cJobs > 0) {
+            total += p.cJobs;
+            if !doc.is_empty() { continue; }
+            let mut h = PRINTER_HANDLE::default();
+            if OpenPrinterW(p.pPrinterName, &mut h, None).is_err() { continue; }
+            let (mut need, mut nj) = (0u32, 0u32);
+            let _ = EnumJobsW(h, 0, 1, 1, None, &mut need, &mut nj);
+            if need > 0 {
+                let mut jb = vec![0u8; need as usize];
+                if EnumJobsW(h, 0, 1, 1, Some(&mut jb), &mut need, &mut nj).is_ok() && nj > 0 {
+                    let j = &*(jb.as_ptr() as *const JOB_INFO_1W);
+                    if !j.pDocument.is_null() { doc = j.pDocument.to_string().unwrap_or_default(); }
+                }
+            }
+            let _ = ClosePrinter(h);
+        }
+        (total, doc)
+    }
+}
 
 /// ¿Alguna app usa ahora el micrófono o la cámara? Windows lo apunta en el registro
 /// (LastUsedTimeStop = 0 mientras se usa), tanto para apps de la Tienda como de escritorio.
@@ -1213,4 +1274,12 @@ mod enfoque_tests {
         assert_eq!(m("0"), None);
         assert_eq!(m("mañana"), None);
     }
+}
+
+#[cfg(test)]
+mod lectura_real {
+    /// Solo lee: `cargo test -- --ignored graba_e_imprime --nocapture`.
+    #[test]
+    #[ignore]
+    fn graba_e_imprime() { println!("graba={} impresion={:?}", super::graba_pantalla(), super::impresion()); }
 }

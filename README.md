@@ -203,6 +203,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Choose your notices, and their history** | *Configuración → Isla y tarjeta → Qué avisos salen*: turn island notices off by kind (volume and brightness, battery, network, keyboard, desktops, copy, USB and audio, downloads, camera, system, AI, stocks, calendar). The *At a glance* card lists the last three notices worth remembering, with their time |
 | **Focus** | Right-click the bar → *Focus* (30 min to 4 h), or search `focus 45` / `dnd 1.5 h`: the island keeps its notices to itself for that long (the timer, alarms and low battery still show), with a small lilac moon next to it. It doesn't touch Windows notifications |
 | **Pomodoro stats** | Each finished focus block is kept with its date. Search `pomodoros` for this week (blocks per day and total time); Enter copies a CSV of every day |
+| **Screen recording and printing** | When an app records or shares the screen (Windows' capture API, the same privacy list as the camera), a red dot with the elapsed time sits next to the island. Printing shows the document's name in the island, and again when it's done |
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
