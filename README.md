@@ -168,6 +168,7 @@ Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link)
 - **To-do / Countdown / Clocks**: edit them directly in the widget.
 - **Analog and flip clocks**: two more designs for Clocks: *Analógico* (one big local clock that turns light by day and dark at night, with the date) and *Paletas* (a flip clock of the time, with seconds in the strip size; follows the bar's 12/24 h setting).
 - **Quote of the day**: a *Frase del día* design for Notes with a different public-domain quote each day (no network); click it for another one.
+- **Habits**: daily habits from `%APPDATA%\glassbar\habitos.txt` (one per line); click one to mark it done today, see the last days as dots and your current streak. The history stays in `habitos_hechos.txt`.
 - **Links and folders**: an iOS-style grid of shortcuts (icon and name) read from `%APPDATA%\glassbar\enlaces.txt`, one `Name = target` per line (a website, folder, file or app; `%VARIABLES%` work); click one to open it, right-click a shortcut to edit the file.
 - **Notes**: a sticky note on the desktop with the text of `%APPDATA%\glassbar\notas.txt` (first line as title, `- ` for bullets); click it to edit the file in your default editor and the widget updates as soon as you save.
 

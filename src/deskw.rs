@@ -201,6 +201,7 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::Notes if desk::variant(k) == 1 => Box::new(crate::deskw4::QuoteW::default()),
         Kind::Notes => Box::new(crate::deskw4::NotesW::default()),
         Kind::Links => Box::new(crate::deskw4::LinksW::default()),
+        Kind::Habits => Box::new(crate::deskw4::HabitsW::default()),
     }
 }
 

@@ -667,6 +667,232 @@ impl Widget for FlipClockW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
+// ================================================================ hábitos y racha diaria
+fn habits_path() -> String { sys::config_dir() + "\\habitos.txt" }
+fn habits_log_path() -> String { sys::config_dir() + "\\habitos_hechos.txt" }
+
+/// Un hábito por línea (sin vacías ni comentarios, sin repetir).
+fn parse_habits(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for l in s.lines().map(|l| l.trim().trim_start_matches('\u{feff}')) {
+        if l.is_empty() || l.starts_with('#') || out.iter().any(|o| o == l) { continue; }
+        out.push(l.to_string());
+    }
+    out
+}
+
+/// Historial: «2026-12-13<TAB>Hábito» por línea → hábito → días hechos (desde 1970).
+fn parse_log(s: &str) -> HashMap<String, std::collections::BTreeSet<i64>> {
+    let mut m: HashMap<String, std::collections::BTreeSet<i64>> = HashMap::new();
+    for l in s.lines() {
+        let Some((d, h)) = l.split_once('\t') else { continue };
+        let mut it = d.trim().split('-').map(|x| x.parse::<i32>().ok());
+        let (Some(Some(y)), Some(Some(mo)), Some(Some(dd))) = (it.next(), it.next(), it.next()) else { continue };
+        if !(1..=12).contains(&mo) || !(1..=31).contains(&dd) { continue; }
+        m.entry(h.trim().to_string()).or_default().insert(crate::deskw3::days_from_civil(y, mo as u32, dd as u32));
+    }
+    m
+}
+
+fn fmt_log(m: &HashMap<String, std::collections::BTreeSet<i64>>, today: i64) -> String {
+    let mut rows: Vec<(i64, &str)> = m.iter().flat_map(|(h, ds)| ds.iter().filter(|d| today - **d <= 400).map(move |d| (*d, h.as_str()))).collect();
+    rows.sort();
+    rows.iter().map(|(d, h)| { let (y, mo, dd) = crate::deskw3::civil_from_days(*d); format!("{y:04}-{mo:02}-{dd:02}\t{h}\n") }).collect()
+}
+
+/// Racha: días seguidos hechos hasta hoy (si hoy aún no, cuenta desde ayer: la racha sigue viva).
+fn streak(done: &std::collections::BTreeSet<i64>, today: i64) -> u32 {
+    let mut d = if done.contains(&today) { today } else { today - 1 };
+    let mut n = 0;
+    while done.contains(&d) { n += 1; d -= 1; }
+    n
+}
+
+fn demo_habits(today: i64) -> (Vec<String>, HashMap<String, std::collections::BTreeSet<i64>>) {
+    if desk::shot_empty() { return (Vec::new(), HashMap::new()); }
+    let names = ["Leer 20 minutos", "Caminar 30 minutos", "Beber dos litros de agua", "Meditar", "Estudiar inglés", "Sin pantallas antes de dormir"];
+    // (racha, hoy hecho, huecos más atrás)
+    let pat = [(12, true), (4, false), (23, true), (2, true), (0, false), (7, false)];
+    let mut m = HashMap::new();
+    let mut v = Vec::new();
+    for (i, n) in names.iter().enumerate() {
+        let n = i18n::t(n).to_string();
+        let (run, now) = pat[i];
+        let end = if now { today } else { today - 1 };
+        let mut s: std::collections::BTreeSet<i64> = (0..run).map(|k| end - k as i64).collect();
+        for k in 0..20 { if (k * 7 + i) % 3 != 0 { s.insert(end - run as i64 - 1 - k as i64); } }
+        m.insert(n.clone(), s);
+        v.push(n);
+    }
+    (v, m)
+}
+
+fn habits_example() -> String {
+    format!("{}\n{}\n{}\n{}\n", i18n::t("# Un hábito por línea"), i18n::t("Leer 20 minutos"), i18n::t("Caminar 30 minutos"), i18n::t("Beber dos litros de agua"))
+}
+
+const HB_ROW: f32 = 40.0;
+
+#[derive(Default)]
+pub struct HabitsW { list: Vec<String>, log: HashMap<String, std::collections::BTreeSet<i64>>, today: i64, loaded: bool, mtime: Option<SystemTime>, pop: HashMap<usize, Instant>, prog: f32, moving: bool }
+
+impl HabitsW {
+    fn load(&mut self) {
+        self.today = crate::deskw3::today();
+        if sys::demo() { (self.list, self.log) = demo_habits(self.today); }
+        else {
+            self.list = parse_habits(&std::fs::read_to_string(habits_path()).unwrap_or_default());
+            self.log = parse_log(&std::fs::read_to_string(habits_log_path()).unwrap_or_default());
+        }
+        self.mtime = mtime(&habits_path());
+        self.loaded = true;
+    }
+    fn done_today(&self, h: &str) -> bool { self.log.get(h).is_some_and(|s| s.contains(&self.today)) }
+}
+
+impl Widget for HabitsW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32) {
+        let l = desk::lay(Kind::Habits);
+        let (w, h) = (l.w, l.h);
+        if !self.loaded { self.load(); }
+        let mut moving = false;
+        if self.list.is_empty() {
+            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Hábitos"), "", w); }
+            ui.glyph(&d.glyph_l, "\u{E73E}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
+            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir hábitos") };
+            ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
+            ui.hit(rect(0.0, 0.0, w, h), 1);
+            self.moving = false;
+            return;
+        }
+        let n = self.list.len();
+        let done = self.list.iter().filter(|x| self.done_today(x)).count();
+        moving |= approach(&mut self.prog, done as f32 / n as f32, dt, 0.25);
+        if l.sz == Sz::Pequeno {
+            // Anillo del día con cuántos van y la mejor racha debajo
+            let (cx, cy, r) = (w / 2.0, h / 2.0 - 10.0, 46.0);
+            let k = ez(t, 0.05, 0.8);
+            unsafe { ui.rt.DrawEllipse(&ellipse(cx, cy, r), &ui.track, 7.0, None); }
+            arc(ui, cx, cy, r, self.prog * k, 7.0);
+            ui.text_c(&d.big, &format!("{done}/{n}"), cx, cy - 16.0, 32.0, &ui.white);
+            let best = self.list.iter().map(|x| self.log.get(x).map(|s| streak(s, self.today)).unwrap_or(0)).max().unwrap_or(0);
+            ui.text_c(&ui.f.sub, &i18n::tf("Racha: {} días", &[&best]), cx, h - PAD - 14.0, 18.0, &ui.dim);
+            ui.hit(rect(0.0, 0.0, w, h), 2);
+            self.moving = moving;
+            return;
+        }
+        header(ui, d, i18n::t("Hábitos"), &i18n::tf("{} de {} hoy", &[&done, &n]), w);
+        unsafe {
+            let (x0, x1, y) = (PAD, w - PAD, 46.0);
+            ui.rt.FillRoundedRectangle(&rrect(rect(x0, y, x1, y + 3.0), 1.5), &ui.track);
+            if self.prog > 0.005 { ui.rt.FillRoundedRectangle(&rrect(rect(x0, y, x0 + ((x1 - x0) * self.prog).max(3.0), y + 3.0), 1.5), &ui.on); }
+        }
+        let cols = match l.sz { Sz::Banda | Sz::Extragrande => 2, _ => 1 };
+        let gapc = 2.0 * PAD;
+        let colw = (w - 2.0 * PAD - (cols - 1) as f32 * gapc) / cols as f32;
+        let top = 56.0;
+        let rows = (((h - top - 8.0) / HB_ROW).floor() as usize).max(1);
+        // Puntos de los últimos días: cuántos caben a la derecha
+        let ndots = if colw > 300.0 { 7 } else if colw > 220.0 { 5 } else { 0 };
+        // Repartidos por igual entre las columnas
+        let rows = rows.min(n.div_ceil(cols));
+        let fname = ui.f.name.clone();
+        for (i, name) in self.list.iter().take(rows * cols).enumerate() {
+            let (c, r) = (i / rows, i % rows);
+            let x0 = PAD + c as f32 * (colw + gapc);
+            let y = top + r as f32 * HB_ROW;
+            let id = 100 + i as u32;
+            let a = ez(t, 0.08 + 0.04 * i as f32, 0.45);
+            popup::push_alpha(ui.rt, a);
+            let hot = ui.heat(id);
+            ui.card_k(rect(x0 - 8.0, y + 2.0, x0 + colw + 8.0, y + HB_ROW - 2.0), hot);
+            let set = self.log.get(name);
+            let today_done = set.is_some_and(|s| s.contains(&self.today));
+            let cy = y + HB_ROW / 2.0;
+            // Casilla de hoy: se rellena con un pequeño rebote al marcarla
+            let pk = self.pop.get(&i).map(|p| (p.elapsed().as_secs_f32() / 0.35).min(1.0)).unwrap_or(1.0);
+            if pk < 1.0 { moving = true; }
+            let rr = 9.0 * if today_done { crate::ease_back(pk).max(0.0) } else { 1.0 };
+            unsafe {
+                if today_done {
+                    ui.rt.FillEllipse(&ellipse(x0 + 10.0, cy, rr), &ui.on);
+                    let wb = ui.brush(rgba(1.0, 1.0, 1.0, 0.98 * pk));
+                    ui.rt.DrawLine(Vector2 { X: x0 + 5.8, Y: cy + 0.2 }, Vector2 { X: x0 + 8.7, Y: cy + 3.2 }, &wb, 1.8, None);
+                    ui.rt.DrawLine(Vector2 { X: x0 + 8.7, Y: cy + 3.2 }, Vector2 { X: x0 + 14.4, Y: cy - 3.4 }, &wb, 1.8, None);
+                } else {
+                    ui.rt.DrawEllipse(&ellipse(x0 + 10.0, cy, 8.25), &ui.wa(0.42 + 0.3 * hot), 1.5, None);
+                }
+            }
+            // Racha y días anteriores a la derecha
+            let st = set.map(|s| streak(s, self.today)).unwrap_or(0);
+            let stxt = if st == 0 { String::new() } else { st.to_string() };
+            let dots_w = ndots as f32 * 11.0 + if ndots > 0 { 0.0 } else { -10.0 };
+            let sw = 30.0;
+            let xr = x0 + colw;
+            ui.text_r(&ui.f.lbl, &stxt, xr, y, HB_ROW, if st > 0 { &ui.white } else { &ui.dim });
+            for k in 0..ndots {
+                let day = self.today - (ndots - 1 - k) as i64;
+                let on = set.is_some_and(|s| s.contains(&day));
+                let dx = xr - sw - dots_w + k as f32 * 11.0 + 4.0;
+                unsafe {
+                    if on { ui.rt.FillEllipse(&ellipse(dx, cy, 3.2), &ui.wa(if day == self.today { 0.95 } else { 0.7 })); }
+                    else { ui.rt.FillEllipse(&ellipse(dx, cy, 3.2), &ui.wa(0.14)); }
+                }
+            }
+            let tx = x0 + 30.0;
+            let maxw = xr - sw - dots_w - 10.0 - tx;
+            ui.text(&fname, &fit(ui, &fname, name, maxw), tx, y, HB_ROW, &ui.wa(if today_done { 0.62 } else { 0.95 }));
+            unsafe { ui.rt.PopLayer(); }
+            ui.hit(rect(x0 - 8.0, y, x0 + colw + 8.0, y + HB_ROW), id);
+        }
+        self.moving = moving;
+    }
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        let id = id?;
+        if id == 1 { if right || sys::demo() { return None; } return Some(Box::new(|| open_cfg_file(habits_path(), habits_example()))); }
+        if id < 100 { return None; }
+        if right { if sys::demo() { return None; } return Some(Box::new(|| open_cfg_file(habits_path(), habits_example()))); }
+        let i = (id - 100) as usize;
+        let name = self.list.get(i)?.clone();
+        self.today = crate::deskw3::today();
+        let s = self.log.entry(name).or_default();
+        if !s.remove(&self.today) { s.insert(self.today); self.pop.insert(i, Instant::now()); }
+        if !sys::demo() { write_atomic(&habits_log_path(), &fmt_log(&self.log, self.today)); }
+        self.moving = true;
+        Some(Box::new(|| {}))
+    }
+    fn tick(&mut self) -> bool {
+        if !self.loaded || self.moving { return false; }
+        // Al cambiar de día o al editar la lista, se relee
+        if crate::deskw3::today() != self.today || (!sys::demo() && mtime(&habits_path()) != self.mtime) { self.load(); return true; }
+        false
+    }
+    fn animating(&self, t: f32) -> bool { t < 1.3 || self.moving }
+    fn smooth(&self) -> bool { self.moving }
+    fn frame_ms(&self) -> u32 { 16 }
+}
+
+/// Arco de progreso desde las 12 en el sentido del reloj (`frac` de 0 a 1), en tinta.
+fn arc(ui: &Ui, cx: f32, cy: f32, r: f32, frac: f32, wid: f32) {
+    let frac = frac.clamp(0.0, 1.0);
+    if frac < 0.004 { return; }
+    unsafe {
+        let b = ui.wa(0.92);
+        if frac > 0.999 { ui.rt.DrawEllipse(&ellipse(cx, cy, r), &b, wid, None); return; }
+        let Ok(f) = ui.rt.GetFactory() else { return };
+        let Ok(g) = f.CreatePathGeometry() else { return };
+        let Ok(s) = g.Open() else { return };
+        let a = frac * std::f32::consts::TAU;
+        s.BeginFigure(Vector2 { X: cx, Y: cy - r }, D2D1_FIGURE_BEGIN_HOLLOW);
+        s.AddArc(&D2D1_ARC_SEGMENT { point: Vector2 { X: cx + r * a.sin(), Y: cy - r * a.cos() }, size: D2D_SIZE_F { width: r, height: r }, rotationAngle: 0.0, sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE, arcSize: if frac > 0.5 { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL } });
+        s.EndFigure(D2D1_FIGURE_END_OPEN);
+        let _ = s.Close();
+        let st = f.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() }, None).ok();
+        ui.rt.DrawGeometry(&g, &b, wid, st.as_ref());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,6 +903,22 @@ mod tests {
         let all: std::collections::HashSet<&str> = (0..QUOTES.len() as i64).map(|d| quote_of(20_000 + d, 0).0).collect();
         assert_eq!(all.len(), QUOTES.len());
         assert_ne!(quote_of(5, 0), quote_of(5, 1));
+    }
+
+    #[test]
+    fn habitos_y_racha() {
+        assert_eq!(parse_habits("# c\nLeer\n\n Leer \nCaminar"), vec!["Leer".to_string(), "Caminar".into()]);
+        let hoy = crate::deskw3::days_from_civil(2026, 12, 13);
+        let log = parse_log("2026-12-13\tLeer\n2026-12-12\tLeer\n2026-12-11\tLeer\n2026-12-09\tLeer\n2026-12-12\tCaminar\nbasura\n2026-13-01\tLeer\n");
+        assert_eq!(streak(&log["Leer"], hoy), 3);
+        // Hoy aún sin hacer: la racha de ayer sigue contando
+        assert_eq!(streak(&log["Caminar"], hoy), 1);
+        assert_eq!(streak(&Default::default(), hoy), 0);
+        let s = fmt_log(&log, hoy);
+        assert_eq!(parse_log(&s), log);
+        assert!(s.starts_with("2026-12-09\tLeer\n"));
+        // Lo de hace más de 400 días se olvida
+        assert!(fmt_log(&parse_log("2020-01-01\tLeer\n"), hoy).is_empty());
     }
 
     #[test]
