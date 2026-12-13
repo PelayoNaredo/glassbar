@@ -107,7 +107,7 @@ pub fn abrir() {
         let dw: Option<IDWriteFactory> = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok();
         let fmt = dw.as_ref().and_then(|dw| {
             let f = |t: f32, peso, centro: bool| -> Option<IDWriteTextFormat> {
-                let f = dw.CreateTextFormat(w!("Segoe UI Variable Display"), None, peso, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
+                let f = dw.CreateTextFormat(&crate::tipografia(), None, peso, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
                 let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 if centro { let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); }

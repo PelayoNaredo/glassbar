@@ -782,8 +782,32 @@ fn trunc(s: &str, max: usize) -> String {
     if s.chars().count() <= max { s.to_string() } else { s.chars().take(max - 1).collect::<String>().trim_end().to_string() + "…" }
 }
 
+/// Letras para la interfaz: (nombre en Configuración, familia). La primera es la de siempre.
+pub const TIPOGRAFIAS: [(&str, &str); 4] = [
+    ("Del sistema", "Segoe UI Variable Display"), ("Segoe UI", "Segoe UI"), ("Bahnschrift", "Bahnschrift"), ("Cascadia", "Cascadia Mono"),
+];
+/// Familia elegida en Configuración (`tipografia` en config.ini; vale cualquier nombre instalado), o None.
+pub fn tipografia_elegida() -> Option<String> {
+    static T: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    T.get_or_init(|| sys::config_value("tipografia").map(|v| v.trim().to_string()).filter(|v| !v.is_empty())).clone()
+}
+/// Familia de la interfaz: la elegida o Segoe UI Variable Display.
+pub fn tipografia() -> HSTRING { HSTRING::from(tipografia_elegida().as_deref().unwrap_or(TIPOGRAFIAS[0].1)) }
+/// Cuál de las de la lista está puesta (None: un nombre propio escrito en config.ini).
+pub fn tipografia_idx() -> Option<usize> {
+    match tipografia_elegida() { None => Some(0), Some(n) => TIPOGRAFIAS.iter().position(|t| t.1.eq_ignore_ascii_case(&n)) }
+}
+/// Cambia la letra: los formatos se crean al arrancar, así que Glassbar se reinicia.
+pub fn set_tipografia(i: usize) {
+    if i == 0 { sys::remove_config_value("tipografia") } else if let Some(t) = TIPOGRAFIAS.get(i) { sys::set_config_value("tipografia", t.1) }
+    profiles::relaunch();
+}
+
 fn make_format(dw: &IDWriteFactory, family: PCWSTR, size: f32, weight: DWRITE_FONT_WEIGHT) -> IDWriteTextFormat {
     unsafe {
+        // La letra general de la interfaz se cambia por la elegida (los iconos y demás familias, no)
+        let elegida = (family.as_wide() == FONT.as_wide()).then(tipografia);
+        let family = elegida.as_ref().map_or(family, |h| PCWSTR(h.as_ptr()));
         let f = dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("es-ES")).expect("formato");
         let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         f
