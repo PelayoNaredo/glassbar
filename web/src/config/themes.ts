@@ -1,6 +1,6 @@
 /**
  * Theme gallery. A Glassbar theme is three settings: the accent, the ink of the desktop widgets and their
- * style. To add one, append an entry here and open a pull request: the page, the `glassbar://` install link
+ * style; optionally also the glass (blur, tint, edge, corners, shadow) and the font. To add one, append an entry here and open a pull request: the page, the `glassbar://` install link
  * and the downloadable `.glassbartema` file follow automatically.
  */
 export type Theme = {
@@ -15,7 +15,26 @@ export type Theme = {
   style: 'flotante' | 'tarjeta';
   /** Wallpaper used for the preview only (CSS background). */
   preview: string;
+  /**
+   * Optional glass (Configuración → Perfiles y temas → Cristal). Each value is the option index; leave a
+   * key out for the default look. Themes without `glass` install the default glass.
+   * blur: 0 none · 1 soft (default) · 2 strong; tint: 0 less · 1 normal · 2 more; edge: 0 none · 1 normal
+   * · 2 bright; radius: 0 less · 1 normal · 2 more; shadow: 0 none · 1 soft · 2 normal (default) · 3 strong.
+   */
+  glass?: Partial<Record<GlassKey, number>>;
+  /** Optional font family, one of the app's list: `Segoe UI`, `Bahnschrift`, `Cascadia Mono`. */
+  font?: 'Segoe UI' | 'Bahnschrift' | 'Cascadia Mono';
 };
+
+/** Glass settings and their key in the app's config (`cristal_*`). */
+type GlassKey = 'blur' | 'tint' | 'edge' | 'radius' | 'shadow';
+const GLASS_KEYS: Record<GlassKey, string> = { blur: 'cristal_desenfoque', tint: 'cristal_tinte', edge: 'cristal_borde', radius: 'cristal_radio', shadow: 'cristal_sombra' };
+
+/** The optional keys of a theme (glass and font), as `key=value` pairs. */
+const extras = (t: Theme): [string, string][] => [
+  ...(Object.entries(t.glass ?? {}) as [GlassKey, number][]).map(([k, v]): [string, string] => [GLASS_KEYS[k], String(v)]),
+  ...(t.font ? [['tipografia', t.font] as [string, string]] : []),
+];
 
 export const THEMES: Theme[] = [
   { id: 'default', name: 'Glassbar', by: 'Glassbar', accent: '#3B82F5', ink: 'auto', style: 'flotante', preview: 'linear-gradient(160deg, #3a4a63 0%, #1b2333 55%, #0d1018 100%)' },
@@ -30,10 +49,12 @@ export const THEMES: Theme[] = [
 
 /** The link the app registers: opens Glassbar, which asks before applying anything. */
 export const themeLink = (t: Theme) =>
-  `glassbar://tema?nombre=${encodeURIComponent(t.name)}&acento=${encodeURIComponent(t.accent)}&texto=${t.ink}&estilo=${t.style}`;
+  `glassbar://tema?nombre=${encodeURIComponent(t.name)}&acento=${encodeURIComponent(t.accent)}&texto=${t.ink}&estilo=${t.style}` +
+  extras(t).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
 
 /** The same theme as a file for *Configuración → Perfiles → Importar tema*. */
-export const themeFile = (t: Theme) => `# Tema de Glassbar: ${t.name}\nacento = ${t.accent}\ntexto = ${t.ink}\nestilo = ${t.style}\n`;
+export const themeFile = (t: Theme) =>
+  `# Tema de Glassbar: ${t.name}\nacento = ${t.accent}\ntexto = ${t.ink}\nestilo = ${t.style}\n` + extras(t).map(([k, v]) => `${k} = ${v}\n`).join('');
 
 /** Colour for the preview swatch (the Windows accent shows as the default Windows blue). */
 export const swatch = (t: Theme) => (t.accent === 'windows' ? '#0078D4' : t.accent);

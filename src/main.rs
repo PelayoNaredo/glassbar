@@ -117,6 +117,7 @@ mod limpieza;
 mod compartir;
 mod puertos;
 mod contenedores;
+mod cristal;
 mod tokens;
 mod traducir;
 mod letras;
@@ -2120,7 +2121,9 @@ fn paint(hwnd: HWND) {
             let (sy, sb) = (py + 3.0, pb - 3.0); // sub-píldoras de 24
             let sub_fill = p.vgrad(sy, sb, ic(0.09), ic(0.045));
             let sub_edge = p.vgrad(sy, sb, ic(0.16), ic(0.05));
-            let isl_edge = p.vgrad(py, pb, rgba(1.0, 1.0, 1.0, 0.14), rgba(1.0, 1.0, 1.0, 0.03));
+            // Borde de luz de la isla: su brillo, el del cristal elegido
+            let kb = cristal::actual().borde();
+            let isl_edge = p.vgrad(py, pb, rgba(1.0, 1.0, 1.0, (0.14 * kb).min(1.0)), rgba(1.0, 1.0, 1.0, 0.03 * kb));
 
             // ---- Reloj de animación: un paso por fotograma, con dt acotado (tras un rato quieta no salta)
             let now = Instant::now();

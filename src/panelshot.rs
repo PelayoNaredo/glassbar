@@ -17,10 +17,8 @@ use windows::core::Interface;
 const S: f32 = 1.5;
 /// Fondo de pantalla alrededor del panel (DIP), para ver su borde y su sombra.
 const M: f32 = 24.0;
-/// Radio de las esquinas de la ventana (Windows 11, esquinas redondeadas de las ventanas emergentes).
-const RADIUS: f32 = 8.0;
-/// Desenfoque del vidrio de Windows (desviación típica, DIP).
-const BLUR: f32 = 16.0;
+// El radio de las esquinas de la ventana (las redondeadas de Windows 11) y el desenfoque de su vidrio
+// (desviación típica, DIP) son los del cristal elegido (`cristal`: 8 y 16 de serie).
 
 fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\panelshot.txt"), format!("{s}\n")); }
 /// El diagnóstico, tal como se copiaría (para revisarlo sin abrir Configuración)
@@ -94,6 +92,8 @@ pub fn run(dir: &str) -> i32 {
 fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: fondo::R, pw: f32, ph: f32, light: bool, file: &str, mut body: impl FnMut(&ID2D1RenderTarget)) -> bool {
     let (cw, ch) = (pw + 2.0 * M, ph + 2.0 * M);
     let (wpx, hpx) = ((cw * S).round() as u32, (ch * S).round() as u32);
+    let cr = crate::cristal::actual();
+    let (radius, blur_sd) = (cr.radio_panel(), cr.desenfoque().1);
     // Arriba a la derecha del monitor, a 8 DIP del borde y bajo la barra (40 DIP + 6 de aire)
     let x = mon.0 + mon.2 - ((8.0 + pw + M) * S).round() as i32;
     let y = mon.1 + ((46.0 - M) * S).round() as i32;
@@ -124,11 +124,11 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: fondo::R, pw: f3
             let a = 0.05 * (1.0 - i as f32 / 14.0);
             let r = rect(M - g, M - g + 3.0, M + pw + g, M + ph + g + 3.0);
             let sb = rt.CreateSolidColorBrush(&rgba(0.0, 0.0, 0.0, a), None).ok()?;
-            rt.FillRoundedRectangle(&rrect(r, RADIUS + g), &sb);
+            rt.FillRoundedRectangle(&rrect(r, radius + g), &sb);
         }
         // Vidrio: el fondo de detrás desenfocado, recortado a la forma de la ventana
         let fac: ID2D1Factory = rt.GetFactory().ok()?;
-        let geo = fac.CreateRoundedRectangleGeometry(&rrect(rect(M, M, M + pw, M + ph), RADIUS)).ok()?;
+        let geo = fac.CreateRoundedRectangleGeometry(&rrect(rect(M, M, M + pw, M + ph), radius)).ok()?;
         let lp = D2D1_LAYER_PARAMETERS {
             contentBounds: rect(-1e6, -1e6, 1e6, 1e6),
             geometricMask: std::mem::ManuallyDrop::new(Some(geo.cast().ok()?)),
@@ -139,16 +139,19 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: fondo::R, pw: f3
             layerOptions: D2D1_LAYER_OPTIONS_NONE,
         };
         rt.PushLayer(&lp, None);
-        if let Some(b) = &wall {
+        if let Some(b) = wall.as_ref().filter(|_| blur_sd > 0.0) {
             let blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok()?;
-            blur.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &BLUR.to_le_bytes()).ok()?;
+            blur.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &blur_sd.to_le_bytes()).ok()?;
             blur.SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE.0 as u32, D2D1_PROPERTY_TYPE_ENUM, &(D2D1_BORDER_MODE_HARD.0 as u32).to_le_bytes()).ok()?;
             blur.SetInput(0, b, true);
             let img = blur.GetOutput().ok()?;
             dc.DrawImage(&img, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
         }
-        // Velo del desenfoque de Windows (`set_glass`: 0x10282828 oscuro, 0x30F4F4F4 claro, en AABBGGRR)
-        let veil = if light { rgba(0xF4 as f32 / 255.0, 0xF4 as f32 / 255.0, 0xF4 as f32 / 255.0, 0x30 as f32 / 255.0) } else { rgba(0x28 as f32 / 255.0, 0x28 as f32 / 255.0, 0x28 as f32 / 255.0, 0x10 as f32 / 255.0) };
+        // Velo del desenfoque de Windows (`set_glass`: 0x10282828 oscuro, 0x30F4F4F4 claro, en AABBGGRR,
+        // con su opacidad por el tinte del cristal)
+        let v = popup::glass_veil(light, cr.tinte());
+        let ch8 = |s: u32| ((v >> s) & 0xFF) as f32 / 255.0;
+        let veil = rgba(ch8(0), ch8(8), ch8(16), ch8(24));
         let vb = rt.CreateSolidColorBrush(&veil, None).ok()?;
         rt.FillRectangle(&rect(M, M, M + pw, M + ph), &vb);
         rt.DrawBitmap(&panel, Some(&rect(M, M, M + pw, M + ph)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);

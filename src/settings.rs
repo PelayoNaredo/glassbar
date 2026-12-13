@@ -101,6 +101,8 @@ enum Row {
     CardClick, CardHover, CardGlance, Cpu, BtHud, WinNotif,
     Widgets, Widget(usize), Design(usize), Style, Ink, FaceDbl, NewsSrc, StockSyms,
     Profile, ProfileSave, ProfileDir, Theme, ConfigTodo,
+    /// Editor del cristal: cada ajuste (su posición en `cristal::CLAVES`) y volver al de serie
+    Glass(usize), GlassFont, GlassReset,
     City, Refresh,
     Version, Repo, Folder, Quit,
     /// Novedades de esta versión y diagnóstico para pegar en una issue
@@ -201,6 +203,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         ],
         Sec::Profiles => vec![
             (Some("Perfiles"), vec![Profile, ProfileSave, ProfileDir]),
+            (Some("Cristal"), (0..crate::cristal::CLAVES.len()).map(Glass).chain([GlassFont, GlassReset]).collect()),
             (Some("Tema"), vec![Theme, ConfigTodo]),
         ],
         Sec::Weather => vec![(None, vec![City, Refresh])],
@@ -293,6 +296,8 @@ struct State {
     upd: crate::actualizar::Estado,
     upd_auto: bool,
     upd_ok: bool,
+    /// El cristal elegido (editor de tema en vivo)
+    cristal: crate::cristal::Cristal,
 }
 
 fn read() -> State {
@@ -347,6 +352,7 @@ fn read() -> State {
         upd: crate::actualizar::estado(),
         upd_auto: crate::actualizar::activo(),
         upd_ok: crate::actualizar::puede(),
+        cristal: crate::cristal::actual(),
     }
 }
 
@@ -381,6 +387,8 @@ enum Act {
     /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
     BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), AnimSpeed(usize), Fuente(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), CcMod(usize, bool), AvisoSonido(bool),
+    /// Un ajuste del cristal (cuál y la opción elegida) y volver al de serie
+    Glass(usize, usize), GlassReset,
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -476,7 +484,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Present if sub == 0 => Act::Bar(crate::BAR_PRESENT),
         NoAnim if sub == 0 => Act::Bar(crate::BAR_NO_ANIM),
         AnimSpeed => match pick(3) { Some(i) => Act::AnimSpeed(i as usize), None => Act::Nothing },
-        Fuente => match pick(crate::TIPOGRAFIAS.len() as u32) { Some(i) => Act::Fuente(i as usize), None => Act::Nothing },
+        // (la misma tipografía sale también en el editor del cristal)
+        Fuente | GlassFont => match pick(crate::TIPOGRAFIAS.len() as u32) { Some(i) if Some(i as usize) != crate::tipografia_idx() => Act::Fuente(i as usize), _ => Act::Nothing },
         CardClick if sub == 0 => Act::Bar(crate::BAR_CARD_CLICK),
         CardHover if sub == 0 => Act::Bar(crate::BAR_CARD_HOVER),
         CardGlance if sub == 0 => Act::Bar(crate::BAR_CARD_GLANCE),
@@ -602,6 +611,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
             _ => Act::UpdCheck,
         },
         UpdateAuto if sub == 0 && st.upd_ok => Act::UpdAuto(!st.upd_auto),
+        Glass(i) if i < crate::cristal::CLAVES.len() => match pick(crate::cristal::CLAVES[i].1 as u32) { Some(v) if v as usize != st.cristal.v[i] => Act::Glass(i, v as usize), _ => Act::Nothing },
+        GlassReset if sub == 1 && !st.cristal.es_de_serie() => Act::GlassReset,
         UpdateBeta if sub == 0 && st.upd_ok => Act::UpdBeta(!crate::actualizar::beta()),
         _ => Act::Nothing,
     }
@@ -684,7 +695,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Present => (t("Modo presentación"), t("Sin avisos en la isla ni widgets"), Ctl::Switch(st.present), true),
         NoAnim => (t("Sin animaciones"), t("Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas"), Ctl::Switch(card::sin_animaciones()), true),
         AnimSpeed => (t("Velocidad de las animaciones"), t("Más lentas o más rápidas en paneles, isla, Dock y widgets"), seg(&["Lenta", "Normal", "Rápida"], Some(card::velocidad_idx())), !card::sin_animaciones()),
-        Fuente => (t("Tipografía"), t("Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla"), seg(&crate::TIPOGRAFIAS.map(|t| t.0), crate::tipografia_idx()), true),
+        Fuente | GlassFont => (t("Tipografía"), t("Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla"), seg(&crate::TIPOGRAFIAS.map(|t| t.0), crate::tipografia_idx()), true),
         CardClick => (t("Abrir con un clic en la isla"), t("Si no, el clic pausa o reanuda la música"), Ctl::Switch(st.card[0]), true),
         CardHover => (t("Abrir al dejar el ratón encima"), t("La tarjeta sale sola tras un momento"), Ctl::Switch(st.card[1]), true),
         CardGlance => (t("Vistazo con la isla vacía"), t("La tarjeta enseña un resumen aunque no suene nada"), Ctl::Switch(st.card[2]), true),
@@ -744,7 +755,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t("Guardar el perfil actual"), desc, Ctl::Buttons(vec![("\u{E74E}", t("Guardar"))]), st.profile.is_some())
         }
         ProfileDir => (t("Carpeta de perfiles"), t("Una copia de config.ini y widgets.ini por perfil"), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir"))]), true),
-        Theme => (t("Tema"), t("Guarda acento y estilo"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
+        Theme => (t("Tema"), t("Guarda acento, estilo, cristal y tipografía"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
         ConfigTodo => (t("Toda la configuración"), t("Ajustes, widgets, Dock y tus listas en un archivo, para otro equipo o una carpeta en la nube"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
         City => {
             let desc = if st.latlon { t("lat y lon de config.ini tienen prioridad") } else { t("Para la barra, el panel y el widget del tiempo") };
@@ -875,6 +886,19 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         IaOpenCodeTokens => (t("Tokens de OpenCode"), t("Los de hoy, cada 10 minutos"), Ctl::Switch(st.ia.opencode_tokens), true),
         IaAvisos => (t("Avisos de uso"), t("En la isla al pasar del 50, 75 y 90 %"), Ctl::Switch(st.ia.avisos), true),
         BarReset => (t("Barra de siempre"), t("Todo a la vista y en su sitio"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bar != baritems::Layout::default()),
+        // Editor del cristal: cada cambio se ve al momento en la barra, la isla, el Dock y este panel
+        Glass(i) => {
+            use crate::cristal::*;
+            let sel = Some(st.cristal.v[i.min(CLAVES.len() - 1)]);
+            match i {
+                0 => (t("Desenfoque"), t("Detrás de paneles y menús"), seg(&DESENFOQUE.map(|d| d.0), sel), true),
+                1 => (t("Tinte"), t("Velo de paneles y Dock"), seg(&TINTE.map(|d| d.0), sel), true),
+                2 => (t("Borde de luz"), t("Canto y refracción del Dock"), seg(&BORDE.map(|d| d.0), sel), true),
+                3 => (t("Esquinas"), t("Dock, tarjeta y paneles"), seg(&RADIO.map(|d| d.0), sel), true),
+                _ => (t("Sombra"), t("Bajo el Dock y la tarjeta"), seg(&SOMBRA.map(|d| d.0), sel), true),
+            }
+        }
+        GlassReset => (t("Cristal de serie"), t("El aspecto de siempre"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), !st.cristal.es_de_serie()),
     }
 }
 
@@ -1126,6 +1150,8 @@ impl Settings {
             Act::IslaLetra(on) => Re::Run(Box::new(move || crate::letras::set_on(on))),
             Act::IslaBorde(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
             Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),
+            Act::Glass(i, v) => Re::Run(Box::new(move || crate::cristal::poner(i, v))),
+            Act::GlassReset => Re::Run(Box::new(crate::cristal::restablecer)),
             Act::BarVeilColor(i) => Re::Run(Box::new(move || baritems::set_velo_color(i))),
             Act::AnimSpeed(i) => Re::Run(Box::new(move || card::set_velocidad(i))),
             Act::Fuente(i) => Re::Run(Box::new(move || crate::set_tipografia(i))),
