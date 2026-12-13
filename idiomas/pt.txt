@@ -2580,3 +2580,29 @@
 "{} · Intro lo escribe en la app de antes" = "{} · Enter digita no app anterior";
 # en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
 "{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · Enter força o fecho, Ctrl+Enter pede para fechar";
+# en: Battery saver
+"Ahorro de batería" = "Economia de bateria";
+# en: Notify at 80 % while charging
+"Avisar al 80 % cargando" = "Avisar aos 80 % ao carregar";
+# en: Battery at {} %: you can unplug now
+"Batería al {} %: ya puedes desenchufar" = "Bateria em {} %: já pode desligar o carregador";
+# en: Deletes those older than a day; files in use stay
+"Borra los de más de un día; lo que esté en uso se queda" = "Apaga os com mais de um dia; o que estiver em uso fica";
+# en: Clean temporary files
+"Limpiar archivos temporales" = "Limpar arquivos temporários";
+# en: Downloads older than 90 days; they can be restored
+"Lo de Descargas de hace más de 90 días; se puede recuperar" = "Downloads com mais de 90 dias; podem ser recuperados";
+# en: Move old downloads to the Recycle Bin
+"Mover a la Papelera las descargas viejas" = "Mover downloads antigos para a Lixeira";
+# en: No downloads older than 90 days
+"No hay descargas de hace más de 90 días" = "Não há downloads com mais de 90 dias";
+# en: Wireless display
+"Pantalla inalámbrica" = "Tela sem fio";
+# en: Health: {} % · {} cycles
+"Salud: {} % · {} ciclos" = "Saúde: {} % · {} ciclos";
+# en: Health: {} %
+"Salud: {} %" = "Saúde: {} %";
+# en: Temporary files: {} freed
+"Temporales: {} liberados" = "Temporários: {} libertados";
+# en: Mobile hotspot
+"Zona con cobertura inalámbrica móvil" = "Hotspot móvel";

@@ -2580,3 +2580,29 @@
 "{} · Intro lo escribe en la app de antes" = "{} · Enter で前のアプリに入力";
 # en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
 "{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · Enter で強制終了、Ctrl+Enter で終了を要求";
+# en: Battery saver
+"Ahorro de batería" = "バッテリー節約機能";
+# en: Notify at 80 % while charging
+"Avisar al 80 % cargando" = "充電中 80% で通知";
+# en: Battery at {} %: you can unplug now
+"Batería al {} %: ya puedes desenchufar" = "バッテリー {}%：電源を外せます";
+# en: Deletes those older than a day; files in use stay
+"Borra los de más de un día; lo que esté en uso se queda" = "1 日以上前のものを削除。使用中のファイルは残ります";
+# en: Clean temporary files
+"Limpiar archivos temporales" = "一時ファイルを削除";
+# en: Downloads older than 90 days; they can be restored
+"Lo de Descargas de hace más de 90 días; se puede recuperar" = "90 日以上前のダウンロード。元に戻せます";
+# en: Move old downloads to the Recycle Bin
+"Mover a la Papelera las descargas viejas" = "古いダウンロードをごみ箱に移動";
+# en: No downloads older than 90 days
+"No hay descargas de hace más de 90 días" = "90 日以上前のダウンロードはありません";
+# en: Wireless display
+"Pantalla inalámbrica" = "ワイヤレス ディスプレイ";
+# en: Health: {} % · {} cycles
+"Salud: {} % · {} ciclos" = "状態：{}% · {} サイクル";
+# en: Health: {} %
+"Salud: {} %" = "状態：{}%";
+# en: Temporary files: {} freed
+"Temporales: {} liberados" = "一時ファイル：{} を解放";
+# en: Mobile hotspot
+"Zona con cobertura inalámbrica móvil" = "モバイル ホットスポット";

@@ -2580,3 +2580,29 @@
 "{} · Intro lo escribe en la app de antes" = "{} · 回车在上一个应用中输入";
 # en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
 "{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · 回车强制结束，Ctrl+回车请求关闭";
+# en: Battery saver
+"Ahorro de batería" = "节电模式";
+# en: Notify at 80 % while charging
+"Avisar al 80 % cargando" = "充电到 80% 时提醒";
+# en: Battery at {} %: you can unplug now
+"Batería al {} %: ya puedes desenchufar" = "电池电量 {}%：可以拔掉电源了";
+# en: Deletes those older than a day; files in use stay
+"Borra los de más de un día; lo que esté en uso se queda" = "删除超过一天的文件；正在使用的会保留";
+# en: Clean temporary files
+"Limpiar archivos temporales" = "清理临时文件";
+# en: Downloads older than 90 days; they can be restored
+"Lo de Descargas de hace más de 90 días; se puede recuperar" = "超过 90 天的下载内容；可以恢复";
+# en: Move old downloads to the Recycle Bin
+"Mover a la Papelera las descargas viejas" = "将旧下载内容移到回收站";
+# en: No downloads older than 90 days
+"No hay descargas de hace más de 90 días" = "没有超过 90 天的下载内容";
+# en: Wireless display
+"Pantalla inalámbrica" = "无线显示器";
+# en: Health: {} % · {} cycles
+"Salud: {} % · {} ciclos" = "健康度：{}% · {} 次循环";
+# en: Health: {} %
+"Salud: {} %" = "健康度：{}%";
+# en: Temporary files: {} freed
+"Temporales: {} liberados" = "临时文件：已释放 {}";
+# en: Mobile hotspot
+"Zona con cobertura inalámbrica móvil" = "移动热点";
