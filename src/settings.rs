@@ -103,7 +103,7 @@ enum Row {
     City, Refresh,
     Version, Repo, Folder, Quit,
     /// Novedades de esta versión y diagnóstico para pegar en una issue
-    WhatsNew, Diag,
+    WhatsNew, Diag, Privacy,
     /// Atajo global de la acción `i` de `atajos::TODOS`
     Hotkey(usize),
     /// «Instalar Glassbar» (solo si este exe no es la copia instalada)
@@ -204,7 +204,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Weather => vec![(None, vec![City, Refresh])],
         // Las dibuja `feeds` (no son filas de las de aquí)
         Sec::News | Sec::Stocks => vec![],
-        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Update, UpdateAuto, WhatsNew, Repo, Folder, Diag]).collect()), (None, vec![Quit])],
+        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Update, UpdateAuto, WhatsNew, Repo, Folder, Diag, Privacy]).collect()), (None, vec![Quit])],
     }
 }
 
@@ -368,6 +368,7 @@ enum Act {
     Url,
     WhatsNew,
     Diag,
+    Privacy,
     HotkeyRec(usize),
     DockFolder(u8),
     ScriptsDir,
@@ -517,6 +518,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Repo if sub == 1 => Act::Url,
         WhatsNew if sub == 1 => Act::WhatsNew,
         Diag if sub == 1 => Act::Diag,
+        Privacy if sub == 1 => Act::Privacy,
         ScriptsDir if sub == 1 => Act::ScriptsDir,
         SearchExtDir if sub == 1 => Act::SearchExtDir,
         AutoFile if sub == 1 => Act::AutoFile,
@@ -742,6 +744,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Version => (t("Versión"), String::new(), Ctl::Value(env!("CARGO_PKG_VERSION").to_string()), true),
         Install => (t("Instalar Glassbar"), t("Con acceso en Inicio y desinstalador"), Ctl::Buttons(vec![("\u{E896}", t("Instalar"))]), true),
         WhatsNew => (t("Novedades de esta versión"), String::new(), Ctl::Buttons(vec![("\u{E8A7}", t("Ver"))]), true),
+        Privacy => (t("Privacidad"), t("Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué"), Ctl::Buttons(vec![("\u{E72E}", t("Ver"))]), true),
         Diag => (t("Diagnóstico"), t("Versión, Windows, pantallas y opciones para pegar en una incidencia; nada personal"), Ctl::Buttons(vec![("\u{E8C8}", t("Copiar"))]), true),
         Repo => (t("Código fuente"), "github.com/PelayoNaredo/glassbar".to_string(), Ctl::Buttons(vec![("\u{E8A7}", t("Abrir"))]), true),
         Face => (t("Ahora se ve"), t("Win+Alt+W o doble clic en un hueco del escritorio"), seg(&["Widgets", "Iconos"], Some(st.away as usize)), true),
@@ -1100,6 +1103,7 @@ impl Settings {
             Act::Url => Re::CloseRun(Box::new(|| sys::open(REPO))),
             Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostico::url_novedades()))),
             Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
+            Act::Privacy => Re::CloseRun(Box::new(|| sys::open("https://github.com/PelayoNaredo/glassbar/blob/main/docs/PRIVACY.md"))),
             Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
             Act::IslaSitio(i) => Re::Run(Box::new(move || baritems::set_isla_sitio(i))),
             Act::IslaForma(i) => Re::Run(Box::new(move || baritems::set_isla_forma(i))),

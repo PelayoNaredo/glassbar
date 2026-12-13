@@ -399,6 +399,8 @@ Open them from Glassbar's icon among the hidden tray icons, from the bar's right
 
 The first four rows are global and can be changed in *Configuración → Atajos de teclado*, where you can also give a shortcut to Settings, the Control Center, Caffeine, Pomodoro, the colour picker, the quick note, presentation mode, and to placing a window in thirds, two thirds or the centre. If another app already owns a combination, the row says so.
 
+**Privacy:** no account, no analytics, no telemetry. Everything Glassbar connects to, and why, is listed in [docs/PRIVACY.md](docs/PRIVACY.md) (also under *Settings → About → Privacy*).
+
 ## Download
 
 Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/glassbar/releases/latest) and run it. It is still a single file with no dependencies, and it installs itself: a welcome window offers **Install** or **Try without installing** (with **Open when Windows starts** on by default).
