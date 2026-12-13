@@ -675,6 +675,17 @@ impl SearchPanel {
             // «enfoque 45», «no molestar 1 h»: la isla calla sus avisos ese rato; «quitar enfoque» lo termina
             {
                 let ql = q.trim().to_lowercase();
+                // «guardar diseño trabajo», «diseño trabajo» (o «diseños»), «borrar diseño trabajo»
+                let pre = |ps: &[&str]| ps.iter().find_map(|p| ql.strip_prefix(p)).map(|r| r.trim().to_string());
+                if let Some(n) = pre(&["guardar diseño ", "guardar diseno ", "save layout "]).filter(|n| !n.is_empty()) {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::tf("Guardar el diseño «{}»", &[&n]), sub: i18n::t("Dónde está ahora cada ventana abierta").into(), target: format!("disenoguardar:{n}"), icon: None, score: 0 }, Sec::Best));
+                } else if let Some(n) = pre(&["borrar diseño ", "borrar diseno ", "delete layout "]).filter(|n| crate::disenos::nombres().contains(n)) {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::tf("Borrar el diseño «{}»", &[&n]), sub: String::new(), target: format!("disenoborrar:{n}"), icon: None, score: 0 }, Sec::Best));
+                } else if let Some(n) = pre(&["diseño", "diseno", "diseños", "disenos", "layout"]).filter(|_| ["diseño", "diseno", "layout"].iter().any(|p| ql.starts_with(p))) {
+                    for d in crate::disenos::nombres().into_iter().filter(|d| d.to_lowercase().contains(n.trim_start_matches('s').trim())) {
+                        list.push((Item { cat: Cat::Cmd, title: i18n::tf("Diseño «{}»", &[&d]), sub: i18n::t("Recoloca las ventanas y abre las apps que falten").into(), target: format!("diseno:{d}"), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
                 // «guardar portapapeles» / «no guardar portapapeles»: el historial entre sesiones (cifrado)
                 if ["guardar portapapeles", "recordar portapapeles", "keep clipboard"].contains(&ql.as_str()) && !search_extra::clip_keep() {
                     list.push((Item { cat: Cat::Cmd, title: i18n::t("Guardar el historial del portapapeles").into(), sub: i18n::t("Cifrado con tu cuenta de Windows; las contraseñas no entran").into(), target: "clipguardar:1".into(), icon: None, score: 0 }, Sec::Best));

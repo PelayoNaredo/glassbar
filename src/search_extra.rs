@@ -469,6 +469,9 @@ pub fn run_cmd(code: &str) {
     if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::relojes::temporizador(n, s); } return; }
     if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::relojes::Alarma::de_linea(l) { crate::relojes::poner(a); } return; }
     if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::relojes::quitar(i); } return; }
+    if let Some(n) = code.strip_prefix("disenoguardar:") { let k = crate::disenos::guardar(n); live::nota("\u{E8A1}", &i18n::tf("Diseño «{}» guardado ({} ventanas)", &[&n, &k.to_string()])); return; }
+    if let Some(n) = code.strip_prefix("diseno:") { crate::disenos::aplicar(n, true); return; }
+    if let Some(n) = code.strip_prefix("disenoborrar:") { crate::disenos::borrar(n); return; }
     if let Some(v) = code.strip_prefix("clipguardar:") { set_clip_keep(v == "1"); return; }
     if let Some(u) = code.strip_prefix("dockweb:") { crate::dock::pin_web(u); return; }
     if let Some(t) = code.strip_prefix("traducir:") { crate::traducir::en_segundo_plano(t.to_string()); return; }
