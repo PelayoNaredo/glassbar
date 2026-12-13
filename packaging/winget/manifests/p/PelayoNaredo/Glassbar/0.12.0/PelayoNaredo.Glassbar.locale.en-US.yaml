@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: PelayoNaredo.Glassbar
-PackageVersion: 0.11.0
+PackageVersion: 0.12.0
 PackageLocale: en-US
 Publisher: Pelayo Naredo
 PublisherUrl: https://github.com/PelayoNaredo
@@ -21,6 +21,6 @@ Tags:
   - menu-bar
   - rust
   - widgets
-ReleaseNotesUrl: https://github.com/PelayoNaredo/glassbar/releases/tag/v0.11.0
+ReleaseNotesUrl: https://github.com/PelayoNaredo/glassbar/releases/tag/v0.12.0
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0
