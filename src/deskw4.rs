@@ -1037,6 +1037,191 @@ impl Widget for BatteryW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
+// ================================================================ red
+/// Una consulta que se lanza con un clic: aún no, en curso, hecha o fallida.
+#[derive(Clone, PartialEq, Debug, Default)]
+enum Probe { #[default] Idle, Busy(Instant), Done(String), Fail }
+
+/// Lo que se ha pedido con un clic (IP pública y prueba de velocidad). Solo en memoria.
+static NET_PUB: Mutex<Probe> = Mutex::new(Probe::Idle);
+static NET_SPEED: Mutex<Probe> = Mutex::new(Probe::Idle);
+
+/// IP local de la salida por defecto: un socket UDP «conectado» no envía nada, solo elige la ruta.
+fn local_ip() -> Option<String> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("1.1.1.1:80").ok()?;
+    let ip = s.local_addr().ok()?.ip();
+    (!ip.is_unspecified()).then(|| ip.to_string())
+}
+
+/// «ip=203.0.113.24» de la respuesta de Cloudflare.
+fn parse_trace_ip(s: &str) -> Option<String> {
+    s.lines().find_map(|l| l.strip_prefix("ip=")).map(|ip| ip.trim().to_string()).filter(|ip| ip.parse::<std::net::IpAddr>().is_ok())
+}
+
+/// Megabits por segundo de `bytes` descargados en `secs`.
+fn mbps(bytes: usize, secs: f32) -> f32 { bytes as f32 * 8.0 / secs.max(0.001) / 1e6 }
+
+fn fmt_mbps(v: f32) -> String { if v >= 100.0 { format!("{v:.0} Mb/s") } else { format!("{v:.1} Mb/s") } }
+
+/// Lanza una consulta en otro hilo (si no hay otra en curso) y guarda el resultado.
+fn probe(slot: &'static Mutex<Probe>, job: fn() -> Option<String>) {
+    {
+        let mut g = slot.lock().unwrap();
+        if matches!(*g, Probe::Busy(_)) { return; }
+        *g = Probe::Busy(Instant::now());
+    }
+    std::thread::spawn(move || { let r = job(); *slot.lock().unwrap() = r.map(Probe::Done).unwrap_or(Probe::Fail); });
+}
+
+fn public_ip_job() -> Option<String> {
+    if sys::demo() { std::thread::sleep(std::time::Duration::from_millis(700)); return Some("203.0.113.24".into()); }
+    let b = crate::net::fetch_ex("https://www.cloudflare.com/cdn-cgi/trace", 16 * 1024).ok()?.0;
+    parse_trace_ip(&String::from_utf8_lossy(&b))
+}
+
+fn speed_job() -> Option<String> {
+    if sys::demo() { std::thread::sleep(std::time::Duration::from_millis(2200)); return Some(fmt_mbps(412.6)); }
+    let t0 = Instant::now();
+    let b = crate::net::fetch_ex("https://speed.cloudflare.com/__down?bytes=10000000", 10_500_000).ok()?.0;
+    if b.len() < 1_000_000 { return None; }
+    Some(fmt_mbps(mbps(b.len(), t0.elapsed().as_secs_f32())))
+}
+
+#[derive(Default)]
+pub struct NetW { ssid: String, ip: Option<String>, read_at: Option<Instant>, busy: bool }
+
+impl NetW {
+    fn refresh(&mut self) {
+        if sys::demo() { self.ssid = if desk::shot_empty() { String::new() } else { "Casa".into() }; self.ip = (!desk::shot_empty()).then(|| "192.168.1.34".into()); }
+        else { self.ssid = crate::ccenter::wifi_ssid(); self.ip = local_ip(); }
+        self.read_at = Some(Instant::now());
+    }
+    /// Nombre de la conexión: la Wi-Fi, «Cable» o «Sin conexión».
+    fn link(&self) -> (&'static str, String) {
+        if !self.ssid.is_empty() { ("\u{E701}", self.ssid.clone()) }
+        else if self.ip.is_some() { ("\u{E839}", i18n::t("Cable").to_string()) }
+        else { ("\u{F384}", i18n::t("Sin conexión").to_string()) }
+    }
+}
+
+/// Texto de una consulta: lo que dice el clic, en curso con puntos que avanzan, o el resultado.
+fn probe_text(p: &Probe, idle: &str, busy: &str) -> (String, bool) {
+    match p {
+        Probe::Idle => (idle.to_string(), false),
+        Probe::Busy(at) => { let n = 1 + (at.elapsed().as_secs_f32() * 2.5) as usize % 3; (format!("{busy}{}", ".".repeat(n)), false) }
+        Probe::Done(s) => (s.clone(), true),
+        Probe::Fail => (i18n::t("No se pudo").to_string(), false),
+    }
+}
+
+impl Widget for NetW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, _dt: f32) {
+        let l = desk::lay(Kind::Network);
+        let (w, h) = (l.w, l.h);
+        if self.read_at.is_none() { self.refresh(); }
+        let (glyph, name) = self.link();
+        // En la demostración, una medida ya hecha (la IP pública sigue oculta hasta el clic)
+        if sys::demo() && !desk::shot_empty() { let mut g = NET_SPEED.lock().unwrap(); if *g == Probe::Idle { *g = Probe::Done(fmt_mbps(412.6)); } }
+        let pubp = NET_PUB.lock().unwrap().clone();
+        let spd = NET_SPEED.lock().unwrap().clone();
+        self.busy = matches!(pubp, Probe::Busy(_)) || matches!(spd, Probe::Busy(_));
+        let (pub_txt, pub_ok) = probe_text(&pubp, i18n::t("Clic para ver"), i18n::t("Buscando"));
+        let (spd_txt, spd_ok) = probe_text(&spd, i18n::t("Clic para medir"), i18n::t("Midiendo"));
+        let ip = self.ip.clone().unwrap_or_else(|| "—".into());
+        if l.sz == Sz::Pequeno {
+            // La conexión arriba y la velocidad en grande: un clic la mide
+            let k = ez(t, 0.05, 0.5);
+            popup::push_alpha(ui.rt, k);
+            ui.glyph(&d.glyph_m, glyph, PAD - 4.0, PAD - 2.0, 28.0, 28.0, &ui.white);
+            ui.text(&ui.f.name, &fit(ui, &ui.f.name, &name, w - 2.0 * PAD - 30.0), PAD + 30.0, PAD - 2.0, 28.0, &ui.white);
+            ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &ip, w - 2.0 * PAD), PAD, PAD + 28.0, 20.0, &ui.dim);
+            if spd_ok {
+                let (num, unit) = spd_txt.split_once(' ').unwrap_or((&spd_txt, ""));
+                ui.text(&d.big, num, PAD, h - PAD - 58.0, 38.0, &ui.white);
+                ui.text(&ui.f.sub, unit, PAD, h - PAD - 20.0, 20.0, &ui.dim);
+            } else {
+                ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &spd_txt, w - 2.0 * PAD), PAD, h - PAD - 20.0, 20.0, &ui.dim);
+            }
+            unsafe { ui.rt.PopLayer(); }
+            ui.hit(rect(0.0, 0.0, w, h), 3);
+            return;
+        }
+        header(ui, d, i18n::t("Red"), "", w);
+        // Filas: conexión, IP local, IP pública (clic) y, si no hay recuadro grande, velocidad (clic)
+        let wide = matches!(l.sz, Sz::Banda | Sz::Extragrande);
+        let narrow = w < 250.0;
+        let x1 = if wide { w / 2.0 - PAD } else { w - PAD };
+        let rh = if narrow { 46.0 } else if h < 200.0 { 28.0 } else { 40.0 };
+        let top = 48.0;
+        let has_big = wide || h >= 300.0;
+        let mut rows: Vec<(&str, String, bool, u32)> = vec![
+            (i18n::t("Conexión"), name.clone(), true, 0),
+            (i18n::t("IP local"), ip, true, 0),
+            (i18n::t("IP pública"), pub_txt, pub_ok, 2),
+        ];
+        if !has_big { rows.push((i18n::t("Velocidad"), spd_txt.clone(), spd_ok, 3)); }
+        for (i, (lab, val, strong, id)) in rows.iter().enumerate() {
+            let y = top + i as f32 * rh;
+            let k = ez(t, 0.06 + 0.05 * i as f32, 0.45);
+            popup::push_alpha(ui.rt, k);
+            let hot = if *id > 0 { ui.heat(*id) } else { 0.0 };
+            if *id > 0 { ui.card_k(rect(PAD - 8.0, y + 1.0, x1 + 8.0, y + rh - 1.0), hot); }
+            let vb = if *strong { ui.white.clone() } else { ui.wa(0.5 + 0.3 * hot) };
+            if narrow {
+                // Estrecho: el rótulo encima y el valor debajo
+                ui.text(&ui.f.small, lab, PAD, y + 3.0, 16.0, &ui.dim);
+                ui.text(&ui.f.name, &fit(ui, &ui.f.name, val, x1 - PAD), PAD, y + 19.0, 24.0, &vb);
+            } else {
+                ui.text(&ui.f.sub, lab, PAD, y, rh, &ui.dim);
+                ui.text_r(&ui.f.name, &fit(ui, &ui.f.name, val, x1 - PAD - 110.0), x1, y, rh, &vb);
+            }
+            unsafe { ui.rt.PopLayer(); }
+            if *id > 0 { ui.hit(rect(PAD - 8.0, y, x1 + 8.0, y + rh), *id); }
+        }
+        // Velocidad en grande (a la derecha en las apaisadas, debajo en las altas)
+        if has_big {
+            let (bx0, by0, bx1, by1) = if wide { (w / 2.0 + PAD, top + 2.0, w - PAD, h - PAD) } else { (PAD, top + rows.len() as f32 * rh + 14.0, w - PAD, h - PAD) };
+            let k = ez(t, 0.25, 0.5);
+            popup::push_alpha(ui.rt, k);
+            let hot = ui.heat(3);
+            unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(bx0 - 8.0, by0, bx1 + 8.0, by1), 14.0), &ui.wa(0.06 + 0.05 * hot)); }
+            let cy = (by0 + by1) / 2.0;
+            ui.text(&ui.f.small, i18n::t("Velocidad de descarga"), bx0 + 6.0, by0 + 10.0, 16.0, &ui.dim);
+            if spd_ok {
+                let (num, unit) = spd_txt.split_once(' ').unwrap_or((&spd_txt, ""));
+                let f = if bx1 - bx0 < 200.0 { &d.big } else { &d.huge };
+                let fh = if bx1 - bx0 < 200.0 { 38.0 } else { 60.0 };
+                ui.text(f, num, bx0 + 6.0, cy - fh / 2.0, fh, &ui.white);
+                ui.text(&ui.f.sub, unit, bx0 + 8.0, cy + fh / 2.0, 20.0, &ui.dim);
+                ui.text_r(&ui.f.small, i18n::t("Clic: repetir"), bx1 - 4.0, by1 - 26.0, 16.0, &ui.faint);
+            } else {
+                ui.glyph(&d.glyph_l, "\u{EC4A}", (bx0 + bx1) / 2.0 - 20.0, cy - 30.0, 40.0, 40.0, &ui.wa(0.5 + 0.4 * hot));
+                ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, &spd_txt, bx1 - bx0 - 8.0), (bx0 + bx1) / 2.0, cy + 16.0, 20.0, &ui.wa(0.6 + 0.3 * hot));
+            }
+            unsafe { ui.rt.PopLayer(); }
+            ui.hit(rect(bx0 - 8.0, by0, bx1 + 8.0, by1), 3);
+        }
+    }
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        if right { return None; }
+        match id? {
+            2 => probe(&NET_PUB, public_ip_job),
+            3 => probe(&NET_SPEED, speed_job),
+            _ => return None,
+        }
+        self.busy = true;
+        Some(Box::new(|| {}))
+    }
+    fn tick(&mut self) -> bool {
+        // La conexión se relee cada 15 s; mientras hay una consulta en curso, se repinta
+        if self.read_at.is_some_and(|a| a.elapsed().as_secs() >= 15) { let (s, i) = (self.ssid.clone(), self.ip.clone()); self.refresh(); if s != self.ssid || i != self.ip { return true; } }
+        self.busy || matches!(*NET_PUB.lock().unwrap(), Probe::Busy(_)) || matches!(*NET_SPEED.lock().unwrap(), Probe::Busy(_))
+    }
+    fn animating(&self, t: f32) -> bool { t < 1.2 || self.busy }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1063,6 +1248,26 @@ mod tests {
         assert!(s.starts_with("2026-12-09\tLeer\n"));
         // Lo de hace más de 400 días se olvida
         assert!(fmt_log(&parse_log("2020-01-01\tLeer\n"), hoy).is_empty());
+    }
+
+    #[test]
+    fn red_ip_y_velocidad() {
+        assert_eq!(parse_trace_ip("fl=1\nh=www.cloudflare.com\nip=203.0.113.24\nts=1\n").as_deref(), Some("203.0.113.24"));
+        assert_eq!(parse_trace_ip("ip=2001:db8::1\n").as_deref(), Some("2001:db8::1"));
+        assert_eq!(parse_trace_ip("ip=<html>\n"), None);
+        assert!((mbps(10_000_000, 1.0) - 80.0).abs() < 0.01);
+        assert_eq!(fmt_mbps(412.6), "413 Mb/s");
+        assert_eq!(fmt_mbps(42.25), "42.2 Mb/s");
+    }
+
+    #[test]
+    #[ignore]
+    fn red_real() {
+        // Mundo real: cargo test --release -- --ignored red_real --nocapture
+        let ip = public_ip_job();
+        println!("ip pública: {ip:?}");
+        assert!(ip.is_some());
+        println!("local: {:?}  velocidad: {:?}", local_ip(), speed_job());
     }
 
     #[test]

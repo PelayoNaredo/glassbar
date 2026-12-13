@@ -203,6 +203,7 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::Links => Box::new(crate::deskw4::LinksW::default()),
         Kind::Habits => Box::new(crate::deskw4::HabitsW::default()),
         Kind::Batteries => Box::new(crate::deskw4::BatteryW::default()),
+        Kind::Network => Box::new(crate::deskw4::NetW::default()),
     }
 }
 
