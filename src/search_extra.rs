@@ -461,7 +461,13 @@ pub const CMDS: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 pub fn run_cmd(code: &str) {
-    if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { live::timer_start(n); } return; }
+    // Uno nuevo con otro en marcha no lo pisa: espera en segundo plano
+    if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { crate::relojes::temporizador("", n); } return; }
+    if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::relojes::temporizador(n, s); } return; }
+    if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::relojes::Alarma::de_linea(l) { crate::relojes::poner(a); } return; }
+    if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::relojes::quitar(i); } return; }
+    if code == "crono" { crate::relojes::crono_empezar(); return; }
+    if code == "crono-" { crate::relojes::crono_parar(); return; }
     // «cafeína 2 h»: despierto durante ese rato
     // Perfil de widgets: su vista previa
     if let Some(s) = code.strip_prefix("wprof:") { if let Ok(i) = s.parse() { crate::desk::arrange::perfiles::preview(i); } return; }

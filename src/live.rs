@@ -46,6 +46,8 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     ActFin(bool),
     /// Aviso de una automatización; el texto está en `automatizar::AVISO`
     Auto,
+    /// Temporizador con nombre, alarma o vuelta del cronómetro (`relojes::AVISO`; 1 = cronómetro)
+    Reloj(u8),
     /// Un asistente de IA (`asistentes::Ia` como número) terminó (false) o pide permiso (true)
     Agente(u8, bool),
     /// Evento del calendario: empieza ya (true) o en 5 min, y si trae enlace para unirse; está en `eventos::AVISO`
@@ -80,7 +82,7 @@ pub static HUD: Mutex<Option<(Hud, Instant)>> = Mutex::new(None);
 
 pub fn show(h: Hud, ms: u64) {
     // En modo presentación solo pasa lo imprescindible
-    if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::LowBat(_) | Hud::Present(_)) { return; }
+    if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::Reloj(_) | Hud::LowBat(_) | Hud::Present(_)) { return; }
     *HUD.lock().unwrap() = Some((h, Instant::now() + Duration::from_millis(ms)));
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(0), LPARAM(0)); }
 }
@@ -155,6 +157,7 @@ fn pomo_count_one() {
 
 fn timer_set(secs: u32) {
     *PAUSED.lock().unwrap() = None;
+    crate::relojes::NOMBRE.lock().unwrap().clear();
     *LAST_DONE.lock().unwrap() = None;
     *TIMER.lock().unwrap() = Some((Instant::now() + Duration::from_secs(secs as u64), secs));
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); }

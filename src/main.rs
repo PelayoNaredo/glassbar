@@ -80,6 +80,7 @@ mod menus;
 mod mision;
 mod galeria;
 mod automatizar;
+mod relojes;
 mod net;
 mod news;
 mod news_img;
@@ -126,7 +127,7 @@ impl Mode {
             Mode::Hud(live::Hud::Full) => 28, Mode::Hud(live::Hud::Saver(_)) => 29, Mode::Hud(live::Hud::Wifi) => 30,
             Mode::Hud(live::Hud::Disk(_)) => 31,
             Mode::Hud(live::Hud::Pomo(..)) => 32, Mode::Hud(live::Hud::Caffeine(_)) => 33, Mode::Hud(live::Hud::Color(_)) => 34, Mode::Hud(live::Hud::Cpu(_)) => 35, Mode::Hud(live::Hud::FileOp(..)) => 36, Mode::Hud(live::Hud::Face(_)) => 37, Mode::Hud(live::Hud::DlStart) => 39,
-            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Codex(_)) => 45, Mode::Hud(live::Hud::Update) => 44, Mode::Hud(live::Hud::Novedades) => 46, Mode::Hud(live::Hud::Auto) => 52,
+            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Codex(_)) => 45, Mode::Hud(live::Hud::Update) => 44, Mode::Hud(live::Hud::Novedades) => 46, Mode::Hud(live::Hud::Auto) => 52, Mode::Hud(live::Hud::Reloj(_)) => 53,
         }
     }
 }
@@ -207,6 +208,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Novedades => ("\u{E789}", trunc(&i18n::tf("Glassbar {} · clic para ver las novedades", &[&env!("CARGO_PKG_VERSION")]), 44), false),
         Update => ("\u{E896}", trunc(&i18n::tf("Glassbar {} disponible · clic para ver", &[&actualizar::nueva().unwrap_or_default()]), 44), false),
         Auto => ("\u{E945}", trunc(&automatizar::AVISO.lock().unwrap(), 46), false),
+        Reloj(c) => (if c == 1 { "\u{E916}" } else { "\u{EA8F}" }, trunc(&relojes::AVISO.lock().unwrap(), 46), false),
         Stock(up) => (if up { "\u{E70E}" } else { "\u{E70D}" }, trunc(&stocks::ALERT_NOTE.lock().unwrap(), 44), false),
     }
 }
@@ -1365,7 +1367,7 @@ fn run(a: Act) {
         Act::Gemini => { asistentes::traer(asistentes::Ia::Gemini); }
         Act::OpenCode => { asistentes::traer(asistentes::Ia::OpenCode); }
         Act::Search => search::toggle(),
-        Act::TimerStop => live::timer_stop(),
+        Act::TimerStop => if live::timer_left().is_none() && relojes::crono().is_some() { relojes::crono_parar() } else { live::timer_stop() },
         Act::Caffeine => live::caffeine_toggle(),
         Act::ShelfCard => card::open_tab(card::Origin::Click, Some(card::Tab::Shelf)),
         Act::Glance => card::open_tab(card::Origin::Click, Some(card::Tab::Glance)),
@@ -1546,6 +1548,8 @@ fn click(hwnd: HWND, a: Act) {
         Act::Wifi => { close_others(a); popup::toggle(popup::Kind::Wifi, anchor_right(hwnd, a, 60.0)); }
         Act::Bluetooth => { close_others(a); popup::toggle(popup::Kind::Bluetooth, anchor_right(hwnd, a, 60.0)); }
         Act::Weather => { close_others(a); popup::toggle(popup::Kind::Weather, anchor_right(hwnd, a, 24.0)); }
+        // Clic en la isla del cronómetro: una vuelta
+        Act::TimerOpen if live::timer_left().is_none() && relojes::crono().is_some() => relojes::crono_vuelta(),
         // Clic en la isla del temporizador: su pestaña en la tarjeta
         Act::TimerOpen if card::click_opens() => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)),
         Act::Clock | Act::TimerOpen => {
@@ -2044,12 +2048,14 @@ fn paint(hwnd: HWND) {
             }
             if let Some(hh) = hud { g.last_hud = Some(hh); }
             let timer = live::timer_left();
+            // El cronómetro ocupa el sitio del temporizador cuando no hay ninguno
+            let crono = if timer.is_none() { relojes::crono() } else { None };
             let call = live::CALL.lock().unwrap().clone();
             let dl = live::DL.lock().unwrap().clone();
             let act = actividad::actual();
             // El temporizador (y la llamada) repintan cada segundo mientras corren
-            if (timer.is_some() || call.is_some()) != g.count_on {
-                g.count_on = timer.is_some() || call.is_some();
+            if (timer.is_some() || crono.is_some() || call.is_some()) != g.count_on {
+                g.count_on = timer.is_some() || crono.is_some() || call.is_some();
                 if g.count_on { SetTimer(Some(hwnd), TIMER_COUNT, 1000, None); } else { let _ = KillTimer(Some(hwnd), TIMER_COUNT); }
             }
             // Repintado justo cuando caduca el aviso
@@ -2065,6 +2071,7 @@ fn paint(hwnd: HWND) {
                 _ if act.is_some() => Mode::Act,
                 (None, Some(_), _) => Mode::Media,
                 (None, None, Some(_)) => Mode::Timer,
+                (None, None, None) if crono.is_some() => Mode::Timer,
                 // Descarga en curso: cuando no hay música ni temporizador (al empezar se avisa siempre)
                 (None, None, None) if dl.is_some() => Mode::Dl,
                 (None, None, None) if !live::SHELF.lock().unwrap().is_empty() => Mode::Shelf,
@@ -2115,7 +2122,7 @@ fn paint(hwnd: HWND) {
                 island_room(w, &sides, 12.0 + dots)
             };
             // Anchos (compacta, desplegada) de cada modo
-            let count = timer.map(|(l, _)| live::mmss(l)).unwrap_or_default();
+            let count = timer.map(|(l, _)| live::mmss(l)).or(crono.map(|(s, _)| live::mmss(s))).unwrap_or_default();
             let count_w = if count.is_empty() { 0.0 } else { p.width_num(&g.f.title, &count) };
             let ctrl_w = 3.0 * 26.0;
             let (title, artist) = media.as_ref().map(|m| (trunc(&m.title, 34), trunc(&m.artist, 22))).unwrap_or_default();
@@ -2134,10 +2141,11 @@ fn paint(hwnd: HWND) {
                 let aw2 = if artist.is_empty() { 0.0 } else { 8.0 + p.width(&g.f.small, &artist) };
                 4.0 + 22.0 + 10.0 + tw + aw2 + 12.0 + ctrl_w + 4.0
             };
-            let media_compact = if timer.is_some() { 4.0 + 22.0 + 12.0 + count_w + 13.0 } else { 4.0 + 22.0 + 12.0 + 22.0 + 13.0 };
+            let media_compact = if timer.is_some() || crono.is_some() { 4.0 + 22.0 + 12.0 + count_w + 13.0 } else { 4.0 + 22.0 + 12.0 + 22.0 + 13.0 };
             let timer_compact = 12.0 + 16.0 + 10.0 + count_w + 14.0;
             let pomo = live::POMO.load(Ordering::Relaxed);
-            let timer_lbl = match pomo { 1 => i18n::t("Concentración"), 2 => i18n::t("Descanso"), _ => i18n::t("Temporizador") };
+            let timer_lbl: String = match pomo { 1 => i18n::t("Concentración").into(), 2 => i18n::t("Descanso").into(), _ if crono.is_some() => i18n::t("Cronómetro").into(), _ => relojes::etiqueta() };
+            let timer_lbl = timer_lbl.as_str();
             let pomo_dots = if pomo != 0 { 4.0 * 7.0 + 6.0 } else { 0.0 };
             let timer_full = timer_compact + p.width(&g.f.small, timer_lbl) + 8.0 + pomo_dots + 30.0;
             const HUD_W: f32 = 250.0;
@@ -2281,7 +2289,7 @@ fn paint(hwnd: HWND) {
                         // En compacta: ecualizador (o la cuenta atrás si hay temporizador); se desvanece al abrirse
                         if t < 0.5 {
                             let fade = 1.0 - t * 2.0;
-                            if timer.is_some() {
+                            if timer.is_some() || crono.is_some() {
                                 let ob = p.brush(rgba(1.0, 0.62, 0.22, fade));
                                 p.text(&g.f.title, &count, ix + iw - 13.0 - count_w, &ob, None);
                             } else {
@@ -2339,8 +2347,10 @@ fn paint(hwnd: HWND) {
                         let orange = p.brush(rgba(tc.0, tc.1, tc.2, 1.0));
                         let ring_bg = p.brush(rgba(tc.0, tc.1, tc.2, 0.25));
                         rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: rcx, Y: cy }, radiusX: rr, radiusY: rr }, &ring_bg, 2.2, None);
-                        if let Some((left, total)) = timer {
-                            let fr = (left as f32 / total.max(1) as f32).clamp(0.0, 1.0);
+                        // El cronómetro da una vuelta al anillo por minuto
+                        let ring = timer.map(|(l, t)| l as f32 / t.max(1) as f32).or(crono.map(|(s, _)| 1.0 - (s % 60) as f32 / 60.0));
+                        if let Some(fr) = ring {
+                            let fr = fr.clamp(0.0, 1.0);
                             if fr >= 0.999 {
                                 rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: rcx, Y: cy }, radiusX: rr, radiusY: rr }, &orange, 2.2, None);
                             } else if fr > 0.0 {
@@ -2747,6 +2757,14 @@ fn paint(hwnd: HWND) {
             let right: Vec<_> = live::caffeine_on().then_some(Slot::Caffeine).into_iter()
                 .chain(lay.right.iter().copied().filter(|i| avail(*i)).map(Slot::It))
                 .map(|s| measure(s, &mut animating)).collect();
+            // Si no queda hueco para la isla (como poco 170 + márgenes), se apartan la velocidad de red y luego la CPU
+            let mut left = left;
+            let mut right = right;
+            let ocupa = |v: &Vec<(Slot, f32, f32, f32)>| v.iter().map(|e| e.1 + e.2).sum::<f32>();
+            for quita in [It::Net, It::Sys] {
+                if left_x0 + ocupa(&left) > w / 2.0 - 100.0 { left.retain(|e| e.0 != Slot::It(quita)); }
+                if w - 11.0 - ocupa(&right) < w / 2.0 + 100.0 { right.retain(|e| e.0 != Slot::It(quita)); }
+            }
             // Borde izquierdo de cada uno: la izquierda crece hacia la derecha desde el logo; la derecha, al revés desde el borde
             let mut placed: Vec<((Slot, f32, f32, f32), f32)> = Vec::new();
             let (mut cur, mut pm) = (left_x0, None::<f32>);
@@ -3905,6 +3923,13 @@ fn main() {
         avisos_win::empezar();
         scripts::empezar();
         automatizar::empezar();
+        relojes::empezar();
+        // Pruebas: «crono» lo arranca; «pasta» pone un temporizador con nombre y otro en espera
+        match std::env::var("MACBAR_RELOJTEST").as_deref() {
+            Ok("crono") => relojes::crono_empezar(),
+            Ok("pasta") => { relojes::temporizador("Pasta", 600); relojes::temporizador("Horno", 1500); }
+            _ => {}
+        }
         if !sys::demo() { instalar::asegurar_protocolo(); }
         // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));

@@ -630,6 +630,26 @@ impl SearchPanel {
                 }
             }
             // Temporizador («5 min») y color («#FF8800»): van arriba del todo
+            // «temporizador 10 pasta»: con nombre
+            if let Some((s, n)) = crate::relojes::con_nombre(&q) {
+                list.push((Item { cat: Cat::Cmd, title: i18n::tf("Temporizador «{}» de {}", &[&n, &live::mmss(s)]), sub: i18n::t("Intro para empezar").into(), target: format!("timer2:{s}|{n}"), icon: None, score: 0 }, Sec::Best));
+            }
+            // «alarma 7:30 cada día Levantarse»; «alarmas» las enseña (Intro quita una)
+            if let Some(a) = crate::relojes::alarma_de(&q) {
+                list.push((Item { cat: Cat::Cmd, title: i18n::tf("Alarma: {}", &[&a.texto()]), sub: i18n::t("Intro para ponerla").into(), target: format!("alarma:{}", a.linea()), icon: None, score: 0 }, Sec::Best));
+            }
+            let ql = q.trim().to_lowercase();
+            if ["alarmas", "alarma", "alarms", "alarm"].contains(&ql.as_str()) {
+                let v = crate::relojes::alarmas();
+                if v.is_empty() { list.push((Item { cat: Cat::Cmd, title: i18n::t("Sin alarmas").into(), sub: i18n::t("Escribe «alarma 7:30» para poner una").into(), target: String::new(), icon: None, score: 0 }, Sec::Best)); }
+                for (i, a) in v.iter().enumerate() {
+                    list.push((Item { cat: Cat::Cmd, title: a.texto(), sub: i18n::t("Intro para quitarla").into(), target: format!("alarma-:{i}"), icon: None, score: 0 }, Sec::Best));
+                }
+            }
+            if ql.chars().count() >= 5 && ["cronómetro", "cronometro", "stopwatch"].iter().any(|k| k.starts_with(ql.as_str())) {
+                let (title, target) = if crate::relojes::crono().is_some() { ("Parar el cronómetro", "crono-") } else { ("Empezar el cronómetro", "crono") };
+                list.push((Item { cat: Cat::Cmd, title: i18n::t(title).into(), sub: i18n::t("Un clic en la isla marca una vuelta").into(), target: target.into(), icon: None, score: 0 }, Sec::Best));
+            }
             if let Some(s) = search_extra::timer_secs(&q) {
                 list.push((Item { cat: Cat::Cmd, title: i18n::tf("Temporizador de {}", &[&live::mmss(s)]), sub: i18n::t("Intro para empezar").into(), target: format!("timer:{s}"), icon: None, score: 0 }, Sec::Best));
             }
