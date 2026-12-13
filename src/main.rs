@@ -267,6 +267,8 @@ pub const BAR_LANG0: u32 = 50;
 pub const BAR_ACCENT0: u32 = 60;
 pub const BAR_THEME_EXPORT: u32 = 70;
 pub const BAR_THEME_IMPORT: u32 = 71;
+pub const BAR_CONFIG_EXPORT: u32 = 72;
+pub const BAR_CONFIG_IMPORT: u32 = 73;
 pub const BAR_PROFILE0: u32 = 80;
 pub const BAR_PROFILES_DIR: u32 = 84;
 pub const BAR_PRESENT: u32 = 85;
@@ -1395,6 +1397,8 @@ fn bar_action(hwnd: HWND, id: u32) {
         i if (BAR_ACCENT0..BAR_ACCENT0 + profiles::ACCENTS.len() as u32).contains(&i) => profiles::set_accent((i - BAR_ACCENT0) as usize),
         BAR_THEME_EXPORT => profiles::export_theme(),
         BAR_THEME_IMPORT => profiles::import_theme(),
+        BAR_CONFIG_EXPORT => profiles::exportar_todo(),
+        BAR_CONFIG_IMPORT => profiles::importar_todo(),
         i if (BAR_PROFILE0..BAR_PROFILE0 + 3).contains(&i) => profiles::choose((i - BAR_PROFILE0) as usize),
         BAR_PROFILES_DIR => profiles::open_folder(),
         BAR_PRESENT => profiles::toggle_present(),

@@ -186,23 +186,29 @@ fn apply_theme(txt: &str) -> bool {
 }
 
 fn dialog(save: bool) -> Option<String> {
+    // Al importar también se aceptan los temas exportados cuando la app se llamaba macbar
+    dialogo(save, i18n::t("Tema de Glassbar"), if save { "*.glassbartema" } else { "*.glassbartema;*.macbartema" }, "mi-tema.glassbartema", "glassbartema",
+        i18n::t(if save { "Exportar tema" } else { "Importar tema" }))
+}
+
+fn dialogo(save: bool, filtro: &str, patron: &str, archivo: &str, ext: &str, titulo: &str) -> Option<String> {
     use windows::Win32::UI::Shell::*;
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     unsafe {
-        let name = HSTRING::from(i18n::t("Tema de Glassbar"));
-        // Al importar también se aceptan los temas exportados cuando la app se llamaba macbar
-        let spec = [COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: if save { w!("*.glassbartema") } else { w!("*.glassbartema;*.macbartema") } }];
+        let name = HSTRING::from(filtro);
+        let pat = HSTRING::from(patron);
+        let spec = [COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(pat.as_ptr()) }];
         let dlg: IFileDialog = if save {
             let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-            let _ = d.SetFileName(w!("mi-tema.glassbartema"));
-            let _ = d.SetDefaultExtension(w!("glassbartema"));
+            let _ = d.SetFileName(&HSTRING::from(archivo));
+            let _ = d.SetDefaultExtension(&HSTRING::from(ext));
             d.into()
         } else {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
             d.into()
         };
         let _ = dlg.SetFileTypes(&spec);
-        let _ = dlg.SetTitle(&HSTRING::from(i18n::t(if save { "Exportar tema" } else { "Importar tema" })));
+        let _ = dlg.SetTitle(&HSTRING::from(titulo));
         dlg.Show(None).ok()?;
         let item = dlg.GetResult().ok()?;
         let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
@@ -228,6 +234,78 @@ pub fn import_theme() {
         if std::fs::metadata(&p).map(|m| m.len() > 4096).unwrap_or(true) { return; }
         let Ok(txt) = std::fs::read_to_string(&p) else { return };
         if apply_theme(&txt) { relaunch(); }
+    });
+}
+
+// ---------------------------------------------------------------- toda la configuración en un archivo
+/// Lo que no viaja: cachés, registros, el estado de la barra de Windows de este equipo y lo que es
+/// privado o solo vale aquí (el portapapeles va cifrado con esta cuenta y no está en la lista: no es texto).
+fn no_viaja(n: &str) -> bool {
+    n.ends_with("_cache.txt") || n.starts_with("barra_windows") || ["search_recent.txt", "aprendido.txt"].contains(&n)
+}
+
+/// ¿Nombre admitido en una copia? Solo `.ini` y `.txt` sueltos con nombre sencillo.
+pub fn nombre_de_copia(n: &str) -> bool {
+    let (base, ext) = n.rsplit_once('.').unwrap_or((n, ""));
+    (ext == "ini" || ext == "txt") && !base.is_empty() && base.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') && !no_viaja(n)
+}
+
+const CABECERA: &str = "glassbar-config 1\n";
+
+/// Archivos → texto: «=== nombre bytes» y el contenido tal cual.
+pub fn empaquetar(archivos: &[(String, String)]) -> String {
+    let mut s = CABECERA.to_string();
+    for (n, c) in archivos { s += &format!("=== {n} {}\n{c}\n", c.len()); }
+    s
+}
+
+pub fn desempaquetar(s: &str) -> Option<Vec<(String, String)>> {
+    let mut r = s.strip_prefix(CABECERA)?;
+    let mut out = Vec::new();
+    while !r.is_empty() {
+        let (cab, resto) = r.split_once('\n')?;
+        let (n, len) = cab.strip_prefix("=== ")?.rsplit_once(' ')?;
+        let len: usize = len.parse().ok()?;
+        if !nombre_de_copia(n) || len > 1 << 20 || resto.len() < len + 1 || !resto.is_char_boundary(len) { return None; }
+        out.push((n.to_string(), resto[..len].to_string()));
+        r = &resto[len + 1..];
+    }
+    Some(out)
+}
+
+pub fn exportar_todo() {
+    let dir = sys::config_dir();
+    let mut v: Vec<(String, String)> = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter_map(|e| {
+        let n = e.file_name().to_string_lossy().into_owned();
+        (e.path().is_file() && nombre_de_copia(&n) && e.metadata().is_ok_and(|m| m.len() <= 1 << 20)).then(|| Some((n, std::fs::read_to_string(e.path()).ok()?))).flatten()
+    }).collect()).unwrap_or_default();
+    v.sort();
+    let txt = empaquetar(&v);
+    std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if let Some(p) = dialogo(true, i18n::t("Configuración de Glassbar"), "*.glassbarconfig", "glassbar.glassbarconfig", "glassbarconfig", i18n::t("Exportar toda la configuración")) {
+            let _ = std::fs::write(p, txt);
+        }
+    });
+}
+
+/// Pone la configuración de un archivo (la de ahora queda en `antes_de_importar\`) y reabre Glassbar.
+pub fn importar_todo() {
+    std::thread::spawn(|| unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let Some(p) = dialogo(false, i18n::t("Configuración de Glassbar"), "*.glassbarconfig", "", "glassbarconfig", i18n::t("Importar toda la configuración")) else { return };
+        if std::fs::metadata(&p).map(|m| m.len() > 8 << 20).unwrap_or(true) { return; }
+        let Some(v) = std::fs::read_to_string(&p).ok().and_then(|t| desempaquetar(&t)) else { return };
+        if v.is_empty() { return; }
+        let dir = sys::config_dir();
+        let copia = format!("{dir}\\antes_de_importar");
+        let _ = std::fs::create_dir_all(&copia);
+        for (n, c) in &v {
+            let destino = format!("{dir}\\{n}");
+            let _ = std::fs::copy(&destino, format!("{copia}\\{n}"));
+            let _ = std::fs::write(&destino, c);
+        }
+        relaunch();
     });
 }
 
@@ -320,5 +398,20 @@ mod tests {
         assert!(!valid("ciudad", "Madrid"));
         assert_eq!(resolve("#EC4899"), 0xEC4899);
         assert_eq!(resolve("basura"), 0x3B82F5);
+    }
+}
+
+#[cfg(test)]
+mod copia_completa {
+    #[test]
+    fn ida_y_vuelta() {
+        let v = vec![("config.ini".to_string(), "acento=fondo\n=== falso 3\n".to_string()), ("notas.txt".to_string(), "¡Hola!\nsin salto final".to_string())];
+        let t = super::empaquetar(&v);
+        assert_eq!(super::desempaquetar(&t), Some(v));
+        // Nombres raros, cachés o rutas: fuera
+        assert!(super::desempaquetar("glassbar-config 1\n=== ../x.ini 1\na\n").is_none());
+        assert!(!super::nombre_de_copia("noticias_cache.txt") && !super::nombre_de_copia("barra_windows_oculta.ini") && !super::nombre_de_copia("a.exe"));
+        assert!(super::nombre_de_copia("dock.ini") && super::nombre_de_copia("fragmentos.txt"));
+        assert!(super::desempaquetar("otra cosa").is_none());
     }
 }

@@ -99,7 +99,7 @@ enum Row {
     AutoBright, AutoBrightReset,
     CardClick, CardHover, CardGlance, Cpu, BtHud, WinNotif,
     Widgets, Widget(usize), Design(usize), Style, Ink, FaceDbl, NewsSrc, StockSyms,
-    Profile, ProfileSave, ProfileDir, Theme,
+    Profile, ProfileSave, ProfileDir, Theme, ConfigTodo,
     City, Refresh,
     Version, Repo, Folder, Quit,
     /// Novedades de esta versión y diagnóstico para pegar en una issue
@@ -199,7 +199,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         ],
         Sec::Profiles => vec![
             (Some("Perfiles"), vec![Profile, ProfileSave, ProfileDir]),
-            (Some("Tema"), vec![Theme]),
+            (Some("Tema"), vec![Theme, ConfigTodo]),
         ],
         Sec::Weather => vec![(None, vec![City, Refresh])],
         // Las dibuja `feeds` (no son filas de las de aquí)
@@ -507,6 +507,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         ProfileDir if sub == 1 => Act::BarClose(crate::BAR_PROFILES_DIR),
         Theme if sub == 1 => Act::BarClose(crate::BAR_THEME_EXPORT),
         Theme if sub == 2 => Act::BarClose(crate::BAR_THEME_IMPORT),
+        ConfigTodo if sub == 1 => Act::BarClose(crate::BAR_CONFIG_EXPORT),
+        ConfigTodo if sub == 2 => Act::BarClose(crate::BAR_CONFIG_IMPORT),
         City if sub == 1 => Act::EditCity,
         City if sub == 2 => Act::SaveCity,
         Refresh if sub == 1 => Act::Bar(crate::BAR_WEATHER_NOW),
@@ -727,6 +729,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         ProfileDir => (t("Carpeta de perfiles"), t("Una copia de config.ini y widgets.ini por perfil"), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir"))]), true),
         Theme => (t("Tema"), t("Guarda acento y estilo"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
+        ConfigTodo => (t("Toda la configuración"), t("Ajustes, widgets, Dock y tus listas en un archivo, para otro equipo o una carpeta en la nube"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
         City => {
             let desc = if st.latlon { t("lat y lon de config.ini tienen prioridad") } else { t("Para la barra, el panel y el widget del tiempo") };
             (t("Ciudad"), desc, Ctl::Field, true)
