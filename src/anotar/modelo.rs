@@ -379,7 +379,9 @@ impl Editor {
         if let Some(a) = &mut self.actual {
             match &mut a.forma {
                 Forma::Flecha(_, b) | Forma::Rect(_, b) => *b = q,
-                Forma::Pixelar(r) => *r = R::desde(self.ancla, q),
+                // Con el puntero sin limitar y recortado a la zona: así llega hasta el último píxel
+                // (`q` se queda en `sel.r - 1` y dejaría una franja de 1 px sin tapar)
+                Forma::Pixelar(r) => *r = R::desde(self.ancla, p).dentro_de(self.sel),
                 Forma::Trazo(v) => if v.last().is_none_or(|u| (u.0 - q.0).hypot(u.1 - q.1) >= 1.5) { v.push(q) },
                 Forma::Texto(..) => {}
             }
@@ -682,6 +684,32 @@ mod tests {
         assert_eq!(e.tecla(vk::S, true), Some(Accion::Guardar));
         assert_eq!(pulsar(&mut e, Boton::Fijar), Some(Accion::Fijar));
         assert_eq!(e.tecla(vk::ESC, false), Some(Accion::Cerrar));
+    }
+
+    #[test]
+    fn pixelar_hasta_mas_alla_del_borde_tapa_la_ultima_fila_y_columna() {
+        let mut e = editor();
+        arrastrar(&mut e, (100.0, 100.0), (400.0, 300.0));
+        pulsar(&mut e, Boton::Herr(Herramienta::Pixelar));
+        // Hacia abajo a la derecha, saliéndose de la zona
+        arrastrar(&mut e, (350.0, 250.0), (900.0, 800.0));
+        // Hacia arriba a la izquierda, saliéndose también
+        arrastrar(&mut e, (150.0, 150.0), (-50.0, -50.0));
+        assert_eq!(e.lienzo.pixelados().collect::<Vec<_>>(), vec![R::new(350, 250, 400, 300), R::new(100, 100, 150, 150)]);
+        // Rasterizado: el borde derecho e inferior son exclusivos, así que el último píxel de la zona
+        // (399, 299) queda tapado y el de fuera (400, 300) no
+        let (w, h) = (420usize, 320usize);
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h { for x in 0..w { px[(y * w + x) * 4] = ((x * 7 + y * 13) % 256) as u8; } }
+        let antes = px.clone();
+        for r in e.lienzo.pixelados() { pixelar(&mut px, w, h, r, 10); }
+        let b = |px: &[u8], x: usize, y: usize| px[(y * w + x) * 4];
+        // Cada bloque de 10×10 de la zona (350..400, 250..300) es uniforme, incluido el que toca el borde
+        for (x, y) in [(399, 299), (399, 290), (390, 299)] { assert_eq!(b(&px, x, y), b(&px, 390, 290), "({x}, {y}) sin tapar"); }
+        // (antes el bloque no era uniforme: el último píxel sí ha cambiado de grupo)
+        assert_ne!(b(&antes, 399, 299), b(&antes, 390, 290));
+        // Fuera de la zona, intacto
+        for (x, y) in [(400, 299), (399, 300), (400, 300)] { assert_eq!(b(&px, x, y), b(&antes, x, y)); }
     }
 
     #[test]
