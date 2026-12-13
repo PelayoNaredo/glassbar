@@ -278,6 +278,23 @@ pub fn con_patron(p: &str, wd: usize, y: u16, mo: u16, d: u16, h: u16, mi: u16, 
     out
 }
 
+// ---------------------------------------------------------------- isla: sitio, forma y borde
+/// (sitio 0 centro / 1 izquierda / 2 derecha, forma 0 píldora / 1 redondeada, ¿borde y brillo?)
+static ISLA: Mutex<Option<(usize, usize, bool)>> = Mutex::new(None);
+fn isla() -> (usize, usize, bool) {
+    *ISLA.lock().unwrap().get_or_insert_with(|| {
+        let n = |k: &str, max: usize| sys::config_value(k).and_then(|v| v.trim().parse::<usize>().ok()).filter(|v| *v <= max).unwrap_or(0);
+        (n("isla_sitio", 2), n("isla_forma", 1), !sys::config_value("isla_borde").is_some_and(|v| v.trim() == "no"))
+    })
+}
+pub fn isla_sitio() -> usize { isla().0 }
+pub fn isla_forma() -> usize { isla().1 }
+pub fn isla_borde() -> bool { isla().2 }
+fn isla_guarda(k: &str, v: Option<String>) { match v { Some(v) => sys::set_config_value(k, &v), None => sys::remove_config_value(k) }; *ISLA.lock().unwrap() = None; crate::repaint_bars(); }
+pub fn set_isla_sitio(i: usize) { isla_guarda("isla_sitio", (i != 0).then(|| i.to_string())); }
+pub fn set_isla_forma(i: usize) { isla_guarda("isla_forma", (i != 0).then(|| i.to_string())); }
+pub fn set_isla_borde(on: bool) { isla_guarda("isla_borde", (!on).then(|| "no".into())); }
+
 // ---------------------------------------------------------------- velo y título de la ventana
 /// Fuerza del velo oscuro bajo la barra: (nombre, multiplicador).
 pub const VELOS: [(&str, f32); 4] = [("Nada", 0.0), ("Suave", 0.5), ("Normal", 1.0), ("Fuerte", 1.8)];

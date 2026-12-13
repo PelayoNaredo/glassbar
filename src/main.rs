@@ -1878,9 +1878,11 @@ impl Painter<'_> {
     fn width_num(&self, fmt: &IDWriteTextFormat, s: &str) -> f32 { self.width(fmt, &num_mask(s)) }
     fn snap(&self, v: f32) -> f32 { (v * self.s).round() / self.s }
     /// Píldora con bordes en píxeles físicos exactos y trazo de 1 px real.
-    fn pill(&self, r: D2D_RECT_F, fill: &ID2D1Brush, border: Option<&ID2D1Brush>) {
+    fn pill(&self, r: D2D_RECT_F, fill: &ID2D1Brush, border: Option<&ID2D1Brush>) { self.pill_r(r, fill, border, None) }
+    /// Igual, con otro radio (la isla «redondeada»).
+    fn pill_r(&self, r: D2D_RECT_F, fill: &ID2D1Brush, border: Option<&ID2D1Brush>, radio: Option<f32>) {
         let r = rect(self.snap(r.left), self.snap(r.top), self.snap(r.right), self.snap(r.bottom));
-        let rad = (r.bottom - r.top) / 2.0;
+        let rad = radio.unwrap_or((r.bottom - r.top) / 2.0).min((r.bottom - r.top) / 2.0);
         let px = 1.0 / self.s;
         unsafe {
             self.rt.FillRoundedRectangle(&rrect(r, rad), fill);
@@ -2284,7 +2286,18 @@ fn paint(hwnd: HWND) {
             } else { 0.0 };
             // Deslizar para cambiar de canción: la isla da un empujón hacia ese lado y vuelve
             let nudge = { let e = g.nudge.1.elapsed().as_secs_f32(); if e < 0.4 && !reduced { animating = true; g.nudge.0 * 9.0 * (e / 0.4 * std::f32::consts::PI).sin() * (1.0 - e / 0.4) } else { 0.0 } };
-            let ix = ((w - iw) / 2.0).round() + shake + nudge;
+            // Sitio: en el centro (como el notch), o pegada a lo de la izquierda o a lo de la derecha
+            let ix = match baritems::isla_sitio() {
+                0 => ((w - iw) / 2.0).round(),
+                lado => {
+                    let (mut fin_izq, mut ini_der) = (60.0_f32, w - 60.0);
+                    for (r, a) in &g.hits {
+                        if !a.on_bar() { continue; }
+                        if r.right < w / 2.0 { fin_izq = fin_izq.max(r.right); } else if r.left > w / 2.0 { ini_der = ini_der.min(r.left); }
+                    }
+                    (if lado == 1 { fin_izq + 18.0 } else { ini_der - 18.0 - iw }).round()
+                }
+            } + shake + nudge;
             let ir = rect(ix, py, ix + iw, pb);
             g.isl_rect = ir;
             // 0 = compacta, 1 = desplegada del todo (según el ancho real de ahora)
@@ -2299,11 +2312,14 @@ fn paint(hwnd: HWND) {
             let ir_draw = rect(ir.left, ir.top - sq, ir.right, ir.bottom + sq);
             if pill_a > 0.01 && !card_owns {
                 popup::push_alpha(&rt, pill_a);
+                let forma = (baritems::isla_forma() == 1).then_some(9.0_f32);
+                let borde = baritems::isla_borde();
                 // Sonando: el borde de la isla brilla con el color de la carátula
-                if mode == Mode::Media && media.as_ref().is_some_and(|m| m.playing) {
+                if !borde { p.pill_r(ir_draw, &black, None, forma); }
+                else if mode == Mode::Media && media.as_ref().is_some_and(|m| m.playing) {
                     let tn = g.tint_now;
                     let te = p.vgrad(py, pb, rgba(tn[0], tn[1], tn[2], 0.42), rgba(tn[0], tn[1], tn[2], 0.08));
-                    p.pill(ir_draw, &black, Some(&te));
+                    p.pill_r(ir_draw, &black, Some(&te), forma);
                 } else if let Some(col) = match mode {
                     Mode::Hud(live::Hud::LowBat(_) | live::Hud::Net(false) | live::Hud::Mic(true)) => Some((1.0, 0.36, 0.33)),
                     Mode::Hud(live::Hud::TimerDone | live::Hud::Mem(_) | live::Hud::Cpu(_) | live::Hud::Disk(_)) => Some((1.0, 0.62, 0.22)),
@@ -2314,8 +2330,8 @@ fn paint(hwnd: HWND) {
                     animating = true;
                     let beat = 0.5 + 0.5 * (g.t0.elapsed().as_secs_f32() * 3.2).sin();
                     let eb = p.vgrad(py, pb, rgba(col.0, col.1, col.2, 0.30 + 0.40 * beat), rgba(col.0, col.1, col.2, 0.10 + 0.15 * beat));
-                    p.pill(ir_draw, &black, Some(&eb));
-                } else { p.pill(ir_draw, &black, Some(&isl_edge)); }
+                    p.pill_r(ir_draw, &black, Some(&eb), forma);
+                } else { p.pill_r(ir_draw, &black, Some(&isl_edge), forma); }
                 rt.PopLayer();
             }
             rt.PushAxisAlignedClip(&rect(ix + 1.0, py, ix + iw - 1.0, pb), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
