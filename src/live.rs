@@ -524,6 +524,8 @@ unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             }
             // Win+Alt+1…9: la app de ese sitio del Dock (si el Dock lo tiene encendido)
             let m = wp.0 as u32;
+            // Fragmentos de texto (solo teclas de verdad: lo que se escribe al expandir llega inyectado)
+            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::fragmentos::tecla(k.vkCode, k.scanCode); }
             if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && (0x31..=0x39).contains(&k.vkCode)
                 && GetAsyncKeyState(VK_MENU.0 as i32) < 0 && (GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0)
                 && crate::dock::atajo_numero((k.vkCode - 0x31) as usize) {

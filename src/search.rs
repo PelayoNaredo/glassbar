@@ -755,6 +755,13 @@ impl SearchPanel {
                         list.push((Item { cat: Cat::Cmd, title: t.clone(), sub: i18n::t("Pestaña del navegador").into(), target: format!("irp:{h}|{t}"), icon: None, score: 0 }, Sec::Win));
                     }
                 }
+                // «fragmento firma» / «snippet»: Intro lo escribe en la app que estaba delante
+                if let Some(f) = ["fragmentos", "fragmento", "snippets", "snippet"].iter().find_map(|p| ql.strip_prefix(p)).filter(|r| r.is_empty() || r.starts_with(' ')) {
+                    let f = f.trim();
+                    for (k, v) in crate::fragmentos::lista().into_iter().filter(|(k, v)| f.is_empty() || k.to_lowercase().contains(f) || v.to_lowercase().contains(f)).take(6) {
+                        list.push((Item { cat: Cat::Cmd, title: crate::trunc(&v.replace('\n', " ⏎ "), 60), sub: i18n::tf("{} · Intro lo escribe en la app de antes", &[&k]), target: format!("frag:{v}"), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
                 // «preguntar cómo…»: una fila por asistente instalado; abre su terminal con la pregunta
                 if let Some(p) = crate::preguntar::consulta(&q) {
                     for (o, n) in crate::preguntar::instalados() {

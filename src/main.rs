@@ -108,6 +108,7 @@ mod everything;
 mod preguntar;
 mod marcadores;
 mod pestanas;
+mod fragmentos;
 mod traducir;
 mod letras;
 mod textfield;
@@ -4294,6 +4295,7 @@ fn main() {
         esquinas::arrancar();
         altarrastre::arrancar();
         disenos::vigilar();
+        fragmentos::arrancar();
         if std::env::var_os("MACBAR_DLTEST").is_some() {
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(16000)); live::show(live::Hud::Power(80, true), 3000); });
         }
