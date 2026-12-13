@@ -85,10 +85,10 @@ pub fn toggle_present() {
 }
 
 // ---------------------------------------------------------------- color de acento
-/// (nombre, color). El último, «Color de Windows», se lee del sistema.
-pub const ACCENTS: [(&str, u32); 8] = [
+/// (nombre, color). Los dos últimos se calculan: el del fondo de pantalla (1) y el de Windows (0).
+pub const ACCENTS: [(&str, u32); 9] = [
     ("Azul", 0x3B82F5), ("Violeta", 0x8B5CF6), ("Rosa", 0xEC4899), ("Naranja", 0xF97316),
-    ("Verde", 0x22C55E), ("Rojo", 0xEF4444), ("Grafito", 0x9CA3AF), ("Color de Windows", 0),
+    ("Verde", 0x22C55E), ("Rojo", 0xEF4444), ("Grafito", 0x9CA3AF), ("Del fondo de pantalla", 1), ("Color de Windows", 0),
 ];
 static ACCENT: AtomicU32 = AtomicU32::new(0x3B82F5);
 
@@ -100,12 +100,22 @@ pub fn accent(a: f32) -> D2D1_COLOR_F {
 }
 
 /// Lee `acento` de config.ini (al arrancar y al cambiarlo).
+/// Cambió el fondo de pantalla: si el acento sale de él, se recalcula.
+pub fn fondo_cambiado() {
+    if sys::config_value("acento").is_some_and(|v| v.trim().eq_ignore_ascii_case("fondo")) {
+        load_accent();
+        unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
+        desk::repaint_all();
+    }
+}
+
 pub fn load_accent() { ACCENT.store(resolve(&sys::config_value("acento").unwrap_or_default()), Ordering::Relaxed); }
 
 /// «#RRGGBB», «windows» o vacío (azul) → color.
 fn resolve(v: &str) -> u32 {
     let v = v.trim();
     if v.eq_ignore_ascii_case("windows") { return windows_accent().unwrap_or(0x3B82F5); }
+    if v.eq_ignore_ascii_case("fondo") { return crate::fondo::acento_del_fondo().unwrap_or(0x3B82F5); }
     u32::from_str_radix(v.trim_start_matches('#'), 16).ok().filter(|_| v.trim_start_matches('#').len() == 6).unwrap_or(0x3B82F5)
 }
 
@@ -125,13 +135,14 @@ fn windows_accent() -> Option<u32> {
 pub fn accent_index() -> Option<usize> {
     let v = sys::config_value("acento").unwrap_or_default();
     if v.eq_ignore_ascii_case("windows") { return Some(ACCENTS.len() - 1); }
+    if v.eq_ignore_ascii_case("fondo") { return Some(ACCENTS.len() - 2); }
     let c = resolve(&v);
-    ACCENTS.iter().position(|a| a.1 == c && a.1 != 0)
+    ACCENTS.iter().position(|a| a.1 == c && a.1 > 1)
 }
 
 pub fn set_accent(i: usize) {
     let Some(&(_, c)) = ACCENTS.get(i) else { return };
-    sys::set_config_value("acento", &if c == 0 { "windows".to_string() } else { format!("#{c:06X}") });
+    sys::set_config_value("acento", &match c { 0 => "windows".to_string(), 1 => "fondo".to_string(), _ => format!("#{c:06X}") });
     load_accent();
     unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
     desk::repaint_all();

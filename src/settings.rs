@@ -1294,7 +1294,9 @@ impl Settings {
                     let (ex, rad) = (x + 9.0 + i as f32 * 26.0, 8.5 + 1.0 * k);
                     let e = D2D1_ELLIPSE { point: Vector2 { X: ex, Y: cy }, radiusX: rad, radiusY: rad };
                     // «Color de Windows»: un degradado (el color real depende del sistema)
-                    let b = if *col == 0 { ui.p.dgrad(ex - rad, cy - rad, ex + rad, cy + rad, hex(0x3B82F5, 1.0), hex(0xEC4899, 1.0)) } else { ui.brush(hex(*col, 1.0)) };
+                    // «Del fondo de pantalla»: el color que sale de él ahora
+                    let b = if *col == 0 { ui.p.dgrad(ex - rad, cy - rad, ex + rad, cy + rad, hex(0x3B82F5, 1.0), hex(0xEC4899, 1.0)) }
+                        else if *col == 1 { ui.brush(hex(crate::fondo::acento_del_fondo().unwrap_or(0x9CA3AF), 1.0)) } else { ui.brush(hex(*col, 1.0)) };
                     unsafe { rt.FillEllipse(&e, &b); }
                     if hits { ui.hit(rect(ex - 13.0, cy - 13.0, ex + 13.0, cy + 13.0), id0 + 1 + i as u32); }
                 }
@@ -1741,5 +1743,6 @@ mod tests {
         // Acentos: la muestra i es BAR_ACCENT0 + i
         assert_eq!(action(Row::Accent, 2, &st), Act::Bar(crate::BAR_ACCENT0 + 1));
         assert_eq!(action(Row::Accent, profiles::ACCENTS.len() as u32 + 1, &st), Act::Nothing);
+        assert!(crate::BAR_ACCENT0 + (profiles::ACCENTS.len() as u32) <= crate::BAR_THEME_EXPORT);
     }
 }

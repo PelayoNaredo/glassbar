@@ -3851,6 +3851,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                if msg == WM_SETTINGCHANGE && wp.0 == 0x14 /* SPI_SETDESKWALLPAPER */ { profiles::fondo_cambiado(); }
                 // Pantallas conectadas o desconectadas: la barra vuelve a la suya (o a la principal)
                 pantallas::invalidar();
                 if msg == WM_DISPLAYCHANGE { otras_barras(); }
