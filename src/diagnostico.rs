@@ -69,9 +69,16 @@ fn limpia(l: &str) -> String {
 /// Al arrancar la copia instalada: si es la primera vez con esta versión y antes hubo otra, la isla
 /// avisa una vez (un clic abre las novedades). En una instalación nueva solo se apunta la versión.
 pub fn novedades_al_arrancar() {
-    if !crate::instalar::instalada() || sys::demo() { return; }
+    if sys::demo() { return; }
     let ahora = env!("CARGO_PKG_VERSION");
     let antes = sys::config_value("version_vista");
+    // Versión distinta de la última vista: copia de la configuración de antes (se recupera con «Importar toda
+    // la configuración»)
+    if let Some(v) = antes.as_deref().filter(|v| *v != ahora) { crate::profiles::copia_al_actualizar(v); }
+    if !crate::instalar::instalada() {
+        if antes.as_deref() != Some(ahora) { sys::set_config_value("version_vista", ahora); }
+        return;
+    }
     if antes.as_deref() == Some(ahora) { return; }
     sys::set_config_value("version_vista", ahora);
     if antes.is_none() { return; }

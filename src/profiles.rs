@@ -274,19 +274,38 @@ pub fn desempaquetar(s: &str) -> Option<Vec<(String, String)>> {
 }
 
 pub fn exportar_todo() {
-    let dir = sys::config_dir();
-    let mut v: Vec<(String, String)> = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter_map(|e| {
-        let n = e.file_name().to_string_lossy().into_owned();
-        (e.path().is_file() && nombre_de_copia(&n) && e.metadata().is_ok_and(|m| m.len() <= 1 << 20)).then(|| Some((n, std::fs::read_to_string(e.path()).ok()?))).flatten()
-    }).collect()).unwrap_or_default();
-    v.sort();
-    let txt = empaquetar(&v);
+    let txt = empaquetar(&archivos_de_copia(&sys::config_dir()));
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         if let Some(p) = dialogo(true, i18n::t("Configuración de Glassbar"), "*.glassbarconfig", "glassbar.glassbarconfig", "glassbarconfig", i18n::t("Exportar toda la configuración")) {
             let _ = std::fs::write(p, txt);
         }
     });
+}
+
+/// Lo que se lleva una copia: los archivos de la carpeta que viajan, por nombre.
+fn archivos_de_copia(dir: &str) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter_map(|e| {
+        let n = e.file_name().to_string_lossy().into_owned();
+        (e.path().is_file() && nombre_de_copia(&n) && e.metadata().is_ok_and(|m| m.len() <= 1 << 20)).then(|| Some((n, std::fs::read_to_string(e.path()).ok()?))).flatten()
+    }).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// Al cambiar de versión: `copias\antes_de_<versión>.glassbarconfig`, quedándose con las 3 últimas.
+pub fn copia_al_actualizar(version_anterior: &str) { copia_en(&sys::config_dir(), version_anterior) }
+
+fn copia_en(base: &str, version_anterior: &str) {
+    let v = archivos_de_copia(base);
+    if v.is_empty() || !version_anterior.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') { return; }
+    let dir = format!("{base}\\copias");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(format!("{dir}\\antes_de_{version_anterior}.glassbarconfig"), empaquetar(&v));
+    let mut viejas: Vec<_> = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".glassbarconfig"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect()).unwrap_or_default();
+    viejas.sort();
+    while viejas.len() > 3 { let _ = std::fs::remove_file(viejas.remove(0).1); }
 }
 
 /// Pone la configuración de un archivo (la de ahora queda en `antes_de_importar\`) y reabre Glassbar.
@@ -413,5 +432,29 @@ mod copia_completa {
         assert!(!super::nombre_de_copia("noticias_cache.txt") && !super::nombre_de_copia("barra_windows_oculta.ini") && !super::nombre_de_copia("a.exe"));
         assert!(super::nombre_de_copia("dock.ini") && super::nombre_de_copia("fragmentos.txt"));
         assert!(super::desempaquetar("otra cosa").is_none());
+    }
+}
+
+#[cfg(test)]
+mod copia_al_actualizar {
+    #[test]
+    fn deja_tres_y_se_puede_importar() {
+        let raiz = std::env::temp_dir().join("gb_copia_actualizar");
+        let _ = std::fs::remove_dir_all(&raiz);
+        let dir = raiz.join("glassbar");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.ini"), "acento = azul\n").unwrap();
+        std::fs::write(dir.join("noticias_cache.txt"), "no viaja").unwrap();
+        for v in ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "../malo"] {
+            super::copia_en(&dir.to_string_lossy(), v);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        let copias = dir.join("copias");
+        let mut n: Vec<String> = std::fs::read_dir(&copias).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        n.sort();
+        assert_eq!(n, ["antes_de_0.2.0.glassbarconfig", "antes_de_0.3.0.glassbarconfig", "antes_de_0.4.0.glassbarconfig"]);
+        let v = super::desempaquetar(&std::fs::read_to_string(copias.join("antes_de_0.4.0.glassbarconfig")).unwrap()).unwrap();
+        assert_eq!(v, vec![("config.ini".to_string(), "acento = azul\n".to_string())]);
+        let _ = std::fs::remove_dir_all(&raiz);
     }
 }

@@ -405,7 +405,7 @@ Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/gl
 
 - **Install** copies the exe to `%LOCALAPPDATA%\Programs\Glassbar`, adds a Start menu shortcut and an entry in *Settings → Apps → Installed apps*. Per user, no admin rights. The downloaded file is left alone.
 - **Try without installing** runs it in place and doesn't ask again (install later from *Settings → About*).
-- **Update:** run a newer `glassbar.exe` and choose **Update to vX.Y.Z**. Older files never downgrade silently.
+- **Update:** run a newer `glassbar.exe` and choose **Update to vX.Y.Z**. Older files never downgrade silently. Each time the version changes, your previous settings are saved to `%APPDATA%\glassbar\copias` (the last 3), and *Import all settings* brings them back.
 - **Uninstall** from *Installed apps* (or `glassbar.exe --desinstalar`). It asks before deleting your settings in `%APPDATA%\glassbar`.
 - **Scripts:** `--instalar --silencioso` (`--sin-arranque` to skip startup) and `--desinstalar --silencioso` (`--borrar-ajustes`).
 - **Portable mode:** create a `glassbar-data` folder next to `glassbar.exe` and all settings live there instead of `%APPDATA%\glassbar` (handy on a USB stick); the welcome window doesn't offer to install.
