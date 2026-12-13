@@ -339,6 +339,8 @@ pub(crate) fn transition(to: &[Target], undo: bool) {
     if undo { UNDO.with(|u| *u.borrow_mut() = Some(Undo::Full(before.clone()))); }
     preview::close();
     ensure_ready();
+    // El perfil dice él solo qué se ve y dónde: las pilas se deshacen
+    super::super::pila::clear();
     // Tamaños, diseños y fijados de todos (también de los que se quitan: así deshacer lo deja todo igual)
     let mut kv: Vec<(String, String)> = Vec::new();
     for t in to {

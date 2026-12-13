@@ -115,6 +115,8 @@ enum Row {
     Size(usize),
     // ---- ordenar los widgets: ahora (y deshacer), anclaje y orden automático
     Arrange, ArrangeAnchor, ArrangeZone, ArrangeAuto, ArrangeSnap,
+    /// Rotación inteligente de las pilas de widgets
+    StackRotate,
     // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
     WpSave, WpName, WpItem(usize),
     // ---- Dock
@@ -170,6 +172,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![Widgets, PerDesk]),
             (Some("Perfiles de widgets"), std::iter::once(WpSave).chain(wp.1.then_some(WpName)).chain((0..wp.0).map(WpItem)).collect()),
             (Some("Ordenar"), vec![Arrange, ArrangeAnchor, ArrangeZone, ArrangeAuto, ArrangeSnap]),
+            (Some("Pilas"), vec![StackRotate]),
             // Cada widget y, debajo, su diseño si tiene más de uno
             (Some("Widgets"), (0..n_widgets).flat_map(|i| {
                 let mut v = vec![Widget(i)];
@@ -264,6 +267,8 @@ struct State {
     arr_snap: bool,
     arr_auto: bool,
     arr_undo: bool,
+    /// Rotación inteligente de las pilas de widgets
+    stack_rot: bool,
     // ---- perfiles de widgets: nombre, si es del usuario, cuántos widgets, miniatura y su proporción
     wps: Vec<(String, bool, usize, Vec<[f32; 4]>, f32)>,
     floating: bool,
@@ -319,6 +324,7 @@ fn read() -> State {
         arr_snap: desk::arrange::snap_on(),
         arr_auto: desk::arrange::auto_on(),
         arr_undo: desk::arrange::can_undo(),
+        stack_rot: desk::pila::rotation_on(),
         wps: desk::arrange::perfiles::names().into_iter().zip(desk::arrange::perfiles::thumbs()).map(|((n, u), (c, r, a))| (n, u, c, r, a)).collect(),
         floating: desk::floating(),
         ink: desk::ink_mode(),
@@ -395,6 +401,7 @@ enum Act {
     Zone(usize),
     ArrangeAuto,
     ArrangeSnap,
+    StackRotate,
     // ---- perfiles de widgets: vista previa de uno, empezar a escribir el nombre (nuevo o de uno), borrar,
     // guardar lo escrito o dejarlo
     WpApply(usize),
@@ -492,6 +499,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         ArrangeZone => match pick(desk::arrange::Zone::ALL.len() as u32) { Some(i) if i as usize != st.arr_zone => Act::Zone(i as usize), _ => Act::Nothing },
         ArrangeAuto if sub == 0 => Act::ArrangeAuto,
         ArrangeSnap if sub == 0 => Act::ArrangeSnap,
+        StackRotate if sub == 0 => Act::StackRotate,
         WpSave if sub == 1 => Act::WpSaveStart,
         WpName if sub == 2 => Act::WpCommit,
         WpName if sub == 3 => Act::WpCancel,
@@ -721,6 +729,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         ArrangeAuto => (t("Ordenar solos"), t("Al poner, quitar o cambiar de tamaño un widget, y al cambiar de pantalla"), Ctl::Switch(st.arr_auto), true),
         ArrangeSnap => (t("Ajustar a la rejilla al mover"), t("Al soltar un widget cerca de su sitio en la rejilla"), Ctl::Switch(st.arr_snap), true),
+        StackRotate => (t("Rotación inteligente"), t("Cada pila enseña sola lo más útil según la hora, y la música si suena algo"), Ctl::Switch(st.stack_rot), true),
         WpSave => (t("Guardar disposición actual como perfil…"), t("Qué widgets, su tamaño, diseño y sitio"), Ctl::Buttons(vec![("\u{E74E}", t("Guardar actual…"))]), st.widgets),
         WpName => (t("Nombre del perfil"), String::new(), Ctl::Name, true),
         WpItem(i) => {
@@ -1107,6 +1116,7 @@ impl Settings {
             Act::Zone(i) => Re::Run(Box::new(move || desk::arrange::set_zone(desk::arrange::Zone::ALL[i.min(desk::arrange::Zone::ALL.len() - 1)]))),
             Act::ArrangeAuto => Re::Run(Box::new(desk::arrange::toggle_auto)),
             Act::ArrangeSnap => Re::Run(Box::new(desk::arrange::toggle_snap)),
+            Act::StackRotate => Re::Run(Box::new(desk::pila::toggle_rotation)),
             Act::FaceDbl => Re::Run(Box::new(caras::toggle)),
             Act::Cpu(i) => Re::Run(Box::new(move || sys::set_config_value("alerta_cpu", &cpu_value(i).to_string()))),
             Act::BtBar(on) => Re::Run(Box::new(move || bluetooth::set_bar_opt(on))),

@@ -23,6 +23,10 @@
 //!   con el imán en la rejilla (`muestra_…`); `<nombre>_<etiqueta>_<escala>.png` y las medidas en
 //!   `rejilla_<etiqueta>.txt`. Estilo tarjeta salvo `MACBAR_WIDGETSHOT_ESTILO=flotante`.
 //!
+//! - `MACBAR_WIDGETSHOT_PILA=tiempo,calendario,musica`: una pila de widgets (ver `pila.rs`) del tamaño
+//!   `MACBAR_WIDGETSHOT_PILA_TAM` (Grande si no se dice): `pila_<n>.png` con cada uno delante y sus puntos,
+//!   `pila_cambio.png` a mitad del deslizamiento del primero al segundo, y la hoja `hoja_pila.png`.
+//!
 //! - `MACBAR_WIDGETSHOT_ESCRITORIO=1`: un escritorio limpio para la web: Sistema y Proyectos, Música y
 //!   Tiempo, Móvil, Calendario y Almacenamiento en su sitio sobre el fondo de pantalla real de un monitor
 //!   de 2600×1320 a 150 %, sin guías ni rótulos y con la franja de la barra (30 DIP) libre arriba (la
@@ -98,6 +102,7 @@ pub fn run(dir: &str) -> i32 {
         let _ = std::fs::write(format!("{dir}\\listo"), "");
         return 0;
     }
+    if let Ok(spec) = std::env::var("MACBAR_WIDGETSHOT_PILA") { return pila(&dc, &rt, &dw, &f, &d, dir, &spec, px_s, mon, fl, ink); }
 
     // Primera vuelta: cada widget se crea y se pinta una vez, así arrancan sus datos (fotos, móvil, bolsa,
     // noticias, cola…) y les da tiempo a llegar antes de las capturas de verdad
@@ -353,6 +358,134 @@ fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, s
         if rt.EndDraw(None, None).is_err() { return; }
         dc.SetTarget(None);
         if let Some(px) = read_back(dc, &target, tw, th) { let _ = save_png(path, tw, th, &px); }
+    }
+}
+
+// ---------------------------------------------------------------- pila (`MACBAR_WIDGETSHOT_PILA`)
+/// Una pila de widgets: cada uno delante (con sus puntos) y a mitad del cambio del primero al segundo.
+#[allow(clippy::too_many_arguments)]
+fn pila(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, spec: &str, px_s: f32, mon: fondo::R, fl: bool, ink: f32) -> i32 {
+    let s = std::env::var("MACBAR_WIDGETSHOT_PILA_TAM").ok().and_then(|v| Sz::from_key(&v)).unwrap_or(Sz::Grande);
+    // Los que admiten ese tamaño (con su primer diseño que lo admita), sin repetir
+    let (mut kinds, mut vs) = (Vec::new(), Vec::new());
+    for key in spec.split(',') {
+        let Some(k) = ALL.iter().copied().find(|k| k.key() == key.trim()) else { continue };
+        if let Some(v) = compatible_variants(k, s).first() { if !kinds.contains(&k) { kinds.push(k); vs.push(*v); } }
+    }
+    if kinds.len() < 2 { log(dir, "MACBAR_WIDGETSHOT_PILA: hacen falta dos widgets que admitan ese tamaño"); return 2; }
+    // Como en la pasada normal: cada uno se pinta una vez y se espera a sus datos
+    for (k, v) in kinds.iter().zip(&vs) { let _ = render(dc, rt, dw, f, d, *k, *v, s, px_s, mon, fl, ink, 0.2, None); }
+    std::thread::sleep(Duration::from_millis(3000));
+    let (mut shots, mut fails) = (Vec::new(), Vec::new());
+    let mut out = |name: String, sh: Option<Shot>| match sh {
+        Some(sh) => { if save_png(&format!("{dir}\\{name}.png"), sh.w, sh.h, &sh.px).is_none() { fails.push(name); } shots.push(sh); }
+        None => fails.push(name),
+    };
+    for i in 0..kinds.len() { out(format!("pila_{}", i + 1), render_stack(dc, rt, dw, f, d, &kinds, &vs, s, i, None, px_s, mon, fl, ink)); }
+    out("pila_cambio".into(), render_stack(dc, rt, dw, f, d, &kinds, &vs, s, 0, Some((1, 0.45)), px_s, mon, fl, ink));
+    let refs: Vec<&Shot> = shots.iter().collect();
+    sheet(dc, rt, dw, &refs, 0.75, &format!("{dir}\\hoja_pila.png"));
+    log(dir, &format!("{} capturas de la pila; fallos: {}", shots.len(), if fails.is_empty() { "ninguno".to_string() } else { fails.join(", ") }));
+    if fails.is_empty() { 0 } else { 1 }
+}
+
+/// Pinta la pila `kinds` (todos del tamaño `s`, con los diseños `vs`) con `front` delante y sus puntos; con
+/// `change = Some((to, k))`, quieta a mitad del deslizamiento hacia `to` (`k` de 0 a 1), como en pantalla.
+#[allow(clippy::too_many_arguments)]
+fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, kinds: &[Kind], vs: &[usize], s: Sz, front: usize, change: Option<(usize, f32)>, px_s: f32, mon: fondo::R, fl: bool, ink: f32) -> Option<Shot> {
+    for (k, v) in kinds.iter().zip(vs) {
+        VARIANT.lock().unwrap().as_mut()?.insert(k.key(), *v);
+        SZ.lock().unwrap().as_mut()?.insert(k.key(), s);
+        set_px_scale(*k, px_s);
+    }
+    let dims = size(kinds[front]);
+    let (pw, ph) = ((dims.0 * px_s).round() as u32, (dims.1 * px_s).round() as u32);
+    let m = (28.0 * px_s) as i32;
+    let win = ((mon.0 + mon.2 - m - pw as i32).max(mon.0), mon.1 + m + (40.0 * px_s) as i32, pw as i32, ph as i32);
+    fondo::set_shot_window(Some((win, mon)));
+    let target = bitmap(dc, pw, ph, 96.0 * px_s, D2D1_BITMAP_OPTIONS_TARGET)?;
+    // Los que se ven: (índice, desplazamiento vertical, opacidad)
+    let draw: Vec<(usize, f32, f32)> = match change {
+        Some((to, k)) => {
+            let dir = if to > front { 1.0 } else { -1.0 };
+            let (a, aa) = pila::slide(k, dir, dims.1, false);
+            let (b, ba) = pila::slide(k, dir, dims.1, true);
+            vec![(front, a, aa), (to, b, ba)]
+        }
+        None => vec![(front, 0.0, 1.0)],
+    };
+    let dot_pos = match change { Some((to, k)) => front as f32 + (to as f32 - front as f32) * pila::ease(k), None => front as f32 };
+    struct One { w: Box<dyn deskw::Widget>, layer: Option<ID2D1BitmapRenderTarget>, cache: RefCell<Caches>, lcache: RefCell<Caches>, ldims: (f32, f32), dy: f32, a: f32 }
+    let mut ones: Vec<One> = draw.iter().map(|(i, dy, a)| {
+        let k = kinds[*i];
+        let w = deskw::new(k);
+        RESPONSIVE[k as usize].store(w.layouts(), Ordering::Relaxed);
+        let ldims = layout_size(k);
+        let layer = if w.layered() { unsafe { rt.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: ldims.0, height: ldims.1 }), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE).ok() } } else { None };
+        One { w, layer, cache: RefCell::new(Caches::default()), lcache: RefCell::new(Caches::default()), ldims, dy: *dy, a: *a }
+    }).collect();
+    let dcache = RefCell::new(Caches::default());
+    unsafe {
+        dc.SetTarget(&target);
+        dc.SetDpi(96.0 * px_s, 96.0 * px_s);
+        let started = Instant::now();
+        let (mut t, mut next_tick) = (0.0f32, 0.0f32);
+        loop {
+            let tick = t >= next_tick;
+            if tick { next_tick += 1.0; }
+            for o in ones.iter_mut() {
+                if tick { o.w.tick(); }
+                if let Some(l) = &o.layer {
+                    let brt: &ID2D1RenderTarget = l;
+                    brt.BeginDraw();
+                    brt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
+                    let p2 = Painter { rt: brt, dw, cache: &o.lcache, h: 100.0, s: px_s };
+                    let mut ui2 = make_ui(p2, brt, f, o.ldims.0, px_s, HashMap::new(), None, fl, ink);
+                    o.w.paint(&mut ui2, d, t, DT);
+                    drop(ui2);
+                    let _ = brt.EndDraw(None, None);
+                }
+            }
+            rt.BeginDraw();
+            rt.SetTransform(&popup::IDENTITY);
+            rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
+            {
+                let p = Painter { rt, dw, cache: &dcache, h: 100.0, s: px_s };
+                let ui = make_ui(p, rt, f, dims.0, px_s, HashMap::new(), None, fl, ink);
+                if let Some((b, _)) = fondo::under(&ui) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, dims.0, dims.1)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
+            }
+            for o in ones.iter_mut() {
+                let p = Painter { rt, dw, cache: &o.cache, h: 100.0, s: px_s };
+                let mut ui = make_ui(p, rt, f, o.ldims.0, px_s, HashMap::new(), None, fl, ink);
+                popup::push_alpha(rt, o.a);
+                if !fl { draw_card(&ui, [0.0, o.dy, dims.0, dims.1], ink); }
+                let (fk, fox, foy) = fit(dims, o.ldims);
+                rt.SetTransform(&windows_numerics::Matrix3x2 { M11: fk, M12: 0.0, M21: 0.0, M22: fk, M31: fox, M32: foy + o.dy });
+                if let Some(l) = &o.layer {
+                    if let Ok(bmp) = l.GetBitmap() { rt.DrawBitmap(&bmp, Some(&rect(0.0, 0.0, o.ldims.0, o.ldims.1)), 1.0, if fk == 1.0 && o.dy == 0.0 { D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR } else { D2D1_BITMAP_INTERPOLATION_MODE_LINEAR }, None); }
+                    o.w.paint_live(&mut ui, d, t, DT);
+                } else {
+                    o.w.paint(&mut ui, d, t, DT);
+                }
+                rt.SetTransform(&popup::IDENTITY);
+                rt.PopLayer();
+                drop(ui);
+            }
+            {
+                let p = Painter { rt, dw, cache: &dcache, h: 100.0, s: px_s };
+                let ui = make_ui(p, rt, f, dims.0, px_s, HashMap::new(), None, fl, ink);
+                pila::draw_dots(&ui, dims.0, dims.1, kinds.len(), dot_pos);
+            }
+            if rt.EndDraw(None, None).is_err() { fondo::set_shot_window(None); return None; }
+            if t >= T_END { break; }
+            t += DT;
+            let want = Duration::from_secs_f32(t * 0.5);
+            if let Some(rest) = want.checked_sub(started.elapsed()) { std::thread::sleep(rest); }
+        }
+        fondo::set_shot_window(None);
+        dc.SetTarget(None);
+        let px = read_back(dc, &target, pw, ph)?;
+        Some(Shot { k: kinds[front], v: vs[front], s, w: pw, h: ph, px })
     }
 }
 
