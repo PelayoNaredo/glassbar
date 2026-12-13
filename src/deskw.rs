@@ -197,6 +197,7 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::News => Box::new(crate::news::NewsW::default()),
         Kind::Stocks => Box::new(crate::stocks::StocksW::default()),
         Kind::Notes => Box::new(crate::deskw4::NotesW::default()),
+        Kind::Links => Box::new(crate::deskw4::LinksW::default()),
     }
 }
 

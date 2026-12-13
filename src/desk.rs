@@ -22,10 +22,10 @@ const TIMER_FRAME: usize = 2;
 const TIMER_FADE: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Calendar, Weather, Music, System, Storage, Projects, Phone, Visual, Photos, Clocks, Todo, Countdown, News, Stocks, Notes }
-pub(crate) const ALL: [Kind; 15] = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone, Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Notes];
+pub enum Kind { Calendar, Weather, Music, System, Storage, Projects, Phone, Visual, Photos, Clocks, Todo, Countdown, News, Stocks, Notes, Links }
+pub(crate) const ALL: [Kind; 16] = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone, Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Notes, Kind::Links];
 /// Widgets que llegaron después: empiezan quitados (no aparecen de golpe al actualizar).
-const NEW_OFF: [Kind; 8] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Notes];
+const NEW_OFF: [Kind; 9] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Notes, Kind::Links];
 /// Los de `NEW_OFF` que ya traía la marca `nuevos_v2` (quien la tenga ya decidió sobre ellos).
 const NEW_OFF_V2: [Kind; 2] = [Kind::Visual, Kind::Photos];
 /// Los que ya traía la marca `nuevos_v3`.
@@ -35,10 +35,10 @@ const NEW_OFF_V4: [Kind; 7] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::T
 
 impl Kind {
     fn key(self) -> &'static str {
-        match self { Kind::Calendar => "calendario", Kind::Weather => "tiempo", Kind::Music => "musica", Kind::System => "sistema", Kind::Storage => "almacenamiento", Kind::Projects => "proyectos", Kind::Phone => "movil", Kind::Visual => "visualizador", Kind::Photos => "fotos", Kind::Clocks => "relojes", Kind::Todo => "tareas", Kind::Countdown => "cuentaatras", Kind::News => "noticias", Kind::Stocks => "bolsa", Kind::Notes => "notas" }
+        match self { Kind::Calendar => "calendario", Kind::Weather => "tiempo", Kind::Music => "musica", Kind::System => "sistema", Kind::Storage => "almacenamiento", Kind::Projects => "proyectos", Kind::Phone => "movil", Kind::Visual => "visualizador", Kind::Photos => "fotos", Kind::Clocks => "relojes", Kind::Todo => "tareas", Kind::Countdown => "cuentaatras", Kind::News => "noticias", Kind::Stocks => "bolsa", Kind::Notes => "notas", Kind::Links => "enlaces" }
     }
     fn label(self) -> &'static str {
-        i18n::t(match self { Kind::Calendar => "Calendario", Kind::Weather => "Tiempo", Kind::Music => "Música", Kind::System => "Sistema", Kind::Storage => "Almacenamiento y papelera", Kind::Projects => "Proyectos", Kind::Phone => "Móvil (Enlace Móvil)", Kind::Visual => "Visualizador de audio", Kind::Photos => "Marco de fotos", Kind::Clocks => "Relojes del mundo", Kind::Todo => "Tareas", Kind::Countdown => "Cuenta atrás", Kind::News => "Noticias", Kind::Stocks => "Bolsa", Kind::Notes => "Notas" })
+        i18n::t(match self { Kind::Calendar => "Calendario", Kind::Weather => "Tiempo", Kind::Music => "Música", Kind::System => "Sistema", Kind::Storage => "Almacenamiento y papelera", Kind::Projects => "Proyectos", Kind::Phone => "Móvil (Enlace Móvil)", Kind::Visual => "Visualizador de audio", Kind::Photos => "Marco de fotos", Kind::Clocks => "Relojes del mundo", Kind::Todo => "Tareas", Kind::Countdown => "Cuenta atrás", Kind::News => "Noticias", Kind::Stocks => "Bolsa", Kind::Notes => "Notas", Kind::Links => "Enlaces y carpetas" })
     }
 }
 
@@ -622,7 +622,7 @@ fn place(k: Kind, order: usize) {
 /// ella (contada desde la derecha o desde la izquierda).
 pub(crate) fn default_spot(wa: RECT, s: f32, k: Kind, sz_of: impl Fn(Kind) -> Sz) -> (i32, i32) {
     const GROUPS: [&[Kind]; 4] = [&[Kind::Calendar, Kind::Storage], &[Kind::Music, Kind::Weather], &[Kind::System, Kind::Projects], &[Kind::Phone]];
-    const LEFT: [Kind; 8] = [Kind::Photos, Kind::Visual, Kind::Clocks, Kind::Countdown, Kind::Todo, Kind::News, Kind::Stocks, Kind::Notes];
+    const LEFT: [Kind; 9] = [Kind::Photos, Kind::Visual, Kind::Clocks, Kind::Countdown, Kind::Todo, Kind::News, Kind::Stocks, Kind::Notes, Kind::Links];
     let (gap, m) = (grid::gap_px(s), grid::margin_px(s));
     let dim = |k: Kind| grid::size_px(sz_of(k), s);
     let y0 = wa.top + m;
@@ -1175,6 +1175,7 @@ pub fn legacy_size(k: Kind, variant: usize) -> (f32, f32) {
         Kind::News => (380.0, 330.0),
         Kind::Stocks => (380.0, 296.0),
         Kind::Notes => (360.0, 170.0),
+        Kind::Links => (360.0, 170.0),
     }
 }
 

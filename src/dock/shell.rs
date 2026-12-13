@@ -183,7 +183,7 @@ pub(super) fn name_of(t: &Target) -> String {
 /// tiene más color que alfa, no puede estar premultiplicado y se lee como alfa normal; si no, tal cual.
 /// Se premultiplica ANTES de reducirlo (reducir con el alfa sin premultiplicar mezcla el color de los
 /// píxeles transparentes y deja halos).
-pub(super) fn icon(parsing: &str, px: u32) -> Option<Vec<u8>> {
+pub(crate) fn icon(parsing: &str, px: u32) -> Option<Vec<u8>> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(parsing), None).ok()?;

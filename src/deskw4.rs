@@ -241,3 +241,244 @@ impl Widget for NotesW {
     fn smooth(&self) -> bool { self.moving }
     fn frame_ms(&self) -> u32 { 16 }
 }
+
+// ================================================================ enlaces y carpetas
+fn links_path() -> String { sys::config_dir() + "\\enlaces.txt" }
+
+/// Qué es cada destino (para el glifo cuando no hay icono del sistema).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Dest { Web, Mail, Folder, File, App }
+
+/// «Nombre = destino» por línea (las que empiezan por «#» son comentarios). Sin nombre, el del destino.
+fn parse_links(s: &str) -> Vec<(String, String)> {
+    s.lines().filter_map(|l| {
+        let l = l.trim();
+        if l.is_empty() || l.starts_with('#') { return None; }
+        let (name, dest) = match l.split_once('=') {
+            // (una URL con «=» en la consulta y sin nombre: todo es el destino)
+            Some((n, d)) if !n.contains("://") => (n.trim().to_string(), d.trim().to_string()),
+            _ => (String::new(), l.to_string()),
+        };
+        if dest.is_empty() { return None; }
+        // Sin nombre: el servidor de una web o lo último de la ruta
+        let name = if !name.is_empty() { name } else if let Some((_, r)) = dest.split_once("://") {
+            r.split(['/', '?', '#']).next().unwrap_or(r).trim_start_matches("www.").to_string()
+        } else { dest.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(&dest).to_string() };
+        Some((name, dest))
+    }).collect()
+}
+
+/// Expande `%VARIABLES%` y `~` al principio (la carpeta del usuario).
+fn expand(s: &str) -> String {
+    let s = match s.strip_prefix('~') { Some(r) => std::env::var("USERPROFILE").unwrap_or_default() + r, None => s.to_string() };
+    let mut out = String::new();
+    let mut rest = s.as_str();
+    while let Some(a) = rest.find('%') {
+        out.push_str(&rest[..a]);
+        let after = &rest[a + 1..];
+        match after.find('%') {
+            Some(b) if b > 0 => match std::env::var(&after[..b]) {
+                Ok(v) => { out.push_str(&v); rest = &after[b + 1..]; }
+                Err(_) => { out.push_str(&rest[a..a + b + 2]); rest = &after[b + 1..]; }
+            },
+            _ => { out.push('%'); rest = after; }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn dest_kind(d: &str) -> Dest {
+    let low = d.to_ascii_lowercase();
+    if low.starts_with("mailto:") { return Dest::Mail; }
+    if low.contains("://") || low.starts_with("www.") { return Dest::Web; }
+    if low.ends_with(".exe") || low.ends_with(".lnk") || low.starts_with("shell:appsfolder") || !d.contains(['\\', '/']) { return Dest::App; }
+    if d.ends_with(['\\', '/']) || std::path::Path::new(d).is_dir() { Dest::Folder } else { Dest::File }
+}
+
+fn dest_glyph(k: Dest) -> &'static str {
+    match k { Dest::Web => "\u{E774}", Dest::Mail => "\u{E715}", Dest::Folder => "\u{E8B7}", Dest::File => "\u{E8A5}", Dest::App => "\u{ECAA}" }
+}
+
+/// Lo que se le pasa al shell para el icono: la ruta, o la del ejecutable si solo es un nombre («notepad.exe»).
+fn icon_target(d: &str) -> Option<String> {
+    match dest_kind(d) {
+        Dest::Web | Dest::Mail => None,
+        Dest::App if !d.contains(['\\', '/']) && !d.to_ascii_lowercase().starts_with("shell:") => {
+            let exe = if d.to_ascii_lowercase().ends_with(".exe") { d.to_string() } else { format!("{d}.exe") };
+            let sys32 = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()) + "\\System32\\" + &exe;
+            std::path::Path::new(&sys32).exists().then_some(sys32)
+        }
+        _ => Some(d.to_string()),
+    }
+}
+
+const LINK_ICON_PX: u32 = 64;
+/// Iconos del sistema ya leídos (por destino): None = no tiene, se usa el glifo.
+static LINK_ICONS: Mutex<Option<HashMap<String, Option<Arc<Vec<u8>>>>>> = Mutex::new(None);
+static LINK_ASK: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static LINK_THREAD: std::sync::Once = std::sync::Once::new();
+
+/// Pide los iconos de estos destinos al hilo que los lee (con COM, fuera del hilo de los widgets).
+fn ask_icons(dests: &[String]) {
+    {
+        let have = LINK_ICONS.lock().unwrap();
+        let mut ask = LINK_ASK.lock().unwrap();
+        for d in dests { if !have.as_ref().is_some_and(|m| m.contains_key(d)) && !ask.contains(d) { ask.push(d.clone()); } }
+        if ask.is_empty() { return; }
+    }
+    LINK_THREAD.call_once(|| { std::thread::spawn(|| unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        loop {
+            let next = LINK_ASK.lock().unwrap().pop();
+            let Some(d) = next else { std::thread::sleep(Duration::from_millis(300)); continue };
+            let px = icon_target(&d).and_then(|p| crate::dock::shell::icon(&p, LINK_ICON_PX)).map(Arc::new);
+            LINK_ICONS.lock().unwrap().get_or_insert_with(HashMap::new).insert(d, px);
+        }
+    }); });
+}
+
+fn demo_links() -> Vec<(String, String)> {
+    if desk::shot_empty() { return Vec::new(); }
+    [("Correo", "mailto:"), ("Glassbar", "https://github.com"), ("Descargas", "C:\\Demo\\"), ("Proyectos", "C:\\Demo\\Proyectos\\"), ("Presupuesto.xlsx", "C:\\Demo\\Presupuesto.xlsx"),
+     ("Calculadora", "calc"), ("Música", "C:\\Demo\\Música\\"), ("Noticias", "https://news.google.com"), ("Fotos", "C:\\Demo\\Fotos\\"), ("Terminal", "wt"), ("Notas.txt", "C:\\Demo\\Notas.txt"), ("Mapas", "https://maps.google.com")]
+        .iter().map(|(n, d)| (i18n::t(n).to_string(), d.to_string())).collect()
+}
+
+fn links_example() -> String {
+    format!("{}\n{} = %USERPROFILE%\\Downloads\n{} = %USERPROFILE%\\Documents\nGlassbar = https://github.com/PelayoNaredo/glassbar\n{} = notepad.exe\n",
+        i18n::t("# Un enlace por línea: Nombre = destino (web, carpeta, archivo o app)"), i18n::t("Descargas"), i18n::t("Documentos"), i18n::t("Bloc de notas"))
+}
+
+/// Tamaño de cada acceso (placa del icono) y de su celda en cada tamaño del widget.
+fn link_cell(sz: Sz) -> (f32, f32, f32) {
+    // (lado de la placa, ancho de celda, alto de celda)
+    match sz { Sz::Pequeno => (44.0, 62.0, 64.0), _ => (52.0, 80.0, 80.0) }
+}
+
+#[derive(Default)]
+pub struct LinksW { links: Vec<(String, String)>, loaded: bool, mtime: Option<SystemTime>, bmps: HashMap<String, ID2D1Bitmap>, rt: crate::RtKey, waiting: bool }
+
+impl LinksW {
+    fn load(&mut self) {
+        self.links = if sys::demo() { demo_links() } else { parse_links(&std::fs::read_to_string(links_path()).unwrap_or_default()) }
+            .into_iter().map(|(n, d)| (n, if sys::demo() { d } else { expand(&d) })).collect();
+        self.mtime = mtime(&links_path());
+        self.loaded = true;
+        self.bmps.clear();
+        if !sys::demo() { ask_icons(&self.links.iter().map(|l| l.1.clone()).collect::<Vec<_>>()); self.waiting = true; }
+    }
+}
+
+impl Widget for LinksW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, _dt: f32) {
+        let l = desk::lay(Kind::Links);
+        let (w, h) = (l.w, l.h);
+        if !self.loaded { self.load(); }
+        if self.rt.fresh(ui.rt) { self.bmps.clear(); }
+        if self.links.is_empty() {
+            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Enlaces"), "", w); }
+            ui.glyph(&d.glyph_l, "\u{E71B}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
+            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir enlaces y carpetas") };
+            ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
+            ui.hit(rect(0.0, 0.0, w, h), 1);
+            return;
+        }
+        let (plate, cw, ch) = link_cell(l.sz);
+        let pad = if l.sz == Sz::Pequeno { 12.0 } else { 16.0 };
+        let cols = (((w - 2.0 * pad) / cw).floor() as usize).max(1);
+        let rows = (((h - 2.0 * pad) / ch).floor() as usize).max(1);
+        // Repartidas a lo ancho y a lo alto (como la pantalla de inicio de un móvil)
+        let gx = (w - 2.0 * pad - cols as f32 * cw) / cols as f32;
+        let gy = (h - 2.0 * pad - rows as f32 * ch) / rows as f32;
+        let icons = LINK_ICONS.lock().unwrap().clone().unwrap_or_default();
+        self.waiting = !sys::demo() && self.links.iter().any(|(_, dd)| !icons.contains_key(dd));
+        let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+        for (i, (name, dest)) in self.links.iter().take(cols * rows).enumerate() {
+            let (c, r) = (i % cols, i / cols);
+            let x = pad + c as f32 * (cw + gx) + gx / 2.0;
+            let y = pad + r as f32 * (ch + gy) + gy / 2.0;
+            let id = 100 + i as u32;
+            let k = ez(t, 0.05 + 0.03 * i as f32, 0.45);
+            let hk = ui.heat(id);
+            let (cx, py) = (x + cw / 2.0, y + 2.0);
+            let base = { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m };
+            let sc = (0.85 + 0.15 * k) * (1.0 + 0.05 * hk) * (1.0 - 0.08 * desk::press(id));
+            let m = Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: cx * (1.0 - sc), M32: (py + plate / 2.0) * (1.0 - sc) };
+            let mm = Matrix3x2 {
+                M11: m.M11 * base.M11, M12: m.M11 * base.M12, M21: m.M22 * base.M21, M22: m.M22 * base.M22,
+                M31: m.M31 * base.M11 + m.M32 * base.M21 + base.M31, M32: m.M31 * base.M12 + m.M32 * base.M22 + base.M32,
+            };
+            popup::push_alpha(ui.rt, k);
+            unsafe {
+                ui.rt.SetTransform(&mm);
+                ui.rt.FillRoundedRectangle(&rrect(rect(cx - plate / 2.0, py, cx + plate / 2.0, py + plate), plate * 0.26), &ui.wa(0.10 + 0.08 * hk));
+            }
+            let isz = plate * 0.62;
+            let bmp = match icons.get(dest) {
+                Some(Some(px)) => {
+                    if !self.bmps.contains_key(dest) {
+                        if let Ok(b) = unsafe { ui.rt.CreateBitmap(D2D_SIZE_U { width: LINK_ICON_PX, height: LINK_ICON_PX }, Some(px.as_ptr() as _), LINK_ICON_PX * 4, &bp) } { self.bmps.insert(dest.clone(), b); }
+                    }
+                    self.bmps.get(dest).cloned()
+                }
+                _ => None,
+            };
+            match bmp {
+                Some(b) => unsafe { ui.rt.DrawBitmap(&b, Some(&rect(cx - isz / 2.0, py + (plate - isz) / 2.0, cx + isz / 2.0, py + (plate + isz) / 2.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); },
+                None => ui.glyph(&d.glyph_l, dest_glyph(dest_kind(dest)), cx - plate / 2.0, py, plate, plate, &ui.white),
+            }
+            unsafe { ui.rt.SetTransform(&base); }
+            ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, name, cw - 4.0), cx, py + plate + 3.0, 18.0, &ui.wa(0.9));
+            unsafe { ui.rt.PopLayer(); }
+            ui.hit(rect(x, y, x + cw, y + ch), id);
+        }
+    }
+    fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
+        let id = id?;
+        if sys::demo() { return None; }
+        // Clic derecho en un acceso (o clic en el widget vacío): editar enlaces.txt
+        if right || id == 1 {
+            if right && id == 1 { return None; }
+            return Some(Box::new(|| open_cfg_file(links_path(), links_example())));
+        }
+        let (_, dest) = self.links.get((id - 100) as usize)?.clone();
+        let dest = if dest.to_ascii_lowercase().starts_with("www.") { format!("https://{dest}") } else { dest };
+        Some(Box::new(move || sys::open(&dest)))
+    }
+    fn tick(&mut self) -> bool {
+        if sys::demo() || !self.loaded { return false; }
+        if mtime(&links_path()) != self.mtime { self.load(); return true; }
+        // Mientras llegan los iconos del sistema
+        self.waiting
+    }
+    fn animating(&self, t: f32) -> bool { t < 1.2 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archivo_de_enlaces() {
+        let l = parse_links("# comentario\nCorreo = mailto:a@b.c\n\n  Descargas =C:\\Users\\x\\Downloads  \nhttps://ejemplo.com/?a=1\n= nada\nSolo nombre =\nC:\\Proyectos\\");
+        assert_eq!(l, vec![
+            ("Correo".into(), "mailto:a@b.c".into()),
+            ("Descargas".into(), "C:\\Users\\x\\Downloads".into()),
+            ("ejemplo.com".into(), "https://ejemplo.com/?a=1".into()),
+            ("nada".into(), "nada".into()),
+            ("Proyectos".into(), "C:\\Proyectos\\".into()),
+        ]);
+        assert_eq!(dest_kind("https://x.com"), Dest::Web);
+        assert_eq!(dest_kind("mailto:x"), Dest::Mail);
+        assert_eq!(dest_kind("notepad"), Dest::App);
+        assert_eq!(dest_kind("C:\\Windows\\notepad.exe"), Dest::App);
+        assert_eq!(dest_kind("C:\\algo\\"), Dest::Folder);
+        assert_eq!(dest_kind("C:\\no-existe\\informe.pdf"), Dest::File);
+        assert_eq!(expand("%NO_EXISTE_GB%\\a"), "%NO_EXISTE_GB%\\a");
+        assert_eq!(expand("a % b"), "a % b");
+        let root = std::env::var("SystemRoot").unwrap();
+        assert_eq!(expand("%SystemRoot%\\y"), format!("{root}\\y"));
+    }
+}
