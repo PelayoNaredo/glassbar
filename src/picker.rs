@@ -177,10 +177,10 @@ unsafe extern "system" fn loupe_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
 // ---------------------------------------------------------------- superficies GDI
 
 /// DIB de 32 bits (de arriba abajo) seleccionado en un DC de memoria.
-struct Surface { dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u32 }
+pub(crate) struct Surface { pub(crate) dc: HDC, bmp: HBITMAP, old: HGDIOBJ, pub(crate) bits: *mut u32 }
 
 impl Surface {
-    fn new(w: i32, h: i32) -> Option<Surface> {
+    pub(crate) fn new(w: i32, h: i32) -> Option<Surface> {
         unsafe {
             let dc = CreateCompatibleDC(None);
             if dc.is_invalid() { return None; }
@@ -641,7 +641,7 @@ impl Drop for Picker {
 }
 
 /// Escritorio virtual (todos los monitores), en píxeles físicos.
-fn virtual_screen() -> (i32, i32, i32, i32) {
+pub(crate) fn virtual_screen() -> (i32, i32, i32, i32) {
     unsafe {
         (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
          GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1), GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1))
@@ -649,7 +649,7 @@ fn virtual_screen() -> (i32, i32, i32, i32) {
 }
 
 /// Segoe UI Variable (Windows 11) si está; si no, Segoe UI. Terminada en 0, lista para PCWSTR.
-fn pick_family(dw: &IDWriteFactory) -> Vec<u16> {
+pub(crate) fn pick_family(dw: &IDWriteFactory) -> Vec<u16> {
     let elegida = crate::tipografia_elegida();
     let want = elegida.as_deref().unwrap_or("Segoe UI Variable Text");
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();

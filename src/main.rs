@@ -116,6 +116,7 @@ mod bateria;
 mod ddc;
 mod limpieza;
 mod compartir;
+mod anotar;
 mod puertos;
 mod contenedores;
 mod cristal;
@@ -312,6 +313,8 @@ pub const BAR_ARRANGE_UNDO: u32 = 99;
 pub const BAR_AUTOHIDE: u32 = 100;
 /// Galería de widgets
 pub const BAR_GALLERY: u32 = 101;
+/// Captura anotada (elegir zona, marcar, copiar/guardar/fijar)
+pub const BAR_ANOTAR: u32 = 102;
 /// Perfiles de widgets: vista previa del perfil i (300 + i) y «Guardar disposición actual como perfil…»
 pub const BAR_WPROFILE0: u32 = 300;
 pub const BAR_ENERGIA0: u32 = 420;
@@ -1460,6 +1463,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_PRESENT => profiles::toggle_present(),
         BAR_CAFFEINE => live::caffeine_toggle(),
         BAR_PICKER => pick_color(),
+        BAR_ANOTAR => anotar::abrir(),
         BAR_CARD_CLICK => card::toggle_opt(card::OPT_CLICK),
         BAR_CARD_HOVER => card::toggle_opt(card::OPT_HOVER),
         BAR_CARD_GLANCE => card::toggle_opt(card::OPT_GLANCE),
@@ -4183,6 +4187,12 @@ fn main() {
     // Modo de prueba de la instalación: también los ajustes van dentro de su carpeta (antes de leer nada)
     if let Some(r) = instalar::raiz_prueba() { unsafe { std::env::set_var("APPDATA", r.join("AppData")); } }
     // Render fuera de pantalla de la ventana de la instalación (oscuro y claro, 1x y 1,5x) y su hoja de contactos
+    // Render fuera de pantalla de la captura anotada sobre una imagen de muestra (ver anotar/shot.rs)
+    if let Ok(dir) = std::env::var("MACBAR_ANNOTATESHOT") {
+        let code = anotar::shot::run(&dir);
+        unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
+        std::process::exit(code);
+    }
     if let Ok(dir) = std::env::var("MACBAR_WELCOMESHOT") {
         let code = bienvenida::shot::run(&dir);
         unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }

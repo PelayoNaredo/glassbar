@@ -32,6 +32,17 @@ fn hacer() -> Option<String> {
     let (x0, y0, w, h) = (pm.rc.left, pm.rc.top, pm.rc.right - pm.rc.left, pm.rc.bottom - pm.rc.top);
     if w < 64 || h < 64 { return None; }
     let s = crate::scale_of(crate::bar_hwnd()).max(1.0);
+    let px = pantalla(x0, y0, w, h, |dc| unsafe { marca(dc, sitio_marca(w, h, s), s) })?;
+    let ruta = ruta_nueva()?;
+    crate::desk::shot::save_png(&ruta, w as u32, h as u32, &px)?;
+    copiar(w, h, &px);
+    Some(ruta)
+}
+
+/// Copia la zona `w`×`h` de la pantalla que empieza en (`x0`, `y0`) (píxeles físicos) como BGRA opaco.
+/// `encima` puede pintar con GDI sobre la copia antes de leerla.
+pub(crate) fn pantalla(x0: i32, y0: i32, w: i32, h: i32, encima: impl FnOnce(HDC)) -> Option<Vec<u8>> {
+    if w <= 0 || h <= 0 { return None; }
     let mut px = unsafe {
         let sdc = GetDC(None);
         let mdc = CreateCompatibleDC(Some(sdc));
@@ -41,7 +52,8 @@ fn hacer() -> Option<String> {
         if let Ok(dib) = CreateDIBSection(Some(mdc), &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
             let old = SelectObject(mdc, dib.into());
             if BitBlt(mdc, 0, 0, w, h, Some(sdc), x0, y0, SRCCOPY | CAPTUREBLT).is_ok() && !bits.is_null() {
-                marca(mdc, sitio_marca(w, h, s), s);
+                encima(mdc);
+                let _ = GdiFlush();
                 out = Some(std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec());
             }
             SelectObject(mdc, old);
@@ -53,13 +65,18 @@ fn hacer() -> Option<String> {
     };
     // GDI deja el alfa a 0 donde pinta: todo opaco
     for p in px.chunks_exact_mut(4) { p[3] = 255; }
+    Some(px)
+}
+
+/// Ruta libre para una captura nueva en `Imágenes\Glassbar` (crea la carpeta).
+pub(crate) fn ruta_nueva() -> Option<String> {
     let dir = crate::live::known_folder(&FOLDERID_Pictures)? + "\\Glassbar";
     let _ = std::fs::create_dir_all(&dir);
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    let ruta = format!("{dir}\\Glassbar {:04}-{:02}-{:02} {:02}{:02}{:02}.png", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    crate::desk::shot::save_png(&ruta, w as u32, h as u32, &px)?;
-    copiar(w, h, &px);
-    Some(ruta)
+    let base = format!("{dir}\\Glassbar {:04}-{:02}-{:02} {:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    // Dos en el mismo segundo no se pisan
+    (1..100).map(|i| if i == 1 { format!("{base}.png") } else { format!("{base} ({i}).png") })
+        .find(|r| !std::path::Path::new(r).exists())
 }
 
 /// La marca: «Glassbar» pequeño en blanco con una sombra suave, para que se lea sobre cualquier fondo.
@@ -83,7 +100,7 @@ unsafe fn marca(dc: HDC, r: RECT, s: f32) {
 }
 
 /// Copia la imagen al portapapeles (CF_DIB de abajo arriba, el que entiende todo el mundo).
-fn copiar(w: i32, h: i32, px: &[u8]) {
+pub(crate) fn copiar(w: i32, h: i32, px: &[u8]) {
     unsafe {
         let cab = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: h, biPlanes: 1, biBitCount: 32, biSizeImage: (w * h * 4) as u32, ..Default::default() };
         let n = size_of::<BITMAPINFOHEADER>() + px.len();

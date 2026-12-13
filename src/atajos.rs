@@ -30,6 +30,7 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("cafeina", "Cafeína", "", Que::Orden(crate::BAR_CAFFEINE)),
     ("pomodoro", "Pomodoro", "", Que::Orden(crate::BAR_POMODORO)),
     ("cuentagotas", "Cuentagotas de color", "", Que::Orden(crate::BAR_PICKER)),
+    ("anotar", "Captura anotada", "", Que::Orden(crate::BAR_ANOTAR)),
     ("nota", "Nota rápida", "", Que::Orden(crate::BAR_NOTE)),
     ("presentacion", "Modo presentación", "", Que::Orden(crate::BAR_PRESENT)),
     ("launchpad", "Launchpad", "", Que::Launchpad),
