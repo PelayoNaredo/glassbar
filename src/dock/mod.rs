@@ -160,6 +160,39 @@ pub(crate) fn toggle_folder(which: u8) {
     poke();
 }
 
+/// Ancla archivos, carpetas o accesos a webs (.url) al final de lo anclado (los ya anclados no se repiten).
+pub(crate) fn pin_paths(paths: &[String]) {
+    with(|d| {
+        for p in paths {
+            let t = Target::Path(p.clone());
+            let k = t.key();
+            if d.pins.iter().any(|x| x.key() == k) { continue; }
+            d.items.retain(|it| it.key != k);
+            let at = d.items.iter().rposition(|x| x.kind == Kind::Pin).map(|p| p + 1).unwrap_or(0);
+            d.items.insert(at, Item::pinned(t.clone()));
+            d.pins.push(t);
+        }
+        save(&d.opts, Some(&d.pins));
+        d.hover = None; d.tip_at = None; d.pressed = None;
+        d.refresh();
+    });
+    poke();
+}
+
+/// Ancla una web: crea su acceso (.url) en la carpeta de Glassbar y lo pone en el Dock.
+pub(crate) fn pin_web(url: &str) -> bool {
+    let url = url.trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains(['\n', '\r']) { return false; }
+    let host: String = url.split("://").nth(1).unwrap_or("").split(['/', '?', '#', ':']).next().unwrap_or("").trim_start_matches("www.").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').collect();
+    if host.is_empty() { return false; }
+    let dir = sys::config_dir() + "\\webs";
+    let _ = std::fs::create_dir_all(&dir);
+    let path = format!("{dir}\\{host}.url");
+    if std::fs::write(&path, format!("[InternetShortcut]\r\nURL={url}\r\n")).is_err() { return false; }
+    pin_paths(&[path]);
+    true
+}
+
 /// Añade al final de lo anclado un separador (true) o un espacio (false); se mueven arrastrándolos.
 fn add_deco(sep: bool) {
     with(|d| {
@@ -1760,7 +1793,7 @@ pub(crate) fn drop_over(pt: POINT, allowed: u32) -> u32 {
         d.mouse = Some(pt);
         d.hover = i;
         d.expanded = true;
-        let at = d.drop_at(i);
+        let at = if i.is_none() { model::DropAt::Pin } else { d.drop_at(i) };
         // Una app abierta con el archivo encima un rato: su ventana viene delante (como en Windows)
         let raise = switched && at == model::DropAt::Open && i.and_then(|i| d.items.get(i)).is_some_and(|it| !it.wins.is_empty());
         (model::drop_effect(at, allowed), moved || switched, if switched { Some(raise) } else { None })
@@ -1786,14 +1819,15 @@ pub(crate) fn drop_leave() {
 /// efecto final. En la Papelera es «ninguno» aunque el cursor dijera «mover»: un origen que viera
 /// «mover» podría borrar él su copia (y eso sería un borrado de verdad, sin Papelera).
 pub(crate) fn drop_files(pt: POINT, allowed: u32, paths: Vec<String>) -> u32 {
-    enum Job { Open(shell::Opener), Trash }
+    enum Job { Open(shell::Opener), Trash, Pin }
     let job = with(|d| {
         let i = d.hit_pt(pt);
         d.drop = None;
         d.mouse = None;
         d.hover = None;
-        let at = d.drop_at(i);
+        let at = if i.is_none() && d.over_pt(pt) { model::DropAt::Pin } else { d.drop_at(i) };
         if model::drop_effect(at, allowed) == 0 || paths.is_empty() { return None; }
+        if at == model::DropAt::Pin { return Some(Job::Pin); }
         let i = i?;
         match at {
             model::DropAt::Trash => { if !crate::deskv3::reduced() { d.items[i].an.bump.v = BUMP_KICK; } Some(Job::Trash) }
@@ -1807,13 +1841,14 @@ pub(crate) fn drop_files(pt: POINT, allowed: u32, paths: Vec<String>) -> u32 {
                 if it.wins.is_empty() { it.launch = Some(Instant::now()); if !reduced && d.opts.bounce { it.hops = Some(model::Hops::launch(now)); } d.expanded = true; }
                 Some(Job::Open(o))
             }
-            model::DropAt::Nothing => None,
+            model::DropAt::Nothing | model::DropAt::Pin => None,
         }
     }).flatten();
     if let Some(h) = hwnd() { unsafe { let _ = KillTimer(Some(h), TIMER_DROP); let _ = InvalidateRect(Some(h), None, false); } }
     match job {
         Some(Job::Open(o)) => { shell::open_with(o, paths); poke(); model::drop_effect(model::DropAt::Open, allowed) }
         Some(Job::Trash) => { shell::recycle(paths); 0 }
+        Some(Job::Pin) => { pin_paths(&paths); model::drop_effect(model::DropAt::Pin, allowed) }
         None => 0,
     }
 }

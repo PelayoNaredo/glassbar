@@ -669,6 +669,12 @@ impl SearchPanel {
             // «enfoque 45», «no molestar 1 h»: la isla calla sus avisos ese rato; «quitar enfoque» lo termina
             {
                 let ql = q.trim().to_lowercase();
+                // «anclar https://…» o «dock https://…»: la web en el Dock (con el Dock encendido)
+                if let Some(u) = ["anclar ", "dock ", "pin "].iter().find_map(|p| q.trim().strip_prefix(p)).map(str::trim).filter(|u| (u.starts_with("https://") || u.starts_with("http://")) && !u.contains(' ')) {
+                    if crate::dock::is_open() {
+                        list.push((Item { cat: Cat::Cmd, title: i18n::tf("Anclar {} al Dock", &[&crate::trunc(u, 50)]), sub: i18n::t("Se crea su acceso en la carpeta de Glassbar").into(), target: format!("dockweb:{u}"), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
                 // «traducir»: el texto copiado; «traducir hola»: ese. Solo se envía a MyMemory al pulsar Intro
                 if let Some(resto) = ["traducir", "translate"].iter().find_map(|p| q.trim().strip_prefix(p)).filter(|r| r.is_empty() || r.starts_with(' ')) {
                     let texto = if resto.trim().is_empty() { read_clipboard().unwrap_or_default() } else { resto.trim().to_string() };

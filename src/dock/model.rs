@@ -845,7 +845,7 @@ pub(crate) fn place_card(anchor_x: i32, bottom: i32, w: i32, h: i32, work: (i32,
 // ---------------------------------------------------------------- soltar archivos en el Dock
 /// Qué pasa al soltar sobre lo que hay debajo.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum DropAt { Nothing, Open, Trash }
+pub(crate) enum DropAt { Nothing, Open, Trash, Pin }
 
 /// Mantener un archivo encima del icono de una app abierta trae su ventana al frente (ms), como en la
 /// barra de Windows, para poder soltarlo dentro.
@@ -862,6 +862,10 @@ pub(crate) fn drop_effect(at: DropAt, allowed: u32) -> u32 {
         DropAt::Open => 0,
         DropAt::Trash if allowed & 2 != 0 => 2,
         DropAt::Trash => 0,
+        // Soltar en un hueco ancla lo que se suelta (un vínculo: el archivo no se mueve)
+        DropAt::Pin if allowed & 4 != 0 => 4,
+        DropAt::Pin if allowed & 1 != 0 => 1,
+        DropAt::Pin => 0,
     }
 }
 
