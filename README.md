@@ -100,6 +100,8 @@ Large, animated widgets that sit on the desktop (under your windows), rendered w
 
 ## User guide
 
+Coming from a Mac? [docs/FROM_MACOS.md](docs/FROM_MACOS.md) maps each macOS habit to where it lives in Glassbar.
+
 > The interface is in Spanish, English, Portuguese, French, German, Chinese or Japanese (it follows Windows, or pick one in *Settings → General*). Labels below are given in English with the Spanish name in *italics* where it helps.
 
 ### The bar
