@@ -43,6 +43,7 @@
 - **Cascading entrance animations** in the panels.
 - **Auto-hides with fullscreen apps** (games, video, F11) and comes back afterwards.
 - **Dock** (optional): pinned and open apps on real glass, magnification, live window previews, drag to reorder, file drops, and a position at the **bottom, left or right** of the screen.
+- **Alt+Tab switcher** (optional, off by default): a glass panel with live window thumbnails or big icons; Alt+Shift+Tab goes back, releasing Alt switches, Esc cancels, Alt plus the key above Tab shows only the current app's windows. Turn it on in *Configuración → Herramientas*; when it's off no keyboard hook is installed, and with an admin app in front you get the Windows one.
 - **Several displays**: a menu bar on every display (the one you work on stays lit, the others dim), and you choose which display gets the main bar and the Dock.
 - **AI assistants in the bar**: Claude, Codex, Gemini and OpenCode show up only while they are running, with their usage next to the icon.
 - **14 desktop widgets**, in 7 sizes with alternative designs: calendar, weather, music, system, storage, projects, phone, visualizer, photos, world clocks, to-do, countdown, news and stocks.

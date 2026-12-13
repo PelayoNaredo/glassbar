@@ -3633,6 +3633,8 @@ fn main() {
     }
     // Lo mismo para el Dock (ver dock/shot.rs)
     if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
+    // Y para el Alt+Tab propio, con ventanas de mentira (ver dock/alttab.rs): no instala ningún gancho
+    if let Ok(dir) = std::env::var("MACBAR_ALTTABSHOT") { std::process::exit(dock::alttab::shot(&dir)); }
     // Y para los paneles de la barra y el centro de control (ver panelshot.rs)
     if let Ok(dir) = std::env::var("MACBAR_PANELSHOT") { std::process::exit(panelshot::run(&dir)); }
     // Render fuera de pantalla de los menús propios (oscuro y claro, 1x y 1,5x) y su hoja de contactos
@@ -3777,6 +3779,8 @@ fn main() {
         dnd::register(hwnd, false);
         // Doble escritorio: cara guardada, atajo Win+Alt+W y doble clic en el escritorio
         faces::start(hwnd);
+        // Alt+Tab propio: solo si está encendido (apagado de serie; apagado no hay gancho de teclado)
+        dock::alttab::start();
         // Agitar el ratón mientras se arrastran archivos: aparece una cesta junto al cursor
         basket::start();
         let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd);
