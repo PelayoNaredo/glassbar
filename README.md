@@ -261,7 +261,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
 | **Profiles and themes** | *Configuración → Perfiles y temas*: Work / Leisure / Personal, accent colour (a preset, your Windows colour or **one taken from your wallpaper**, updated when the wallpaper changes), export/import `.glassbartema`; **export or import your whole setup** (settings, widgets, Dock and your lists) as one `.glassbarconfig` file to move it to another PC or keep it in a cloud folder |
 | **Simple mode** | *Configuración → General → Modo simple*: just the bar and the island. One switch turns off the widgets and the Dock, and turning it off brings back whichever of them you had on |
-| **No animations** | *Configuración → General → Sin animaciones*: panels, the island and widgets stop moving even if Windows animations are on (Glassbar already follows Windows' own *Animation effects* setting) |
+| **Animations** | *Configuración → Aspecto*: *Sin animaciones* stops panels, the island and widgets from moving even if Windows animations are on (Glassbar already follows Windows' own *Animation effects* setting), and *Velocidad de las animaciones* makes every spring slower or faster (slow, normal, fast) |
 | **Network speed, CPU and memory in the bar** | *Configuración → Barra de menús*: turn on *Velocidad de red* (`↓ 1,8 M ↑ 210 K`) and *Procesador y memoria*. Updated every 2 s; click for Task Manager |
 
 ### Your own scripts in the bar

@@ -630,7 +630,7 @@ fn paint(hwnd: HWND) {
             let s = scale_of(hwnd);
             let (pw, ph) = w.size;
             // Fundido del brillo de "ratón encima": rápido al entrar, algo más lento al salir
-            let dt = w.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0);
+            let dt = crate::card::paso(w.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
             w.last_paint = Instant::now();
             if let Some(h) = w.hover { w.glow.entry(h).or_insert(0.0); }
             let mut moving = false;

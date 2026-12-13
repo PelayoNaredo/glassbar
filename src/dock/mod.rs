@@ -1785,7 +1785,7 @@ fn paint(h: HWND) {
 fn frame(_h: HWND) {
     let (t, period) = frames::took();
     if !is_open() { return; }
-    let dt = CLOCK.with(|c| { let mut c = c.borrow_mut(); c.period = period; c.tick(t) });
+    let dt = crate::card::paso(CLOCK.with(|c| { let mut c = c.borrow_mut(); c.period = period; c.tick(t) }));
     let moving = with(|d| d.advance(dt)).unwrap_or(false);
     // (la ventana, antes de pintar: si cambia de tamaño, el fotograma ya sale con el nuevo)
     sync_window();

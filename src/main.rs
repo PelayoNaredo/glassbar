@@ -2099,7 +2099,7 @@ fn paint(hwnd: HWND) {
 
             // ---- Reloj de animación: un paso por fotograma, con dt acotado (tras un rato quieta no salta)
             let now = Instant::now();
-            let dt = (now - g.last_frame).as_secs_f32().min(1.0 / 30.0);
+            let dt = crate::card::paso((now - g.last_frame).as_secs_f32().min(1.0 / 30.0));
             g.last_frame = now;
             let mut animating = ink_moving;
             let mut born = std::mem::take(&mut g.born);

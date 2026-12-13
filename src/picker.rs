@@ -431,7 +431,7 @@ impl Picker {
     }
 
     fn update(&mut self) {
-        let dt = self.last.elapsed().as_secs_f32().min(0.1);
+        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(0.1));
         self.last = Instant::now();
         if self.exit.is_some() { self.dirty = true; return; }
         let mut p = POINT::default();

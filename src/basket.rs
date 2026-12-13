@@ -575,7 +575,7 @@ impl Basket {
 
     fn tick(&mut self) {
         if !self.visible { unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_ID); } return; }
-        let dt = self.last.elapsed().as_secs_f32().min(0.1);
+        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(0.1));
         self.last = Instant::now();
         if let Some((t, _, _)) = self.exit {
             if ms_since(t) >= EXIT_MS { self.hide(); } else { self.render(); }

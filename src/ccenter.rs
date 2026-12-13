@@ -693,7 +693,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             let track = p.brush(popup::ink_color(ink, 0.14));
             let hov = p.brush(popup::ink_color(ink, 0.07));
             let mut hits: Vec<(D2D_RECT_F, Hit)> = Vec::new();
-            let dt = c.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0);
+            let dt = crate::card::paso(c.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
             c.last_paint = Instant::now();
             let mut moving = false;
             // Movimiento reducido: sin «pop» de los interruptores ni giro del engranaje (la cascada de entrada

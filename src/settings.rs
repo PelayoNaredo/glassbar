@@ -73,7 +73,7 @@ impl Sec {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
-    Autostart, Simple, NoAnim, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
+    Autostart, Simple, NoAnim, AnimSpeed, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
     ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow, Esquina(u8), AltDrag, Redondear,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
@@ -138,7 +138,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![Autostart, Simple, Lang, LangMore]),
             (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarVeilColor, BarTitle]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow]),
-            (Some("Aspecto"), vec![Accent, Present, NoAnim]),
+            (Some("Aspecto"), vec![Accent, Present, NoAnim, AnimSpeed]),
             (Some("Ventanas"), vec![AltDrag, Redondear]),
             (Some("Esquinas activas"), (0..4).map(Esquina).collect()),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
@@ -378,7 +378,7 @@ enum Act {
     CalPaste,
     /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
-    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), AvisoSonido(bool),
+    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), AnimSpeed(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), AvisoSonido(bool),
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -473,6 +473,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Accent => match pick(profiles::ACCENTS.len() as u32) { Some(i) if st.accent != Some(i as usize) => Act::Bar(crate::BAR_ACCENT0 + i), _ => Act::Nothing },
         Present if sub == 0 => Act::Bar(crate::BAR_PRESENT),
         NoAnim if sub == 0 => Act::Bar(crate::BAR_NO_ANIM),
+        AnimSpeed => match pick(3) { Some(i) => Act::AnimSpeed(i as usize), None => Act::Nothing },
         CardClick if sub == 0 => Act::Bar(crate::BAR_CARD_CLICK),
         CardHover if sub == 0 => Act::Bar(crate::BAR_CARD_HOVER),
         CardGlance if sub == 0 => Act::Bar(crate::BAR_CARD_GLANCE),
@@ -678,6 +679,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         AutoBrightReset => (t("Restablecer aprendizaje"), t("Olvida los ajustes a mano y vuelve a la curva del sol"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bright_ok),
         Present => (t("Modo presentación"), t("Sin avisos en la isla ni widgets"), Ctl::Switch(st.present), true),
         NoAnim => (t("Sin animaciones"), t("Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas"), Ctl::Switch(card::sin_animaciones()), true),
+        AnimSpeed => (t("Velocidad de las animaciones"), t("Más lentas o más rápidas en paneles, isla, Dock y widgets"), seg(&["Lenta", "Normal", "Rápida"], Some(card::velocidad_idx())), !card::sin_animaciones()),
         CardClick => (t("Abrir con un clic en la isla"), t("Si no, el clic pausa o reanuda la música"), Ctl::Switch(st.card[0]), true),
         CardHover => (t("Abrir al dejar el ratón encima"), t("La tarjeta sale sola tras un momento"), Ctl::Switch(st.card[1]), true),
         CardGlance => (t("Vistazo con la isla vacía"), t("La tarjeta enseña un resumen aunque no suene nada"), Ctl::Switch(st.card[2]), true),
@@ -1118,6 +1120,7 @@ impl Settings {
             Act::IslaBorde(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
             Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),
             Act::BarVeilColor(i) => Re::Run(Box::new(move || baritems::set_velo_color(i))),
+            Act::AnimSpeed(i) => Re::Run(Box::new(move || card::set_velocidad(i))),
             Act::BarTitle(on) => Re::Run(Box::new(move || baritems::set_titulo(on))),
             Act::BarWheel(r) => Re::Run(Box::new(move || baritems::set_rueda(r))),
             Act::BarDouble(g) => Re::Run(Box::new(move || baritems::set_doble(g))),
@@ -1490,7 +1493,7 @@ impl Content for Settings {
 
     fn paint(&mut self, ui: &mut Ui) {
         let rt = ui.rt;
-        let dt = self.last.elapsed().as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
         if self.stale { self.st = read(); self.stale = false; }
         self.feeds_pump();

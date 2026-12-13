@@ -1548,7 +1548,7 @@ fn paint_real(hwnd: HWND) {
             let rt: ID2D1RenderTarget = { use windows::core::Interface; gpu.dc.cast().unwrap() };
             let swap = gpu.swap.clone();
             let s = scale(hwnd);
-            let dt = w.last_paint.elapsed().as_secs_f32().min(1.0 / 20.0);
+            let dt = crate::card::paso(w.last_paint.elapsed().as_secs_f32().min(1.0 / 20.0));
             w.last_paint = Instant::now();
             if let Some(h) = w.hover { w.glow.entry(h).or_insert(0.0); }
             let mut moving = false;

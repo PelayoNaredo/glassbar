@@ -116,7 +116,7 @@ pub fn tic(hwnd: HWND, h: i32) {
         let cambio = EST.with(|e| {
             let mut e = e.borrow_mut();
             let est = e.entry(hwnd.0 as isize).or_insert(Est { f: 1.0, borde: None, fuera: Some(ahora), ult: ahora, rapido: false });
-            let dt = ahora.duration_since(est.ult).as_secs_f32().min(0.1);
+            let dt = crate::card::paso(ahora.duration_since(est.ult).as_secs_f32().min(0.1));
             est.ult = ahora;
             let pide = raton_la_pide((p.x, p.y), (pm.rc.left, pm.rc.top, pm.rc.right, pm.rc.bottom), h, crate::bar_bottom(), est.f);
             let quiere = if ocupada { est.borde = None; est.fuera = None; true }

@@ -465,7 +465,7 @@ fn paint(hwnd: HWND) {
 fn tick(hwnd: HWND) -> (bool, bool) {
     let reducido = crate::deskv3::reduced();
     with_win(|w| {
-        let dt = w.last.elapsed().as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso(w.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         w.last = Instant::now();
         let mut mas = false;
         let mut fin = false;

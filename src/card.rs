@@ -237,6 +237,23 @@ pub(crate) fn alternar_animaciones() {
     SIN_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Velocidad de las animaciones: 0 lenta, 1 normal, 2 rápida (`anim_velocidad` en config.ini). Se aplica
+/// estirando el paso de tiempo de cada fotograma, así todos los muelles cambian a la vez sin tocar sus constantes.
+static VELOCIDAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+pub(crate) fn velocidad_idx() -> usize {
+    let v = VELOCIDAD.load(std::sync::atomic::Ordering::Relaxed);
+    if v != u8::MAX { return v as usize; }
+    let i = crate::sys::config_value("anim_velocidad").and_then(|v| v.trim().parse::<u8>().ok()).filter(|v| *v < 3).unwrap_or(1);
+    VELOCIDAD.store(i, std::sync::atomic::Ordering::Relaxed);
+    i as usize
+}
+pub(crate) fn set_velocidad(i: usize) {
+    if i == 1 { crate::sys::remove_config_value("anim_velocidad") } else { crate::sys::set_config_value("anim_velocidad", &i.to_string()) }
+    VELOCIDAD.store(i.min(2) as u8, std::sync::atomic::Ordering::Relaxed);
+}
+/// Paso de tiempo de animación: el real (ya acotado) por el factor de la velocidad elegida.
+pub(crate) fn paso(dt: f32) -> f32 { dt * [0.6, 1.0, 1.6][velocidad_idx()] }
+
 pub(crate) fn reduced_motion() -> bool {
     if std::env::var_os("MACBAR_REDUCED").is_some() || sin_animaciones() { return true; }
     let mut on = windows::core::BOOL(1);
@@ -721,7 +738,7 @@ fn render() -> bool {
         let Some(rt) = c.rt.clone() else { return false };
         let s = c.s;
         let now = Instant::now();
-        let dt = (now - c.last).as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso((now - c.last).as_secs_f32().min(1.0 / 30.0));
         c.last = now;
         let mut moving = false;
 

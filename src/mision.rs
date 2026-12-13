@@ -282,7 +282,7 @@ impl Mc {
 
     fn avanzar(&mut self) -> bool {
         let ahora = Instant::now();
-        let dt = ahora.duration_since(self.ultimo).as_secs_f32().min(0.05);
+        let dt = crate::card::paso(ahora.duration_since(self.ultimo).as_secs_f32().min(0.05));
         self.ultimo = ahora;
         let dur = if crate::deskv3::reduced() { 0.001 } else { DURA };
         let antes = self.p;

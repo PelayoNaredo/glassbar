@@ -1164,7 +1164,7 @@ impl Content for SearchPanel {
         self.sync_preview();
         let rt = ui.rt;
         let since = self.opened.elapsed().as_secs_f32();
-        let dt = self.last.elapsed().as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
         // El ratón elige fila al pasar por encima (como las flechas)
         if ui.hover != self.hover_prev {

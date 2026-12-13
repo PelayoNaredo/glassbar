@@ -519,7 +519,7 @@ impl Content for BtPanel {
     }
 
     fn paint(&mut self, ui: &mut Ui) {
-        let dt = self.last.elapsed().as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
         let st = &self.st;
         let mut y = PAD;
