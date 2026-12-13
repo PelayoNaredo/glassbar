@@ -31,7 +31,18 @@ const WM_HECHO: u32 = WM_APP + 61;
 
 /// Qué pregunta la ventana.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Vista { Bienvenida, Mover, Actualizar { de: String }, MasVieja { instalada: String }, Desinstalar }
+pub enum Vista {
+    Bienvenida, Mover, Actualizar { de: String }, MasVieja { instalada: String }, Desinstalar,
+    /// Primer uso, tras «Instalar» o «Probar sin instalar»: widgets, Dock y barra de tareas de Windows, un
+    /// paso cada uno (el de la barra de Windows solo con el Dock). `eleccion`: lo elegido en cada paso.
+    Asistente { paso: u8, instalar: bool, arranque: bool, eleccion: [bool; 3] },
+}
+
+/// Lo que sale marcado en cada paso del asistente: widgets sí, Dock sí, ocultar la barra de Windows no.
+const ELECCION_INICIAL: [bool; 3] = [true, true, false];
+
+/// ¿Es el último paso? (sin Dock no hay paso de la barra de Windows)
+fn ultimo_paso(paso: u8, opcion: bool) -> bool { paso >= 2 || (paso == 1 && !opcion) }
 
 /// Qué hace el programa después: arrancar la barra (probar sin instalar) o salir.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +65,12 @@ impl Modelo {
 
 /// Valor inicial del interruptor de cada vista.
 fn opcion_inicial(v: &Vista) -> bool {
-    match v { Vista::Bienvenida => true, Vista::Mover => instalar::arranque_actual(), _ => false }
+    match v {
+        Vista::Bienvenida => true,
+        Vista::Mover => instalar::arranque_actual(),
+        Vista::Asistente { paso, eleccion, .. } => eleccion[(*paso as usize).min(2)],
+        _ => false,
+    }
 }
 
 struct Textos {
@@ -113,6 +129,24 @@ fn textos(m: &Modelo) -> Textos {
             prim: tf("Abrir la v{}", &[instalada]),
             trabajando: t("Abriendo…"),
         },
+        Vista::Asistente { paso, instalar, .. } => {
+            let fin = ultimo_paso(*paso, m.opcion);
+            let total = if *paso == 0 || !fin || *paso == 2 { 3 } else { 2 };
+            let (titulo, sub, op) = match paso {
+                0 => (t("Widgets en el escritorio"), t("Reloj, tiempo, calendario, música y más. Luego eliges cuáles y dónde."), t("Poner widgets")),
+                1 => (t("Dock"), t("Tus apps ancladas y las ventanas abiertas, abajo y con aumento, como en macOS."), t("Usar el Dock")),
+                _ => (t("Barra de tareas de Windows"), t("Con el Dock, la barra de Windows sobra. Vuelve sola al cerrar Glassbar."), t("Ocultarla")),
+            };
+            Textos {
+                titulo: titulo.into(),
+                sub: sub.into(),
+                opcion: Some((op, "")),
+                nota: tf("Paso {} de {} · Todo se cambia luego en Configuración", &[&(paso + 1).to_string(), &total.to_string()]),
+                sec: Some(t("Atrás").into()),
+                prim: if !fin { t("Siguiente").into() } else if *instalar { t("Instalar").into() } else { t("Empezar").into() },
+                trabajando: t("Instalando…"),
+            }
+        }
         Vista::Desinstalar => Textos {
             titulo: t("Desinstalar Glassbar").into(),
             sub: t("Se quitan la app, su acceso en Inicio y el arranque con Windows.").into(),
@@ -465,7 +499,7 @@ fn paint(hwnd: HWND) {
 fn tick(hwnd: HWND) -> (bool, bool) {
     let reducido = crate::deskv3::reduced();
     with_win(|w| {
-        let dt = w.last.elapsed().as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso(w.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         w.last = Instant::now();
         let mut mas = false;
         let mut fin = false;
@@ -533,7 +567,26 @@ fn principal(w: &mut Win) -> Accion {
     match (&w.m.fase, &w.m.vista) {
         (Fase::Trabajando, _) => Accion::Nada,
         (Fase::Hecho, _) => Accion::Cerrar(Salida::Salir),
-        (_, Vista::Bienvenida | Vista::Mover) => {
+        // Instalar: antes, el asistente de primer uso
+        (_, Vista::Bienvenida) => { ir_al_asistente(w, true); Accion::Nada }
+        (_, Vista::Asistente { paso, instalar: inst, arranque, eleccion }) => {
+            let (paso, inst, arranque, mut eleccion) = (*paso, *inst, *arranque, *eleccion);
+            eleccion[paso as usize] = w.m.opcion;
+            w.m.fase = Fase::Lista;
+            if !ultimo_paso(paso, w.m.opcion) {
+                w.m.vista = Vista::Asistente { paso: paso + 1, instalar: inst, arranque, eleccion };
+                w.m.opcion = eleccion[paso as usize + 1];
+                return Accion::Nada;
+            }
+            w.m.vista = Vista::Asistente { paso, instalar: inst, arranque, eleccion };
+            aplicar_eleccion(eleccion);
+            if !inst { instalar::recordar_probar(); return Accion::Cerrar(Salida::Seguir); }
+            Accion::Trabajar(Box::new(move || {
+                let exe = instalar::instalar(Some(arranque))?;
+                if instalar::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
+            }))
+        }
+        (_, Vista::Mover) => {
             let on = w.m.opcion;
             Accion::Trabajar(Box::new(move || {
                 let exe = instalar::instalar(Some(on))?;
@@ -554,10 +607,38 @@ fn secundaria(w: &mut Win) -> Accion {
     match (&w.m.fase, &w.m.vista) {
         (Fase::Trabajando | Fase::Hecho, _) => Accion::Nada,
         // «Probar sin instalar» y «Ahora no» (mover) se recuerdan: no se vuelve a preguntar
-        (_, Vista::Bienvenida | Vista::Mover) => { instalar::recordar_probar(); Accion::Cerrar(Salida::Seguir) }
+        (_, Vista::Bienvenida) => { ir_al_asistente(w, false); Accion::Nada }
+        (_, Vista::Mover) => { instalar::recordar_probar(); Accion::Cerrar(Salida::Seguir) }
+        // Atrás: al paso anterior, o a la bienvenida desde el primero
+        (_, Vista::Asistente { paso, instalar: inst, arranque, eleccion }) => {
+            let (paso, inst, arranque, mut eleccion) = (*paso, *inst, *arranque, *eleccion);
+            eleccion[paso as usize] = w.m.opcion;
+            w.m.fase = Fase::Lista;
+            if paso == 0 {
+                w.m.vista = Vista::Bienvenida;
+                w.m.opcion = arranque;
+            } else {
+                w.m.vista = Vista::Asistente { paso: paso - 1, instalar: inst, arranque, eleccion };
+                w.m.opcion = eleccion[paso as usize - 1];
+            }
+            Accion::Nada
+        }
         (_, Vista::Actualizar { .. }) => Accion::Cerrar(Salida::Seguir),
         (_, Vista::MasVieja { .. } | Vista::Desinstalar) => Accion::Cerrar(Salida::Salir),
     }
+}
+
+/// De la bienvenida al primer paso del asistente (recordando «Abrir al iniciar Windows»).
+fn ir_al_asistente(w: &mut Win, instalar: bool) {
+    w.m.vista = Vista::Asistente { paso: 0, instalar, arranque: w.m.opcion, eleccion: ELECCION_INICIAL };
+    w.m.opcion = ELECCION_INICIAL[0];
+}
+
+/// Deja escrito lo elegido antes de que arranque la barra (aquí o en la copia instalada).
+fn aplicar_eleccion(e: [bool; 3]) {
+    if sys::demo() { return; }
+    crate::desk::preparar(e[0]);
+    crate::dock::preparar(e[1], e[1] && e[2]);
 }
 
 fn hacer(hwnd: HWND, a: Accion) {
@@ -586,6 +667,8 @@ fn pulsar(hwnd: HWND, id: u32) {
         _ => Accion::Nada,
     }).unwrap_or(Accion::Nada);
     hacer(hwnd, a);
+    // (cambia de paso: el alto puede cambiar)
+    reajustar(hwnd);
     pedir_frames(hwnd);
     unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
 }
@@ -735,6 +818,10 @@ pub mod shot {
         let mut fallo = Modelo::new(Vista::Bienvenida, false);
         fallo.fase = Fase::Fallo(crate::i18n::tf("El archivo {} está en uso", &[&r"C:\Users\alex\AppData\Local\Programs\Glassbar\glassbar.exe"]));
         casos.push(("error", fallo));
+        for paso in 0..3u8 {
+            let v = Vista::Asistente { paso, instalar: true, arranque: true, eleccion: ELECCION_INICIAL };
+            casos.push((["asistente1", "asistente2", "asistente3"][paso as usize], Modelo::new(v.clone(), opcion_inicial(&v))));
+        }
         let mut done = Vec::new();
         let mut shots = Vec::new();
         for (name, m) in &casos {
@@ -863,5 +950,19 @@ mod tests {
         let t = textos(&d);
         assert!(t.sec.is_none() && t.opcion.is_none());
         assert!(textos(&Modelo::new(Vista::Bienvenida, true)).opcion.is_some());
+    }
+
+    #[test]
+    fn asistente_por_pasos() {
+        let v = |paso| Vista::Asistente { paso, instalar: false, arranque: true, eleccion: ELECCION_INICIAL };
+        // Widgets y Dock salen marcados; ocultar la barra de Windows, no
+        assert!(opcion_inicial(&v(0)) && opcion_inicial(&v(1)) && !opcion_inicial(&v(2)));
+        // Sin Dock, el segundo paso es el último
+        assert!(!ultimo_paso(0, true) && !ultimo_paso(1, true) && ultimo_paso(1, false) && ultimo_paso(2, false));
+        let m = Modelo::new(v(1), false);
+        let tx = textos(&m);
+        assert!(tx.nota.contains('2') && tx.sec.is_some());
+        assert_eq!(tx.prim, crate::i18n::t("Empezar"));
+        assert_eq!(textos(&Modelo::new(v(1), true)).prim, crate::i18n::t("Siguiente"));
     }
 }

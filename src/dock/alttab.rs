@@ -6,7 +6,7 @@
 //! de Tab: solo las ventanas de la app activa. Si se suelta Alt enseguida, cambia sin enseñar el panel
 //! (como en macOS).
 //!
-//! APAGADO de serie (`alt_tab = si` en config.ini, desde Configuración → Herramientas). Apagado no hay
+//! APAGADO de serie (`alt_tab = si` en config.ini, desde Configuración → Atajos de teclado). Apagado no hay
 //! ningún gancho. Encendido, un gancho de teclado de bajo nivel (`WH_KEYBOARD_LL`) en su propio hilo, que
 //! no hace más que mirar la tecla y, a lo sumo, dejar un mensaje: no espera a nada ni a nadie (Windows
 //! quita los ganchos que tardan). Fuera de Alt+Tab no se traga ninguna tecla (`alttab_model::Teclas`).
@@ -432,7 +432,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     T_ENSENAR => { let _ = KillTimer(Some(h), T_ENSENAR); ensenar(); }
                     T_ALT => { if GetAsyncKeyState(VK_MENU.0 as i32) >= 0 { elegir(); } }
                     T_ANIM => {
-                        let mueve = with(|p| { let dt = p.t0.elapsed().as_secs_f32().min(0.05); p.t0 = Instant::now(); paso(p, dt) }).unwrap_or(false);
+                        let mueve = with(|p| { let dt = crate::card::paso(p.t0.elapsed().as_secs_f32().min(0.05)); p.t0 = Instant::now(); paso(p, dt) }).unwrap_or(false);
                         pintar();
                         if !mueve { let _ = KillTimer(Some(h), T_ANIM); }
                     }

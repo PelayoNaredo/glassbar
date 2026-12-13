@@ -18,6 +18,12 @@ pub struct Forecast {
     pub rain: Vec<f32>,
     /// Hora de amanecer y de anochecer de hoy.
     pub sun: Option<(String, String)>,
+    /// Índice UV máximo de hoy.
+    pub uv: Option<f32>,
+    /// Índice europeo de calidad del aire de ahora (0 muy bueno … 100+ extremo), de otra consulta.
+    pub aire: Option<f32>,
+    /// Lluvia (mm) de cada cuarto de hora desde ahora (las próximas 2 h).
+    pub lluvia15: Vec<f32>,
     #[allow(dead_code)]
     pub at: Instant,
 }
@@ -71,7 +77,77 @@ pub fn parse(body: &str) -> Option<Forecast> {
     // Amanecer y anochecer de hoy ("2026-11-18T08:12" → "08:12")
     let hm = |k: &str| arr(d, k).first().and_then(|s| s.get(11..16)).map(str::to_string);
     let sun = hm("sunrise").zip(hm("sunset"));
-    Some(Forecast { hours, days, rain, sun, at: Instant::now() })
+    let uv = nums(d, "uv_index_max").first().copied().filter(|v| v.is_finite());
+    let lluvia15 = section(body, "minutely_15").map(|m| nums(m, "precipitation").into_iter().map(|v| if v.is_finite() { v } else { 0.0 }).collect()).unwrap_or_default();
+    Some(Forecast { hours, days, rain, sun, uv, aire: None, lluvia15, at: Instant::now() })
+}
+
+/// Lo que pasa con la lluvia en las próximas 2 h, cuarto a cuarto: (empieza, minutos hasta el cambio).
+/// `Some((true, m))`: empieza a llover en m min; `Some((false, m))`: para en m min; `Some((false, 0))` con
+/// lluvia ahora: sigue las 2 h. None: nada que contar (seco todo el rato o sin datos).
+pub fn cambio_lluvia(v: &[f32]) -> Option<(bool, u32)> {
+    const MOJA: f32 = 0.1;
+    let ahora = *v.first()? >= MOJA;
+    match v.iter().position(|x| (*x >= MOJA) != ahora) {
+        Some(i) => Some((!ahora, i as u32 * 15)),
+        None => ahora.then_some((false, 0)),
+    }
+}
+
+/// Texto del cambio de lluvia para el recuadro del widget.
+pub fn texto_lluvia(v: &[f32]) -> Option<String> {
+    Some(match cambio_lluvia(v)? {
+        (true, m) => crate::i18n::tf("Empieza a llover en {} min", &[&m.to_string()]),
+        (false, 0) => crate::i18n::t("Lloverá las próximas 2 h").to_string(),
+        (false, m) => crate::i18n::tf("Deja de llover en {} min", &[&m.to_string()]),
+    })
+}
+
+#[cfg(test)]
+mod lluvia {
+    #[test]
+    fn cambios() {
+        use super::cambio_lluvia as c;
+        assert_eq!(c(&[0.0, 0.0, 0.3, 0.5]), Some((true, 30)));
+        assert_eq!(c(&[0.4, 0.2, 0.0, 0.0]), Some((false, 30)));
+        assert_eq!(c(&[0.4, 0.4]), Some((false, 0)));
+        assert_eq!(c(&[0.0, 0.05, 0.0]), None);
+        assert_eq!(c(&[]), None);
+    }
+}
+
+/// Lee el índice europeo de calidad del aire de la respuesta de la API de Open-Meteo.
+pub fn parse_aire(body: &str) -> Option<f32> {
+    let c = section(body, "current")?;
+    let k = "\"european_aqi\":";
+    let s = &c[c.find(k)? + k.len()..];
+    let e = s.find(|ch: char| !(ch.is_ascii_digit() || ch == '.')).unwrap_or(s.len());
+    s[..e].parse().ok().filter(|v: &f32| v.is_finite())
+}
+
+/// Nombre de la banda del índice europeo (las de la Agencia Europea de Medio Ambiente).
+pub fn banda_aire(v: f32) -> &'static str {
+    match v {
+        v if v < 20.0 => "Muy buena",
+        v if v < 40.0 => "Buena",
+        v if v < 60.0 => "Moderada",
+        v if v < 80.0 => "Mala",
+        v if v < 100.0 => "Muy mala",
+        _ => "Extrema",
+    }
+}
+
+#[cfg(test)]
+mod aire {
+    #[test]
+    fn lee_y_clasifica() {
+        let b = r#"{"current_units":{"european_aqi":"EAQI"},"current":{"time":"2026-12-13T10:00","interval":3600,"european_aqi":27}}"#;
+        assert_eq!(super::parse_aire(b), Some(27.0));
+        assert_eq!(super::banda_aire(27.0), "Buena");
+        assert_eq!(super::banda_aire(5.0), "Muy buena");
+        assert_eq!(super::banda_aire(140.0), "Extrema");
+        assert_eq!(super::parse_aire(r#"{"current":{"european_aqi":null}}"#), None);
+    }
 }
 
 fn arr_str_field(sec: &str, key: &str) -> String {
@@ -187,7 +263,7 @@ impl Content for WeatherPanel {
     }
 
     fn paint(&mut self, ui: &mut Ui) {
-        let dt = self.last.elapsed().as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
         let since = self.opened.elapsed().as_secs_f32();
         let reduced = crate::deskv3::reduced();

@@ -122,7 +122,7 @@ pub fn tokens_opencode(json: &str) -> Option<u64> {
 
 /// 950 → «950»; 12 400 → «12k»; 1 340 000 → «1,3M» (con la coma o el punto del idioma).
 pub fn compacto(n: u64) -> String {
-    let dec = |x: f64| { let s = format!("{x:.1}"); let s = s.trim_end_matches(".0").to_string(); if crate::i18n::en() { s } else { s.replace('.', ",") } };
+    let dec = |x: f64| { let s = format!("{x:.1}"); let s = s.trim_end_matches(".0").to_string(); if !crate::i18n::coma() { s } else { s.replace('.', ",") } };
     if n < 1000 { n.to_string() } else if n < 1_000_000 { format!("{}k", (n as f64 / 1000.0).round() as u64) } else { format!("{}M", dec(n as f64 / 1_000_000.0)) }
 }
 
@@ -313,7 +313,7 @@ fn escanear(cache: &mut HashMap<u32, (String, Option<Ia>)>) -> Vec<(Ia, u32)> {
 fn es_servicio(cmd: &str) -> bool { cmd.split_whitespace().any(|a| a.trim_matches('"') == "serve") }
 
 /// Padre de cada proceso (una foto nueva: solo hace falta al hacer clic).
-fn padres() -> HashMap<u32, u32> {
+pub(crate) fn padres() -> HashMap<u32, u32> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     let mut out = HashMap::new();

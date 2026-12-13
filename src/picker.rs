@@ -431,7 +431,7 @@ impl Picker {
     }
 
     fn update(&mut self) {
-        let dt = self.last.elapsed().as_secs_f32().min(0.1);
+        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(0.1));
         self.last = Instant::now();
         if self.exit.is_some() { self.dirty = true; return; }
         let mut p = POINT::default();
@@ -650,7 +650,8 @@ fn virtual_screen() -> (i32, i32, i32, i32) {
 
 /// Segoe UI Variable (Windows 11) si está; si no, Segoe UI. Terminada en 0, lista para PCWSTR.
 fn pick_family(dw: &IDWriteFactory) -> Vec<u16> {
-    let want = "Segoe UI Variable Text";
+    let elegida = crate::tipografia_elegida();
+    let want = elegida.as_deref().unwrap_or("Segoe UI Variable Text");
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let found = unsafe {
         let mut col: Option<IDWriteFontCollection> = None;

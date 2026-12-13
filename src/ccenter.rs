@@ -14,7 +14,7 @@ const WM_CC_STATE: u32 = WM_USER + 20;
 const TIMER_STATS: usize = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Hit { User, Settings, Wifi, Bt, Dark, Mute, Bright, AutoBright, Vol, App(u8), Stats, Proc(u8), Lock, Sleep, Restart, Shutdown }
+enum Hit { User, Settings, Wifi, Bt, Dark, Mute, Bright, AutoBright, Vol, App(u8), AppName(u8), Stats, Proc(u8), Lock, Sleep, Restart, Shutdown }
 
 /// Estado que lee el hilo de trabajo (radios y brillo tardan; no pueden bloquear la interfaz).
 #[derive(Clone, Default)]
@@ -166,6 +166,18 @@ impl Wmi {
             objs[0].take()
         }
     }
+    /// Un entero de la primera fila de la consulta.
+    pub(crate) fn u32(&self, q: &str, campo: &str) -> Option<u32> {
+        use windows::Win32::System::Variant::{VariantClear, VariantToInt32, VARIANT};
+        unsafe {
+            let o = self.first(q)?;
+            let mut v = VARIANT::default();
+            o.Get(&HSTRING::from(campo), 0, &mut v, None, None).ok()?;
+            let r = VariantToInt32(&v).ok();
+            let _ = VariantClear(&mut v);
+            r.map(|x| x as u32)
+        }
+    }
     pub(crate) fn brightness(&self) -> Option<f32> {
         use windows::Win32::System::Variant::{VariantClear, VariantToInt32, VARIANT};
         unsafe {
@@ -259,7 +271,8 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                     wifi: radio_state(RadioKind::WiFi),
                     ssid: wifi_ssid(),
                     bt: radio_state(RadioKind::Bluetooth),
-                    bright: wmi.as_ref().and_then(|w| w.brightness()),
+                    // La del portátil; sin ella (PC de sobremesa), la de los monitores por DDC/CI
+                    bright: wmi.as_ref().and_then(|w| w.brightness()).or_else(crate::ddc::leer),
                 };
                 *SYS.lock().unwrap() = st;
             }
@@ -278,7 +291,10 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                 // Solo el último valor pedido: al arrastrar llegan muchos seguidos
                 let mut last = x;
                 while let Ok(Job::Bright(y)) = rx.try_recv() { last = y; }
-                if let Some(w) = &wmi { if w.set_brightness(last).is_some() { SYS.lock().unwrap().bright = Some(last); } }
+                let interna = wmi.as_ref().is_some_and(|w| w.set_brightness(last).is_some());
+                // Los externos siguen al mismo control
+                let externos = crate::ddc::poner(last);
+                if interna || externos { SYS.lock().unwrap().bright = Some(last); }
             }
         }
         post(cc_hwnd());
@@ -297,13 +313,18 @@ pub(crate) fn brillo_cambiado(v: f32) {
 
 // ---------------------------------------------------------------- mezclador por app
 /// Una app que suena: todas sus sesiones de audio (Chrome abre varias) y su volumen.
-struct AppVol { name: String, vols: Vec<windows::Win32::Media::Audio::ISimpleAudioVolume>, vol: f32 }
+struct AppVol { name: String, vols: Vec<windows::Win32::Media::Audio::ISimpleAudioVolume>, vol: f32, mute: bool, pids: Vec<u32>, salida: bool }
 const APP_H: f32 = 30.0;
 const APPS_MAX: usize = 4;
 const APP_TL: f32 = PAD + 118.0;
 
 /// Apps con sonido ahora mismo en la salida por defecto (sin los sonidos del sistema ni Glassbar).
 fn app_sessions() -> Vec<AppVol> {
+    // Capturas: dos apps de ejemplo (una con su propia salida, otra silenciada)
+    if sys::demo() && std::env::var_os("MACBAR_PANELSHOT").is_some() {
+        let ap = |n: &'static str, vol: f32, mute: bool, salida: bool| AppVol { name: i18n::t(n).to_string(), vols: Vec::new(), vol, mute, pids: Vec::new(), salida };
+        return vec![ap("Música", 0.7, false, true), ap("Navegador", 0.45, true, false)];
+    }
     use windows::Win32::Media::Audio::*;
     use windows::core::Interface;
     let mut out: Vec<AppVol> = Vec::new();
@@ -323,10 +344,16 @@ fn app_sessions() -> Vec<AppVol> {
             let Ok(sv) = ctl.cast::<ISimpleAudioVolume>() else { continue };
             let name = if sys::demo() { "App".to_string() } else { app_name(pid) };
             let v = sv.GetMasterVolume().unwrap_or(1.0);
-            match out.iter_mut().find(|a| a.name == name) { Some(a) => a.vols.push(sv), None => out.push(AppVol { name, vols: vec![sv], vol: v }) }
+            let m = sv.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+            match out.iter_mut().find(|a| a.name == name) {
+                Some(a) => { a.vols.push(sv); if !a.pids.contains(&pid) { a.pids.push(pid); } }
+                None => out.push(AppVol { name, vols: vec![sv], vol: v, mute: m, pids: vec![pid], salida: false }),
+            }
         }
     }
     out.truncate(APPS_MAX);
+    // ¿Alguna tiene su propia salida? (se marca con un punto junto al nombre)
+    for a in &mut out { a.salida = a.pids.iter().any(|&p| crate::audioout::de_app(p).is_some()); }
     out
 }
 
@@ -438,12 +465,12 @@ fn pretty_exe(exe: &str) -> String {
 
 fn mem_text(b: u64) -> String {
     let mb = b as f64 / 1048576.0;
-    if mb >= 1024.0 { format!("{:.1} GB", mb / 1024.0).replace('.', if i18n::en() { "." } else { "," }) } else { format!("{} MB", mb.round() as u64) }
+    if mb >= 1024.0 { format!("{:.1} GB", mb / 1024.0).replace('.', if !i18n::coma() { "." } else { "," }) } else { format!("{} MB", mb.round() as u64) }
 }
 
 fn procs_height(open: bool) -> f32 { if open { 4.0 + PROCS_N as f32 * PROC_H + 8.0 } else { 0.0 } }
 
-fn apps_height(n: usize) -> f32 { if n == 0 { 0.0 } else { 18.0 + n as f32 * APP_H + 4.0 } }
+fn apps_height(n: usize) -> f32 { if n == 0 || !ver("apps") { 0.0 } else { 18.0 + n as f32 * APP_H + 4.0 } }
 
 // ---------------------------------------------------------------- ventana
 pub fn toggle(bar: HWND) {
@@ -605,9 +632,34 @@ const STATS_H: f32 = 56.0;
 const POWER_H: f32 = 44.0;
 const GAP: f32 = 8.0;
 
+/// Bloques que se pueden quitar del panel: (clave en `cc_ocultos`, nombre). El volumen general siempre está.
+pub const MODULOS: [(&str, &str); 5] = [
+    ("interruptores", "Interruptores"), ("brillo", "Brillo"), ("apps", "Volumen de cada app"), ("estado", "Estado del equipo"), ("energia", "Bloquear, suspender y apagar"),
+];
+static OCULTOS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+fn ocultos() -> Vec<String> {
+    OCULTOS.lock().unwrap().get_or_insert_with(|| sys::config_value("cc_ocultos").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
+}
+fn ver(clave: &str) -> bool { !ocultos().iter().any(|o| o == clave) }
+pub fn modulo_on(i: usize) -> bool { MODULOS.get(i).is_some_and(|m| ver(m.0)) }
+pub fn set_modulo(i: usize, on: bool) {
+    let Some(m) = MODULOS.get(i) else { return };
+    let mut o: Vec<String> = ocultos().into_iter().filter(|x| x != m.0).collect();
+    if !on { o.push(m.0.to_string()); }
+    if o.is_empty() { sys::remove_config_value("cc_ocultos") } else { sys::set_config_value("cc_ocultos", &o.join(",")) }
+    *OCULTOS.lock().unwrap() = None;
+    // Abierto: se cierra para que vuelva a abrirse con su alto nuevo
+    if is_open() { close(); }
+}
+
 fn layout_height(has_bright: bool) -> f32 {
-    let sliders = if has_bright { 2.0 } else { 1.0 };
-    PAD + HEADER_H + 12.0 + CARD_H * 2.0 + GAP + 12.0 + sliders * SLIDER_H + (sliders - 1.0) * GAP + 12.0 + STATS_H + 12.0 + POWER_H + PAD
+    let mut h = PAD + HEADER_H + 12.0;
+    if ver("interruptores") { h += CARD_H * 2.0 + GAP + 12.0; }
+    let sliders = if has_bright && ver("brillo") { 2.0 } else { 1.0 };
+    h += sliders * SLIDER_H + (sliders - 1.0) * GAP + 12.0;
+    if ver("estado") { h += STATS_H + 12.0; }
+    if ver("energia") { h += POWER_H; }
+    h + PAD
 }
 
 fn paint(hwnd: HWND) {
@@ -666,7 +718,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             let track = p.brush(popup::ink_color(ink, 0.14));
             let hov = p.brush(popup::ink_color(ink, 0.07));
             let mut hits: Vec<(D2D_RECT_F, Hit)> = Vec::new();
-            let dt = c.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0);
+            let dt = crate::card::paso(c.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
             c.last_paint = Instant::now();
             let mut moving = false;
             // Movimiento reducido: sin «pop» de los interruptores ni giro del engranaje (la cascada de entrada
@@ -744,6 +796,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             sep_at(y - 6.0);
 
             // ---- Interruptores 2×2
+            if ver("interruptores") {
             let cw = (w - PAD * 2.0 - GAP) / 2.0;
             let (s_on, s_off, s_na) = (i18n::t("Activado"), i18n::t("Desactivado"), i18n::t("No disponible"));
             let wifi_sub = match st.wifi { Some(true) if !st.ssid.is_empty() => st.ssid.clone(), Some(true) => s_on.into(), Some(false) => s_off.into(), None => s_na.into() };
@@ -782,6 +835,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             }
             y += CARD_H * 2.0 + GAP + 12.0;
             sep_at(y - 6.0);
+            }
 
             // ---- Deslizadores
             let drag = c.drag;
@@ -811,7 +865,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 *y += SLIDER_H + GAP;
             };
             let mut auto_hit = None;
-            if let Some(b) = c.bright_drag.or(st.bright) {
+            if let Some(b) = c.bright_drag.or(st.bright).filter(|_| ver("brillo")) {
                 let bs = enter(0.22);
                 let y0 = y;
                 slider(&mut y, "\u{E706}", i18n::t("Brillo"), b, Hit::Bright, &mut anim, &mut moving);
@@ -837,20 +891,29 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             // Delante de la pista del brillo: la «A» se solapa un poco con su zona de arrastre
             if let Some(r) = auto_hit { hits.insert(0, (r, Hit::AutoBright)); }
             // Mezclador: una pista fina por cada app que suena
-            if !c.apps.is_empty() {
+            if !c.apps.is_empty() && ver("apps") {
                 let bm = enter(0.29);
                 text_in(&c.f_sub, i18n::t("Apps"), PAD + 12.0, y - 2.0, 16.0, &dim);
                 y += 18.0;
                 for (i, a) in c.apps.iter().enumerate() {
                     let hit = Hit::App(i as u8);
-                    text_in(&c.f_sub, &trunc(&a.name, 16), PAD + 12.0, y, APP_H, &white);
+                    // Nombre: clic = silenciar; clic derecho = su salida de audio
+                    let nh = Hit::AppName(i as u8);
+                    let nk = ease_to(&mut anim, &format!("n{nh:?}"), if c.hover == Some(nh) { 1.0 } else { 0.0 }, 0.06, dt, &mut moving);
+                    if nk > 0.01 { rt.FillRoundedRectangle(&rrect(rect(PAD + 6.0, y + 3.0, APP_TL - 10.0, y + APP_H - 3.0), 6.0), &p.brush(popup::ink_color(ink, 0.07 * nk))); }
+                    let nombre = trunc(&a.name, if a.mute || a.salida { 13 } else { 16 });
+                    text_in(&c.f_sub, &nombre, PAD + 12.0, y, APP_H, if a.mute { &dim } else { &white });
+                    let nx = PAD + 12.0 + p.width(&c.f_sub, &nombre) + 5.0;
+                    if a.mute { glyph_in(&c.f_icon, "\u{E74F}", nx, y, 14.0, APP_H, &dim); }
+                    else if a.salida { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: nx + 3.0, Y: y + APP_H / 2.0 }, radiusX: 2.5, radiusY: 2.5 }, &on); }
+                    hits.push((rect(PAD + 6.0, y, APP_TL - 10.0, y + APP_H), nh));
                     let (tl, tr, ty, th) = (APP_TL, w - PAD - 14.0, y + APP_H / 2.0, 6.0);
                     let key = format!("v{hit:?}");
                     let val = if drag == Some(hit) { anim.insert(key, a.vol); a.vol } else { ease_to(&mut anim, &key, a.vol, 0.08, dt, &mut moving) };
                     let kk = ease_to(&mut anim, &format!("k{hit:?}"), if drag == Some(hit) { 1.0 } else if c.hover == Some(hit) { 0.5 } else { 0.0 }, 0.06, dt, &mut moving);
                     rt.FillRoundedRectangle(&rrect(rect(tl, ty - th / 2.0, tr, ty + th / 2.0), th / 2.0), &track);
                     let fx = tl + (tr - tl) * val.clamp(0.0, 1.0);
-                    if fx > tl + 1.0 { rt.FillRoundedRectangle(&rrect(rect(tl, ty - th / 2.0, fx.max(tl + th), ty + th / 2.0), th / 2.0), &white); }
+                    if fx > tl + 1.0 { rt.FillRoundedRectangle(&rrect(rect(tl, ty - th / 2.0, fx.max(tl + th), ty + th / 2.0), th / 2.0), if a.mute { &dim } else { &white }); }
                     let kr = 5.5 + 2.0 * kk;
                     rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: fx.clamp(tl + 5.5, tr - 5.5), Y: ty }, radiusX: kr, radiusY: kr }, &white);
                     hits.push((rect(tl - 6.0, y, tr + 6.0, y + APP_H), hit));
@@ -860,9 +923,10 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 popup::rise_end(&rt, bm);
             }
             y += 12.0 - GAP;
-            sep_at(y - 6.0);
+            if ver("estado") || ver("energia") { sep_at(y - 6.0); }
 
             // ---- Estado del equipo
+            if ver("estado") {
             let r = rect(PAD, y, w - PAD, y + STATS_H);
             card_at(r, glow(&mut anim, Hit::Stats, &mut moving).max(if c.procs_open { 0.6 } else { 0.0 }));
             hits.push((r, Hit::Stats));
@@ -904,9 +968,11 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 y += 8.0;
             }
             y += 12.0;
-            sep_at(y - 6.0);
+            if ver("energia") { sep_at(y - 6.0); }
+            }
 
             // ---- Energía: bloquear, suspender, reiniciar, apagar
+            if ver("energia") {
             let pw = (w - PAD * 2.0) / 4.0;
             for (i, (gl, hit)) in [("\u{E72E}", Hit::Lock), ("\u{E708}", Hit::Sleep), ("\u{E72C}", Hit::Restart), ("\u{E7E8}", Hit::Shutdown)].iter().enumerate() {
                 let cx = PAD + i as f32 * pw + pw / 2.0;
@@ -918,6 +984,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 glyph_in(&c.f_icon_l, gl, cx - 19.0, y + POWER_H / 2.0 - 19.0, 38.0, 38.0, &white);
                 popup::rise_end(&rt, bp);
                 hits.push((rect(cx - 20.0, y + 2.0, cx + 20.0, y + POWER_H - 2.0), *hit));
+            }
             }
 
             c.hits = hits;
@@ -939,7 +1006,8 @@ pub(crate) fn shot_prepare() -> (f32, f32) {
     cc.subtitle = format!("Desktop · Windows 11 {dv}").trim().to_string();
     cc.vol = 0.46; cc.mute = false; cc.dark = !popup::light_theme();
     cc.cpu = 8.0; cc.ram = 41.0; cc.disk = 63.0;
-    cc.height = layout_height(true);
+    cc.apps = app_sessions();
+    cc.height = layout_height(true) + apps_height(cc.apps.len());
     cc.opened = Instant::now() - Duration::from_secs(5);
     let size = (W_DIP, cc.height);
     CC.with(|c| *c.borrow_mut() = Some(cc));
@@ -993,6 +1061,12 @@ fn click(hit: Hit) {
         Hit::Restart => { hide(); if sys::ask(bar_hwnd(), i18n::t("¿Reiniciar el equipo ahora?")) { sys::restart(); } }
         Hit::Shutdown => { hide(); if sys::ask(bar_hwnd(), i18n::t("¿Apagar el equipo ahora?")) { sys::shutdown(); } }
         Hit::Bright | Hit::Vol | Hit::App(_) => {}
+        Hit::AppName(i) => CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() {
+            if let Some(a) = c.apps.get_mut(i as usize) {
+                a.mute = !a.mute;
+                for s in &a.vols { unsafe { let _ = s.SetMute(a.mute, std::ptr::null()); } }
+            }
+        }),
         Hit::AutoBright => crate::brillo::alternar(),
         Hit::Stats => {
             let hwnd = CC.with(|c| c.borrow_mut().as_mut().map(|c| { c.procs_open = !c.procs_open; if c.procs_open { c.procs.sample(); } c.hwnd }));
@@ -1092,6 +1166,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 LRESULT(0)
             }
+            WM_RBUTTONUP => {
+                if let Some((Hit::AppName(i), _)) = hit_at(hwnd, lp) { menu_salida(hwnd, i, lp); }
+                LRESULT(0)
+            }
             WM_LBUTTONUP => {
                 let drag = CC.with(|c| c.borrow_mut().as_mut().and_then(|c| c.drag.take()));
                 if drag.is_some() {
@@ -1105,4 +1183,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
+}
+
+/// Clic derecho en el nombre de una app del mezclador: a qué salida manda su sonido.
+fn menu_salida(hwnd: HWND, i: u8, lp: LPARAM) {
+    use crate::popmenu::{Opts, Pick, Row};
+    let Some((pids, nombre)) = CC.with(|c| c.borrow().as_ref().and_then(|c| c.apps.get(i as usize).map(|a| (a.pids.clone(), a.name.clone())))) else { return };
+    let salidas = crate::audioout::outputs();
+    let actual = pids.iter().find_map(|&p| crate::audioout::de_app(p));
+    let mut rows = vec![Row::Info(i18n::tf("Salida de {}", &[&nombre])), Row::item(i18n::t("Predeterminada del sistema"), 0, true, actual.is_none())];
+    if !salidas.is_empty() { rows.push(Row::Sep); }
+    for (k, o) in salidas.iter().enumerate() { rows.push(Row::item(&o.name, k + 1, true, actual.as_deref() == Some(o.id.as_str()))); }
+    let mut pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
+    unsafe { let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt); }
+    let Pick::Id(k) = crate::popmenu::run(rows, Opts::at_point(hwnd, pt)) else { return };
+    let id = if k == 0 { None } else { salidas.get(k - 1).map(|o| o.id.clone()) };
+    if k > 0 && id.is_none() { return; }
+    let ok = crate::audioout::poner_a_app(&pids, id.as_deref());
+    CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if let Some(a) = c.apps.get_mut(i as usize) { a.salida = ok && id.is_some(); } });
+    if !ok { crate::live::show(crate::live::Hud::Audio, 1); }
+    redraw(hwnd);
 }

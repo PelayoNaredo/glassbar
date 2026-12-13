@@ -93,7 +93,7 @@ fn paint(h: HWND) {
     T.with(|t| {
         let mut t = t.borrow_mut();
         let Some(t) = t.as_mut().filter(|t| t.hwnd == h) else { return };
-        let dt = t.last.elapsed().as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso(t.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         t.last = Instant::now();
         let target = if t.hot { 1.0 } else { 0.0 };
         t.heat += (target - t.heat) * (1.0 - (-dt / 0.06).exp());

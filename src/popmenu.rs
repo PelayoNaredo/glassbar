@@ -786,7 +786,7 @@ impl St {
     /// Un fotograma: entrada (fundido y escala) y resaltes; pinta lo que cambió. true mientras algo se mueve.
     fn frame(&mut self) -> bool {
         let now = Instant::now();
-        let dt = (now - self.last).as_secs_f32().clamp(0.0, 0.05);
+        let dt = crate::card::paso((now - self.last).as_secs_f32().clamp(0.0, 0.05));
         self.last = now;
         let force = REPAINT.with(|r| r.replace(false));
         let open_rows: Vec<Option<usize>> = (0..self.levels.len()).map(|i| self.levels.get(i + 1).and_then(|c| c.parent_row)).collect();
@@ -820,6 +820,9 @@ impl St {
 }
 
 /// Abre el menú y espera a que se elija algo (o se cierre). Las filas se ordenan solas (`normalize`).
+/// ¿Hay un menú abierto?
+pub fn running() -> bool { RUNNING.with(|r| r.get()) }
+
 pub fn run(rows: Vec<Row>, o: Opts) -> Pick {
     if RUNNING.with(|r| r.replace(true)) { return Pick::Closed; }
     let out = run_inner(rows, o);

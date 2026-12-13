@@ -22,21 +22,25 @@ const TIMER_FRAME: usize = 2;
 const TIMER_FADE: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Calendar, Weather, Music, System, Storage, Projects, Phone, Visual, Photos, Clocks, Todo, Countdown, News, Stocks }
-pub(crate) const ALL: [Kind; 14] = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone, Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks];
+pub enum Kind { Calendar, Weather, Music, System, Storage, Projects, Phone, Visual, Photos, Clocks, Todo, Countdown, News, Stocks, Custom, Notes, Links, Habits, Batteries, Network, ScreenTime, GitHub }
+pub(crate) const ALL: [Kind; 22] = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone, Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Custom, Kind::Notes, Kind::Links, Kind::Habits, Kind::Batteries, Kind::Network, Kind::ScreenTime, Kind::GitHub];
 /// Widgets que llegaron después: empiezan quitados (no aparecen de golpe al actualizar).
-const NEW_OFF: [Kind; 7] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks];
+const NEW_OFF: [Kind; 15] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Custom, Kind::Notes, Kind::Links, Kind::Habits, Kind::Batteries, Kind::Network, Kind::ScreenTime, Kind::GitHub];
 /// Los de `NEW_OFF` que ya traía la marca `nuevos_v2` (quien la tenga ya decidió sobre ellos).
 const NEW_OFF_V2: [Kind; 2] = [Kind::Visual, Kind::Photos];
 /// Los que ya traía la marca `nuevos_v3`.
 const NEW_OFF_V3: [Kind; 5] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown];
+/// Los que ya traía la marca `nuevos_v4`.
+const NEW_OFF_V4: [Kind; 7] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks];
+/// Los que ya traía la marca `nuevos_v5` (los propios llegaron con ella).
+const NEW_OFF_V5: [Kind; 8] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Custom];
 
 impl Kind {
-    fn key(self) -> &'static str {
-        match self { Kind::Calendar => "calendario", Kind::Weather => "tiempo", Kind::Music => "musica", Kind::System => "sistema", Kind::Storage => "almacenamiento", Kind::Projects => "proyectos", Kind::Phone => "movil", Kind::Visual => "visualizador", Kind::Photos => "fotos", Kind::Clocks => "relojes", Kind::Todo => "tareas", Kind::Countdown => "cuentaatras", Kind::News => "noticias", Kind::Stocks => "bolsa" }
+    pub(crate) fn key(self) -> &'static str {
+        match self { Kind::Calendar => "calendario", Kind::Weather => "tiempo", Kind::Music => "musica", Kind::System => "sistema", Kind::Storage => "almacenamiento", Kind::Projects => "proyectos", Kind::Phone => "movil", Kind::Visual => "visualizador", Kind::Photos => "fotos", Kind::Clocks => "relojes", Kind::Todo => "tareas", Kind::Countdown => "cuentaatras", Kind::News => "noticias", Kind::Stocks => "bolsa", Kind::Custom => "propios", Kind::Notes => "notas", Kind::Links => "enlaces", Kind::Habits => "habitos", Kind::Batteries => "baterias", Kind::Network => "red", Kind::ScreenTime => "pantalla", Kind::GitHub => "github" }
     }
-    fn label(self) -> &'static str {
-        i18n::t(match self { Kind::Calendar => "Calendario", Kind::Weather => "Tiempo", Kind::Music => "Música", Kind::System => "Sistema", Kind::Storage => "Almacenamiento y papelera", Kind::Projects => "Proyectos", Kind::Phone => "Móvil (Enlace Móvil)", Kind::Visual => "Visualizador de audio", Kind::Photos => "Marco de fotos", Kind::Clocks => "Relojes del mundo", Kind::Todo => "Tareas", Kind::Countdown => "Cuenta atrás", Kind::News => "Noticias", Kind::Stocks => "Bolsa" })
+    pub(crate) fn label(self) -> &'static str {
+        i18n::t(match self { Kind::Calendar => "Calendario", Kind::Weather => "Tiempo", Kind::Music => "Música", Kind::System => "Sistema", Kind::Storage => "Almacenamiento y papelera", Kind::Projects => "Proyectos", Kind::Phone => "Móvil (Enlace Móvil)", Kind::Visual => "Visualizador de audio", Kind::Photos => "Marco de fotos", Kind::Clocks => "Relojes del mundo", Kind::Todo => "Tareas", Kind::Countdown => "Cuenta atrás", Kind::News => "Noticias", Kind::Stocks => "Bolsa", Kind::Custom => "Widgets propios", Kind::Notes => "Notas", Kind::Links => "Enlaces y carpetas", Kind::Habits => "Hábitos", Kind::Batteries => "Baterías", Kind::Network => "Red", Kind::ScreenTime => "Tiempo de pantalla", Kind::GitHub => "GitHub" })
     }
 }
 
@@ -227,6 +231,14 @@ fn ini_get(txt: &str, k: &str) -> Option<String> {
     txt.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()))
 }
 
+/// Primer uso (asistente de la instalación): widgets puestos o no, antes de que arranque la barra.
+pub fn preparar(on: bool) {
+    let txt = ini();
+    let mut out = format!("activados = {}\n", on as u8);
+    for l in txt.lines().filter(|l| ini_get(l, "activados").is_none()) { out.push_str(l); out.push('\n'); }
+    ini_write(out);
+}
+
 /// ¿Están activados? (por defecto sí)
 pub fn enabled() -> bool { ini_get(&ini(), "activados").map(|v| v != "0").unwrap_or(true) }
 
@@ -397,6 +409,20 @@ pub fn toggle() {
     }
 }
 
+/// ¿Está puesto el widget `i` de `ALL`?
+pub fn puesto(i: usize) -> bool { ALL.get(i).is_some_and(|k| shown(*k)) }
+
+/// Pone el widget `i` (si no estaba) con su centro en el punto de pantalla (x, y): lo soltado desde la
+/// galería. Cae en la rejilla y sin pisar a otro, como al moverlo a mano.
+pub fn soltar(i: usize, x: i32, y: i32) {
+    let Some(&k) = ALL.get(i) else { return };
+    if shown(k) { return; }
+    let (_, ms) = monitor_at(x, y);
+    let (w, h) = grid::size_px(sz(k), ms);
+    set_ini_value(&pos_key(k), &format!("{},{}", x - w / 2, y - h / 2));
+    toggle_kind(i);
+}
+
 /// Pone o quita un widget concreto (menú de la barra o clic derecho en el widget).
 pub fn toggle_kind(i: usize) {
     let Some(&k) = ALL.get(i) else { return };
@@ -564,20 +590,24 @@ pub fn start() {
     if !enabled() || any_live() { return; }
     ensure_ready();
     // Primera vez con widgets nuevos: se apuntan como quitados (se ponen desde el menú o la configuración)
-    if ini_get(&ini(), "nuevos_v4").is_none() {
+    if ini_get(&ini(), "nuevos_v6").is_none() {
         let txt = ini();
         // Quien ya tenía la marca anterior decidió sobre los de entonces: solo se quitan los nuevos
         let had_v2 = ini_get(&txt, "nuevos_v2").is_some();
         let had_v3 = ini_get(&txt, "nuevos_v3").is_some();
+        let had_v4 = ini_get(&txt, "nuevos_v4").is_some();
+        let had_v5 = ini_get(&txt, "nuevos_v5").is_some();
         let mut hidden: Vec<String> = ini_get(&txt, "ocultos").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
         for k in NEW_OFF {
             if had_v2 && NEW_OFF_V2.contains(&k) { continue; }
             if had_v3 && NEW_OFF_V3.contains(&k) { continue; }
+            if had_v4 && NEW_OFF_V4.contains(&k) { continue; }
+            if had_v5 && NEW_OFF_V5.contains(&k) { continue; }
             if !hidden.iter().any(|h| h == k.key()) { hidden.push(k.key().to_string()); }
         }
-        let new = txt.lines().filter(|l| ini_get(l, "nuevos_v2").is_none() && ini_get(l, "nuevos_v3").is_none()).map(|l| if l.trim_start().starts_with("ocultos") { format!("ocultos = {}", hidden.join(",")) } else { l.to_string() }).collect::<Vec<_>>().join("\n");
+        let new = txt.lines().filter(|l| ["nuevos_v2", "nuevos_v3", "nuevos_v4", "nuevos_v5"].iter().all(|m| ini_get(l, m).is_none())).map(|l| if l.trim_start().starts_with("ocultos") { format!("ocultos = {}", hidden.join(",")) } else { l.to_string() }).collect::<Vec<_>>().join("\n");
         let new = if txt.lines().any(|l| l.trim_start().starts_with("ocultos")) { new } else { format!("{new}\nocultos = {}", hidden.join(",")) };
-        ini_write(new + "\nnuevos_v4 = 1\n");
+        ini_write(new + "\nnuevos_v6 = 1\n");
     }
     let txt = ini();
     // Prueba visual: MACBAR_WIDGETS=clave,clave enseña solo esos (por encima de todo, ver WM_WINDOWPOSCHANGING)
@@ -618,7 +648,7 @@ fn place(k: Kind, order: usize) {
 /// ella (contada desde la derecha o desde la izquierda).
 pub(crate) fn default_spot(wa: RECT, s: f32, k: Kind, sz_of: impl Fn(Kind) -> Sz) -> (i32, i32) {
     const GROUPS: [&[Kind]; 4] = [&[Kind::Calendar, Kind::Storage], &[Kind::Music, Kind::Weather], &[Kind::System, Kind::Projects], &[Kind::Phone]];
-    const LEFT: [Kind; 7] = [Kind::Photos, Kind::Visual, Kind::Clocks, Kind::Countdown, Kind::Todo, Kind::News, Kind::Stocks];
+    const LEFT: [Kind; 15] = [Kind::Photos, Kind::Visual, Kind::Clocks, Kind::Countdown, Kind::Todo, Kind::News, Kind::Stocks, Kind::Custom, Kind::Notes, Kind::Links, Kind::Habits, Kind::Batteries, Kind::Network, Kind::ScreenTime, Kind::GitHub];
     let (gap, m) = (grid::gap_px(s), grid::margin_px(s));
     let dim = |k: Kind| grid::size_px(sz_of(k), s);
     let y0 = wa.top + m;
@@ -656,7 +686,8 @@ pub fn variants(k: Kind) -> &'static [&'static str] {
         Kind::Photos => &["Clásico", "Polaroid"],
         Kind::Visual => &["Clásico", "Radial", "Cristal", "Órbita"],
         Kind::Countdown => &["Clásico", "Paletas"],
-        Kind::Clocks => &["Clásico", "Ojo"],
+        Kind::Clocks => &["Clásico", "Ojo", "Analógico", "Paletas"],
+        Kind::Notes => &["Clásico", "Frase del día"],
         Kind::Storage => &["Clásico", "Tubos"],
         _ => &["Clásico"],
     }
@@ -803,6 +834,9 @@ pub fn sizes(k: Kind, variant: usize) -> &'static [Sz] {
         (Kind::Visual, 2) => &[Mediano, Banda, Grande, Extragrande],       // Cristal
         (Kind::Visual, 3) => &[Pequeno, Alto, Grande],                     // Órbita
         (Kind::Clocks, 1) => &[Pequeno, Grande],                           // Ojo
+        (Kind::Clocks, 2) => &[Pequeno, Grande],                           // Analógico
+        (Kind::Clocks, 3) => &[Mediano, Banda, Grande],                    // Paletas
+        (Kind::Notes, 1) => &[Pequeno, Mediano, Banda, Grande],            // Frase del día
         (Kind::Storage, 1) => &[Mediano, Alto, Grande, Columna],           // Tubos
         (Kind::Countdown, 1) => &[Mediano, Banda],                         // Paletas
         (Kind::Phone, _) => &[Pequeno, Mediano, Alto, Grande, Columna],
@@ -1151,6 +1185,9 @@ pub fn legacy_size(k: Kind, variant: usize) -> (f32, f32) {
         (Kind::Visual, 2) => return (380.0, 220.0),
         (Kind::Visual, 3) => return (260.0, 270.0),
         (Kind::Clocks, 1) => return (220.0, 220.0),
+        (Kind::Clocks, 2) => return (220.0, 220.0),
+        (Kind::Clocks, 3) => return (360.0, 170.0),
+        (Kind::Notes, 1) => return (360.0, 170.0),
         (Kind::Music, 3) => return (520.0, 200.0),
         (Kind::Storage, 1) => return (380.0, 226.0),
         _ => {}
@@ -1170,6 +1207,14 @@ pub fn legacy_size(k: Kind, variant: usize) -> (f32, f32) {
         Kind::Countdown => (300.0, 170.0),
         Kind::News => (380.0, 330.0),
         Kind::Stocks => (380.0, 296.0),
+        Kind::Custom => (320.0, 200.0),
+        Kind::Notes => (360.0, 170.0),
+        Kind::Links => (360.0, 170.0),
+        Kind::Habits => (360.0, 360.0),
+        Kind::Batteries => (360.0, 170.0),
+        Kind::Network => (360.0, 170.0),
+        Kind::ScreenTime => (360.0, 360.0),
+        Kind::GitHub => (360.0, 170.0),
     }
 }
 
@@ -1511,7 +1556,7 @@ fn paint_real(hwnd: HWND) {
             let rt: ID2D1RenderTarget = { use windows::core::Interface; gpu.dc.cast().unwrap() };
             let swap = gpu.swap.clone();
             let s = scale(hwnd);
-            let dt = w.last_paint.elapsed().as_secs_f32().min(1.0 / 20.0);
+            let dt = crate::card::paso(w.last_paint.elapsed().as_secs_f32().min(1.0 / 20.0));
             w.last_paint = Instant::now();
             if let Some(h) = w.hover { w.glow.entry(h).or_insert(0.0); }
             let mut moving = false;
@@ -1681,7 +1726,7 @@ fn mat_mul(a: &windows_numerics::Matrix3x2, b: &windows_numerics::Matrix3x2) -> 
 // ---------------------------------------------------------------- asa de redimensionar (F1)
 /// ¿El punto (DIP de la ventana) cae en el asa? Solo si el widget admite más de un tamaño.
 fn in_grip(w: &Dw, x: f32, y: f32) -> bool {
-    w.dying.is_none() && x >= w.dims.0 - GRIP && y >= w.dims.1 - GRIP && x <= w.dims.0 && y <= w.dims.1 && all_sizes(w.kind).len() > 1
+    w.dying.is_none() && x >= w.dims.0 - GRIP && y >= w.dims.1 - GRIP && x <= w.dims.0 && y <= w.dims.1 && all_sizes(w.kind).len() > 1 && !arrange::locked(w.kind)
 }
 
 /// Asa discreta de la esquina inferior derecha: una curva fina concéntrica con la esquina redondeada.
@@ -2065,7 +2110,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = GetCursorPos(&mut c);
                     let (dx, dy) = (c.x - c0.x, c.y - c0.y);
                     let th = (5.0 * scale_of(hwnd)) as i32;
-                    if moved || dx.abs() > th || dy.abs() > th {
+                    // Bloqueado: el clic sigue valiendo, pero no se mueve
+                    let locked = !moved && with_dw(hwnd, |w| arrange::locked(w.kind)).unwrap_or(false);
+                    if moved || (!locked && (dx.abs() > th || dy.abs() > th)) {
                         // Empieza a arrastrarse: suelta el botón que hubiera bajo el ratón y se levanta
                         with_dw(hwnd, |w| { if let Some(d) = w.drag.as_mut() { d.2 = true; } w.pressed = None; });
                         let _ = SetWindowPos(hwnd, None, w0.x + dx, w0.y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -2182,7 +2229,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             let Some(kind) = with_dw(hwnd, |w| w.kind) else { return };
             let others: Vec<(usize, &str)> = ALL.iter().enumerate().filter(|(_, k)| !shown(**k)).map(|(i, k)| (i, k.label())).collect();
             // Cada entrada con lo que hace: quitar, estilo, diseños de este widget y añadir otros
-            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Profiles, Nothing }
+            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Lock, Profiles, Nothing }
             let mut items: Vec<(String, Do)> = vec![(i18n::tf("Quitar «{}»", &[&kind.label()]), Do::Remove), (if floating() { i18n::t("Con fondo").into() } else { i18n::t("Sin fondo (flotantes)").into() }, Do::Style)];
             // Submenú «Tamaño» con los tamaños que admite (marcado el actual)
             let szs = all_sizes(kind);
@@ -2194,6 +2241,8 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             if arrange::can_undo() { items.push((i18n::t("Deshacer orden").into(), Do::Undo)); }
             // Fijado: no se mueve al ordenar (los demás se colocan alrededor)
             items.push((format!("{}{}", if arrange::pinned(kind) { "✓  " } else { "      " }, i18n::t("Fijar en su sitio")), Do::Pin));
+            // Bloqueado: tampoco se arrastra ni cambia de tamaño a mano
+            items.push((format!("{}{}", if arrange::locked(kind) { "✓  " } else { "      " }, i18n::t("Bloquear posición")), Do::Lock));
             // Perfiles de widgets: cada uno abre su vista previa; al final, guardar lo de ahora
             let profs: Vec<String> = arrange::perfiles::names().into_iter().map(|p| p.0).collect();
             let mut psub = profs.clone();
@@ -2219,6 +2268,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 Some((Do::Arrange, _)) => { arrange::now(); return; }
                 Some((Do::Undo, _)) => { arrange::undo(); return; }
                 Some((Do::Pin, _)) => { arrange::toggle_pin(kind); return; }
+                Some((Do::Lock, _)) => { arrange::toggle_lock(kind); return; }
                 Some((Do::Profiles, Some(j))) => {
                     if j < profs.len() { arrange::perfiles::preview(j); } else if j == profs.len() + 1 { crate::settings::open_wprofile_save(); }
                     return;
@@ -2265,6 +2315,15 @@ mod tests {
     fn r(l: i32, t: i32, w: i32, h: i32) -> RECT { RECT { left: l, top: t, right: l + w, bottom: t + h } }
 
     #[test]
+    fn claves_y_nombres_unicos() {
+        // La clave nombra la ventana en widgets.ini (sitio, tamaño, diseño, fijado): no puede repetirse
+        let keys: std::collections::HashSet<&str> = ALL.iter().map(|k| k.key()).collect();
+        assert_eq!(keys.len(), ALL.len());
+        let labels: std::collections::HashSet<&str> = ALL.iter().map(|k| k.label()).collect();
+        assert_eq!(labels.len(), ALL.len());
+    }
+
+    #[test]
     fn medidas_de_la_rejilla() {
         let d: Vec<(f32, f32)> = Sz::ALL.iter().map(|z| z.dims()).collect();
         assert_eq!(d, vec![(170.0, 170.0), (360.0, 170.0), (740.0, 170.0), (170.0, 360.0), (360.0, 360.0), (360.0, 550.0), (740.0, 360.0)]);
@@ -2308,8 +2367,9 @@ mod tests {
         // Cada tamaño que se ofrece tiene al menos un diseño que lo admite (el selector nunca queda vacío)
         for k in ALL { for s in all_sizes(k) { assert!(!compatible_variants(k, s).is_empty(), "{k:?} {s:?}"); } }
         // Algunos de la tabla: el Ojo solo en cuadrado, las Paletas solo en horizontal, la Ficha en grande
-        assert_eq!(compatible_variants(Kind::Clocks, Sz::Grande), vec![0, 1]);
-        assert_eq!(compatible_variants(Kind::Clocks, Sz::Banda), vec![0]);
+        assert_eq!(compatible_variants(Kind::Clocks, Sz::Grande), vec![0, 1, 2, 3]);
+        assert_eq!(compatible_variants(Kind::Clocks, Sz::Banda), vec![0, 3]);
+        assert_eq!(compatible_variants(Kind::Notes, Sz::Alto), vec![0]);
         assert_eq!(compatible_variants(Kind::Countdown, Sz::Banda), vec![0, 1]);
         assert_eq!(compatible_variants(Kind::Countdown, Sz::Pequeno), vec![0]);
         assert_eq!(compatible_variants(Kind::System, Sz::Pequeno), vec![0, 1]);

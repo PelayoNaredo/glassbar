@@ -61,7 +61,7 @@ pub fn run(dir: &str) -> i32 {
     let env = |k: &str| std::env::var(k).unwrap_or_default().to_lowercase();
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     profiles::load_accent();
-    i18n::force(env("MACBAR_WIDGETSHOT_IDIOMA") == "en");
+    i18n::force_codigo(&env("MACBAR_WIDGETSHOT_IDIOMA"));
     let fl = env("MACBAR_WIDGETSHOT_ESTILO") != "tarjeta";
     FLOAT.store(fl as i8, Ordering::Relaxed);
     let ink = if env("MACBAR_WIDGETSHOT_TINTA") == "oscura" { 1.0 } else { 0.0 };
@@ -86,6 +86,18 @@ pub fn run(dir: &str) -> i32 {
     let kinds: Vec<Kind> = ALL.iter().copied().filter(|k| solo.is_empty() || solo.iter().any(|s| s == k.key())).collect();
     if let Ok(tag) = std::env::var("MACBAR_WIDGETSHOT_REJILLA") { return rejilla(&dc, &rt, &dw, &f, &d, dir, &tag, ink); }
     if std::env::var_os("MACBAR_WIDGETSHOT_ESCRITORIO").is_some() { return escritorio(&dc, &rt, &dw, &f, &d, dir, fl, ink); }
+    if std::env::var_os("MACBAR_WIDGETSHOT_GALERIA").is_some() {
+        // Para la galería de widgets: uno por widget (su primer diseño, a su tamaño de siempre) como <clave>.png
+        // y «listo» al acabar (lo espera la galería)
+        for k in &kinds { let s = nearest(legacy_size(*k, 0), sizes(*k, 0)); let _ = render(&dc, &rt, &dw, &f, &d, *k, 0, s, px_s, mon, fl, ink, 0.2, None); }
+        std::thread::sleep(Duration::from_millis(2500));
+        for k in &kinds {
+            let s = nearest(legacy_size(*k, 0), sizes(*k, 0));
+            if let Some(sh) = render(&dc, &rt, &dw, &f, &d, *k, 0, s, px_s, mon, fl, ink, T_END, None) { let _ = save_png(&format!("{dir}\\{}.png", k.key()), sh.w, sh.h, &sh.px); }
+        }
+        let _ = std::fs::write(format!("{dir}\\listo"), "");
+        return 0;
+    }
 
     // Primera vuelta: cada widget se crea y se pinta una vez, así arrancan sus datos (fotos, móvil, bolsa,
     // noticias, cola…) y les da tiempo a llegar antes de las capturas de verdad
@@ -148,7 +160,7 @@ fn seed() {
     let rain = (0..25).map(|i| [0.0, 5.0, 10.0, 20.0, 45.0, 70.0, 60.0, 30.0, 10.0, 0.0][(i / 3) % 10]).collect();
     let dow = now.wDayOfWeek as u32;
     let days = (0..6).map(|i| ((dow + i) % 7, [0, 2, 61, 3, 1, 0][i as usize], 9.0 + i as f32 * 0.5, 18.0 - (i % 3) as f32)).collect();
-    *weather::FORECAST.lock().unwrap() = Some(weather::Forecast { hours, days, rain, sun: Some(("08:12".into(), "17:53".into())), at: Instant::now() });
+    *weather::FORECAST.lock().unwrap() = Some(weather::Forecast { hours, days, rain, sun: Some(("08:12".into(), "17:53".into())), uv: Some(2.0), aire: Some(24.0), lluvia15: Vec::new(), at: Instant::now() });
 }
 
 /// Direct3D (por hardware o, si no hay, WARP por CPU) y un contexto de Direct2D sobre él: el mismo

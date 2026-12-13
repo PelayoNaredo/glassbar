@@ -67,7 +67,7 @@ pub(crate) fn reduced() -> bool {
     let now = deskw2::ui_time();
     let (at, v) = REDUCED.with(|c| c.get());
     if now - at < 5.0 { return v; }
-    let v = std::env::var_os("MACBAR_REDUCED").is_some() || {
+    let v = std::env::var_os("MACBAR_REDUCED").is_some() || crate::card::sin_animaciones() || {
         let mut on = windows::core::BOOL(1);
         unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
         !on.as_bool()

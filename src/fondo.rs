@@ -79,6 +79,63 @@ pub(crate) fn color_of(s: &str) -> [u8; 3] {
     if v.len() == 3 { [v[0], v[1], v[2]] } else { [0, 0, 0] }
 }
 
+/// El color más llamativo del fondo de pantalla, ajustado para servir de acento (ni muy oscuro ni
+/// muy claro). None si el fondo es gris o no se puede leer. Se guarda hasta que cambie el fondo.
+pub fn acento_del_fondo() -> Option<u32> {
+    static CACHE: std::sync::Mutex<Option<(String, Option<u32>)>> = std::sync::Mutex::new(None);
+    let cfg = read_cfg();
+    let clave = format!("{}|{}", cfg.path, stamp_of(&cfg));
+    if let Some((k, c)) = CACHE.lock().unwrap().as_ref() { if *k == clave { return *c; } }
+    let c = decode(&cfg.path).and_then(|img| acento_de(&img.px));
+    *CACHE.lock().unwrap() = Some((clave, c));
+    c
+}
+
+/// De píxeles BGRA: el tono que más pesa (por saturación y brillo) en 24 sectores, con su color medio,
+/// llevado a una luminosidad usable.
+pub fn acento_de(px: &[u8]) -> Option<u32> {
+    let mut sect = [(0f32, 0f32, 0f32, 0f32); 24];
+    for p in px.chunks_exact(4).step_by(7) {
+        let (b, g, r) = (p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0);
+        let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+        let s = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
+        if s < 0.25 || mx < 0.2 { continue; }
+        let h = if mx == r { ((g - b) / (mx - mn)).rem_euclid(6.0) } else if mx == g { (b - r) / (mx - mn) + 2.0 } else { (r - g) / (mx - mn) + 4.0 } * 60.0;
+        let w = s * s * mx;
+        let k = ((h / 15.0) as usize).min(23);
+        sect[k].0 += w; sect[k].1 += r * w; sect[k].2 += g * w; sect[k].3 += b * w;
+    }
+    let (w, r, g, b) = sect.iter().copied().fold((0.0, 0.0, 0.0, 0.0), |a, s| if s.0 > a.0 { s } else { a });
+    if w <= 0.0 { return None; }
+    let (r, g, b) = (r / w, g / w, b / w);
+    // Al brillo de los acentos de serie: el canal más alto a ~0,93 y saturación de al menos 0,6
+    let mx = r.max(g).max(b).max(1e-3);
+    const V: f32 = 0.93;
+    let s = 1.0 - r.min(g).min(b) / mx;
+    // En HSV cada canal es V·(1 − S·x): estirar (V − canal) sube la saturación sin cambiar el tono
+    let k = if s > 0.0 { s.max(0.6) / s } else { 1.0 };
+    let f = |c: f32| V - (V - c / mx * V) * k;
+    let q = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u32;
+    Some((q(f(r)) << 16) | (q(f(g)) << 8) | q(f(b)))
+}
+
+#[cfg(test)]
+mod acento {
+    fn px(c: [u8; 3], n: usize) -> Vec<u8> { std::iter::repeat_n([c[2], c[1], c[0], 255], n).flatten().collect() }
+    #[test]
+    fn del_fondo() {
+        // Gris: no hay acento
+        assert_eq!(super::acento_de(&px([120, 120, 120], 700)), None);
+        // Mucho azul apagado y un poco de naranja vivo: gana el que más pesa, llevado a brillo de acento
+        let mut v = px([40, 60, 110], 7000);
+        v.extend(px([250, 130, 20], 700));
+        let c = super::acento_de(&v).unwrap();
+        let (r, g, b) = (c >> 16, (c >> 8) & 255, c & 255);
+        assert!(b > r && b > g && b >= 230, "{c:06X}");
+        assert!(r < 140, "saturado: {c:06X}");
+    }
+}
+
 /// Lo que Windows dice del fondo ahora mismo.
 fn read_cfg() -> Cfg {
     let mut buf = [0u16; 520];

@@ -13,6 +13,7 @@ pub fn clip_start() {
     std::thread::Builder::new().name("portapapeles".into()).spawn(|| {
         use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
         let mut last = unsafe { GetClipboardSequenceNumber() };
+        clip_load();
         loop {
             std::thread::sleep(Duration::from_millis(700));
             let n = unsafe { GetClipboardSequenceNumber() };
@@ -27,6 +28,8 @@ pub fn clip_start() {
             c.retain(|x| x.0 != t);
             c.insert(0, (t, deskdata::now_unix()));
             c.truncate(CLIP_MAX);
+            drop(c);
+            if clip_keep() { clip_save(); }
         }
     }).ok();
 }
@@ -144,7 +147,7 @@ pub fn fmt_num(v: f64) -> String {
         let t = format!("{v:.d$}");
         t.trim_end_matches('0').trim_end_matches('.').to_string()
     };
-    if i18n::en() { t } else { t.replace('.', ",") }
+    if !i18n::coma() { t } else { t.replace('.', ",") }
 }
 
 /// «10 km a mi», «5kg en lb», «30 c to f», «2,5 h en min» → «6,2137 mi».
@@ -222,6 +225,11 @@ pub const WIN_ACTS: &[(&str, &str, &str, &str)] = &[
     ("tr", "Ventana arriba a la derecha", "esquina cuarto arriba derecha", "corner quarter top right"),
     ("bl", "Ventana abajo a la izquierda", "esquina cuarto abajo izquierda", "corner quarter bottom left"),
     ("br", "Ventana abajo a la derecha", "esquina cuarto abajo derecha", "corner quarter bottom right"),
+    ("l3", "Ventana al tercio izquierdo", "tercio izquierda", "third left"),
+    ("c3", "Ventana al tercio central", "tercio centro", "third center middle"),
+    ("r3", "Ventana al tercio derecho", "tercio derecha", "third right"),
+    ("l23", "Ventana a dos tercios a la izquierda", "dos tercios izquierda", "two thirds left"),
+    ("r23", "Ventana a dos tercios a la derecha", "dos tercios derecha", "two thirds right"),
     ("max", "Maximizar ventana", "maximizar grande pantalla completa", "maximize full"),
     ("almost", "Ventana casi maximizada", "casi grande", "almost maximize"),
     ("center", "Centrar ventana", "centrar centro medio", "center middle"),
@@ -258,6 +266,8 @@ pub fn win_apply(code: &str, h: HWND) {
             "top" => (x, y, w, h2), "bottom" => (x, y + h2, w, hh - h2),
             "tl" => (x, y, w2, h2), "tr" => (x + w2, y, w - w2, h2),
             "bl" => (x, y + h2, w2, hh - h2), "br" => (x + w2, y + h2, w - w2, hh - h2),
+            "l3" => (x, y, w / 3, hh), "c3" => (x + w / 3, y, w / 3, hh), "r3" => (x + w - w / 3, y, w / 3, hh),
+            "l23" => (x, y, w * 2 / 3, hh), "r23" => (x + w - w * 2 / 3, y, w * 2 / 3, hh),
             "almost" => (x + w / 20, y + hh / 20, w * 9 / 10, hh * 9 / 10),
             "center" => { let (fw, fh) = (fw.min(w), fh.min(hh)); (x + (w - fw) / 2, y + (hh - fh) / 2, fw, fh) }
             _ => return,
@@ -454,7 +464,37 @@ pub const CMDS: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 pub fn run_cmd(code: &str) {
-    if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { live::timer_start(n); } return; }
+    // Uno nuevo con otro en marcha no lo pisa: espera en segundo plano
+    if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { crate::relojes::temporizador("", n); } return; }
+    if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::relojes::temporizador(n, s); } return; }
+    if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::relojes::Alarma::de_linea(l) { crate::relojes::poner(a); } return; }
+    if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::relojes::quitar(i); } return; }
+    if let Some(n) = code.strip_prefix("disenoguardar:") { let k = crate::disenos::guardar(n); live::nota("\u{E8A1}", &i18n::tf("Diseño «{}» guardado ({} ventanas)", &[&n, &k.to_string()])); return; }
+    if let Some(n) = code.strip_prefix("diseno:") { crate::disenos::aplicar(n, true); return; }
+    if let Some(n) = code.strip_prefix("disenoborrar:") { crate::disenos::borrar(n); return; }
+    if let Some(v) = code.strip_prefix("clipguardar:") { set_clip_keep(v == "1"); return; }
+    if code == "captura:compartir" { crate::compartir::capturar(); return; }
+    if code == "limpiar:temp" { crate::limpieza::temporales(); return; }
+    if code == "limpiar:descargas" { crate::limpieza::descargas(); return; }
+    if let Some(u) = code.strip_prefix("dockweb:") { crate::dock::pin_web(u); return; }
+    if let Some(t) = code.strip_prefix("frag:") { crate::fragmentos::pegar(t.to_string()); return; }
+    if let Some(h) = code.strip_prefix("irv:").and_then(|h| h.parse::<isize>().ok()) { sys::activate(HWND(h as _)); return; }
+    if let Some((h, t)) = code.strip_prefix("irp:").and_then(|r| r.split_once('|')) { if let Ok(h) = h.parse() { crate::pestanas::ir(h, t.to_string()); } return; }
+    if let Some((a, p)) = code.strip_prefix("ia:").and_then(|r| r.split_once('|')) { crate::preguntar::preguntar(a, p); return; }
+    if let Some(t) = code.strip_prefix("definir:") { crate::traducir::definir(t.to_string()); return; }
+    if let Some(t) = code.strip_prefix("traducir:") { crate::traducir::en_segundo_plano(t.to_string()); return; }
+    if let Some(r) = code.strip_prefix("ci:") { crate::ci::set_repo(Some(r).filter(|r| !r.is_empty())); return; }
+    if let Some(m) = code.strip_prefix("enfoque:") { crate::live::set_enfoque(m.parse().unwrap_or(0)); return; }
+    if let Some(c) = code.strip_prefix("zona2:") { crate::baritems::set_zona2(Some(c).filter(|c| !c.is_empty())); return; }
+    if let Some(p) = code.strip_prefix("patron:") { crate::baritems::set_patron(Some(p).filter(|p| !p.is_empty())); return; }
+    if let Some(e) = code.strip_prefix("kill:") { crate::procesos::cerrar(e); return; }
+    if let Some(i) = code.strip_prefix("ajuste:").and_then(|i| i.parse().ok()) { crate::settings::open_at_index(i); return; }
+    if code == "agente:claude" { crate::asistentes::traer(crate::asistentes::Ia::Claude); return; }
+    if let Some(c) = code.strip_prefix("cont:") { crate::contenedores::alternar(c); return; }
+    if let Some((p, _)) = code.strip_prefix("repo:").and_then(|r| r.rsplit_once('|')) { sys::open(p); return; }
+    if let Some((p, _)) = code.strip_prefix("puerto:").and_then(|r| r.split_once('|')) { sys::open(&format!("http://localhost:{p}")); return; }
+    if code == "crono" { crate::relojes::crono_empezar(); return; }
+    if code == "crono-" { crate::relojes::crono_parar(); return; }
     // «cafeína 2 h»: despierto durante ese rato
     // Perfil de widgets: su vista previa
     if let Some(s) = code.strip_prefix("wprof:") { if let Ok(i) = s.parse() { crate::desk::arrange::perfiles::preview(i); } return; }
@@ -632,5 +672,199 @@ mod tests {
         assert!(quicklink("hola.", e).is_none());
         assert!(quicklink("3.14", e).is_none());
         assert!(quicklink("yo@x.com", e).is_none());
+    }
+}
+
+// ---------------------------------------------------------------- portapapeles fijado y guardado (cifrado)
+/// Textos fijados (Ctrl+Intro en una fila del portapapeles): no caducan y se guardan siempre.
+static FIJADOS: Mutex<Option<Vec<String>>> = Mutex::new(None);
+
+fn clip_file() -> String { sys::config_dir() + "\\portapapeles.dat" }
+
+/// ¿Se guarda también el historial entre sesiones? («portapapeles_guardar = 1»; de salida, no)
+pub fn clip_keep() -> bool { sys::config_value("portapapeles_guardar").is_some_and(|v| v.trim() == "1") }
+
+pub fn set_clip_keep(on: bool) {
+    if on { sys::set_config_value("portapapeles_guardar", "1") } else { sys::remove_config_value("portapapeles_guardar") }
+    clip_save();
+}
+
+/// Cifra o descifra con la clave de la cuenta de Windows (DPAPI): solo este usuario en este equipo lo lee.
+fn dpapi(data: &[u8], cifrar: bool) -> Option<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::*;
+    unsafe {
+        let inp = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        let r = if cifrar { CryptProtectData(&inp, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }
+            else { CryptUnprotectData(&inp, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
+        if r.is_err() || out.pbData.is_null() { return None; }
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        let _ = windows::Win32::Foundation::LocalFree(Some(windows::Win32::Foundation::HLOCAL(out.pbData as _)));
+        Some(v)
+    }
+}
+
+/// Formato (antes de cifrar): «F\ttexto» por fijado y «H\thora\ttexto» por entrada del historial, con
+/// los saltos de línea y tabuladores escapados.
+pub fn clip_pack(fijados: &[String], hist: &[(String, u64)]) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t");
+    let mut s = String::new();
+    for f in fijados { s += &format!("F\t{}\n", esc(f)); }
+    for (t, at) in hist { s += &format!("H\t{at}\t{}\n", esc(t)); }
+    s
+}
+
+pub fn clip_unpack(s: &str) -> (Vec<String>, Vec<(String, u64)>) {
+    let un = |s: &str| { let mut o = String::new(); let mut it = s.chars(); while let Some(c) = it.next() { if c == '\\' { match it.next() { Some('n') => o.push('\n'), Some('r') => o.push('\r'), Some('t') => o.push('\t'), Some(x) => o.push(x), None => {} } } else { o.push(c); } } o };
+    let (mut f, mut h) = (Vec::new(), Vec::new());
+    for l in s.lines() {
+        if let Some(t) = l.strip_prefix("F\t") { f.push(un(t)); }
+        else if let Some((at, t)) = l.strip_prefix("H\t").and_then(|r| r.split_once('\t')) { if let Ok(at) = at.parse() { h.push((un(t), at)); } }
+    }
+    (f, h)
+}
+
+fn clip_save() {
+    let f = FIJADOS.lock().unwrap().clone().unwrap_or_default();
+    let h = if clip_keep() { CLIPS.lock().unwrap().clone() } else { Vec::new() };
+    if f.is_empty() && h.is_empty() { let _ = std::fs::remove_file(clip_file()); return; }
+    if let Some(b) = dpapi(clip_pack(&f, &h).as_bytes(), true) { let _ = std::fs::write(clip_file(), b); }
+}
+
+/// Lee lo guardado (una vez, al empezar a vigilar el portapapeles).
+fn clip_load() {
+    let (f, h) = std::fs::read(clip_file()).ok().and_then(|b| dpapi(&b, false)).map(|b| clip_unpack(&String::from_utf8_lossy(&b))).unwrap_or_default();
+    *FIJADOS.lock().unwrap() = Some(f);
+    if clip_keep() && !h.is_empty() { *CLIPS.lock().unwrap() = h; }
+}
+
+pub fn pinned_clips() -> Vec<String> {
+    if crate::profiles::presenting() { return Vec::new(); }
+    FIJADOS.lock().unwrap().clone().unwrap_or_default()
+}
+
+/// Fija o suelta un texto del portapapeles.
+pub fn toggle_pin_clip(t: &str) {
+    {
+        let mut g = FIJADOS.lock().unwrap();
+        let f = g.get_or_insert_with(Vec::new);
+        if let Some(i) = f.iter().position(|x| x == t) { f.remove(i); } else { f.insert(0, t.to_string()); f.truncate(50); }
+    }
+    clip_save();
+}
+
+#[cfg(test)]
+mod fijados {
+    #[test]
+    fn empaquetar_y_cifrar() {
+        let f = vec!["hola\nmundo".to_string(), "con\ttab y \\barra".to_string()];
+        let h = vec![("uno".to_string(), 1700000000u64), ("dos\r\nlíneas".to_string(), 1700000100)];
+        let s = super::clip_pack(&f, &h);
+        assert_eq!(super::clip_unpack(&s), (f, h));
+        let c = super::dpapi(s.as_bytes(), true).unwrap();
+        assert!(!c.windows(4).any(|w| w == b"hola"));
+        assert_eq!(super::dpapi(&c, false).unwrap(), s.as_bytes());
+    }
+}
+
+// ---------------------------------------------------------------- palabras propias
+/// Palabras clave del usuario en `palabras.txt` («clave = destino», una por línea; «#» comenta).
+/// El destino es una web, una carpeta, un archivo o un programa; «{}» se cambia por lo que se escriba
+/// detrás de la clave («wiki = https://es.wikipedia.org/wiki/{}» → «wiki gato»).
+pub fn palabras_txt(s: &str) -> Vec<(String, String)> {
+    s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| { let (k, v) = l.split_once('=')?; let (k, v) = (k.trim().to_lowercase(), v.trim().to_string()); (!k.is_empty() && !k.contains(' ') && !v.is_empty()).then_some((k, v)) })
+        .collect()
+}
+
+pub fn palabras_archivo() -> String { sys::config_dir() + "\\palabras.txt" }
+
+/// (título, destino) si la consulta empieza por una palabra propia.
+pub fn palabra(q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
+    let txt = std::fs::read_to_string(palabras_archivo()).ok()?;
+    palabra_en(&palabras_txt(&txt), q, enc)
+}
+
+pub fn palabra_en(lista: &[(String, String)], q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
+    let q = q.trim();
+    let (k, rest) = q.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((q, ""));
+    let (_, dest) = lista.iter().find(|(c, _)| c.eq_ignore_ascii_case(k))?;
+    if dest.contains("{}") {
+        if rest.is_empty() { return None; }
+        let web = dest.starts_with("http");
+        let d = dest.replace("{}", &if web { enc(rest) } else { rest.to_string() });
+        return Some((d.clone(), d));
+    }
+    rest.is_empty().then(|| (dest.clone(), dest.clone()))
+}
+
+#[cfg(test)]
+mod palabras {
+    #[test]
+    fn claves_propias() {
+        let l = super::palabras_txt("# mis atajos\nwiki = https://es.wikipedia.org/wiki/{}\nProyectos = C:\\Proyectos\nmal sin igual\nvacía =\n");
+        assert_eq!(l.len(), 2);
+        let enc = |s: &str| s.replace(' ', "%20");
+        assert_eq!(super::palabra_en(&l, "wiki gato montés", enc).unwrap().1, "https://es.wikipedia.org/wiki/gato%20montés");
+        assert_eq!(super::palabra_en(&l, "proyectos", enc).unwrap().1, "C:\\Proyectos");
+        assert!(super::palabra_en(&l, "proyectos algo", enc).is_none());
+        assert!(super::palabra_en(&l, "wiki", enc).is_none());
+    }
+}
+
+// ---------------------------------------------------------------- aprender del uso
+/// Lo que se eligió para cada texto: (texto escrito, destino, veces). En `aprendido.txt`.
+static APRENDIDO: Mutex<Option<Vec<(String, String, u32)>>> = Mutex::new(None);
+const APRENDIDO_MAX: usize = 300;
+
+fn aprendido_archivo() -> String { sys::config_dir() + "\\aprendido.txt" }
+
+fn con_aprendido<R>(f: impl FnOnce(&mut Vec<(String, String, u32)>) -> R) -> R {
+    let mut g = APRENDIDO.lock().unwrap();
+    let v = g.get_or_insert_with(|| std::fs::read_to_string(aprendido_archivo()).unwrap_or_default().lines().filter_map(|l| {
+        let mut p = l.split('\t');
+        Some((p.next()?.to_string(), p.next()?.to_string(), p.next()?.parse().ok()?))
+    }).collect());
+    f(v)
+}
+
+/// Anota que para `q` (ya plegado) se eligió `destino`.
+pub fn aprender(q: &str, destino: &str) {
+    let q = q.trim();
+    if q.is_empty() || destino.is_empty() || crate::profiles::presenting() { return; }
+    let txt = con_aprendido(|v| {
+        match v.iter_mut().find(|x| x.0 == q && x.1 == destino) {
+            Some(x) => x.2 = (x.2 + 1).min(50),
+            None => v.push((q.to_string(), destino.to_string(), 1)),
+        }
+        // Lo más usado primero; lo de una sola vez y viejo cae por el final
+        v.sort_by(|a, b| b.2.cmp(&a.2));
+        v.truncate(APRENDIDO_MAX);
+        v.iter().map(|(a, b, n)| format!("{}\t{}\t{n}\n", a.replace(['\t', '\n'], " "), b.replace(['\t', '\n'], " "))).collect::<String>()
+    });
+    let _ = std::fs::write(aprendido_archivo(), txt);
+}
+
+/// Empuje para ese destino al escribir `q`: cuenta lo elegido con un texto que empieza igual.
+pub fn empuje(q: &str, destino: &str) -> i32 {
+    let q = q.trim();
+    if q.is_empty() { return 0; }
+    con_aprendido(|v| empuje_en(v, q, destino))
+}
+
+pub fn empuje_en(v: &[(String, String, u32)], q: &str, destino: &str) -> i32 {
+    let n: u32 = v.iter().filter(|x| x.1 == destino && (x.0.starts_with(q) || q.starts_with(x.0.as_str()))).map(|x| x.2).sum();
+    (n.min(6) * 50) as i32
+}
+
+#[cfg(test)]
+mod aprende {
+    #[test]
+    fn empuja_lo_elegido() {
+        let v = vec![("co".to_string(), "code".to_string(), 3), ("cal".to_string(), "calc".to_string(), 1), ("codex".to_string(), "codex".to_string(), 9)];
+        assert_eq!(super::empuje_en(&v, "c", "code"), 150);
+        assert_eq!(super::empuje_en(&v, "cod", "code"), 150);
+        assert_eq!(super::empuje_en(&v, "cod", "codex"), 300);
+        assert_eq!(super::empuje_en(&v, "ca", "code"), 0);
     }
 }

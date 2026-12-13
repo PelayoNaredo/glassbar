@@ -206,6 +206,13 @@ pub fn set_bar_opt(on: bool) {
 pub fn hud_opt() -> bool { opt(&HUD_OPT, "avisos_bluetooth") }
 pub fn set_hud_opt(on: bool) { set_opt(&HUD_OPT, "avisos_bluetooth", on); }
 
+/// La batería más baja de lo conectado que la diga (auriculares, ratón…), para ponerla junto al icono.
+pub fn bateria() -> Option<u8> {
+    if !bar_opt() { return None; }
+    if sys::demo() { return demo_devs().iter().filter(|d| d.connected).filter_map(|d| d.battery).min(); }
+    ST.lock().unwrap().devs.iter().filter(|d| d.connected).filter_map(|d| d.battery).min()
+}
+
 /// Lo que pinta la barra: None = no se enseña (sin radio, oculto en Configuración o aún sin leer);
 /// Some((radio encendida, algún dispositivo conectado)).
 pub fn bar() -> Option<(bool, bool)> {
@@ -310,6 +317,12 @@ fn bt_radio() -> Option<windows::Devices::Radios::Radio> {
     use windows::Devices::Radios::{Radio, RadioKind};
     let l = Radio::GetRadiosAsync().and_then(|o| o.join()).ok()?;
     (0..l.Size().unwrap_or(0)).filter_map(|i| l.GetAt(i).ok()).find(|r| r.Kind().ok() == Some(RadioKind::Bluetooth))
+}
+
+/// Dispositivos conocidos y su batería (los del modo demostración si está activo).
+pub fn devs() -> Vec<Dev> {
+    if sys::demo() { return demo_devs(); }
+    ST.lock().map(|s| s.devs.clone()).unwrap_or_default()
 }
 
 /// Dispositivos inventados del modo demostración (MACBAR_DEMO=1).
@@ -506,7 +519,7 @@ impl Content for BtPanel {
     }
 
     fn paint(&mut self, ui: &mut Ui) {
-        let dt = self.last.elapsed().as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
         let st = &self.st;
         let mut y = PAD;

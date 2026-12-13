@@ -32,6 +32,9 @@ pub enum A {
     Settings,
     /// Acciones que resuelve la barra (tiempo, salir…): se devuelven a main.
     Bar(u32),
+    /// Siempre encima sí o no, y opacidad, de esa ventana
+    Topmost(isize, bool),
+    Opacity(isize, u8),
 }
 
 /// Sub: submenú con sus entradas.
@@ -164,6 +167,8 @@ pub fn perform(owner: HWND, target: HWND, a: A) -> Option<u32> {
                 if sys::real_pid(h) != pid && unsafe { !IsIconic(h).as_bool() } { hidden.push(h.0 as isize); sys::minimize(h); }
             }
         }
+        A::Topmost(h, on) => unsafe { let _ = SetWindowPos(HWND(h as _), Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); },
+        A::Opacity(h, a) => set_opacity(h, a),
         A::ShowAll => {
             let list: Vec<isize> = std::mem::take(&mut *HIDDEN.lock().unwrap());
             for h in list { unsafe { let _ = ShowWindow(HWND(h as _), SW_SHOWNOACTIVATE); } }
@@ -190,6 +195,35 @@ pub struct Ctx {
     pub app: String,
     pub exe: Option<String>,
     pub desktop: bool,
+    /// Ventana activa de la app (0 en el escritorio)
+    pub win: isize,
+}
+
+/// ¿Está la ventana siempre encima?
+fn topmost(h: isize) -> bool { unsafe { GetWindowLongPtrW(HWND(h as _), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 } }
+
+/// Opacidad de la ventana (255 = opaca), si se la puso a mano con capas.
+fn opacity(h: isize) -> u8 {
+    unsafe {
+        let hw = HWND(h as _);
+        if GetWindowLongPtrW(hw, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0 { return 255; }
+        let (mut a, mut f) = (255u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+        if GetLayeredWindowAttributes(hw, None, Some(&mut a), Some(&mut f)).is_ok() && f.0 & LWA_ALPHA.0 != 0 { a } else { 255 }
+    }
+}
+
+/// Pone la opacidad (255 quita las capas que se añadieron para ello).
+fn set_opacity(h: isize, a: u8) {
+    unsafe {
+        let hw = HWND(h as _);
+        let ex = GetWindowLongPtrW(hw, GWL_EXSTYLE);
+        if a >= 255 {
+            if ex as u32 & WS_EX_LAYERED.0 != 0 { let _ = SetLayeredWindowAttributes(hw, COLORREF(0), 255, LWA_ALPHA); SetWindowLongPtrW(hw, GWL_EXSTYLE, ex & !(WS_EX_LAYERED.0 as isize)); }
+            return;
+        }
+        SetWindowLongPtrW(hw, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as isize);
+        let _ = SetLayeredWindowAttributes(hw, COLORREF(0), a, LWA_ALPHA);
+    }
 }
 
 fn k(keys: &[VIRTUAL_KEY]) -> A { A::Keys(keys.to_vec()) }
@@ -227,6 +261,18 @@ pub fn app_menu(c: &Ctx) -> Menu {
         }
         m.sep();
     }
+    // La ventana activa: siempre encima y transparencia
+    if c.win != 0 {
+        let top = topmost(c.win);
+        m.check(t("Siempre encima"), top, A::Topmost(c.win, !top));
+        let now = opacity(c.win);
+        let mut s = Menu::default();
+        for (pct, a) in [(100, 255u8), (90, 230), (80, 204), (70, 178), (50, 128)] {
+            s.check(format!("{pct} %"), (now as i32 - a as i32).abs() < 6, A::Opacity(c.win, a));
+        }
+        m.sub(t("Transparencia"), s);
+        m.sep();
+    }
     m.item(tf("Ocultar {}", &[&c.app]), A::HideApp(c.pid))
         .item(t("Ocultar las demás"), A::HideOthers(c.pid))
         .item(t("Mostrar todo"), A::ShowAll)
@@ -246,6 +292,17 @@ pub fn island_menu(title: &str, artist: &str, playing: bool) -> Menu {
         .item(t("Siguiente"), A::Bar(crate::BAR_NEXT))
         .sep()
         .item(t("Abrir el reproductor"), A::Bar(crate::BAR_PLAYER));
+    // Dos reproductores a la vez: elegir cuál sigue la isla
+    let fuentes = crate::FUENTES.lock().unwrap().clone();
+    if fuentes.len() > 1 {
+        let actual = crate::MEDIA.lock().unwrap().as_ref().map(|m| m.app.clone()).unwrap_or_default();
+        let mut s = Menu::default();
+        for (i, (app, titulo, sonando)) in fuentes.iter().enumerate().take(8) {
+            let nombre = format!("{}{} · {}", crate::deskw::player_name(app), if *sonando { " ♪" } else { "" }, crate::trunc(titulo, 30));
+            s.check(nombre, *app == actual, A::Bar(crate::BAR_FUENTE0 + i as u32));
+        }
+        m.sub(t("Seguir en la isla"), s);
+    }
     m
 }
 
@@ -255,9 +312,35 @@ pub fn battery_menu(pct: u8, charging: bool, secs: Option<u32>) -> Menu {
     m.info(if charging && pct >= 100 { t("Conectado, carga completa").to_string() } else if charging { t("Cargando").to_string() } else {
         match secs { Some(s) => { let mm = format!("{:02}", (s % 3600) / 60); tf("Quedan {} h {} min", &[&(s / 3600), &mm]) }, None => t("Con batería").to_string() }
     });
+    if let Some(s) = crate::bateria::salud() {
+        m.info(match s.ciclos { Some(c) => tf("Salud: {} % · {} ciclos", &[&s.pct(), &c]), None => tf("Salud: {} %", &[&s.pct()]) });
+    }
     m.sep()
+        .check(t("Avisar al 80 % cargando"), crate::bateria::aviso_80(), A::Bar(crate::BAR_AVISO80))
         .item(t("Ahorro de batería…"), A::Open("ms-settings:batterysaver".into()))
         .item(t("Energía y suspensión…"), A::Open("ms-settings:powersleep".into()));
+    m
+}
+
+/// Modo de energía: los tres de Windows 11.
+pub fn energia_menu(actual: Option<usize>) -> Menu {
+    let mut m = Menu::default();
+    for (i, (n, _)) in crate::rapidos::MODOS.iter().enumerate() { m.check(t(n), actual == Some(i), A::Bar(crate::BAR_ENERGIA0 + i as u32)); }
+    m.sep().item(t("Energía y batería…"), A::Open("ms-settings:powersleep".into()));
+    m
+}
+
+pub fn luz_menu(on: bool) -> Menu {
+    let mut m = Menu::default();
+    m.check(t("Luz nocturna"), on, A::Bar(crate::BAR_LUZ))
+        .sep().item(t("Horario y tono…"), A::Open("ms-settings:nightlight".into()));
+    m
+}
+
+pub fn vpn_menu(vpns: &[(String, bool)]) -> Menu {
+    let mut m = Menu::default();
+    for (i, (n, on)) in vpns.iter().enumerate().take(16) { m.check(n.clone(), *on, A::Bar(crate::BAR_VPN0 + i as u32)); }
+    m.sep().item(t("Configuración de VPN…"), A::Open("ms-settings:network-vpn".into()));
     m
 }
 
@@ -295,6 +378,7 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
     let mut m = Menu::default();
     m.item(t("Configuración…"), A::Settings).sep();
     m.check(t("Widgets del escritorio"), widgets, A::Bar(crate::BAR_WIDGETS));
+    m.item(t("Galería de widgets…"), A::Bar(crate::BAR_GALLERY));
     if widgets {
         let away = crate::faces::AWAY.load(std::sync::atomic::Ordering::Relaxed);
         m.item(if away { t("Ver los widgets (Win+Alt+W)") } else { t("Ver los iconos del escritorio (Win+Alt+W)") }, A::Bar(crate::BAR_FACE));
@@ -309,6 +393,20 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
     }
     m.sep()
         .check(t("Modo presentación (sin avisos ni widgets)"), crate::profiles::presenting(), A::Bar(crate::BAR_PRESENT))
+        .sub(match crate::live::enfoque() { Some(m) => tf("Enfoque · quedan {}", &[&crate::live::hm(m)]), None => t("Enfoque (la isla no avisa)").to_string() }, {
+            let mut e = Menu::default();
+            for (i, n) in ["30 min", "1 h", "2 h", "4 h"].iter().enumerate() { e.item(*n, A::Bar(crate::BAR_ENFOQUE0 + i as u32)); }
+            if crate::live::enfoque().is_some() { e.sep().item(t("Terminar ahora"), A::Bar(crate::BAR_ENFOQUE0 + 4)); }
+            // Con perfiles en uso: el enfoque puede cambiar a uno y volver al de antes al acabar
+            if crate::profiles::active().is_some() {
+                let mut pf = Menu::default();
+                let cur = crate::live::enfoque_perfil();
+                pf.check(t("Ninguno"), cur.is_none(), A::Bar(crate::BAR_ENFOQUE_PERFIL0));
+                for (i, n) in crate::profiles::NAMES.iter().enumerate() { pf.check(t(n), cur == Some(i), A::Bar(crate::BAR_ENFOQUE_PERFIL0 + 1 + i as u32)); }
+                e.sep().sub(t("Con el perfil"), pf);
+            }
+            e
+        })
         .check(t("Cafeína (no dejar que el equipo se duerma)"), crate::live::caffeine_on(), A::Bar(crate::BAR_CAFFEINE))
         .check(t("Pomodoro (25 min de concentración)"), crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0, A::Bar(crate::BAR_POMODORO))
         .item(t("Cuentagotas de color"), A::Bar(crate::BAR_PICKER))
@@ -316,4 +414,27 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
         .sep()
         .item(t("Salir de Glassbar"), A::Bar(crate::BAR_QUIT));
     m
+}
+#[cfg(test)]
+mod ventana {
+    use super::*;
+    /// Siempre encima y opacidad sobre una ventana oculta de la propia prueba.
+    #[test]
+    fn encima_y_transparencia() {
+        unsafe {
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), windows::core::w!("STATIC"), windows::core::w!("prueba"), WS_POPUP, 0, 0, 50, 50, None, None, None, None).unwrap();
+            let k = h.0 as isize;
+            assert_eq!(opacity(k), 255);
+            set_opacity(k, 128);
+            assert!((opacity(k) as i32 - 128).abs() <= 1);
+            set_opacity(k, 255);
+            assert_eq!(opacity(k), 255);
+            assert!(!topmost(k));
+            perform(HWND::default(), HWND::default(), A::Topmost(k, true));
+            assert!(topmost(k));
+            perform(HWND::default(), HWND::default(), A::Topmost(k, false));
+            assert!(!topmost(k));
+            let _ = DestroyWindow(h);
+        }
+    }
 }

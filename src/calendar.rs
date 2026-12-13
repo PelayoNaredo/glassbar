@@ -1,4 +1,4 @@
-//! Panel del reloj: hora grande, calendario del mes navegable y temporizador rápido.
+//! Panel del reloj: hora grande, próximos eventos (`eventos`), calendario del mes navegable y temporizador rápido.
 
 use super::*;
 use popup::{Content, Re, Ui};
@@ -14,6 +14,10 @@ const ID_NOTIF: u32 = 4;
 const ID_SETTINGS: u32 = 5;
 const ID_STOP: u32 = 6;
 const ID_TIMER0: u32 = 100; // + índice de TIMERS
+const ID_JOIN0: u32 = 200; // + índice del evento
+/// Eventos que caben en el panel, y alto de cada uno
+const EV_MAX: usize = 2;
+const EV_H: f32 = 44.0;
 
 const TIMERS: [(u32, &str); 4] = [(60, "1 min"), (5 * 60, "5 min"), (15 * 60, "15 min"), (25 * 60, "25 min")];
 
@@ -29,10 +33,11 @@ fn days_in(y: i32, m: u32) -> u32 {
 }
 
 /// `slide`: cambio de mes en curso (inicio, sentido: +1 = siguiente).
-pub struct Calendar { year: i32, month: u32, slide: Option<(Instant, f32)>, opened: Instant }
+pub struct Calendar { year: i32, month: u32, slide: Option<(Instant, f32)>, opened: Instant, ev: Vec<crate::eventos::Evento> }
 
 impl Calendar {
-    pub fn new() -> Self { let t = unsafe { GetLocalTime() }; Calendar { year: t.wYear as i32, month: t.wMonth as u32, slide: None, opened: Instant::now() } }
+    pub fn new() -> Self { let t = unsafe { GetLocalTime() }; let mut ev = crate::eventos::proximos(); ev.truncate(EV_MAX); Calendar { year: t.wYear as i32, month: t.wMonth as u32, slide: None, opened: Instant::now(), ev } }
+    fn ev_h(&self) -> f32 { if self.ev.is_empty() { 0.0 } else { 12.0 + self.ev.len() as f32 * EV_H } }
     fn rows(&self) -> u32 {
         let first = (weekday(self.year, self.month, 1) + 6) % 7; // lunes = 0
         (first + days_in(self.year, self.month)).div_ceil(7)
@@ -41,7 +46,7 @@ impl Calendar {
 
 impl Content for Calendar {
     fn size(&self) -> (f32, f32) {
-        (W, PAD + 64.0 + 10.0 + 40.0 + 22.0 + self.rows() as f32 * CELL + 10.0 + 12.0 + 84.0 + 12.0 + 34.0 + PAD)
+        (W, PAD + 64.0 + 10.0 + self.ev_h() + 40.0 + 22.0 + self.rows() as f32 * CELL + 10.0 + 12.0 + 84.0 + 12.0 + 34.0 + PAD)
     }
     fn shown(&mut self) { *self = Calendar::new(); }
     fn tick(&mut self) -> bool { true }
@@ -61,12 +66,36 @@ impl Content for Calendar {
         ui.text(&ui.f.big, &hora, PAD + 2.0, y, 40.0, &ui.white);
         // "miércoles, 18 de noviembre de 2026" / "Wednesday, November 18, 2026"
         let (dia, mes) = (i18n::weekday(now.wDayOfWeek as usize), i18n::month((now.wMonth as usize + 11) % 12));
-        let fecha = if i18n::en() { format!("{dia}, {mes} {}, {}", now.wDay, now.wYear) } else { format!("{dia}, {} de {mes} de {}", now.wDay, now.wYear) };
+        let fecha = i18n::fecha(i18n::Patron::Larga, dia, now.wDay as u32, mes, now.wYear as i32);
         let mut f = fecha.chars();
         let fecha: String = f.next().map(|c| c.to_uppercase().collect::<String>() + f.as_str()).unwrap_or_default();
         ui.text(&ui.f.sub, &fecha, PAD + 3.0, y + 42.0, 18.0, &ui.dim);
         popup::rise_end(rt, b0);
         y += 64.0 + 10.0;
+
+        // ---- Próximos eventos (con «Unirse» si traen enlace de la reunión)
+        if !self.ev.is_empty() {
+            let be = popup::rise(rt, popup::stagger(since, 0.03, 0.32));
+            ui.sep(y - 6.0);
+            let (_, ahora) = crate::eventos::ahora_local();
+            for (i, e) in self.ev.iter().enumerate() {
+                let yy = y + 4.0 + i as f32 * EV_H;
+                let boton = e.unirse.is_some();
+                let ancho = W - PAD * 2.0 - 20.0 - if boton { 86.0 } else { 0.0 };
+                // (una raya del acento delante: el único color del bloque)
+                unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(PAD + 10.0, yy + 4.0, PAD + 13.0, yy + 36.0), 1.5), &ui.on); }
+                ui.text(&ui.f.lbl, &trunc_w(ui, &e.titulo, ancho), PAD + 22.0, yy, 20.0, &ui.white);
+                let h = e.ini.rem_euclid(86_400);
+                let info = format!("{}:{:02} · {}", h / 3600, h % 3600 / 60, crate::eventos::cuando(e, ahora));
+                ui.text(&ui.f.small, &info, PAD + 22.0, yy + 20.0, 18.0, &ui.dim);
+                if boton {
+                    let r = rect(W - PAD - 82.0, yy + 6.0, W - PAD - 4.0, yy + 34.0);
+                    ui.button(r, Some("\u{E714}"), i18n::t("Unirse"), ID_JOIN0 + i as u32, false);
+                }
+            }
+            popup::rise_end(rt, be);
+            y += self.ev_h();
+        }
 
         // ---- Calendario
         let rows = self.rows();
@@ -176,6 +205,10 @@ impl Content for Calendar {
             ID_NOTIF => Re::CloseRun(Box::new(|| combo(&[VK_LWIN, vk(b'N')]))),
             ID_SETTINGS => Re::CloseRun(Box::new(|| sys::open("ms-settings:dateandtime"))),
             ID_STOP => { live::timer_stop(); Re::Stay }
+            i if (ID_JOIN0..ID_JOIN0 + EV_MAX as u32).contains(&i) => match self.ev.get((i - ID_JOIN0) as usize).and_then(|e| e.unirse.clone()) {
+                Some(u) => Re::CloseRun(Box::new(move || sys::open(&u))),
+                None => Re::Stay,
+            },
             i if (ID_TIMER0..ID_TIMER0 + TIMERS.len() as u32).contains(&i) => {
                 live::timer_start(TIMERS[(i - ID_TIMER0) as usize].0);
                 Re::Close
@@ -183,4 +216,12 @@ impl Content for Calendar {
             _ => Re::Stay,
         }
     }
+}
+
+/// Texto recortado con «…» para que quepa en `ancho` con la letra de las etiquetas.
+fn trunc_w(ui: &Ui, s: &str, ancho: f32) -> String {
+    if ui.p.width(&ui.f.lbl, s) <= ancho { return s.to_string(); }
+    let mut v: Vec<char> = s.chars().collect();
+    while v.len() > 1 { v.pop(); let t: String = v.iter().collect::<String>() + "…"; if ui.p.width(&ui.f.lbl, &t) <= ancho { return t; } }
+    "…".into()
 }

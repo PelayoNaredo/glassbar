@@ -22,4 +22,5 @@ export const PAGES = {
   guide: '/guide',
   changelog: '/changelog',
   privacy: '/privacy',
+  themes: '/themes',
 } as const;

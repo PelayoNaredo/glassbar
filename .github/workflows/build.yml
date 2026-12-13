@@ -1,0 +1,46 @@
+# Builds glassbar.exe from a clean checkout and prints its SHA-256, so anyone can check that a release
+# binary matches the source. It doesn't publish anything: the exe is kept as a workflow artifact.
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    env:
+      CARGO_TERM_COLOR: never
+      # Same bytes wherever it's built: no local paths inside the exe
+      RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=glassbar --remap-path-prefix=C:\Users\runneradmin\.cargo=cargo
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust 1.100.0
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+
+      - name: Tests
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: SHA-256
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash target\release\glassbar.exe -Algorithm SHA256).Hash.ToLower()
+          "glassbar.exe  $h" | Tee-Object -FilePath target\release\glassbar.exe.sha256
+          "### glassbar.exe`n`nSHA-256: ``$h``" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glassbar-${{ github.ref_name }}
+          path: |
+            target/release/glassbar.exe
+            target/release/glassbar.exe.sha256

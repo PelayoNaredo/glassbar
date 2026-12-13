@@ -190,7 +190,7 @@ fn fmt_offset(min: i64) -> String {
 
 /// Cuánto es de día (0 = noche cerrada, 1 = pleno día) a una hora decimal: amanece hacia las 6:30 y
 /// anochece hacia las 19:30, con una transición suave de dos horas.
-fn daylight(h: f32) -> f32 { smoothstep(5.5, 7.5, h) * (1.0 - smoothstep(18.5, 20.5, h)) }
+pub(crate) fn daylight(h: f32) -> f32 { smoothstep(5.5, 7.5, h) * (1.0 - smoothstep(18.5, 20.5, h)) }
 
 struct Zone { name: String, cal: Option<windows::Globalization::Calendar>, now: Option<[i32; 6]> }
 
@@ -249,7 +249,7 @@ fn hand(ui: &Ui, cx: f32, cy: f32, a: f32, len: f32, tail: f32, w: f32, b: &ID2D
 
 /// Esfera: clara de día y oscura de noche (con transición), marcas de las horas y agujas.
 /// `ang`: (hora, minuto, segundo) en radianes; `k`: entrada (0..1).
-fn dial(ui: &Ui, cx: f32, cy: f32, r: f32, day: f32, ang: Option<(f32, f32, Option<f32>)>, k: f32) {
+pub(crate) fn dial(ui: &Ui, cx: f32, cy: f32, r: f32, day: f32, ang: Option<(f32, f32, Option<f32>)>, k: f32) {
     let mix = |a: f32, b: f32| a + (b - a) * day;
     let c0 = rgba(mix(0.20, 0.99), mix(0.22, 0.99), mix(0.29, 1.0), 0.94);
     let c1 = rgba(mix(0.07, 0.86), mix(0.08, 0.88), mix(0.11, 0.92), 0.94);
@@ -898,7 +898,7 @@ pub(crate) fn countdown_edit() {
 fn fmt_date_short(days: i64, today: i64) -> String {
     let (y, m, d) = civil_from_days(days);
     let mes = i18n::month_short((m - 1) as usize);
-    let base = if i18n::en() { format!("{mes} {d}") } else { format!("{d} {mes}") };
+    let base = i18n::fecha(i18n::Patron::Corta, "", d as u32, mes, 0);
     if y != civil_from_days(today).0 { format!("{base} {y}") } else { base }
 }
 

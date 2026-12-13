@@ -200,13 +200,13 @@ fn queue_thread() {
 
 fn ft(f: FILETIME) -> u64 { ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64 }
 
-fn sys_times() -> Option<(u64, u64)> {
+pub(crate) fn sys_times() -> Option<(u64, u64)> {
     let (mut i, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
     unsafe { GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)).ok()?; }
     Some((ft(i), ft(k) + ft(u)))
 }
 
-fn net_bytes() -> (u64, u64) {
+pub(crate) fn net_bytes() -> (u64, u64) {
     use windows::Win32::NetworkManagement::IpHelper::*;
     let (mut i, mut o) = (0u64, 0u64);
     unsafe {
@@ -550,7 +550,8 @@ fn git_safe(repo: &std::path::Path) -> bool {
     true
 }
 
-fn scan_local() -> Vec<Repo> {
+/// Los repos de las carpetas de proyectos, más recientes primero (sin el recuento de cambios).
+pub fn repos_locales() -> Vec<Repo> {
     let mut v: Vec<Repo> = Vec::new();
     for root in roots() {
         let Ok(rd) = std::fs::read_dir(&root) else { continue };
@@ -569,21 +570,40 @@ fn scan_local() -> Vec<Repo> {
     v.sort_by(|a, b| b.modified.cmp(&a.modified));
     v.dedup_by(|a, b| a.path.eq_ignore_ascii_case(&b.path));
     v.truncate(20);
-    // Cambios sin guardar solo de los que se ven (git status cuesta)
-    for r in v.iter_mut().take(8) {
-        // Un repo que viene de fuera (p. ej. sacado de un zip) trae su propio .git/config, que puede mandar
-        // a git ejecutar programas durante `status` (filtros, fsmonitor, hooks…). Si su configuración
-        // define cualquier cosa así, no se le pregunta a git: se queda sin el recuento de cambios.
-        if !git_safe(std::path::Path::new(&r.path)) { continue; }
-        if let Ok(o) = std::process::Command::new("git")
-            // Sin entrar en submódulos: cada uno tiene su propia configuración, que aquí no se revisa
-            .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=NUL", "-c", "core.attributesFile=NUL",
-                "-c", "submodule.recurse=false", "-c", "status.submoduleSummary=false", "-C", &r.path, "status", "--porcelain", "--ignore-submodules=all"])
-            .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").creation_flags(NO_WINDOW).output() {
-            if o.status.success() { r.dirty = Some(String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).count()); }
-        }
-    }
     v
+}
+
+/// Archivos con cambios sin commitear (`git status`), o None si no se le puede preguntar a git.
+pub fn cambios(path: &str) -> Option<usize> {
+    // Un repo que viene de fuera (p. ej. sacado de un zip) trae su propio .git/config, que puede mandar
+    // a git ejecutar programas durante `status` (filtros, fsmonitor, hooks…). Si su configuración
+    // define cualquier cosa así, no se le pregunta a git: se queda sin el recuento de cambios.
+    if !git_safe(std::path::Path::new(path)) { return None; }
+    let o = std::process::Command::new("git")
+        // Sin entrar en submódulos: cada uno tiene su propia configuración, que aquí no se revisa
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=NUL", "-c", "core.attributesFile=NUL",
+            "-c", "submodule.recurse=false", "-c", "status.submoduleSummary=false", "-C", path, "status", "--porcelain", "--ignore-submodules=all"])
+        .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").creation_flags(NO_WINDOW).output().ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).count())
+}
+
+fn scan_local() -> Vec<Repo> {
+    let mut v = repos_locales();
+    // Cambios sin guardar solo de los que se ven (git status cuesta)
+    for r in v.iter_mut().take(8) { r.dirty = cambios(&r.path); }
+    v
+}
+
+/// El repo de una ventana: el que tiene su nombre como palabra en el título (VS Code, terminales, el
+/// Explorador…); entre varios, el de nombre más largo.
+pub fn repo_de_titulo(titulo: &str, repos: &[Repo]) -> Option<Repo> {
+    let t = titulo.to_lowercase();
+    let palabra = |n: &str| t.match_indices(n).any(|(i, _)| {
+        let antes = t[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
+        let despues = t[i + n.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
+        antes && despues
+    });
+    repos.iter().filter(|r| r.name.len() >= 2 && palabra(&r.name.to_lowercase())).max_by_key(|r| r.name.len()).cloned()
 }
 
 /// "2026-11-18T08:29:57Z" → segundos Unix.
@@ -600,7 +620,7 @@ pub fn iso_to_unix(s: &str) -> u64 {
 }
 
 /// Valor de un campo de texto JSON en un trozo (sin anidamiento).
-fn jstr(obj: &str, key: &str) -> Option<String> {
+pub(crate) fn jstr(obj: &str, key: &str) -> Option<String> {
     let k = format!("\"{key}\":");
     let i = obj.find(&k)? + k.len();
     let rest = obj[i..].trim_start();
@@ -647,7 +667,7 @@ fn json_unescape(s: &str) -> (String, usize) {
 }
 
 /// Trocea un array JSON de objetos (respetando llaves y cadenas).
-fn json_objects(s: &str) -> Vec<&str> {
+pub(crate) fn json_objects(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut depth, mut start, mut in_str, mut esc) = (0i32, 0usize, false, false);
     for (i, c) in s.char_indices() {
@@ -730,11 +750,11 @@ pub fn fmt_bytes(b: u64) -> String {
         else if b >= 1 << 20 { (b as f64 / (1u64 << 20) as f64, "MB") } else if b >= 1 << 10 { (b as f64 / 1024.0, "KB") } else { (b as f64, "B") };
     let s = if v >= 100.0 || u == "B" { format!("{v:.0}") } else { format!("{v:.1}") };
     // Coma decimal en español, punto en inglés
-    if i18n::en() { format!("{s} {u}") } else { format!("{} {u}", s.replace('.', ",")) }
+    if !i18n::coma() { format!("{s} {u}") } else { format!("{} {u}", s.replace('.', ",")) }
 }
 
 pub fn fmt_rate(bps: f32) -> String {
-    if bps >= 1e6 { let s = format!("{:.1} MB/s", bps / 1e6); if i18n::en() { s } else { s.replace('.', ",") } } else if bps >= 1e3 { format!("{:.0} KB/s", bps / 1e3) } else { format!("{:.0} B/s", bps) }
+    if bps >= 1e6 { let s = format!("{:.1} MB/s", bps / 1e6); if !i18n::coma() { s } else { s.replace('.', ",") } } else if bps >= 1e3 { format!("{:.0} KB/s", bps / 1e3) } else { format!("{:.0} B/s", bps) }
 }
 
 pub fn ago(unix: u64) -> String {
@@ -754,6 +774,13 @@ pub fn ago(unix: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::git_safe;
+    /// Prueba una config en un repo de usar y tirar (y lo borra: si no, quedaba una carpeta por prueba en el temporal).
+    fn seguro(cfg: &str) -> bool {
+        let d = repo(cfg);
+        let r = git_safe(&d);
+        let _ = std::fs::remove_dir_all(&d);
+        r
+    }
     fn repo(cfg: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("glassbar-gs-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(d.join(".git")).unwrap();
@@ -762,18 +789,32 @@ mod tests {
     }
     #[test]
     fn normal_repo_passes() {
-        assert!(git_safe(&repo("[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n")));
+        assert!(seguro("[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n"));
     }
     #[test]
     fn bom_filter_rejected() {
-        assert!(!git_safe(&repo("\u{feff}[filter \"x\"]\n\tclean = calc.exe\n")));
-        assert!(!git_safe(&repo("[core]\n\tbare = false\n\u{feff}[filter \"x\"]\n\tclean = calc.exe\n")));
+        assert!(!seguro("\u{feff}[filter \"x\"]\n\tclean = calc.exe\n"));
+        assert!(!seguro("[core]\n\tbare = false\n\u{feff}[filter \"x\"]\n\tclean = calc.exe\n"));
     }
     #[test]
     fn junk_lines_rejected() {
-        assert!(!git_safe(&repo("clean = calc.exe\n")));
-        assert!(!git_safe(&repo("[core]\n\tbare = false\n\t[weird stuff\n")));
-        assert!(!git_safe(&repo("[filter \"x\"]\n\tclean = calc.exe\n")));
-        assert!(!git_safe(&repo("[core]\n\tfsmonitor = calc.exe\n")));
+        assert!(!seguro("clean = calc.exe\n"));
+        assert!(!seguro("[core]\n\tbare = false\n\t[weird stuff\n"));
+        assert!(!seguro("[filter \"x\"]\n\tclean = calc.exe\n"));
+        assert!(!seguro("[core]\n\tfsmonitor = calc.exe\n"));
+    }
+}
+
+
+#[cfg(test)]
+mod repo_titulo {
+    fn r(n: &str) -> super::Repo { super::Repo { name: n.into(), path: String::new(), branch: "main".into(), dirty: None, lang: "", color: [0.0; 3], modified: 0, remote: None } }
+    #[test]
+    fn por_palabra() {
+        let v = vec![r("macbar"), r("bar"), r("PocketCode"), r("x")];
+        assert_eq!(super::repo_de_titulo("main.rs - macbar - Visual Studio Code", &v).map(|r| r.name), Some("macbar".into()));
+        assert_eq!(super::repo_de_titulo("PocketCode – MainActivity.kt", &v).map(|r| r.name), Some("PocketCode".into()));
+        // «bar» no casa dentro de «macbar» ni de «sidebar»
+        assert_eq!(super::repo_de_titulo("sidebar.css - web", &v).map(|r| r.name), None);
     }
 }

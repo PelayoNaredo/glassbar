@@ -33,7 +33,7 @@ pub fn shelf_h(n: usize) -> f32 { if n == 0 { 168.0 } else { 52.0 + n.div_ceil(4
 
 /// Tamaño de la tarjeta en cada pestaña (DIP).
 pub fn tab_size(t: Tab) -> (f32, f32) {
-    match t { Tab::Media => (CARD_W, CARD_H), Tab::Timer => (340.0, 150.0), Tab::Shelf => (CARD_W, shelf_h(live::SHELF.lock().unwrap().len())), Tab::Glance => (360.0, 150.0), Tab::Call => (340.0, 150.0), Tab::Audio => (360.0, audio_h(AUDIO_N.load(Ordering::Relaxed))) }
+    match t { Tab::Media => (CARD_W, CARD_H), Tab::Timer => (340.0, 150.0), Tab::Shelf => (CARD_W, shelf_h(live::SHELF.lock().unwrap().len())), Tab::Glance => (360.0, 150.0 + historial_h()), Tab::Call => (340.0, 150.0), Tab::Audio => (360.0, audio_h(AUDIO_N.load(Ordering::Relaxed))) }
 }
 
 /// Pestaña con la que se abre: la del modo de la isla (1 = música, 2 = temporizador), si tiene contenido;
@@ -160,6 +160,11 @@ pub fn toggle_opt(bit: u8) {
 /// ¿El clic en la isla abre la tarjeta? (ajuste «tarjeta_clic»; «pausar» = como antes)
 pub fn click_opens() -> bool { opt(OPT_CLICK) }
 pub fn hover_opens() -> bool { opt(OPT_HOVER) && !crate::profiles::presenting() }
+const HIST_N: usize = 3;
+const HIST_FILA: f32 = 22.0;
+/// Alto que añaden los últimos avisos a «De un vistazo».
+fn historial_h() -> f32 { let n = live::HISTORIAL.lock().unwrap().len().min(HIST_N); if n == 0 { 0.0 } else { n as f32 * HIST_FILA + 10.0 } }
+
 pub fn glance_on() -> bool { opt(OPT_GLANCE) }
 
 /// Valor (0..1) de la barra de un aviso, como en la isla.
@@ -217,8 +222,40 @@ struct CardFonts { clock: IDWriteTextFormat, icon_s: IDWriteTextFormat, big: IDW
     i_title: IDWriteTextFormat, i_small: IDWriteTextFormat, i_icon: IDWriteTextFormat }
 
 /// ¿Windows tiene desactivadas las animaciones? (Accesibilidad > Efectos visuales; MACBAR_REDUCED=1 lo simula)
+/// Sin animaciones por decisión propia (Configuración → Aspecto), aunque Windows las tenga. 0 = sin leer.
+static SIN_ANIM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub(crate) fn sin_animaciones() -> bool {
+    let v = SIN_ANIM.load(std::sync::atomic::Ordering::Relaxed);
+    if v != 0 { return v == 2; }
+    let on = crate::sys::config_value("sin_animaciones").is_some_and(|v| v == "1");
+    SIN_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+    on
+}
+pub(crate) fn alternar_animaciones() {
+    let on = !sin_animaciones();
+    if on { crate::sys::set_config_value("sin_animaciones", "1"); } else { crate::sys::remove_config_value("sin_animaciones"); }
+    SIN_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Velocidad de las animaciones: 0 lenta, 1 normal, 2 rápida (`anim_velocidad` en config.ini). Se aplica
+/// estirando el paso de tiempo de cada fotograma, así todos los muelles cambian a la vez sin tocar sus constantes.
+static VELOCIDAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+pub(crate) fn velocidad_idx() -> usize {
+    let v = VELOCIDAD.load(std::sync::atomic::Ordering::Relaxed);
+    if v != u8::MAX { return v as usize; }
+    let i = crate::sys::config_value("anim_velocidad").and_then(|v| v.trim().parse::<u8>().ok()).filter(|v| *v < 3).unwrap_or(1);
+    VELOCIDAD.store(i, std::sync::atomic::Ordering::Relaxed);
+    i as usize
+}
+pub(crate) fn set_velocidad(i: usize) {
+    if i == 1 { crate::sys::remove_config_value("anim_velocidad") } else { crate::sys::set_config_value("anim_velocidad", &i.to_string()) }
+    VELOCIDAD.store(i.min(2) as u8, std::sync::atomic::Ordering::Relaxed);
+}
+/// Paso de tiempo de animación: el real (ya acotado) por el factor de la velocidad elegida.
+pub(crate) fn paso(dt: f32) -> f32 { dt * [0.6, 1.0, 1.6][velocidad_idx()] }
+
 pub(crate) fn reduced_motion() -> bool {
-    if std::env::var_os("MACBAR_REDUCED").is_some() { return true; }
+    if std::env::var_os("MACBAR_REDUCED").is_some() || sin_animaciones() { return true; }
     let mut on = windows::core::BOOL(1);
     unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
     !on.as_bool()
@@ -701,7 +738,7 @@ fn render() -> bool {
         let Some(rt) = c.rt.clone() else { return false };
         let s = c.s;
         let now = Instant::now();
-        let dt = (now - c.last).as_secs_f32().min(1.0 / 30.0);
+        let dt = crate::card::paso((now - c.last).as_secs_f32().min(1.0 / 30.0));
         c.last = now;
         let mut moving = false;
 
@@ -1154,7 +1191,7 @@ fn render() -> bool {
                         let hw = p.width_num(&c.f.clock, &hm);
                         txt(&p, &c.f.sub, &format!(":{:02}", t.wSecond), cl + 22.0 + hw, ct + 30.0 + lift(k1), 24.0, &wa(0.45 * k1));
                         let (wd, mo) = (i18n::weekday(t.wDayOfWeek as usize), i18n::month(t.wMonth as usize + 11));
-                        let date = if i18n::en() { format!("{wd}, {mo} {}", t.wDay) } else { format!("{wd}, {} de {mo}", t.wDay) };
+                        let date = format!("{wd}, {}", i18n::fecha(i18n::Patron::DiaMes, "", t.wDay as u32, mo, 0));
                         let date: String = date.chars().enumerate().map(|(i, ch)| if i == 0 { ch.to_uppercase().next().unwrap_or(ch) } else { ch }).collect();
                         let k2 = row(2.0);
                         // A la derecha: el tiempo, la batería y el uso semanal de Claude
@@ -1182,6 +1219,15 @@ fn render() -> bool {
                         // con los dos anillos y el selector de pestañas se les metía debajo)
                         let date_r = if gx < rx0 { gx } else { cl + cw - 20.0 };
                         txt(&p, &c.f.sub, &fit(&p, &c.f.sub, &date, date_r - (cl + 20.0)), cl + 20.0, ct + 62.0 + lift(k2), 16.0, &wa(0.6 * k2));
+                        // Últimos avisos de la isla (como mucho tres), entre la fecha y los atajos
+                        let hist: Vec<_> = live::HISTORIAL.lock().unwrap().iter().rev().take(HIST_N).cloned().collect();
+                        for (i, (hora, gl, texto)) in hist.iter().enumerate() {
+                            let kh = row(3.0 + i as f32 * 0.5);
+                            let y = ct + 96.0 + i as f32 * HIST_FILA + lift(kh);
+                            txt(&p, &c.f.small, hora, cl + 20.0, y, 18.0, &wa(0.45 * kh));
+                            glyph_c(&p, &c.f.icon_s, gl, cl + 66.0, y + 9.0, &wa(0.7 * kh));
+                            txt(&p, &c.f.small, &fit(&p, &c.f.small, texto, cw - 106.0), cl + 82.0, y, 18.0, &wa(0.85 * kh));
+                        }
                         // Atajos: cafeína, pomodoro, cuentagotas y captura
                         let k3 = row(3.0);
                         if k3 > 0.01 {
@@ -1874,6 +1920,11 @@ fn item_menu(hwnd: HWND, i: usize) {
         7 => fileops::ocr(path),
         8 => fileops::zip(vec![path]),
         9 => fileops::zip(live::SHELF.lock().unwrap().iter().map(|x| x.0.clone()).collect()),
+        10 => fileops::halve(path),
+        11 => fileops::hash(path),
+        12 => fileops::shrink_video(path),
+        13 => crate::vistazo::rapida(&path),
+        n @ 100..=111 => { if let Some((_, s)) = fileops::custom_actions(&path).into_iter().nth(n - 100) { fileops::run_custom(s, path); } }
         _ => {}
     }
 }
@@ -1888,6 +1939,15 @@ pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
         v.push(it(5, i18n::t("Convertir a PNG")));
         v.push(it(6, i18n::t("Convertir a JPG")));
         v.push(it(7, i18n::t("Copiar el texto (OCR)")));
+        v.push(it(10, i18n::t("Reducir a la mitad")));
+    }
+    if fileops::is_video(path) && fileops::ffmpeg() { v.push(it(12, i18n::t("Comprimir el vídeo"))); }
+    if std::path::Path::new(path).is_file() { v.push(it(11, i18n::t("Copiar el SHA-256"))); v.push(it(13, i18n::t("Vista rápida"))); }
+    // Las propias del usuario (scripts en la carpeta «acciones» de Glassbar)
+    let propias = fileops::custom_actions(path);
+    if !propias.is_empty() {
+        v.push(Row::Sep);
+        for (k, (name, _)) in propias.into_iter().enumerate() { v.push(Row::Item { label: name, keys: String::new(), enabled: true, checked: false, id: 100 + k }); }
     }
     v.push(it(8, i18n::t("Comprimir en ZIP")));
     if many { v.push(it(9, i18n::t("Comprimir todo en ZIP"))); }

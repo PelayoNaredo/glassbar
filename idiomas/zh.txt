@@ -1,0 +1,2948 @@
+# Glassbar · 中文 (zh)
+#
+# One line per text: "Spanish original" = "your translation";  The comment above each line is the English.
+# Empty = not translated yet (Glassbar shows the English). Keep every {}: they are slots for numbers or names, in the same order.
+# To try it without building: copy this file to %APPDATA%\glassbar\idiomas\zh.txt and pick the language in Settings.
+# After adding texts to the code: cargo test -- --ignored plantillas_de_idiomas (keeps what is translated).
+
+# Calendar: months and days separated by commas (days start on Sunday); initials separated by spaces, starting on Monday
+"@meses" = "1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月";
+"@meses_cortos" = "1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月";
+"@dias" = "星期日,星期一,星期二,星期三,星期四,星期五,星期六";
+"@dias_cortos" = "周日,周一,周二,周三,周四,周五,周六";
+"@iniciales" = "一 二 三 四 五 六 日";
+
+# Date formats. Slots: {dia} weekday, {d} day of the month, {mes} month, {a} year. Each comment shows the English.
+# en: {dia}, {mes} {d}, {a}
+"@fecha_larga" = "{a}年{mes}{d}日 {dia}";
+# en: {mes} {d}
+"@fecha_dia_mes" = "{mes}{d}日";
+# en: {mes} {d}
+"@fecha_corta" = "{mes}{d}日";
+# en: {mes} {d}, {a}
+"@fecha_con_anio" = "{a}年{mes}{d}日";
+# Decimal comma (3,5 instead of 3.5): sí or no
+"@coma_decimal" = "no";
+
+# en: Language
+"Idioma" = "语言";
+# en: Automatic (Windows language)
+"Automático (el de Windows)" = "自动（Windows 语言）";
+# en: Español
+"Español" = "Español";
+# en: English
+"English" = "English";
+# en: Sign out? All apps will be closed.
+"¿Cerrar la sesión? Se cerrarán todas las apps." = "要注销吗？所有应用都将关闭。";
+# en: Restart the computer now?
+"¿Reiniciar el equipo ahora?" = "现在重启电脑吗？";
+# en: Shut down the computer now?
+"¿Apagar el equipo ahora?" = "现在关闭电脑吗？";
+# en: About this PC
+"Acerca de este equipo" = "关于本机";
+# en: Settings…	Win+I
+"Configuración…	Win+I" = "设置…	Win+I";
+# en: Recent items
+"Elementos recientes" = "最近使用的项目";
+# en: Force quit…	Ctrl+Shift+Esc
+"Forzar salida…	Ctrl+Mayús+Esc" = "强制退出…	Ctrl+Shift+Esc";
+# en: Sleep
+"Suspender" = "睡眠";
+# en: Restart…
+"Reiniciar…" = "重启…";
+# en: Shut down…
+"Apagar…" = "关机…";
+# en: Lock screen	Win+L
+"Bloquear pantalla	Win+L" = "锁定屏幕	Win+L";
+# en: Sign out {}…
+"Cerrar sesión de {}…" = "注销 {}…";
+# en: Desktop
+"Escritorio" = "桌面";
+# en: Open File Explorer	Win+E
+"Abrir el Explorador	Win+E" = "打开文件资源管理器	Win+E";
+# en: Show all
+"Mostrar todo" = "全部显示";
+# en: Show {} in File Explorer
+"Mostrar {} en el Explorador" = "在文件资源管理器中显示 {}";
+# en: Open another {} window
+"Abrir otra ventana de {}" = "打开另一个 {} 窗口";
+# en: Hide {}
+"Ocultar {}" = "隐藏 {}";
+# en: Hide others
+"Ocultar las demás" = "隐藏其他";
+# en: Quit {}
+"Salir de {}" = "退出 {}";
+# en: Previous
+"Anterior" = "上一首";
+# en: Pause
+"Pausa" = "暂停";
+# en: Play
+"Reproducir" = "播放";
+# en: Next
+"Siguiente" = "下一首";
+# en: Open player
+"Abrir el reproductor" = "打开播放器";
+# en: Battery: {}%
+"Batería: {} %" = "电池：{}%";
+# en: Plugged in, fully charged
+"Conectado, carga completa" = "已接通电源，已充满";
+# en: Charging
+"Cargando" = "正在充电";
+# en: {} h {} min remaining
+"Quedan {} h {} min" = "剩余 {} 小时 {} 分钟";
+# en: On battery
+"Con batería" = "使用电池";
+# en: Battery saver…
+"Ahorro de batería…" = "节电模式…";
+# en: Power & sleep…
+"Energía y suspensión…" = "电源和睡眠…";
+# en: Weather
+"Tiempo" = "天气";
+# en: Refresh now
+"Actualizar ahora" = "立即刷新";
+# en: Change city…
+"Cambiar ciudad…" = "更改城市…";
+# en: Widgets panel	Win+W
+"Panel de widgets	Win+W" = "小组件面板	Win+W";
+# en: Your account…
+"Tu cuenta…" = "你的帐户…";
+# en: Sign-in options…
+"Opciones de inicio de sesión…" = "登录选项…";
+# en: Lock	Win+L
+"Bloquear	Win+L" = "锁定	Win+L";
+# en: Sign out…
+"Cerrar sesión…" = "注销…";
+# en: Start with Windows
+"Iniciar con Windows" = "随 Windows 启动";
+# en: Desktop widgets
+"Widgets del escritorio" = "桌面小组件";
+# en: Text based on wallpaper
+"Texto según el fondo" = "根据壁纸调整文字";
+# en: Dark text (light wallpapers)
+"Texto oscuro (fondos claros)" = "深色文字（浅色壁纸）";
+# en: Light text (dark wallpapers)
+"Texto claro (fondos oscuros)" = "浅色文字（深色壁纸）";
+# en: Edit configuration…
+"Editar configuración…" = "编辑配置…";
+# en: Quit Glassbar
+"Salir de Glassbar" = "退出 Glassbar";
+# en: An older version of this app (macbar) is open. Quit it from its menu (Quit macbar) and open Glassbar again.
+"Hay abierta una versión anterior de esta app (macbar). Ciérrala desde su menú (Salir de macbar) y vuelve a abrir Glassbar." = "此应用的旧版本 (macbar) 已打开。请从其菜单中退出（Quit macbar），然后重新打开 Glassbar。";
+# en: Muted
+"Silencio" = "已静音";
+# en: Volume
+"Volumen" = "音量";
+# en: Brightness
+"Brillo" = "亮度";
+# en: Time's up
+"Se acabó el tiempo" = "时间到";
+# en: Connected to the internet
+"Conectado a internet" = "已连接到 Internet";
+# en: No connection
+"Sin conexión" = "无连接";
+# en: Low battery
+"Batería baja" = "电量不足";
+# en: Caps Lock on
+"Bloq Mayús activado" = "大写锁定已开启";
+# en: Caps Lock off
+"Bloq Mayús desactivado" = "大写锁定已关闭";
+# en: Weekly usage
+"Uso semanal" = "每周用量";
+# en: Screenshot saved
+"Captura guardada" = "屏幕截图已保存";
+# en: Copied  {}
+"Copiado  {}" = "已复制  {}";
+# en: 1 file on the shelf
+"1 archivo en la bandeja" = "置物架上有 1 个文件";
+# en: {} files on the shelf
+"{} archivos en la bandeja" = "置物架上有 {} 个文件";
+# en: Microphone muted
+"Micrófono silenciado" = "麦克风已静音";
+# en: Microphone on
+"Micrófono activado" = "麦克风已开启";
+# en: Num Lock on
+"Bloq Num activado" = "数字锁定已开启";
+# en: Num Lock off
+"Bloq Num desactivado" = "数字锁定已关闭";
+# en: Memory almost full
+"Memoria casi llena" = "内存即将用尽";
+# en: USB connected · {}:
+"USB conectado · {}:" = "USB 已连接 · {}:";
+# en: USB ejected
+"USB expulsado" = "USB 已弹出";
+# en: File Explorer
+"Explorador" = "资源管理器";
+# en: Clear
+"Despejado" = "晴";
+# en: Mostly clear
+"Casi despejado" = "大部晴朗";
+# en: Partly cloudy
+"Parcialmente nuboso" = "局部多云";
+# en: Cloudy
+"Nublado" = "多云";
+# en: Fog
+"Niebla" = "雾";
+# en: Drizzle
+"Llovizna" = "毛毛雨";
+# en: Rain
+"Lluvia" = "雨";
+# en: Snow
+"Nieve" = "雪";
+# en: Showers
+"Chubascos" = "阵雨";
+# en: Snow showers
+"Chubascos de nieve" = "阵雪";
+# en: Thunderstorm
+"Tormenta" = "雷暴";
+# en: Timer
+"Temporizador" = "计时器";
+# en: Week {} %
+"Semana {} %" = "本周 {} %";
+# en: Today
+"Hoy" = "今天";
+# en: Stop
+"Detener" = "停止";
+# en: Notifications
+"Notificaciones" = "通知";
+# en: Date & time
+"Fecha y hora" = "日期和时间";
+# en: Desktop {}
+"Escritorio {}" = "桌面 {}";
+# en: 1 file
+"1 archivo" = "1 个文件";
+# en: {} files
+"{} archivos" = "{} 个文件";
+# en: Image
+"Imagen" = "图像";
+# en: On
+"Activado" = "开";
+# en: Off
+"Desactivado" = "关";
+# en: Unavailable
+"No disponible" = "不可用";
+# en: Dark mode
+"Modo oscuro" = "深色模式";
+# en: Disk
+"Disco" = "磁盘";
+# en: Untitled
+"Sin nombre" = "无标题";
+# en: No hidden icons
+"No hay iconos ocultos" = "没有隐藏的图标";
+# en: Your location
+"Tu ubicación" = "你的位置";
+# en: H {}°  ·  L {}°
+"Máx {}°  ·  Mín {}°" = "最高 {}°  ·  最低 {}°";
+# en: Loading weather…
+"Cargando el tiempo…" = "正在加载天气…";
+# en: Now
+"Ahora" = "现在";
+# en: Updating…
+"Actualizando…" = "正在更新…";
+# en: Updated just now
+"Actualizado ahora mismo" = "刚刚更新";
+# en: Updated {} min ago
+"Actualizado hace {} min" = "{} 分钟前更新";
+# en: City…
+"Ciudad…" = "城市…";
+# en: Checking…
+"Comprobando…" = "正在检查…";
+# en: Not connected
+"Sin conectar" = "未连接";
+# en: Looking for networks
+"Buscando redes" = "正在查找网络";
+# en: No networks in range
+"No hay redes a la vista" = "范围内没有网络";
+# en: Connected
+"Conectada" = "已连接";
+# en: Connecting
+"Conectando" = "正在连接";
+# en: Saved
+"Guardada" = "已保存";
+# en: Secured
+"Protegida" = "安全";
+# en: Open
+"Abierta" = "开放";
+# en: More networks…
+"Más redes…" = "更多网络…";
+# en: Settings
+"Configuración" = "设置";
+# en: Calculator
+"Calculadora" = "计算器";
+# en: Top hit
+"Mejor resultado" = "最佳匹配";
+# en: Recent
+"Recientes" = "最近";
+# en: Apps
+"Aplicaciones" = "应用";
+# en: Files and folders
+"Archivos y carpetas" = "文件和文件夹";
+# en: App
+"Aplicación" = "应用";
+# en: Enter to copy the result
+"Intro para copiar el resultado" = "按 Enter 复制结果";
+# en: Search the web for “{}”
+"Buscar «{}» en la web" = "在网上搜索“{}”";
+# en: Search apps, files, settings and web
+"Buscar apps, archivos, ajustes y web" = "搜索应用、文件、设置和网页";
+# en: Type to search · ↑↓ to choose · Enter to open
+"Escribe para buscar · ↑↓ para elegir · Intro para abrir" = "输入以搜索 · ↑↓ 选择 · Enter 打开";
+# en: Network & internet
+"Red e Internet" = "网络和 Internet";
+# en: Airplane mode
+"Modo avión" = "飞行模式";
+# en: Bluetooth & devices
+"Bluetooth y dispositivos" = "蓝牙和其他设备";
+# en: Mouse
+"Ratón" = "鼠标";
+# en: Touchpad
+"Panel táctil" = "触摸板";
+# en: Printers & scanners
+"Impresoras y escáneres" = "打印机和扫描仪";
+# en: Display
+"Pantalla" = "屏幕";
+# en: Night light
+"Luz nocturna" = "夜间模式";
+# en: Sound
+"Sonido" = "声音";
+# en: Power & battery
+"Energía y batería" = "电源和电池";
+# en: Storage
+"Almacenamiento" = "存储";
+# en: Multitasking
+"Multitarea" = "多任务处理";
+# en: Clipboard
+"Portapapeles" = "剪贴板";
+# en: Personalization
+"Personalización" = "个性化";
+# en: Background
+"Fondo de escritorio" = "背景";
+# en: Colors
+"Colores" = "颜色";
+# en: Themes
+"Temas" = "主题";
+# en: Taskbar
+"Barra de tareas" = "任务栏";
+# en: Installed apps
+"Aplicaciones instaladas" = "已安装的应用";
+# en: Default apps
+"Aplicaciones predeterminadas" = "默认应用";
+# en: Startup apps
+"Aplicaciones de inicio" = "启动应用";
+# en: Your info
+"Tu información" = "你的信息";
+# en: Sign-in options
+"Opciones de inicio de sesión" = "登录选项";
+# en: Language & region
+"Idioma y región" = "时间和语言";
+# en: Gaming
+"Juegos" = "游戏";
+# en: Accessibility
+"Accesibilidad" = "辅助功能";
+# en: Privacy & security
+"Privacidad y seguridad" = "隐私和安全性";
+# en: Windows Security
+"Seguridad de Windows" = "Windows 安全中心";
+# en: About
+"Acerca de" = "关于";
+# en: Calendar
+"Calendario" = "日历";
+# en: Music
+"Música" = "音乐";
+# en: System
+"Sistema" = "系统";
+# en: Storage & Recycle Bin
+"Almacenamiento y papelera" = "存储和回收站";
+# en: Projects
+"Proyectos" = "项目";
+# en: Phone (Phone Link)
+"Móvil (Enlace Móvil)" = "手机（手机连接）";
+# en: Remove “{}”
+"Quitar «{}»" = "移除“{}”";
+# en: With background
+"Con fondo" = "带背景";
+# en: No background (floating)
+"Sin fondo (flotantes)" = "无背景（悬浮）";
+# en: Add “{}”
+"Añadir «{}»" = "添加“{}”";
+# en: Week {}
+"Semana {}" = "第 {} 周";
+# en: Focus
+"Enfoque" = "专注";
+# en: Stop
+"Parar" = "停止";
+# en: Rain now {}%  ·  next 12 h {}%
+"Lluvia ahora {}%  ·  próximas 12 h {}%" = "当前降雨 {}%  ·  未来 12 小时 {}%";
+# en: Tomorrow {}° / {}° · {}
+"Mañana {}° / {}° · {}" = "明天 {}° / {}° · {}";
+# en:  · {}% rain
+" · {}% lluvia" = " · 降雨 {}%";
+# en: Nothing playing
+"Nada sonando" = "没有正在播放的内容";
+# en: Play music in Spotify, YouTube Music or the browser
+"Pon música en Spotify, YouTube Music o el navegador" = "在 Spotify、YouTube Music 或浏览器中播放音乐";
+# en: Playing on {}
+"Reproduciendo en {}" = "正在 {} 上播放";
+# en: FROM THE ALBUM
+"DEL ÁLBUM" = "所属专辑";
+# en: REMAINING
+"QUEDAN" = "剩余";
+# en: No more songs in the queue
+"Sin más temas en la cola" = "队列中没有更多歌曲";
+# en: The queue shows with YouTube Music
+"La cola sale con YouTube Music" = "队列仅在 YouTube Music 中显示";
+# en: UP NEXT
+"A CONTINUACIÓN" = "接下来播放";
+# en: Browser
+"Navegador" = "浏览器";
+# en: Media Player
+"Reproductor multimedia" = "媒体播放器";
+# en: Up {} d {} h
+"Encendido {} d {} h" = "已运行 {} 天 {} 小时";
+# en: Up {} h {} min
+"Encendido {} h {} min" = "已运行 {} 小时 {} 分钟";
+# en: Up {} min
+"Encendido {} min" = "已运行 {} 分钟";
+# en: Processor
+"Procesador" = "处理器";
+# en: Memory · {} of {}
+"Memoria · {} de {}" = "内存 · {} / {}";
+# en: Download
+"Bajada" = "下载";
+# en: Upload
+"Subida" = "上传";
+# en: Memory
+"Memoria" = "内存";
+# en: Last minute
+"Último minuto" = "最近一分钟";
+# en: NETWORK
+"RED" = "网络";
+# en: TOP APPS
+"LO QUE MÁS GASTA" = "占用最高的应用";
+# en: {} s ago
+"hace {} s" = "{} 秒前";
+# en: CPU {}% · Memory {}% · {}
+"CPU {}% · Memoria {}% · {}" = "CPU {}% · 内存 {}% · {}";
+# en: 1 drive
+"1 unidad" = "1 个驱动器";
+# en: {} drives
+"{} unidades" = "{} 个驱动器";
+# en: Disk ({})
+"Disco ({})" = "磁盘 ({})";
+# en: {} free of {}
+"{} libres de {}" = "可用 {}，共 {}";
+# en: {}% used
+"{} % usado" = "已用 {}%";
+# en: Recycle Bin
+"Papelera" = "回收站";
+# en: Empty
+"Vacía" = "空";
+# en: 1 item · {}
+"1 elemento · {}" = "1 个项目 · {}";
+# en: {} items · {}
+"{} elementos · {}" = "{} 个项目 · {}";
+# en: Open
+"Abrir" = "打开";
+# en: Empty…
+"Vaciar…" = "清空…";
+# en: LARGEST
+"LO MÁS GRANDE" = "最大项";
+# en: Free up space
+"Liberar espacio" = "释放空间";
+# en: {} free in total · Storage Sense
+"{} libres en total · Sensor de almacenamiento" = "共 {} 可用 · 存储感知";
+# en: Local
+"En local" = "本地";
+# en:  · clean
+" · limpio" = " · 干净";
+# en:  · 1 change
+" · 1 cambio" = " · 1 处更改";
+# en:  · {} changes
+" · {} cambios" = " · {} 处更改";
+# en: Private
+"Privado" = "私有";
+# en: Public
+"Público" = "公开";
+# en: No git projects on the Desktop or in the usual folders
+"No hay proyectos con git en el Escritorio ni en las carpetas habituales" = "桌面或常用文件夹中没有 git 项目";
+# en: Looking for projects…
+"Buscando proyectos…" = "正在查找项目…";
+# en: Loading your GitHub repos…
+"Cargando tus repos de GitHub…" = "正在加载你的 GitHub 仓库…";
+# en: Install GitHub CLI and sign in: gh auth login
+"Instala GitHub CLI e inicia sesión: gh auth login" = "请安装 GitHub CLI 并登录：gh auth login";
+# en: You have no repos on GitHub
+"No tienes repos en GitHub" = "你在 GitHub 上没有仓库";
+# en: {}–{} of {}
+"{}–{} de {}" = "第 {}–{} 个，共 {} 个";
+# en: Right-click: more options
+"Clic derecho: más opciones" = "右键单击：更多选项";
+# en: Open in File Explorer
+"Abrir en el Explorador" = "在文件资源管理器中打开";
+# en: Open in VS Code
+"Abrir en VS Code" = "在 VS Code 中打开";
+# en: Open terminal here
+"Abrir terminal aquí" = "在此处打开终端";
+# en: View on GitHub
+"Ver en GitHub" = "在 GitHub 上查看";
+# en: Copy path
+"Copiar ruta" = "复制路径";
+# en: Open on GitHub
+"Abrir en GitHub" = "在 GitHub 上打开";
+# en: Open local folder
+"Abrir la carpeta local" = "打开本地文件夹";
+# en: Copy URL
+"Copiar URL" = "复制 URL";
+# en: Wallpaper
+"Fondo" = "壁纸";
+# en: Your phone
+"Tu móvil" = "你的手机";
+# en: Connected
+"Conectado" = "已连接";
+# en: Battery seen {}
+"Batería vista {}" = "电量更新于 {}";
+# en: RECENT PHOTOS
+"FOTOS RECIENTES" = "最近的照片";
+# en: NOTIFICATIONS
+"NOTIFICACIONES" = "通知";
+# en: To see your phone's notifications here,
+"Para ver aquí los avisos del móvil," = "要在此处查看手机通知，";
+# en: Glassbar needs to read notifications
+"Glassbar necesita leer las notificaciones" = "Glassbar 需要读取通知";
+# en: Allow access
+"Dar permiso" = "允许访问";
+# en: No phone notifications
+"Sin notificaciones del móvil" = "没有手机通知";
+# en: just now
+"ahora" = "刚刚";
+# en: {} min ago
+"hace {} min" = "{} 分钟前";
+# en: {} h ago
+"hace {} h" = "{} 小时前";
+# en: yesterday
+"ayer" = "昨天";
+# en: {} days ago
+"hace {} días" = "{} 天前";
+# en: 1 week ago
+"hace 1 semana" = "1 周前";
+# en: {} weeks ago
+"hace {} semanas" = "{} 周前";
+# en: 1 month ago
+"hace 1 mes" = "1 个月前";
+# en: {} months ago
+"hace {} meses" = "{} 个月前";
+# en: {} years ago
+"hace {} años" = "{} 年前";
+# en: Desktop (DWM)
+"Escritorio (DWM)" = "桌面 (DWM)";
+# en: Search
+"Búsqueda" = "搜索";
+# en: Images
+"Imágenes" = "图片";
+# en: Phone wallpaper
+"Fondo del móvil" = "手机壁纸";
+# en: 1 notification in Phone Link
+"1 notificación en Enlace Móvil" = "手机连接中有 1 条通知";
+# en: {} notifications in Phone Link
+"{} notificaciones en Enlace Móvil" = "手机连接中有 {} 条通知";
+# en: Turn on its banners to see them here
+"Activa sus banners para verlas aquí" = "请开启其横幅通知，以便在此处查看";
+# en: Search “{}” on {}
+"Buscar «{}» en {}" = "搜索“{}”（通过 {}）";
+# en: Open {}
+"Abrir {}" = "打开 {}";
+# en: Apps
+"Apps" = "应用";
+# en: Window
+"Ventana" = "窗口";
+# en: Window to left half
+"Ventana a la mitad izquierda" = "窗口移到左半边";
+# en: Window to right half
+"Ventana a la mitad derecha" = "窗口移到右半边";
+# en: Window to top half
+"Ventana a la mitad de arriba" = "窗口移到上半边";
+# en: Window to bottom half
+"Ventana a la mitad de abajo" = "窗口移到下半边";
+# en: Window to top left
+"Ventana arriba a la izquierda" = "窗口移到左上角";
+# en: Window to top right
+"Ventana arriba a la derecha" = "窗口移到右上角";
+# en: Window to bottom left
+"Ventana abajo a la izquierda" = "窗口移到左下角";
+# en: Window to bottom right
+"Ventana abajo a la derecha" = "窗口移到右下角";
+# en: Maximize window
+"Maximizar ventana" = "最大化窗口";
+# en: Almost maximize window
+"Ventana casi maximizada" = "窗口几乎最大化";
+# en: Center window
+"Centrar ventana" = "窗口居中";
+# en: Minimize window
+"Minimizar ventana" = "最小化窗口";
+# en: Profiles
+"Perfiles" = "配置文件";
+# en: Work
+"Trabajo" = "工作";
+# en: Leisure
+"Ocio" = "休闲";
+# en: Personal
+"Personal" = "个人";
+# en: {} (save current)
+"{} (guardar el actual)" = "{}（保存当前设置）";
+# en: Open profiles folder…
+"Abrir la carpeta de perfiles…" = "打开配置文件文件夹…";
+# en: Presentation mode (no alerts or widgets)
+"Modo presentación (sin avisos ni widgets)" = "演示模式（无提醒和小组件）";
+# en: Presentation mode: no alerts
+"Modo presentación: sin avisos" = "演示模式：无提醒";
+# en: Presentation mode off
+"Modo presentación desactivado" = "演示模式已关闭";
+# en: Profile “{}” saved
+"Perfil «{}» guardado" = "配置文件“{}”已保存";
+# en: Accent color
+"Color de acento" = "强调色";
+# en: Blue
+"Azul" = "蓝色";
+# en: Violet
+"Violeta" = "紫色";
+# en: Pink
+"Rosa" = "粉色";
+# en: Orange
+"Naranja" = "橙色";
+# en: Green
+"Verde" = "绿色";
+# en: Red
+"Rojo" = "红色";
+# en: Graphite
+"Grafito" = "石墨色";
+# en: Windows color
+"Color de Windows" = "Windows 颜色";
+# en: Export theme…
+"Exportar tema…" = "导出主题…";
+# en: Import theme…
+"Importar tema…" = "导入主题…";
+# en: Export theme
+"Exportar tema" = "导出主题";
+# en: Import theme
+"Importar tema" = "导入主题";
+# en: Glassbar theme
+"Tema de Glassbar" = "Glassbar 主题";
+# en: Windows (dwm)
+"Ventanas (dwm)" = "Windows (dwm)";
+# en: Windows Search
+"Búsqueda de Windows" = "Windows 搜索";
+# en: Bar position
+"Posición de la barra" = "栏位置";
+# en: Top
+"Arriba" = "顶部";
+# en: Bottom
+"Abajo" = "底部";
+# en: Camera in use
+"La cámara se está usando" = "摄像头正在使用";
+# en: Microphone in use
+"El micrófono se está usando" = "麦克风正在使用";
+# en: Battery charged
+"Batería cargada" = "电池已充满";
+# en: Battery saver on
+"Ahorro de batería activado" = "节电模式已开启";
+# en: Battery saver off
+"Ahorro de batería desactivado" = "节电模式已关闭";
+# en: Connected to {}
+"Conectado a {}" = "已连接到 {}";
+# en: Disk almost full
+"Disco casi lleno" = "磁盘空间即将用尽";
+# en: Commands
+"Comandos" = "命令";
+# en: Emoji
+"Emojis" = "表情符号";
+# en: Enter to copy
+"Intro para copiar" = "按 Enter 复制";
+# en: Enter to start
+"Intro para empezar" = "按 Enter 开始";
+# en: {} timer
+"Temporizador de {}" = "{} 计时器";
+# en: Lock the PC
+"Bloquear el equipo" = "锁定电脑";
+# en: Toggle light and dark mode
+"Cambiar entre modo claro y oscuro" = "切换浅色和深色模式";
+# en: Mute or unmute
+"Silenciar o activar el sonido" = "静音或取消静音";
+# en: Snip the screen
+"Recortar la pantalla" = "截取屏幕";
+# en: Show the desktop
+"Mostrar el escritorio" = "显示桌面";
+# en: Empty the recycle bin
+"Vaciar la papelera" = "清空回收站";
+# en: Presentation mode
+"Modo presentación" = "演示模式";
+# en: Task Manager
+"Administrador de tareas" = "任务管理器";
+# en: Restart the PC…
+"Reiniciar el equipo…" = "重启电脑…";
+# en: Shut down the PC…
+"Apagar el equipo…" = "关闭电脑…";
+# en: Focus · {} min
+"A concentrarse · {} min" = "专注 · {} 分钟";
+# en: Break · {} min
+"Descanso · {} min" = "休息 · {} 分钟";
+# en: Caffeine: awake for {} min
+"Cafeína: despierto {} min" = "咖啡因：保持唤醒 {} 分钟";
+# en: Caffeine: the PC won't sleep
+"Cafeína: el equipo no se dormirá" = "咖啡因：电脑不会睡眠";
+# en: Caffeine off
+"Cafeína desactivada" = "咖啡因已关闭";
+# en: {} copied
+"{} copiado" = "已复制 {}";
+# en: Focus
+"Concentración" = "专注";
+# en: Break
+"Descanso" = "休息";
+# en: Caffeine: keep the PC awake
+"Cafeína: mantener el equipo despierto" = "咖啡因：保持电脑唤醒";
+# en: Pomodoro: 25 min of focus
+"Pomodoro: 25 min de concentración" = "番茄钟：专注 25 分钟";
+# en: Color picker: copy a color from the screen
+"Cuentagotas: copiar un color de la pantalla" = "取色器：从屏幕复制颜色";
+# en: Caffeine for {}
+"Cafeína durante {}" = "咖啡因：{}";
+# en: The PC won't sleep until then
+"El equipo no se dormirá hasta entonces" = "在此之前电脑不会睡眠";
+# en: Caffeine (keep the PC awake)
+"Cafeína (no dejar que el equipo se duerma)" = "咖啡因（保持电脑唤醒）";
+# en: Pomodoro (25 min of focus)
+"Pomodoro (25 min de concentración)" = "番茄钟（专注 25 分钟）";
+# en: Color picker
+"Cuentagotas de color" = "取色器";
+# en: {}-character password · not saved to history
+"Contraseña de {} caracteres · no se guarda en el historial" = "{} 位密码 · 不保存到历史记录";
+# en: Base64 decoded
+"Base64 decodificado" = "Base64 已解码";
+# en: Timestamp date
+"Fecha del timestamp" = "时间戳对应日期";
+# en: Current timestamp
+"Timestamp de ahora" = "当前时间戳";
+# en: Local IP
+"IP local" = "本地 IP";
+# en: Placeholder text
+"Texto de relleno" = "占位文本";
+# en: Paused
+"En pausa" = "已暂停";
+# en: 1 block today
+"1 bloque hoy" = "今天 1 个番茄";
+# en: {} blocks today
+"{} bloques hoy" = "今天 {} 个番茄";
+# en: Pick a duration
+"Elige cuánto tiempo" = "选择时长";
+# en: of {}
+"de {}" = "共 {}";
+# en: Repeat
+"Repetir" = "重复";
+# en: +1 min
+"+1 min" = "+1 分钟";
+# en: Skip
+"Saltar" = "跳过";
+# en: Pomodoro
+"Pomodoro" = "番茄钟";
+# en: Shelf
+"Bandeja" = "置物架";
+# en: Clear
+"Vaciar" = "清除";
+# en: Share
+"Compartir" = "共享";
+# en: Drop to keep it here
+"Suelta para guardar aquí" = "拖放到此处以保留";
+# en: Drag files here
+"Arrastra archivos aquí" = "将文件拖到此处";
+# en: Show in folder
+"Mostrar en la carpeta" = "在文件夹中显示";
+# en: Remove from shelf
+"Quitar de la bandeja" = "从置物架移除";
+# en: Island card
+"Tarjeta de la isla" = "灵动岛卡片";
+# en: Open with a click on the island
+"Abrir con un clic en la isla" = "单击灵动岛打开";
+# en: Open when hovering
+"Abrir al dejar el ratón encima" = "悬停时打开";
+# en: Glance when the island is empty
+"Vistazo con la isla vacía" = "灵动岛空闲时显示概览";
+# en: Caffeine
+"Cafeína" = "咖啡因";
+# en: Color
+"Color" = "颜色";
+# en: Capture
+"Captura" = "截图";
+# en: CPU at {} %
+"Procesador al {} %" = "CPU 达到 {} %";
+# en: Solid bar with maximized windows
+"Barra sólida con ventanas maximizadas" = "窗口最大化时栏不透明";
+# en: Quick note (hidden when sharing the screen)
+"Nota rápida (no sale al compartir pantalla)" = "快速笔记（共享屏幕时隐藏）";
+# en: Note
+"Nota" = "笔记";
+# en: hidden when sharing
+"oculta al compartir" = "共享时隐藏";
+# en: ZIP ready in the shelf
+"ZIP listo en la bandeja" = "ZIP 已放到置物架";
+# en: Converted to PNG
+"Convertida a PNG" = "已转换为 PNG";
+# en: Converted to JPG
+"Convertida a JPG" = "已转换为 JPG";
+# en: Text copied  {}
+"Texto copiado  {}" = "已复制文本  {}";
+# en: Couldn't compress
+"No se pudo comprimir" = "无法压缩";
+# en: No text found
+"No se encontró texto" = "未找到文本";
+# en: Couldn't convert
+"No se pudo convertir" = "无法转换";
+# en: Convert to PNG
+"Convertir a PNG" = "转换为 PNG";
+# en: Convert to JPG
+"Convertir a JPG" = "转换为 JPG";
+# en: Copy text (OCR)
+"Copiar el texto (OCR)" = "复制文本 (OCR)";
+# en: Compress to ZIP
+"Comprimir en ZIP" = "压缩为 ZIP";
+# en: Compress all to ZIP
+"Comprimir todo en ZIP" = "全部压缩为 ZIP";
+# en: Files
+"Archivos" = "文件";
+# en: Drop here
+"Suelta aquí" = "拖放到此处";
+# en: Desktop icons
+"Iconos del escritorio" = "桌面图标";
+# en: Widgets
+"Widgets" = "小组件";
+# en: Show widgets (Win+Alt+W)
+"Ver los widgets (Win+Alt+W)" = "显示小组件 (Win+Alt+W)";
+# en: Show desktop icons (Win+Alt+W)
+"Ver los iconos del escritorio (Win+Alt+W)" = "显示桌面图标 (Win+Alt+W)";
+# en: Double-click the desktop to switch
+"Doble clic en el escritorio para cambiar" = "双击桌面即可切换";
+# en: Switch between widgets and desktop icons
+"Cambiar entre widgets e iconos del escritorio" = "在小组件和桌面图标之间切换";
+# en: Audio visualizer
+"Visualizador de audio" = "音频可视化";
+# en: Photo frame
+"Marco de fotos" = "相框";
+# en: Play some music
+"Pon algo de música" = "放点音乐吧";
+# en: Right-click to choose a photo folder
+"Clic derecho para elegir una carpeta de fotos" = "右键单击以选择照片文件夹";
+# en: Photo frame folder
+"Carpeta del marco de fotos" = "相框文件夹";
+# en: Unmute
+"Activar micro" = "取消静音";
+# en: Mute
+"Silenciar" = "静音";
+# en: Back to the call
+"Volver a la llamada" = "返回通话";
+# en: Audio output
+"Salida de audio" = "音频输出";
+# en: Google Meet or web call
+"Google Meet o llamada web" = "Google Meet 或网页通话";
+# en: Web call
+"Llamada web" = "网页通话";
+# en: Settings…
+"Configuración…" = "设置…";
+# en: Glassbar settings
+"Configuración de Glassbar" = "Glassbar 设置";
+# en: Island and card
+"Isla y tarjeta" = "灵动岛和卡片";
+# en: Desktop & widgets
+"Escritorio y widgets" = "桌面和小组件";
+# en: Profiles and themes
+"Perfiles y temas" = "配置文件和主题";
+# en: Menu bar
+"Barra de menús" = "菜单栏";
+# en: Appearance
+"Aspecto" = "外观";
+# en: Alerts
+"Avisos" = "提醒";
+# en: Dual desktop
+"Doble escritorio" = "双桌面";
+# en: Theme
+"Tema" = "主题";
+# en: Opens Glassbar when you sign in
+"Abre Glassbar al iniciar sesión" = "登录时打开 Glassbar";
+# en: Automatic
+"Automático" = "自动";
+# en: Glassbar restarts to move it
+"Glassbar se reinicia para colocarla" = "Glassbar 将重启以移动它";
+# en: Opaque when a window fills the screen
+"Fondo opaco cuando una ventana ocupa la pantalla" = "窗口占满屏幕时背景不透明";
+# en: Custom (config.ini)
+"Personalizado (config.ini)" = "自定义 (config.ini)";
+# en: No island alerts or widgets
+"Sin avisos en la isla ni widgets" = "不显示灵动岛提醒和小组件";
+# en: Otherwise a click pauses or resumes music
+"Si no, el clic pausa o reanuda la música" = "否则单击会暂停或继续播放音乐";
+# en: The card opens by itself after a moment
+"La tarjeta sale sola tras un momento" = "稍等片刻卡片会自动打开";
+# en: The card shows a summary even with nothing playing
+"La tarjeta enseña un resumen aunque no suene nada" = "即使没有播放内容，卡片也会显示摘要";
+# en: High CPU alert
+"Aviso de procesador alto" = "CPU 过高提醒";
+# en: Above the limit for 2 minutes
+"Si pasa del umbral 2 minutos seguidos" = "超过上限持续 2 分钟";
+# en: Off
+"Apagado" = "关";
+# en: Calendar, weather, music, system and more
+"Calendario, tiempo, música, sistema y más" = "日历、天气、音乐、系统等";
+# en: Style
+"Estilo" = "样式";
+# en: Floating without background, or glass cards
+"Flotantes sin fondo o tarjetas de cristal" = "无背景悬浮，或玻璃卡片";
+# en: Floating
+"Flotante" = "悬浮";
+# en: Card
+"Tarjeta" = "卡片";
+# en: Text color
+"Color del texto" = "文字颜色";
+# en: Automatic: based on each widget's background
+"Automático: según el fondo de cada widget" = "自动：根据每个小组件的背景";
+# en: Light
+"Claro" = "浅色";
+# en: Dark
+"Oscuro" = "深色";
+# en: Double-click the desktop
+"Doble clic en el escritorio" = "双击桌面";
+# en: Switches between widgets and icons
+"Cambia entre los widgets y los iconos" = "在小组件和图标之间切换";
+# en: Profile
+"Perfil" = "配置文件";
+# en: Switching restarts Glassbar
+"Cambiar reinicia Glassbar" = "切换后 Glassbar 将重启";
+# en: Saves the current settings to “{}”
+"Guarda los ajustes de ahora en «{}»" = "将当前设置保存到“{}”";
+# en: Choose a profile first
+"Elige antes un perfil" = "请先选择配置文件";
+# en: Save current profile
+"Guardar el perfil actual" = "保存当前配置文件";
+# en: Save
+"Guardar" = "保存";
+# en: Profiles folder
+"Carpeta de perfiles" = "配置文件文件夹";
+# en: A copy of config.ini and widgets.ini per profile
+"Una copia de config.ini y widgets.ini por perfil" = "每个配置文件一份 config.ini 和 widgets.ini 副本";
+# en: Accent and style in a file
+"Guarda acento y estilo" = "将强调色和样式存为文件";
+# en: Export…
+"Exportar…" = "导出…";
+# en: Import…
+"Importar…" = "导入…";
+# en: City
+"Ciudad" = "城市";
+# en: lat and lon in config.ini take priority
+"lat y lon de config.ini tienen prioridad" = "config.ini 中的 lat 和 lon 优先";
+# en: For the bar, the panel and the weather widget
+"Para la barra, el panel y el widget del tiempo" = "用于菜单栏、面板和天气小组件";
+# en: Refresh weather
+"Actualizar el tiempo" = "刷新天气";
+# en: Fetch it again now
+"Vuelve a pedirlo ahora" = "立即重新获取";
+# en: Refresh
+"Actualizar" = "刷新";
+# en: Version
+"Versión" = "版本";
+# en: Source code
+"Código fuente" = "源代码";
+# en: Settings folder
+"Carpeta de configuración" = "设置文件夹";
+# en: Edit config.ini
+"Editar config.ini" = "编辑 config.ini";
+# en: macOS-style menu bar for Windows 11
+"Barra de menús estilo macOS para Windows 11" = "适用于 Windows 11 的 macOS 风格菜单栏";
+# en: Full in {}
+"Lleno en {}" = "{} 后充满";
+# en: Downloading {}
+"Descargando {}" = "正在下载 {}";
+# en: World clocks
+"Relojes del mundo" = "世界时钟";
+# en: To-do
+"Tareas" = "待办事项";
+# en: Countdown
+"Cuenta atrás" = "倒计时";
+# en: Same time
+"Misma hora" = "时间相同";
+# en: Unknown time zone
+"Zona desconocida" = "未知时区";
+# en: Right-click to choose cities
+"Clic derecho para elegir ciudades" = "右键单击以选择城市";
+# en: {} of {}
+"{} de {}" = "{} / {}";
+# en: Nothing to do
+"Nada pendiente" = "没有待办事项";
+# en: Press + to add a task
+"Pulsa + para añadir una tarea" = "按 + 添加任务";
+# en: Reply to Marta's email
+"Responder el correo de Marta" = "回复 Marta 的邮件";
+# en: Review the slides
+"Revisar la presentación" = "检查幻灯片";
+# en: Buy bread and coffee
+"Comprar pan y café" = "买面包和咖啡";
+# en: Call the dentist
+"Llamar al dentista" = "给牙医打电话";
+# en: Prepare Monday's meeting
+"Preparar la reunión del lunes" = "准备周一的会议";
+# en: New task
+"Nueva tarea" = "新任务";
+# en: Enter to add · Esc to cancel
+"Intro para añadir · Esc para cancelar" = "Enter 添加 · Esc 取消";
+# en: Holidays
+"Vacaciones" = "假期";
+# en: Concert
+"Concierto" = "音乐会";
+# en: New Year
+"Año nuevo" = "新年";
+# en: Right-click to add a date
+"Clic derecho para añadir una fecha" = "右键单击以添加日期";
+# en: No upcoming dates
+"No quedan fechas por llegar" = "没有即将到来的日期";
+# en: Today!
+"¡Hoy!" = "就是今天！";
+# en: day
+"día" = "天";
+# en: days
+"días" = "天";
+# en: Tools
+"Herramientas" = "工具";
+# en: Showing now
+"Ahora se ve" = "当前显示";
+# en: Win+Alt+W or double-click an empty spot on the desktop
+"Win+Alt+W o doble clic en un hueco del escritorio" = "Win+Alt+W 或双击桌面空白处";
+# en: Icons
+"Iconos" = "图标";
+# en: Keeps the PC awake
+"No deja que el equipo se duerma" = "保持电脑唤醒";
+# en: 25 min of focus and 5 min breaks
+"25 min de concentración y descansos de 5" = "专注 25 分钟，休息 5 分钟";
+# en: Copies the color of any point on the screen
+"Copia el color de cualquier punto de la pantalla" = "复制屏幕上任意一点的颜色";
+# en: Pick a color
+"Elegir color" = "选取颜色";
+# en: Quick note
+"Nota rápida" = "快速笔记";
+# en: Hidden from screenshots and screen sharing
+"No sale en capturas ni al compartir pantalla" = "在屏幕截图和屏幕共享中隐藏";
+# en: Closes the bar, the island and the widgets
+"Cierra la barra, la isla y los widgets" = "关闭菜单栏、灵动岛和小组件";
+# en: Quit
+"Salir" = "退出";
+# en: Design
+"Diseño" = "设计";
+# en: «{}» design
+"Diseño «{}»" = "“{}”设计";
+# en: Classic
+"Clásico" = "经典";
+# en: Sky
+"Cielo" = "天空";
+# en: Minimal
+"Mínimo" = "极简";
+# en: Rings
+"Anillos" = "圆环";
+# en: Cover
+"Carátula" = "封面";
+# en: Vinyl
+"Vinilo" = "黑胶";
+# en: Poster
+"Póster" = "海报";
+# en: Polaroid
+"Polaroid" = "宝丽来";
+# en: Radial
+"Radial" = "径向";
+# en: Flip
+"Paletas" = "翻页";
+# en: hours
+"horas" = "小时";
+# en: Glass
+"Cristal" = "玻璃";
+# en: Transparent
+"Transparente" = "透明";
+# en: Orbit
+"Órbita" = "轨道";
+# en: Eye
+"Ojo" = "眼睛";
+# en: Cassette
+"Casete" = "磁带";
+# en: Tubes
+"Tubos" = "电子管";
+# en: Model
+"Modelo" = "型号";
+# en: Spec sheet
+"Ficha" = "规格表";
+# en: {} threads
+"{} hilos" = "{} 线程";
+# en: uptime
+"encendido" = "运行时间";
+# en: OS
+"SO" = "操作系统";
+# en: Disk C:
+"Disco C:" = "C 盘";
+# en: Battery
+"Batería" = "电池";
+# en: {} % · charging
+"{} % · cargando" = "{} % · 正在充电";
+# en: Playing
+"Sonando" = "正在播放";
+# en: live
+"en vivo" = "直播";
+# en: low
+"graves" = "低音";
+# en: mid
+"medios" = "中音";
+# en: high
+"agudos" = "高音";
+# en: {} free
+"{} libres" = "可用 {}";
+# en: paused
+"en pausa" = "已暂停";
+# en: News
+"Noticias" = "新闻";
+# en: Stocks
+"Bolsa" = "股票";
+# en: Loading headlines…
+"Cargando titulares…" = "正在加载头条…";
+# en: Loading quotes…
+"Cargando cotizaciones…" = "正在加载行情…";
+# en: News and stocks
+"Noticias y bolsa" = "新闻和股票";
+# en: News sources
+"Fuentes de las noticias" = "新闻来源";
+# en: RSS feeds: noticias_fuentes in widgets.ini
+"Feeds RSS: noticias_fuentes en widgets.ini" = "RSS 源：widgets.ini 中的 noticias_fuentes";
+# en: Edit sources…
+"Editar fuentes…" = "编辑来源…";
+# en: Stock symbols
+"Valores de la bolsa" = "股票代码";
+# en: Yahoo Finance symbols: bolsa_simbolos
+"Símbolos de Yahoo Finance: bolsa_simbolos" = "Yahoo Finance 代码：bolsa_simbolos";
+# en: Edit symbols…
+"Editar símbolos…" = "编辑代码…";
+# en: notification
+"notificación" = "条通知";
+# en: notifications
+"notificaciones" = "条通知";
+# en: Size
+"Tamaño" = "大小";
+# en: Small
+"Pequeño" = "小";
+# en: Medium
+"Mediano" = "中";
+# en: Strip
+"Banda" = "横条";
+# en: Tall
+"Alto" = "竖长";
+# en: Large
+"Grande" = "大";
+# en: Column
+"Columna" = "竖栏";
+# en: Extra large
+"Extragrande" = "特大";
+# en: Search: Santander, Apple, Bitcoin…
+"Buscar: Santander, Apple, Bitcoin…" = "搜索：Santander、Apple、Bitcoin…";
+# en: Paste the URL of an RSS or Atom feed
+"Pega la URL de un RSS o Atom" = "粘贴 RSS 或 Atom 源的 URL";
+# en: Word or phrase
+"Palabra o frase" = "字词或短语";
+# en: Outlet name
+"Nombre del medio" = "媒体名称";
+# en: Stock
+"Acción" = "股票";
+# en: Index
+"Índice" = "指数";
+# en: Crypto
+"Cripto" = "加密货币";
+# en: Currency
+"Divisa" = "货币";
+# en: Future
+"Futuro" = "期货";
+# en: Option
+"Opción" = "期权";
+# en: It is already on the list
+"Ya está en la lista" = "已在列表中";
+# en: {} custom sources at most
+"Como mucho {} fuentes propias" = "最多 {} 个自定义来源";
+# en: Searching…
+"Buscando…" = "正在搜索…";
+# en: No results on Yahoo Finance
+"Sin resultados en Yahoo Finance" = "Yahoo Finance 上没有结果";
+# en: Can't reach Yahoo Finance
+"Sin conexión con Yahoo Finance" = "无法连接 Yahoo Finance";
+# en: {} symbols at most: remove one to add another
+"Como mucho {} valores: quita alguno para añadir otro" = "最多 {} 个代码：请先移除一个再添加";
+# en: No symbols yet: search for them above
+"Aún no hay valores: búscalos arriba" = "还没有代码：请在上方搜索";
+# en: Add a symbol
+"Añadir un valor" = "添加代码";
+# en: Your symbols ({})
+"Tus valores ({})" = "你的代码 ({})";
+# en: Chart
+"Gráfica" = "图表";
+# en: Period
+"Periodo" = "时段";
+# en: Also used for the change
+"También el de la variación" = "也用于涨跌幅";
+# en: Show the chart
+"Mostrar la gráfica" = "显示图表";
+# en: Options
+"Opciones" = "选项";
+# en: Change
+"Variación" = "涨跌";
+# en: In %
+"En %" = "百分比";
+# en: In value
+"En importe" = "数值";
+# en: Refresh every
+"Actualizar cada" = "刷新间隔";
+# en: Spain
+"España" = "西班牙";
+# en: Mexico
+"México" = "墨西哥";
+# en: US
+"EE. UU." = "美国";
+# en: UK
+"Reino Unido" = "英国";
+# en: Top stories
+"Portada" = "头条新闻";
+# en: National
+"Nacional" = "国内";
+# en: World
+"Mundo" = "国际";
+# en: Business
+"Economía" = "财经";
+# en: Technology
+"Tecnología" = "科技";
+# en: Science
+"Ciencia" = "科学";
+# en: Health
+"Salud" = "健康";
+# en: Sports
+"Deportes" = "体育";
+# en: Entertainment
+"Entretenimiento" = "娱乐";
+# en: With no topics or custom sources, top stories are shown
+"Sin temas ni fuentes propias se ve la portada" = "没有主题或自定义来源时，显示头条新闻";
+# en: Add
+"Añadir" = "添加";
+# en: Headlines with these words are hidden (case and accents don't matter)
+"Los titulares con estas palabras no salen (da igual mayúsculas o tildes)" = "包含这些字词的标题将被隐藏（不区分大小写和重音）";
+# en: Showing now (tap to hide):
+"Salen ahora (toca para ocultar):" = "当前显示（点按即可隐藏）：";
+# en: Google News topics
+"Temas de Google Noticias" = "Google 新闻主题";
+# en: Country and language
+"País e idioma" = "国家/地区和语言";
+# en: Custom sources
+"Fuentes propias" = "自定义来源";
+# en: Muted words
+"Palabras a silenciar" = "屏蔽的字词";
+# en: Hidden outlets
+"Medios a ocultar" = "隐藏的媒体";
+# en: Turn pages
+"Pasar de página" = "翻页";
+# en: Source and time
+"Fuente y hora" = "来源和时间";
+# en: Above each headline
+"Encima de cada titular" = "显示在每条标题上方";
+# en: Headlines per page
+"Titulares por página" = "每页标题数";
+# en: At most what fits in the widget
+"Los que caben en el widget, como mucho" = "最多为小组件能容纳的数量";
+# en: Added
+"Añadido" = "已添加";
+# en: Add \"{}\" as is
+"Añadir «{}» tal cual" = "按原样添加“{}”";
+# en: {} headlines
+"{} titulares" = "{} 条标题";
+# en: Day
+"Día" = "日";
+# en: 5 days
+"5 días" = "5 日";
+# en: Month
+"Mes" = "月";
+# en: Year
+"Año" = "年";
+# en: Paris
+"París" = "巴黎";
+# en: Frankfurt
+"Fráncfort" = "法兰克福";
+# en: London
+"Londres" = "伦敦";
+# en: Milan
+"Milán" = "米兰";
+# en: Amsterdam
+"Ámsterdam" = "阿姆斯特丹";
+# en: Lisbon
+"Lisboa" = "里斯本";
+# en: Switzerland
+"Suiza" = "瑞士";
+# en: Tokyo
+"Tokio" = "东京";
+# en: Topics, custom sources and filters
+"Temas, fuentes propias y filtros" = "主题、自定义来源和筛选";
+# en: Symbols, chart and refresh
+"Valores, gráfica y refresco" = "代码、图表和刷新";
+# en: Set up…
+"Configurar…" = "设置…";
+# en: The address must start with https://
+"La dirección tiene que empezar por https://" = "地址必须以 https:// 开头";
+# en: The feed has no headlines
+"El feed no tiene titulares" = "该源没有标题";
+# en: It isn't an RSS or Atom feed
+"No es un feed RSS ni Atom" = "这不是 RSS 或 Atom 源";
+# en: The address isn't valid
+"La dirección no es válida" = "地址无效";
+# en: No response (offline?)
+"No responde (¿sin conexión?)" = "无响应（是否离线？）";
+# en: Not found (error 404)
+"No existe (error 404)" = "未找到（错误 404）";
+# en: The server returned an error ({})
+"El servidor contestó con un error ({})" = "服务器返回了错误 ({})";
+# en: It's too large
+"Es demasiado grande" = "文件太大";
+# en: today
+"hoy" = "今天";
+# en: in {} days
+"en {} días" = "{} 天后";
+# en: UPCOMING DATES
+"PRÓXIMAS FECHAS" = "即将到来的日期";
+# en: THIS WEEK
+"ESTA SEMANA" = "本周";
+# en: No dates coming up
+"Sin fechas a la vista" = "没有即将到来的日期";
+# en: Add them in Countdown
+"Añádelas en Cuenta atrás" = "请在“倒计时”中添加";
+# en: No dates coming up · add them in Countdown
+"Sin fechas a la vista · añádelas en Cuenta atrás" = "没有即将到来的日期 · 请在“倒计时”中添加";
+# en: Rain {}%
+"Lluvia {}%" = "降雨 {}%";
+# en: RAIN
+"LLUVIA" = "降雨";
+# en: Up to {}% in 12 h
+"Hasta {} % en 12 h" = "12 小时内最高 {}%";
+# en: SUN
+"SOL" = "太阳";
+# en: Sets at {}
+"Se pone a las {}" = "{} 日落";
+# en: TOMORROW
+"MAÑANA" = "明天";
+# en: NEXT 24 H
+"PRÓXIMAS 24 H" = "未来 24 小时";
+# en: High at {}:00
+"Máxima a las {}:00" = "{}:00 达到最高";
+# en: Disk {}
+"Disco {}" = "磁盘 {}";
+# en: Disk {} · {} free
+"Disco {} · {} libres" = "磁盘 {} · 可用 {}";
+# en: Battery {}%
+"Batería {} %" = "电池 {}%";
+# en: Battery {}% · plugged in
+"Batería {} % · enchufado" = "电池 {}% · 已接通电源";
+# en: {} used · {}%
+"{} usados · {} %" = "已用 {} · {}%";
+# en: IN TOTAL
+"EN TOTAL" = "总计";
+# en: PROJECTS
+"PROYECTOS" = "项目";
+# en: Clean
+"Limpio" = "干净";
+# en: 1 change
+"1 cambio" = "1 处更改";
+# en: {} changes
+"{} cambios" = "{} 处更改";
+# en: NOTIFICATIONS
+"AVISOS" = "通知";
+# en: No notifications
+"Sin avisos" = "没有通知";
+# en: {} unread · open them in Phone Link
+"{} sin leer · ábrelos en Enlace Móvil" = "{} 条未读 · 请在手机连接中打开";
+# en: No sound
+"Sin sonido" = "无声音";
+# en: Right-click: folder
+"Clic derecho: carpeta" = "右键单击：文件夹";
+# en: Right-click: cities
+"Clic derecho: ciudades" = "右键单击：城市";
+# en: to do
+"pendiente" = "项待办";
+# en: to do
+"pendientes" = "项待办";
+# en: All done
+"Todo hecho" = "全部完成";
+# en: Right-click: add
+"Clic derecho: añadir" = "右键单击：添加";
+# en: Right-click the number to add more dates
+"Clic derecho en el número para añadir más fechas" = "右键单击数字可添加更多日期";
+# en: Ana's birthday
+"Cumpleaños de Ana" = "Ana 的生日";
+# en: Trip to Lisbon
+"Viaje a Lisboa" = "里斯本之旅";
+# en: Half marathon
+"Media maratón" = "半程马拉松";
+# en: End of term
+"Fin de curso" = "学期结束";
+# en: All
+"Todos" = "全部";
+# en: Open
+"Apertura" = "开盘";
+# en: Period start
+"Inicio del periodo" = "时段起点";
+# en: Day high / low
+"Máx. / mín. del día" = "当日最高 / 最低";
+# en: Previous close
+"Cierre anterior" = "昨收";
+# en: 52 weeks
+"52 semanas" = "52 周";
+# en: Book a table for Saturday
+"Reservar mesa para el sábado" = "预订周六的餐桌";
+# en: Pay the rent
+"Pagar el alquiler" = "交房租";
+# en: Return the library book
+"Devolver el libro a la biblioteca" = "归还图书馆的书";
+# en: Send the quarterly report
+"Enviar el informe trimestral" = "发送季度报告";
+# en: Water the plants
+"Regar las plantas" = "给植物浇水";
+# en: Buy Ana's present
+"Comprar el regalo de Ana" = "买 Ana 的礼物";
+# en: Renew the travel pass
+"Renovar el abono de transporte" = "续办交通卡";
+# en: Call mum
+"Llamar a mamá" = "给妈妈打电话";
+# en: Sort the trip photos
+"Ordenar las fotos del viaje" = "整理旅行照片";
+# en: WEEK {}
+"SEMANA {}" = "第 {} 周";
+# en: DAY {} OF {}
+"DÍA {} DE {}" = "第 {} 天，共 {} 天";
+# en: TOTAL
+"TOTAL" = "总计";
+# en: LOCAL
+"EN LOCAL" = "本地";
+# en: tomorrow
+"mañana" = "明天";
+# en: No forecast yet
+"Sin previsión por ahora" = "暂无预报";
+# en: Trying again in a few minutes
+"Se vuelve a pedir en unos minutos" = "几分钟后重试";
+# en: H {}°  L {}°
+"Máx {}°  Mín {}°" = "最高 {}°  最低 {}°";
+# en: {} devices connected
+"{} dispositivos conectados" = "已连接 {} 个设备";
+# en: Devices
+"Dispositivos" = "设备";
+# en: No paired devices
+"No hay dispositivos emparejados" = "没有已配对的设备";
+# en: Not connected
+"No conectado" = "未连接";
+# en: Add device…
+"Añadir dispositivo…" = "添加设备…";
+# en: {} · disconnected
+"{} · desconectado" = "{} · 已断开连接";
+# en: Show Bluetooth in the menu bar
+"Mostrar Bluetooth en la barra" = "在菜单栏中显示蓝牙";
+# en: Right of Wi-Fi, with its devices panel
+"A la derecha del Wi-Fi, con su panel de dispositivos" = "位于 Wi-Fi 右侧，附带设备面板";
+# en: Bluetooth notices
+"Avisos de Bluetooth" = "蓝牙通知";
+# en: When a paired device connects or disconnects
+"Al conectar o desconectar un dispositivo emparejado" = "已配对的设备连接或断开时";
+# en: Arrange widgets
+"Ordenar widgets" = "整理小组件";
+# en: Undo arrange
+"Deshacer orden" = "撤消整理";
+# en: Widgets arranged · click to undo
+"Widgets ordenados · clic para deshacer" = "小组件已整理 · 单击可撤消";
+# en: Not all widgets fit: try smaller sizes
+"No caben todos los widgets: prueba tamaños más pequeños" = "无法容纳所有小组件：请尝试更小的尺寸";
+# en: Arrangement undone
+"Orden deshecho" = "已撤消整理";
+# en: Arrange
+"Ordenar" = "整理";
+# en: Arrange now
+"Ordenar ahora" = "立即整理";
+# en: Undo
+"Deshacer" = "撤消";
+# en: Left
+"Izquierda" = "左";
+# en: Right
+"Derecha" = "右";
+# en: Arrange automatically
+"Ordenar solos" = "自动整理";
+# en: Pin in place
+"Fijar en su sitio" = "固定位置";
+# en: Apply
+"Aplicar" = "应用";
+# en: Another option
+"Otra opción" = "其他方案";
+# en: Cancel
+"Cancelar" = "取消";
+# en: Top left
+"Arriba a la izquierda" = "左上";
+# en: Top right
+"Arriba a la derecha" = "右上";
+# en: Centre
+"Centro" = "居中";
+# en: Bottom left
+"Abajo a la izquierda" = "左下";
+# en: Bottom right
+"Abajo a la derecha" = "右下";
+# en: Compact
+"Lo justo" = "紧凑";
+# en: A third
+"Un tercio" = "三分之一";
+# en: Half
+"La mitad" = "一半";
+# en: Whole screen
+"Toda la pantalla" = "全屏";
+# en: All
+"Todo" = "全部";
+# en: Where
+"Dónde" = "位置";
+# en: Use
+"Ocupar" = "占用";
+# en: A preview with other options before anything moves
+"Antes de mover nada, una vista previa con otras opciones" = "在移动任何内容前，预览其他方案";
+# en: When a widget is added, removed or resized, and when the screen changes
+"Al poner, quitar o cambiar de tamaño un widget, y al cambiar de pantalla" = "添加、移除小组件或调整其大小时，以及屏幕变化时";
+# en: Snap to the grid when moving
+"Ajustar a la rejilla al mover" = "移动时对齐网格";
+# en: When you drop a widget near a grid spot
+"Al soltar un widget cerca de su sitio en la rejilla" = "将小组件拖放到网格点附近时";
+# en: Widget layouts
+"Perfiles de widgets" = "小组件布局";
+# en: Save current layout as a profile…
+"Guardar disposición actual como perfil…" = "将当前布局保存为配置文件…";
+# en: Widgets rearranged · click to undo
+"Widgets recolocados · clic para deshacer" = "小组件已重新排列 · 单击可撤消";
+# en: Widget layout saved
+"Perfil de widgets guardado" = "小组件布局已保存";
+# en: Widget layout applied · click to undo
+"Perfil de widgets aplicado · clic para deshacer" = "小组件布局已应用 · 单击可撤消";
+# en: Essentials
+"Esencial" = "基础";
+# en: Productivity
+"Productividad" = "效率";
+# en: Information
+"Información" = "资讯";
+# en: Full dashboard
+"Panel completo" = "完整仪表板";
+# en: New
+"Nuevo" = "新增";
+# en: Removed
+"Se quita" = "移除";
+# en: Widget layout «{}»
+"Perfil de widgets «{}»" = "小组件布局“{}”";
+# en: Enter to preview
+"Intro para ver la vista previa" = "按 Enter 预览";
+# en: Layout name
+"Nombre del perfil" = "布局名称";
+# en: My layout
+"Mi disposición" = "我的布局";
+# en: Delete the widget layout «{}»?
+"¿Borrar el perfil de widgets «{}»?" = "要删除小组件布局“{}”吗？";
+# en: Which widgets, their size, design and place
+"Qué widgets, su tamaño, diseño y sitio" = "包括哪些小组件及其大小、设计和位置";
+# en: Save current…
+"Guardar actual…" = "保存当前…";
+# en: {} widgets · yours
+"{} widgets · tuyo" = "{} 个小组件 · 自定义";
+# en: Show images
+"Mostrar imágenes" = "显示图片";
+# en: Photos and icons: loading them contacts the outlets
+"Fotos e iconos: cargarlos contacta con los medios" = "照片和图标：加载时会连接到各媒体网站";
+# en: Open
+"Abierto" = "开盘中";
+# en: Pre-market
+"Preapertura" = "盘前";
+# en: After hours
+"Fuera de horario" = "盘后";
+# en: Closed
+"Cerrado" = "已收盘";
+# en: 24 h
+"24 h" = "24 小时";
+# en: Day range
+"Rango del día" = "当日区间";
+# en: 24 h ago
+"Hace 24 h" = "24 小时前";
+# en: pts
+"pts" = "点";
+# en: {} rose above {}
+"{} sube de {}" = "{} 涨破 {}";
+# en: {} fell below {}
+"{} baja de {}" = "{} 跌破 {}";
+# en: Price alerts
+"Avisos de precio" = "价格提醒";
+# en: A notice in the island each time the price crosses the mark
+"Un aviso en la isla cada vez que el precio cruce la cifra" = "每次价格越过设定值时在灵动岛中提醒";
+# en: E.g. SAN.MC > 7.20  or  AAPL 250
+"Ej.: SAN.MC > 7,20  o  AAPL 250" = "例：SAN.MC > 7.20  或  AAPL 250";
+# en: {} alerts at most
+"Como mucho {} avisos" = "最多 {} 个提醒";
+# en: Type the symbol and the price
+"Escribe el valor y el precio" = "请输入代码和价格";
+# en: That symbol isn't in your list
+"Ese valor no está en tu lista" = "该代码不在你的列表中";
+# en: The price is missing
+"Falta el precio" = "缺少价格";
+# en: Say whether it rises (>) or falls (<)
+"Di si sube (>) o baja (<)" = "请说明是涨破 (>) 还是跌破 (<)";
+# en: Pinned apps and open windows, like on macOS
+"Apps ancladas y ventanas abiertas, como en macOS" = "固定的应用和打开的窗口，与 macOS 相同";
+# en: Windows taskbar
+"Barra de tareas de Windows" = "Windows 任务栏";
+# en: Hide the Windows taskbar
+"Ocultar la barra de tareas de Windows" = "隐藏 Windows 任务栏";
+# en: It comes back on its own when Glassbar quits or this is turned off
+"Vuelve sola al salir de Glassbar o al apagar esta opción" = "Glassbar 退出或关闭此选项时，任务栏会自动恢复";
+# en: Content
+"Contenido" = "内容";
+# en: Icon size
+"Tamaño de los iconos" = "图标大小";
+# en: Magnify on hover
+"Ampliación al pasar el ratón" = "悬停时放大";
+# en: Never when Windows animation effects are off
+"Nunca con «Reducir movimiento» de Windows" = "Windows 关闭动画效果时不放大";
+# en: Automatically hide
+"Ocultar automáticamente" = "自动隐藏";
+# en: Shows up when the pointer reaches the bottom edge
+"Sale al llevar el ratón al borde de abajo" = "指针移到底部边缘时显示";
+# en: Show open apps
+"Mostrar las apps abiertas" = "显示打开的应用";
+# en: The ones that aren't pinned, after a divider
+"Las que no están ancladas, tras un separador" = "未固定的应用，显示在分隔线之后";
+# en: At the end of the Dock
+"Al final del Dock" = "位于 Dock 末尾";
+# en: Empty Recycle Bin…
+"Vaciar la Papelera…" = "清空回收站…";
+# en: Open new window
+"Abrir nueva ventana" = "打开新窗口";
+# en: Open with {}
+"Abrir con {}" = "使用 {} 打开";
+# en: Move to Trash
+"Mover a la Papelera" = "移到回收站";
+# en: Minimized
+"Minimizada" = "已最小化";
+# en: Untitled
+"Sin título" = "无标题";
+# en: Unpin from Dock
+"Desanclar del Dock" = "从 Dock 取消固定";
+# en: Pin to Dock
+"Anclar al Dock" = "固定到 Dock";
+# en: Close
+"Cerrar" = "关闭";
+# en: Close {} windows
+"Cerrar {} ventanas" = "关闭 {} 个窗口";
+# en: Magnification
+"Ampliación" = "放大";
+# en: Dock settings…
+"Ajustes del Dock…" = "Dock 设置…";
+# en: Notepad
+"Bloc de notas" = "记事本";
+# en: Photos
+"Fotos" = "照片";
+# en: Auto-brightness
+"Brillo automático" = "自动亮度";
+# en: Follows the sun and learns from your changes, like Android
+"Sigue al sol y aprende de tus ajustes, como en Android" = "跟随日照并从你的调整中学习，类似 Android";
+# en: This display doesn't allow changing brightness from Windows
+"Esta pantalla no deja cambiar el brillo desde Windows" = "此显示器不允许从 Windows 调节亮度";
+# en: Reset learning
+"Restablecer aprendizaje" = "重置学习";
+# en: Forgets your manual changes and goes back to the sun curve
+"Olvida los ajustes a mano y vuelve a la curva del sol" = "忘记你的手动调整，恢复日照曲线";
+# en: Reset
+"Restablecer" = "重置";
+# en: Menu bar, Dynamic Island, widgets and Dock for Windows 11.
+"Barra de menús, isla dinámica, widgets y Dock para Windows 11." = "适用于 Windows 11 的菜单栏、灵动岛、小组件和 Dock。";
+# en: Open when Windows starts
+"Abrir al iniciar Windows" = "Windows 启动时打开";
+# en: Installs for your user only. No administrator rights needed.
+"Se instala solo para tu usuario, sin permisos de administrador." = "仅为你的用户安装。无需管理员权限。";
+# en: Try without installing
+"Probar sin instalar" = "免安装试用";
+# en: Install
+"Instalar" = "安装";
+# en: Installing…
+"Instalando…" = "正在安装…";
+# en: Move Glassbar into place
+"Mueve Glassbar a su sitio" = "将 Glassbar 移到安装位置";
+# en: It gets a Start menu shortcut and you can uninstall it from Windows Settings.
+"Tendrá su acceso en el menú Inicio y podrás desinstalarla desde Configuración de Windows." = "将创建“开始”菜单快捷方式，你可以在 Windows 设置中卸载它。";
+# en: Your settings don't change. You can delete this file afterwards.
+"Tus ajustes no cambian. Después puedes borrar este archivo." = "你的设置不会改变。之后你可以删除此文件。";
+# en: Not now
+"Ahora no" = "以后再说";
+# en: Move into place
+"Mover a su sitio" = "移到安装位置";
+# en: Moving…
+"Moviendo…" = "正在移动…";
+# en: Update Glassbar
+"Actualizar Glassbar" = "更新 Glassbar";
+# en: This file has version {}.
+"Este archivo trae la versión {}." = "此文件的版本为 {}。";
+# en: You have version {} and this file has {}.
+"Tienes la versión {} y este archivo trae la {}." = "你的版本为 {}，此文件的版本为 {}。";
+# en: Glassbar will close for a moment and open again. Your settings stay as they are.
+"Glassbar se cerrará un momento y volverá a abrirse. Tus ajustes se quedan como están." = "Glassbar 将短暂关闭后重新打开。你的设置保持不变。";
+# en: Update to v{}
+"Actualizar a v{}" = "更新到 v{}";
+# en: You already have a newer version
+"Ya tienes una versión más nueva" = "你已安装更新的版本";
+# en: Installed: v{} · This file: v{}
+"Instalada: v{} · Este archivo: v{}" = "已安装：v{} · 此文件：v{}";
+# en: An older version is never installed over a newer one.
+"No se instala una versión anterior encima de una más nueva." = "绝不会用旧版本覆盖新版本。";
+# en: Open v{}
+"Abrir la v{}" = "打开 v{}";
+# en: Opening…
+"Abriendo…" = "正在打开…";
+# en: Uninstall Glassbar
+"Desinstalar Glassbar" = "卸载 Glassbar";
+# en: Removes the app, its Start menu shortcut and its startup entry.
+"Se quitan la app, su acceso en Inicio y el arranque con Windows." = "移除应用、其“开始”菜单快捷方式和启动项。";
+# en: Also delete my settings
+"Borrar también mis ajustes" = "同时删除我的设置";
+# en: Widgets, profiles and config.ini in %APPDATA%\\glassbar
+"Widgets, perfiles y config.ini de %APPDATA%\\glassbar" = "%APPDATA%\\glassbar 中的小组件、配置文件和 config.ini";
+# en: Uninstall
+"Desinstalar" = "卸载";
+# en: Uninstalling…
+"Desinstalando…" = "正在卸载…";
+# en: Glassbar has been uninstalled
+"Glassbar se ha desinstalado" = "Glassbar 已卸载";
+# en: Nothing of Glassbar is left on this PC.
+"No queda nada de Glassbar en este equipo." = "此电脑上已不再保留任何 Glassbar 内容。";
+# en: Your settings stay in %APPDATA%\\glassbar in case you come back.
+"Tus ajustes siguen en %APPDATA%\\glassbar por si vuelves." = "你的设置保留在 %APPDATA%\\glassbar 中，以便你再次使用。";
+# en: Couldn't finish: {}
+"No se pudo completar: {}" = "无法完成：{}";
+# en: Try again
+"Reintentar" = "重试";
+# en: Couldn't open the installed copy
+"No se pudo abrir la copia instalada" = "无法打开已安装的副本";
+# en: The file {} is in use
+"El archivo {} está en uso" = "文件 {} 正在使用中";
+# en: Install Glassbar
+"Instalar Glassbar" = "安装 Glassbar";
+# en: With a Start menu shortcut and uninstaller
+"Con acceso en Inicio y desinstalador" = "附带“开始”菜单快捷方式和卸载程序";
+# en: On the left
+"A la izquierda" = "在左侧";
+# en: On the right
+"A la derecha" = "在右侧";
+# en: Show the percentage without clicking
+"El porcentaje a la vista, sin tener que pulsar" = "无需单击即显示百分比";
+# en: Icon
+"Icono" = "图标";
+# en: Icon and %
+"Icono y %" = "图标和 %";
+# en: % only
+"Solo %" = "仅 %";
+# en: If this PC has Bluetooth
+"Si el equipo tiene Bluetooth" = "如果此电脑有蓝牙";
+# en: When weather data is available
+"Cuando hay datos del tiempo" = "有天气数据时";
+# en: On PCs with a battery
+"En equipos con batería" = "在带电池的电脑上";
+# en: Default menu bar
+"Barra de siempre" = "默认菜单栏";
+# en: Everything shown, in its usual place
+"Todo a la vista y en su sitio" = "全部显示，位于常规位置";
+# en: Active app name
+"Nombre de la app activa" = "活动应用名称";
+# en: User
+"Usuario" = "用户";
+# en: Bluetooth
+"Bluetooth" = "蓝牙";
+# en: Network
+"Red" = "网络";
+# en: Hidden icons
+"Iconos ocultos" = "隐藏的图标";
+# en: Search
+"Buscar" = "搜索";
+# en: Claude
+"Claude" = "Claude";
+# en: Different on each virtual desktop
+"Distintos en cada escritorio virtual" = "每个虚拟桌面各不相同";
+# en: Each Windows desktop keeps its own widgets
+"Cada escritorio de Windows guarda sus propios widgets" = "每个 Windows 桌面保留各自的小组件";
+# en: Check for updates
+"Buscar actualizaciones" = "检查更新";
+# en: Only in the installed copy
+"Solo en la copia instalada" = "仅限已安装的副本";
+# en: Check now
+"Buscar ahora" = "立即检查";
+# en: Glassbar {} available
+"Glassbar {} disponible" = "Glassbar {} 可用";
+# en: Glassbar {} available · click to see
+"Glassbar {} disponible · clic para ver" = "Glassbar {} 可用 · 单击查看";
+# en: Verified before it installs
+"Se verifica antes de instalarse" = "安装前会进行验证";
+# en: Updating
+"Actualizando" = "正在更新";
+# en: Install update
+"Instalar actualización" = "安装更新";
+# en: Downloading…
+"Descargando…" = "正在下载…";
+# en: You're up to date
+"Tienes la última versión" = "已是最新版本";
+# en: Looks on GitHub for a new version
+"Mira en GitHub si hay una versión nueva" = "在 GitHub 上查找新版本";
+# en: Check for updates daily
+"Buscar actualizaciones a diario" = "每天检查更新";
+# en: Never installs without asking
+"Nunca instala sin preguntar" = "未经询问绝不安装";
+# en: Couldn't check
+"No se pudo comprobar" = "无法检查";
+# en: The download was interrupted
+"Se cortó la descarga" = "下载已中断";
+# en: The download is too large
+"La descarga es demasiado grande" = "下载文件太大";
+# en: The download doesn't match the published file
+"La descarga no coincide con la publicada" = "下载的文件与发布的文件不一致";
+# en: Codex weekly usage
+"Uso semanal de Codex" = "Codex 每周用量";
+# en: AI assistants
+"Asistentes de IA" = "AI 助手";
+# en: Claude usage
+"Uso de Claude" = "Claude 用量";
+# en: Weekly % next to its icon
+"El % semanal junto a su icono" = "在其图标旁显示每周 %";
+# en: Codex usage
+"Uso de Codex" = "Codex 用量";
+# en: Read from its own sessions
+"Leído de sus propias sesiones" = "从其自身会话中读取";
+# en: Week
+"Semana" = "周";
+# en: 5 hours
+"5 horas" = "5 小时";
+# en: None
+"Nada" = "无";
+# en: OpenCode tokens
+"Tokens de OpenCode" = "OpenCode 令牌";
+# en: Today's, every 10 minutes
+"Los de hoy, cada 10 minutos" = "今天的用量，每 10 分钟更新";
+# en: Usage alerts
+"Avisos de uso" = "用量提醒";
+# en: In the island at 50, 75 and 90 %
+"En la isla al pasar del 50, 75 y 90 %" = "在灵动岛中于 50、75 和 90 % 时提醒";
+# en: Only while it's open
+"Solo mientras está abierto" = "仅在其打开时";
+# en: Displays
+"Pantallas" = "显示器";
+# en: Main
+"Principal" = "主显示器";
+# en: Display {}
+"Pantalla {}" = "显示器 {}";
+# en: Menu bar on
+"Barra en" = "菜单栏已开启";
+# en: Dock on
+"Dock en" = "Dock 已开启";
+# en: Only one display is connected
+"Solo hay una pantalla conectada" = "仅连接了一台显示器";
+# en: Moves to the main one if disconnected
+"Si se desconecta, pasa a la principal" = "断开连接时移到主显示器";
+# en: With the menu bar by default
+"Por defecto, con la barra" = "默认带菜单栏";
+# en: When the Dock is on
+"Con el Dock encendido" = "Dock 开启时";
+# en: Menu bar on all displays
+"Barra en todas las pantallas" = "在所有显示器上显示菜单栏";
+# en: Bright where you work, dimmed elsewhere
+"La de donde trabajas, encendida; las demás, atenuadas" = "当前工作的显示器明亮，其他的调暗";
+# en: Main menu bar on
+"Barra principal en" = "主菜单栏已开启";
+# en: Clock
+"Reloj" = "时钟";
+# en: Time format
+"Formato de la hora" = "时间格式";
+# en: 24 h: 14:05 · 12 h: 2:05 PM
+"24 h: 14:05 · 12 h: 2:05 p. m." = "24 小时：14:05 · 12 小时：下午 2:05";
+# en: Date next to the time
+"Fecha junto a la hora" = "在时间旁显示日期";
+# en: Click the clock to see the calendar
+"Pulsa el reloj para ver el calendario" = "单击时钟可查看日历";
+# en: Day and date
+"Día y fecha" = "星期和日期";
+# en: Day only
+"Solo el día" = "仅星期";
+# en: Dim the other bars
+"Atenuar las otras barras" = "调暗其他栏";
+# en: Where you are not working
+"Donde no estás trabajando" = "你未在其上工作的显示器";
+# en: A lot
+"Mucho" = "较多";
+# en: A little
+"Poco" = "较少";
+# en: 12 h
+"12 h" = "12 小时";
+# en: Position on screen
+"Posición en la pantalla" = "屏幕位置";
+# en: Shows when the pointer reaches its edge
+"Sale al llevar el ratón a su borde" = "指针移到其边缘时显示";
+# en: Magnification size
+"Tamaño de la ampliación" = "放大尺寸";
+# en: Small
+"Poca" = "小";
+# en: Medium
+"Media" = "中";
+# en: Large
+"Mucha" = "大";
+# en: Indicators for open apps
+"Puntos de las apps abiertas" = "打开的应用指示器";
+# en: Under every app with windows
+"Bajo cada app que tiene ventanas" = "显示在每个有窗口的应用下方";
+# en: Animate opening apps
+"Saltar al abrir apps" = "应用打开时显示动画";
+# en: While they start; attention requests always bounce
+"Mientras arrancan; los avisos de atención saltan siempre" = "在应用启动时；请求注意时始终跳动";
+# en: Glassbar {} · click to see what's new
+"Glassbar {} · clic para ver las novedades" = "Glassbar {} · 单击查看新功能";
+# en: What's new in this version
+"Novedades de esta versión" = "此版本的新功能";
+# en: Diagnostics
+"Diagnóstico" = "诊断";
+# en: Version, Windows, displays and options to paste into an issue; nothing personal
+"Versión, Windows, pantallas y opciones para pegar en una incidencia; nada personal" = "版本、Windows、显示器和选项信息，可粘贴到 issue 中；不含个人信息";
+# en: View
+"Ver" = "查看";
+# en: Copy
+"Copiar" = "复制";
+# en: Keyboard shortcuts
+"Atajos de teclado" = "键盘快捷方式";
+# en: Place the active window
+"Colocar la ventana activa" = "放置活动窗口";
+# en: Press the keys · Esc cancels · Backspace removes it
+"Pulsa la combinación · Esc cancela · Retroceso lo quita" = "请按键 · Esc 取消 · Backspace 移除";
+# en: In use by another app
+"En uso por otra app" = "已被其他应用使用";
+# en: Assign
+"Asignar" = "分配";
+# en: Remove
+"Quitar" = "移除";
+# en: Search
+"Buscador" = "搜索";
+# en: Control Center
+"Centro de control" = "控制中心";
+# en: Left half
+"Mitad izquierda" = "左半边";
+# en: Right half
+"Mitad derecha" = "右半边";
+# en: Top half
+"Mitad de arriba" = "上半边";
+# en: Bottom half
+"Mitad de abajo" = "下半边";
+# en: Maximize
+"Maximizar" = "最大化";
+# en: Center
+"Centrar" = "居中";
+# en: Left third
+"Tercio izquierdo" = "左三分之一";
+# en: Center third
+"Tercio central" = "中间三分之一";
+# en: Right third
+"Tercio derecho" = "右三分之一";
+# en: Left two thirds
+"Dos tercios a la izquierda" = "左侧三分之二";
+# en: Right two thirds
+"Dos tercios a la derecha" = "右侧三分之二";
+# en: Window to the left third
+"Ventana al tercio izquierdo" = "窗口移到左侧三分之一";
+# en: Window to the center third
+"Ventana al tercio central" = "窗口移到中间三分之一";
+# en: Window to the right third
+"Ventana al tercio derecho" = "窗口移到右侧三分之一";
+# en: Window to the left two thirds
+"Ventana a dos tercios a la izquierda" = "窗口移到左侧三分之二";
+# en: Window to the right two thirds
+"Ventana a dos tercios a la derecha" = "窗口移到右侧三分之二";
+# en: Space
+"Espacio" = "Space";
+# en: Enter
+"Intro" = "Enter";
+# en: Shift
+"Mayús" = "Shift";
+# en: Del
+"Supr" = "Del";
+# en: Home
+"Inicio" = "Home";
+# en: End
+"Fin" = "End";
+# en: Shows when the pointer rests on its edge; windows use the whole screen
+"Sale al dejar el ratón en su borde; las ventanas usan toda la pantalla" = "指针停留在其边缘时显示；窗口使用整个屏幕";
+# en: Remove from Dock
+"Quitar del Dock" = "从 Dock 移除";
+# en: Empty folder
+"Carpeta vacía" = "空文件夹";
+# en: and {} more
+"y {} más" = "以及另外 {} 个";
+# en: Downloads folder
+"Carpeta Descargas" = "“下载”文件夹";
+# en: Documents folder
+"Carpeta Documentos" = "“文档”文件夹";
+# en: A click shows the most recent items
+"Un clic enseña lo más reciente" = "单击可显示最近的项目";
+# en: {} finished
+"{} terminado" = "{} 已完成";
+# en: {} failed
+"{} falló" = "{} 失败";
+# en: {} needs your permission
+"{} necesita tu permiso" = "{} 需要你的许可";
+# en: {} has finished
+"{} ha terminado" = "{} 已完成";
+# en: Join
+"Unirse" = "加入";
+# en: {} starts now
+"{} empieza ahora" = "{} 现在开始";
+# en: {} in 5 min
+"{} en 5 min" = "{} 将在 5 分钟后开始";
+# en: Paste link
+"Pegar enlace" = "粘贴链接";
+# en: Paste the private iCal link from Google Calendar or Outlook
+"Pega el enlace iCal privado de Google Calendar u Outlook" = "粘贴 Google 日历或 Outlook 的私密 iCal 链接";
+# en: Reading the calendar…
+"Leyendo el calendario…" = "正在读取日历…";
+# en: {} events in the next few days
+"{} eventos en los próximos días" = "未来几天有 {} 个日程";
+# en: Copy your calendar's iCal link first
+"Copia antes el enlace iCal de tu calendario" = "请先复制你日历的 iCal 链接";
+# en: (No title)
+"(Sin título)" = "（无标题）";
+# en: tomorrow {}
+"mañana {}" = "明天 {}";
+# en: in {} min
+"en {} min" = "{} 分钟后";
+# en: in {} h {} min
+"en {} h {} min" = "{} 小时 {} 分钟后";
+# en: in progress
+"en curso" = "进行中";
+# en: in {} h
+"en {} h" = "{} 小时后";
+# en: Output for {}
+"Salida de {}" = "{} 的输出";
+# en: System default
+"Predeterminada del sistema" = "系统默认";
+# en: Windows notifications
+"Notificaciones de Windows" = "Windows 通知";
+# en: Your apps' ones, in the island too (Do not disturb is respected)
+"Las de tus apps, también en la isla (respetan «No molestar»)" = "你的应用的通知，也会显示在灵动岛中（遵循“请勿打扰”）";
+# en: Windows has them turned off (System → Notifications)
+"Windows las tiene apagadas (Sistema → Notificaciones)" = "Windows 已将其关闭（系统 → 通知）";
+# en: Scripts
+"Scripts" = "脚本";
+# en: Took more than {} s
+"Tardó más de {} s" = "耗时超过 {} 秒";
+# en: Could not run: {}
+"No se pudo ejecutar: {}" = "无法运行：{}";
+# en: Open the scripts folder
+"Abrir la carpeta de scripts" = "打开脚本文件夹";
+# en: Scripts in the bar
+"Scripts en la barra" = "栏中的脚本";
+# en: What name.5m.ps1 prints shows in the bar; after «---», its menu
+"Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú" = "name.5m.ps1 输出的内容显示在栏中；“---”之后为其菜单";
+# en: Open folder
+"Abrir carpeta" = "打开文件夹";
+# en: Custom widgets
+"Widgets propios" = "自定义小组件";
+# en: Click to open its folder
+"Clic para abrir su carpeta" = "单击可打开其文件夹";
+# en: Loading…
+"Leyendo…" = "正在加载…";
+# en: No «title» or «value» in what it returned
+"Sin «title» ni «value» en lo que devolvió" = "返回内容中没有“title”或“value”";
+# en: Manifests
+"Manifiestos" = "清单";
+# en: One .json per widget: where its data comes from (script or address) and how often
+"Un .json por widget: de dónde salen sus datos (script o dirección) y cada cuánto" = "每个小组件一个 .json：其数据来源（脚本或地址）和更新频率";
+# en: This link is not a Glassbar theme.
+"Este enlace no es un tema de Glassbar." = "此链接不是 Glassbar 主题。";
+# en: this theme
+"este tema" = "此主题";
+# en: Apply {} to Glassbar?
+"¿Poner {} en Glassbar?" = "要将 {} 应用到 Glassbar 吗？";
+# en: Accent
+"Acento" = "强调色";
+# en: Text
+"Texto" = "文字";
+# en: {}% translated · the rest shows in English
+"{} % traducido · lo que falta sale en inglés" = "已翻译 {}% · 其余显示为英文";
+# en: Translated by the community (idiomas folder in the repository)
+"Traducidos por la comunidad (carpeta idiomas del repositorio)" = "由社区翻译（仓库中的 idiomas 文件夹）";
+# en: More languages
+"Más idiomas" = "更多语言";
+# en: General
+"General" = "常规";
+# en: Mission Control
+"Mission Control" = "调度中心";
+# en: Widget gallery
+"Galería de widgets" = "小组件库";
+# en: Widget gallery…
+"Galería de widgets…" = "小组件库…";
+# en: Preparing preview…
+"Preparando vista previa…" = "正在准备预览…";
+# en: No preview
+"Sin vista previa" = "无预览";
+# en: On the desktop
+"En el escritorio" = "已在桌面上";
+# en: Click to add · or drag it
+"Clic para añadir · o arrástralo" = "点击添加 · 或拖动";
+# en: Click to add or remove a widget, or drag it to its spot on the desktop
+"Clic para poner o quitar un widget, o arrástralo a su sitio en el escritorio" = "点击添加或移除小组件，或将其拖到桌面上的位置";
+# en: Automations
+"Automatizaciones" = "自动化";
+# en: When something happens, do something
+"Cuando pase algo, haz algo" = "当某事发生时，执行某操作";
+# en: {} rules · can't understand line {}
+"{} reglas · no se entiende la línea {}" = "{} 条规则 · 无法理解第 {} 行";
+# en: “time 09:00 => profile Work”, “open code.exe => caffeine on”…
+"«hora 09:00 => perfil Trabajo», «abrir code.exe => cafeína sí»…" = "“time 09:00 => profile Trabajo”、“open code.exe => caffeine on”…";
+# en: {} active rules
+"{} reglas activas" = "{} 条规则生效";
+# en: Edit
+"Editar" = "编辑";
+# en:  (yesterday)
+" (ayer)" = "（昨天）";
+# en:  (tomorrow)
+" (mañana)" = "（明天）";
+# en: Alarm
+"Alarma" = "闹钟";
+# en: Alarm: {}
+"Alarma: {}" = "闹钟：{}";
+# en: Download and upload, every 2 seconds
+"Bajada y subida, cada 2 segundos" = "下载和上传，每 2 秒";
+# en: Getting today’s exchange rates…
+"Buscando el cambio del día…" = "正在获取今日汇率…";
+# en: ECB rate of {} · Enter to copy
+"Cambio del BCE del {} · Intro para copiar" = "欧洲央行 {} 汇率 · 回车复制";
+# en: Close {}
+"Cerrar {}" = "关闭 {}";
+# en: Stopwatch
+"Cronómetro" = "秒表";
+# en: Stopwatch: {}
+"Cronómetro: {}" = "秒表：{}";
+# en: Stopwatch: {} in {} laps
+"Cronómetro: {} en {} vueltas" = "秒表：{}，共 {} 圈";
+# en: From the European Central Bank
+"Del Banco Central Europeo" = "来自欧洲中央银行";
+# en: Start the stopwatch
+"Empezar el cronómetro" = "开始秒表";
+# en: Type “alarm 7:30” to set one
+"Escribe «alarma 7:30» para poner una" = "输入“alarm 7:30”来设置";
+# en: Enter to set it
+"Intro para ponerla" = "回车设置";
+# en: Enter to remove it
+"Intro para quitarla" = "回车删除";
+# en: Stop the stopwatch
+"Parar el cronómetro" = "停止秒表";
+# en: Processor and memory
+"Procesador y memoria" = "处理器和内存";
+# en: If it’s {} here
+"Si aquí son las {}" = "如果这里是 {}";
+# en: If it’s {} in {}
+"Si son las {} en {}" = "若时间为 {}（{}）";
+# en: No alarms
+"Sin alarmas" = "没有闹钟";
+# en: “{}” timer for {}
+"Temporizador «{}» de {}" = "计时器“{}”，{}";
+# en: Click the island to mark a lap
+"Un clic en la isla marca una vuelta" = "点击灵动岛记录一圈";
+# en: Processor and memory use
+"Uso del procesador y de la memoria" = "处理器和内存占用";
+# en: Network speed
+"Velocidad de red" = "网速";
+# en: Lap {}: {} · total {}
+"Vuelta {}: {} · total {}" = "第 {} 圈：{} · 总计 {}";
+# en: every day
+"cada día" = "每天";
+# en: in {}
+"en {}" = "{}";
+# en: weekdays
+"entre semana" = "工作日";
+# en: weekend
+"fin de semana" = "周末";
+# en: same time as here
+"la misma hora que aquí" = "与这里时间相同";
+# en: once
+"una vez" = "一次";
+# en: {} for {}: waiting
+"{} de {}: en espera" = "{}（{}）：等待中";
+# en: {} in {}
+"{} en {}" = "{}（{}）";
+# en: {} process
+"{} proceso" = "{} 个进程";
+# en: {} processes
+"{} procesos" = "{} 个进程";
+# en: {} from here
+"{} respecto a aquí" = "比这里 {}";
+# en: {} · {} · Enter force-closes
+"{} · {} · Intro fuerza el cierre" = "{} · {} · 回车强制关闭";
+# en: {}: time’s up
+"{}: se acabó el tiempo" = "{}：时间到";
+# en: Madrid
+"Madrid" = "马德里";
+# en: Canary Islands
+"Canarias" = "加那利群岛";
+# en: Berlin
+"Berlín" = "柏林";
+# en: Athens
+"Atenas" = "雅典";
+# en: Helsinki
+"Helsinki" = "赫尔辛基";
+# en: Istanbul
+"Estambul" = "伊斯坦布尔";
+# en: Moscow
+"Moscú" = "莫斯科";
+# en: Cairo
+"El Cairo" = "开罗";
+# en: Johannesburg
+"Johannesburgo" = "约翰内斯堡";
+# en: Lagos
+"Lagos" = "拉各斯";
+# en: Dubai
+"Dubái" = "迪拜";
+# en: India
+"India" = "印度";
+# en: Bangkok
+"Bangkok" = "曼谷";
+# en: Singapore
+"Singapur" = "新加坡";
+# en: Beijing
+"Pekín" = "北京";
+# en: Seoul
+"Seúl" = "首尔";
+# en: Sydney
+"Sídney" = "悉尼";
+# en: Auckland
+"Auckland" = "奥克兰";
+# en: Honolulu
+"Honolulu" = "檀香山";
+# en: Los Angeles
+"Los Ángeles" = "洛杉矶";
+# en: Denver
+"Denver" = "丹佛";
+# en: Chicago
+"Chicago" = "芝加哥";
+# en: Mexico City
+"Ciudad de México" = "墨西哥城";
+# en: New York
+"Nueva York" = "纽约";
+# en: Bogotá
+"Bogotá" = "波哥大";
+# en: Havana
+"La Habana" = "哈瓦那";
+# en: Caracas
+"Caracas" = "加拉加斯";
+# en: Santiago
+"Santiago" = "圣地亚哥";
+# en: Buenos Aires
+"Buenos Aires" = "布宜诺斯艾利斯";
+# en: São Paulo
+"São Paulo" = "圣保罗";
+# en: UTC
+"UTC" = "UTC";
+# en: Second clock in the bar: {}
+"Segundo reloj en la barra: {}" = "菜单栏第二时钟：{}";
+# en: Enter to set it
+"Intro para ponerlo" = "按回车设置";
+# en: Remove the second clock
+"Quitar el segundo reloj" = "移除第二时钟";
+# en: Back to the normal clock format
+"Volver al formato normal del reloj" = "恢复默认时钟格式";
+# en: Bar clock format · Enter to use it
+"Formato del reloj de la barra · Intro para usarlo" = "菜单栏时钟格式 · 按回车使用";
+# en: Seconds
+"Segundos" = "秒";
+# en: The bar clock shows them
+"El reloj de la barra los enseña" = "菜单栏时钟显示秒";
+# en: Another city's time next to yours
+"La hora de otra ciudad junto a la tuya" = "在你的时间旁显示另一城市的时间";
+# en: Second clock
+"Segundo reloj" = "第二时钟";
+# en: Choose city
+"Elegir ciudad" = "选择城市";
+# en: Like “ddd d MMM HH:mm:ss”, as you like
+"Como «ddd d MMM HH:mm:ss», a tu gusto" = "如“ddd d MMM HH:mm:ss”，随你设置";
+# en: Custom format
+"Formato propio" = "自定义格式";
+# en: Change
+"Cambiar" = "更改";
+# en: Write
+"Escribir" = "编写";
+# en: Keyboard language
+"Idioma del teclado" = "键盘语言";
+# en: Virtual desktop
+"Escritorio virtual" = "虚拟桌面";
+# en: Gestures
+"Gestos" = "手势";
+# en: Scroll wheel over the bar
+"Rueda sobre la barra" = "在菜单栏上滚动";
+# en: Over the island it always changes the volume
+"Sobre la isla siempre cambia el volumen" = "在灵动岛上始终调节音量";
+# en: Desktops
+"Escritorios" = "桌面";
+# en: Double click on an empty spot
+"Doble clic en un hueco" = "双击空白处";
+# en: Maximize: like on a window's title bar
+"Maximizar: como en la barra de título de la ventana" = "最大化：与窗口标题栏相同";
+# en: Middle click on an empty spot
+"Clic central en un hueco" = "中键点击空白处";
+# en: Shadow under the bar
+"Sombra bajo la barra" = "菜单栏下方阴影";
+# en: To read it on light wallpapers
+"Para leerla sobre fondos claros" = "便于在浅色背景上阅读";
+# en: Soft
+"Suave" = "柔和";
+# en: Normal
+"Normal" = "正常";
+# en: Strong
+"Fuerte" = "强";
+# en: Window title
+"Título de la ventana" = "窗口标题";
+# en: In grey, next to the app name
+"En gris, junto al nombre de la app" = "以灰色显示在应用名称旁";
+# en: Best power efficiency
+"Máxima eficiencia" = "最佳能效";
+# en: Balanced
+"Equilibrado" = "平衡";
+# en: Best performance
+"Máximo rendimiento" = "最佳性能";
+# en: Power mode
+"Modo de energía" = "电源模式";
+# en: VPN
+"VPN" = "VPN";
+# en: Power & battery…
+"Energía y batería…" = "电源和电池…";
+# en: Schedule and strength…
+"Horario y tono…" = "计划和强度…";
+# en: VPN settings…
+"Configuración de VPN…" = "VPN 设置…";
+# en: Now playing
+"Ahora suena" = "正在播放";
+# en: Separator
+"Separador" = "分隔线";
+# en: Another separator
+"Otro separador" = "另一条分隔线";
+# en: With more than one keyboard language; click to switch
+"Con más de un idioma de teclado; clic para cambiar" = "有多种键盘语言时显示；点击切换";
+# en: With more than one desktop; the scroll wheel switches between them
+"Con más de un escritorio; la rueda pasa de uno a otro" = "有多个桌面时显示；滚轮可切换";
+# en: Efficiency, balanced or performance
+"Eficiencia, equilibrado o rendimiento" = "能效、平衡或性能";
+# en: If a VPN is set up in Windows
+"Si hay alguna VPN configurada en Windows" = "如果 Windows 中配置了 VPN";
+# en: The song as text, in case you turn off the island
+"La canción en texto, por si quitas la isla" = "以文字显示歌曲，适合关闭灵动岛时";
+# en: A thin line to group items
+"Una raya fina para agrupar" = "用于分组的细线";
+# en: A gap as wide as an icon
+"Un hueco del ancho de un icono" = "与图标同宽的空隙";
+# en: On the sides, next to the last item on that side
+"A los lados, junto a lo último de ese lado" = "在两侧，紧挨该侧最后一项";
+# en: Battery and charging
+"Batería y carga" = "电池和充电";
+# en: Border and glow
+"Borde y brillo" = "边框和光晕";
+# en: Desktop switch
+"Cambio de escritorio" = "切换桌面";
+# en: Copying and colours
+"Copiado y colores" = "复制和颜色";
+# en: Camera and microphone
+"Cámara y micrófono" = "摄像头和麦克风";
+# en: Stop following GitHub Actions
+"Dejar de seguir GitHub Actions" = "停止关注 GitHub Actions";
+# en: Downloads and screenshots
+"Descargas y capturas" = "下载和截图";
+# en: Windows' notification sound, with the notices that go to the history
+"El de notificación de Windows, con los avisos que se apuntan en el historial" = "Windows 通知声音，在记入历史的提醒出现时播放";
+# en: The light edge and the cover colour while playing
+"El filo de luz y el color de la carátula al sonar" = "播放时的光边和封面颜色";
+# en: Focus (the island stays quiet)
+"Enfoque (la isla no avisa)" = "专注（灵动岛不提醒）";
+# en: Focus for {}
+"Enfoque durante {}" = "专注 {}";
+# en: Focus · {} left
+"Enfoque · quedan {}" = "专注 · 剩余 {}";
+# en: This week: {} blocks · {}
+"Esta semana: {} bloques · {}" = "本周：{} 个番茄 · {}";
+# en: Shape
+"Forma" = "形状";
+# en: Printing finished
+"Impresión terminada" = "打印完成";
+# en: Printing {}
+"Imprimiendo {}" = "正在打印 {}";
+# en: Enter copies the CSV
+"Intro copia el CSV" = "回车复制 CSV";
+# en: The island stays quiet (except timers, alarms and low battery)
+"La isla no avisa (salvo temporizador, alarmas y batería baja)" = "灵动岛不提醒（计时器、闹钟和低电量除外）";
+# en: The line being sung, in place of the artist (from lrclib.net: title and artist are sent)
+"La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)" = "正在演唱的歌词行，替代歌手名（来自 lrclib.net：会发送标题和歌手）";
+# en: Synced lyrics
+"Letra sincronizada" = "同步歌词";
+# en: Caps Lock and keyboard language
+"Mayúsculas e idioma del teclado" = "大写锁定和键盘语言";
+# en: Couldn't translate
+"No se pudo traducir" = "无法翻译";
+# en: Processor, memory and disk
+"Procesador, memoria y disco" = "处理器、内存和磁盘";
+# en: Network and Wi-Fi
+"Red y Wi-Fi" = "网络和 Wi-Fi";
+# en: Sent to MyMemory when you press Enter; the translation is copied
+"Se envía a MyMemory al pulsar Intro; la traducción se copia" = "按回车时发送到 MyMemory；译文会被复制";
+# en: The screen is being recorded
+"Se está grabando la pantalla" = "正在录制屏幕";
+# en: Follow GitHub Actions for {}
+"Seguir GitHub Actions de {}" = "关注 {} 的 GitHub Actions";
+# en: Follow in the island
+"Seguir en la isla" = "在灵动岛中跟随";
+# en: Island position
+"Sitio de la isla" = "灵动岛位置";
+# en: Public repositories only · the island tells you when each run finishes
+"Solo repositorios públicos · la isla avisa al terminar cada ejecución" = "仅限公开仓库 · 每次运行结束时灵动岛会提醒";
+# en: End now
+"Terminar ahora" = "立即结束";
+# en: End focus
+"Terminar el enfoque" = "结束专注";
+# en: Translate the copied text
+"Traducir el texto copiado" = "翻译已复制的文本";
+# en: Translate “{}”
+"Traducir «{}»" = "翻译“{}”";
+# en: USB and audio output
+"USB y salida de audio" = "USB 和音频输出";
+# en: Volume and brightness
+"Volumen y brillo" = "音量和亮度";
+# en: passed
+"correcto" = "通过";
+# en: running
+"en marcha" = "运行中";
+# en: failed
+"ha fallado" = "失败";
+# en: sent to MyMemory when you press Enter
+"se envía a MyMemory al pulsar Intro" = "按回车时发送到 MyMemory";
+# en: Last run of the repository (search “ci owner/name”)
+"Última ejecución del repositorio (busca «ci dueño/nombre»)" = "仓库的最近一次运行（搜索“ci 所有者/名称”）";
+# en: Pill
+"Píldora" = "胶囊";
+# en: Rounded
+"Redondeada" = "圆角";
+# en: Which notices show
+"Qué avisos salen" = "显示哪些提醒";
+# en: {}: passed
+"{}: correcto" = "{}：通过";
+# en: {}: failed
+"{}: ha fallado" = "{}：失败";
+# en: Along the edge
+"A lo largo del borde" = "沿边缘";
+# en: Custom: {} (by dragging a Dock separator)
+"A mano: {} (arrastrando un separador del Dock)" = "自定义：{}（拖动程序坞分隔线）";
+# en: Open or bring up the app in that place of the Dock
+"Abren o traen la app de ese sitio del Dock" = "打开或切换到程序坞该位置的应用";
+# en: Open the Recycle Bin
+"Abrir la Papelera" = "打开回收站";
+# en: Group windows
+"Agrupar las ventanas" = "合并窗口";
+# en: Alignment
+"Alineación" = "对齐";
+# en: Pin {} to the Dock
+"Anclar {} al Dock" = "将 {} 固定到程序坞";
+# en: Off: one icon per window for open apps that aren't pinned
+"Apagado: un icono por ventana en las apps abiertas sin anclar" = "关闭：未固定的已打开应用每个窗口一个图标";
+# en: Step aside for windows
+"Apartarse de las ventanas" = "为窗口让位";
+# en: Recent apps
+"Apps recientes" = "最近的应用";
+# en: Win+Alt+number shortcuts
+"Atajos Win+Alt+número" = "Win+Alt+数字快捷键";
+# en: Add a space
+"Añadir un espacio" = "添加空白";
+# en: Add a separator
+"Añadir un separador" = "添加分隔线";
+# en: Encrypted with your Windows account; passwords never go in
+"Cifrado con tu cuenta de Windows; las contraseñas no entran" = "使用你的 Windows 帐户加密；不保存密码";
+# en: Compress the video
+"Comprimir el vídeo" = "压缩视频";
+# en: Copy the SHA-256
+"Copiar el SHA-256" = "复制 SHA-256";
+# en: Stop keeping the clipboard history
+"Dejar de guardar el historial del portapapeles" = "停止保存剪贴板历史";
+# en: Undo last deletion (“{}”)
+"Deshacer el último borrado («{}»)" = "撤销上次删除（“{}”）";
+# en: The Dock follows the pointer
+"El Dock sigue al ratón" = "程序坞跟随指针";
+# en: Pinned · Ctrl+Enter unpins it
+"Fijado · Ctrl+Intro lo suelta" = "已固定 · Ctrl+回车取消固定";
+# en: Keep the clipboard history
+"Guardar el historial del portapapeles" = "保存剪贴板历史";
+# en: The last three you closed, after the open ones
+"Las tres últimas que se cerraron, tras las abiertas" = "最近关闭的三个，排在已打开的之后";
+# en: Pinned items are still kept
+"Lo fijado se sigue guardando" = "已固定的内容仍会保存";
+# en: Minimize
+"Minimizar" = "最小化";
+# en: Couldn't run the action
+"No se pudo ejecutar la acción" = "无法运行该操作";
+# en: Couldn't read the file
+"No se pudo leer el archivo" = "无法读取文件";
+# en: Moves to the display whose edge you push the pointer against, as in macOS
+"Pasa a la pantalla en cuyo borde empujas el ratón, como en macOS" = "移到你把指针推向其边缘的显示器，与 macOS 相同";
+# en: Restored: {}
+"Recuperado: {}" = "已恢复：{}";
+# en: Halved
+"Reducida a la mitad" = "已缩小一半";
+# en: Halve
+"Reducir a la mitad" = "缩小一半";
+# en: SHA-256 copied  {}
+"SHA-256 copiado  {}" = "已复制 SHA-256  {}";
+# en: Its shortcut is created in Glassbar's folder
+"Se crea su acceso en la carpeta de Glassbar" = "会在 Glassbar 文件夹中创建快捷方式";
+# en: Hides only when a window touches it
+"Se esconde solo cuando una ventana lo toca" = "仅在窗口碰到时隐藏";
+# en: You can also change it by dragging a Dock separator
+"También se cambia arrastrando un separador del Dock" = "也可拖动程序坞分隔线来更改";
+# en: Compressed video in the shelf
+"Vídeo comprimido en la bandeja" = "压缩后的视频已放入托盘";
+# en: just now
+"ahora mismo" = "刚刚";
+# en: compressed
+"comprimido" = "已压缩";
+# en: half
+"mitad" = "一半";
+# en: Restore
+"Restaurar" = "还原";
+# en: Run as administrator
+"Abrir como administrador" = "以管理员身份运行";
+# en: Open with…
+"Abrir con…" = "打开方式…";
+# en: Now: {}
+"Ahora: {}" = "当前：{}";
+# en: Alt and the left button move the window from anywhere; with the right button, resize it
+"Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño" = "按住 Alt 用左键可从任意处移动窗口；用右键调整大小";
+# en: Turn off the display
+"Apagar la pantalla" = "关闭显示器";
+# en: Lock
+"Bloquear" = "锁定";
+# en: Delete the “{}” layout
+"Borrar el diseño «{}»" = "删除布局“{}”";
+# en: Mission Control
+"Control de misiones" = "调度中心";
+# en: Copy the name
+"Copiar el nombre" = "复制名称";
+# en: Copy the path
+"Copiar la ruta" = "复制路径";
+# en: Define “{}”
+"Definir «{}»" = "定义“{}”";
+# en: Rest the pointer in the corner for a moment
+"Deja el ratón un momento en la esquina" = "将指针在角落停留片刻";
+# en: “{}” layout saved ({} windows)
+"Diseño «{}» guardado ({} ventanas)" = "已保存布局“{}”（{} 个窗口）";
+# en: Where every open window is right now
+"Dónde está ahora cada ventana abierta" = "每个已打开窗口的当前位置";
+# en: Hot corners
+"Esquinas activas" = "触发角";
+# en: Rounded corners in every app
+"Esquinas redondeadas en todas las apps" = "所有应用都使用圆角";
+# en: This file type has no preview
+"Este tipo de archivo no tiene vista previa" = "此文件类型没有预览";
+# en: Save the “{}” layout
+"Guardar el diseño «{}»" = "保存布局“{}”";
+# en: Send to the shelf
+"Llevar a la bandeja" = "放入托盘";
+# en: Bookmarks
+"Marcadores" = "书签";
+# en: Move with Alt+drag
+"Mover con Alt+arrastre" = "Alt+拖动移动";
+# en: Your keyword
+"Palabra propia" = "自定义关键词";
+# en: Browser tab
+"Pestaña del navegador" = "浏览器标签页";
+# en: Ask {}
+"Preguntar a {}" = "询问 {}";
+# en: Properties
+"Propiedades" = "属性";
+# en: Puts the windows back and opens missing apps
+"Recoloca las ventanas y abre las apps que falten" = "恢复窗口位置并打开缺少的应用";
+# en: Always on top
+"Siempre encima" = "始终置顶";
+# en: No definition for “{}”
+"Sin definición de «{}»" = "没有“{}”的定义";
+# en: Also old apps that show square corners (when activated)
+"También en las viejas que salen con esquinas en pico (al activarlas)" = "包括显示直角的旧应用（激活时）";
+# en: Transparency
+"Transparencia" = "透明度";
+# en: Open window
+"Ventana abierta" = "已打开的窗口";
+# en: Windows
+"Ventanas" = "窗口";
+# en: Quick look
+"Vista rápida" = "快速查看";
+# en: Wikipedia on Enter; it gets copied. Ctrl+Enter opens the article
+"Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo" = "按回车查询维基百科并复制；Ctrl+回车打开条目";
+# en: {} · Enter types it in the previous app
+"{} · Intro lo escribe en la app de antes" = "{} · 回车在上一个应用中输入";
+# en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
+"{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · 回车强制结束，Ctrl+回车请求关闭";
+# en: Battery saver
+"Ahorro de batería" = "节电模式";
+# en: Notify at 80 % while charging
+"Avisar al 80 % cargando" = "充电到 80% 时提醒";
+# en: Battery at {} %: you can unplug now
+"Batería al {} %: ya puedes desenchufar" = "电池电量 {}%：可以拔掉电源了";
+# en: Deletes those older than a day; files in use stay
+"Borra los de más de un día; lo que esté en uso se queda" = "删除超过一天的文件；正在使用的会保留";
+# en: Clean temporary files
+"Limpiar archivos temporales" = "清理临时文件";
+# en: Downloads older than 90 days; they can be restored
+"Lo de Descargas de hace más de 90 días; se puede recuperar" = "超过 90 天的下载内容；可以恢复";
+# en: Move old downloads to the Recycle Bin
+"Mover a la Papelera las descargas viejas" = "将旧下载内容移到回收站";
+# en: No downloads older than 90 days
+"No hay descargas de hace más de 90 días" = "没有超过 90 天的下载内容";
+# en: Wireless display
+"Pantalla inalámbrica" = "无线显示器";
+# en: Health: {} % · {} cycles
+"Salud: {} % · {} ciclos" = "健康度：{}% · {} 次循环";
+# en: Health: {} %
+"Salud: {} %" = "健康度：{}%";
+# en: Temporary files: {} freed
+"Temporales: {} liberados" = "临时文件：已释放 {}";
+# en: Mobile hotspot
+"Zona con cobertura inalámbrica móvil" = "移动热点";
+# en: 1 uncommitted file
+"1 archivo sin commitear" = "1 个未提交的文件";
+# en: Docker couldn't handle {}
+"Docker no pudo con {}" = "Docker 无法处理 {}";
+# en: Enter opens the folder
+"Intro abre la carpeta" = "回车打开文件夹";
+# en: Enter opens the folder, Ctrl+Enter GitHub
+"Intro abre la carpeta, Ctrl+Intro GitHub" = "回车打开文件夹，Ctrl+回车打开 GitHub";
+# en: Enter opens it in a terminal
+"Intro lo abre en una terminal" = "回车在终端中打开";
+# en: Enter starts it
+"Intro lo arranca" = "回车启动";
+# en: Enter stops it
+"Intro lo para" = "回车停止";
+# en: Reading the logs…
+"Leyendo los registros…" = "正在读取日志…";
+# en: Nothing listening
+"Nada escuchando" = "没有正在监听的端口";
+# en: No agent working right now
+"Ningún agente trabajando ahora" = "当前没有代理在工作";
+# en: Ollama isn't running
+"Ollama no está en marcha" = "Ollama 未运行";
+# en: Ollama: no model loaded
+"Ollama: ningún modelo cargado" = "Ollama：没有加载模型";
+# en: Project, today
+"Proyecto, hoy" = "项目，今天";
+# en: Read from Claude Code and Codex logs on this PC
+"Se lee de los registros de Claude Code y Codex en este equipo" = "读取自本机 Claude Code 和 Codex 的日志";
+# en: Claude Code sessions active in the last 5 minutes
+"Sesiones de Claude Code con actividad en los últimos 5 minutos" = "最近 5 分钟内有活动的 Claude Code 会话";
+# en: No changes
+"Sin cambios" = "没有更改";
+# en: No assistant use this week
+"Sin uso de asistentes esta semana" = "本周没有使用助手";
+# en: used {}
+"usó {}" = "使用了 {}";
+# en: {} uncommitted files
+"{} archivos sin commitear" = "{} 个未提交的文件";
+# en: {} on the GPU of {}
+"{} en la GPU de {}" = "{} 在 GPU 上（共 {}）";
+# en: {} running
+"{} en marcha" = "{} 正在运行";
+# en: {} this week
+"{} esta semana" = "本周 {}";
+# en: {} read from cache
+"{} leídos de caché" = "{} 读取自缓存";
+# en: {} stopped
+"{} parado" = "{} 已停止";
+# en: {} · Enter opens it in the browser, Ctrl+Enter stops the process
+"{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso" = "{} · 回车在浏览器中打开，Ctrl+回车结束进程";
+# en: {}: {} tokens today
+"{}: {} tokens hoy" = "{}：今天 {} 个 token";
+# en: # One link per line: Name = target (web, folder, file or app)
+"# Un enlace por línea: Nombre = destino (web, carpeta, archivo o app)" = "# 每行一个链接：名称 = 目标（网页、文件夹、文件或应用）";
+# en: # One habit per line
+"# Un hábito por línea" = "# 每行一个习惯";
+# en: # One public repository per line: owner/repo (3 at most)
+"# Un repositorio público por línea: dueño/repo (como mucho 3)" = "# 每行一个公开仓库：所有者/仓库（最多 3 个）";
+# en: - Try the new bakery on the square
+"- Probar la panadería nueva de la plaza" = "- 去广场新开的面包店尝尝";
+# en: - Hike in the hills if it doesn't rain
+"- Ruta por la sierra si no llueve" = "- 不下雨就去山里徒步";
+# en: - Finish Ana's book
+"- Terminar el libro de Ana" = "- 读完安娜的书";
+# en: <1 min
+"<1 min" = "<1 分钟";
+# en: Settings, widgets, Dock and your lists in one file, for another PC or a cloud folder
+"Ajustes, widgets, Dock y tus listas en un archivo, para otro equipo o una carpeta en la nube" = "设置、小组件、程序坞和你的列表合成一个文件，可用于另一台电脑或云文件夹";
+# en: Analog
+"Analógico" = "指针";
+# en: Batteries
+"Baterías" = "电池";
+# en: Drink two litres of water
+"Beber dos litros de agua" = "喝两升水";
+# en: Lock position
+"Bloquear posición" = "锁定位置";
+# en: Searching
+"Buscando" = "正在查找";
+# en: Ethernet
+"Cable" = "有线";
+# en: Walk for 30 minutes
+"Caminar 30 minutos" = "步行 30 分钟";
+# en: Click to add links and folders
+"Clic para añadir enlaces y carpetas" = "点击添加链接和文件夹";
+# en: Click to add habits
+"Clic para añadir hábitos" = "点击添加习惯";
+# en: Click to add a repository
+"Clic para añadir un repositorio" = "点击添加仓库";
+# en: Click to write a note
+"Clic para escribir una nota" = "点击写便签";
+# en: Click to measure
+"Clic para medir" = "点击测速";
+# en: Click to show
+"Clic para ver" = "点击查看";
+# en: Click: add
+"Clic: añadir" = "点击：添加";
+# en: Click: write
+"Clic: escribir" = "点击：书写";
+# en: Click: run again
+"Clic: repetir" = "点击：重新测";
+# en: Code
+"Code" = "Code";
+# en: Connection
+"Conexión" = "连接";
+# en: Checking GitHub…
+"Consultando GitHub…" = "正在查询 GitHub…";
+# en: Counting time per app…
+"Contando el tiempo de cada app…" = "正在统计各应用的时间…";
+# en: Counting…
+"Contando…" = "统计中…";
+# en: Passed
+"Correcto" = "成功";
+# en: Mail
+"Correo" = "邮件";
+# en: From the wallpaper
+"Del fondo de pantalla" = "取自壁纸";
+# en: Downloads
+"Descargas" = "下载";
+# en: Documents
+"Documentos" = "文档";
+# en: Running
+"En curso" = "进行中";
+# en: Links
+"Enlaces" = "链接";
+# en: Links and folders
+"Enlaces y carpetas" = "链接和文件夹";
+# en: This PC
+"Este equipo" = "此电脑";
+# en: Study English
+"Estudiar inglés" = "学英语";
+# en: Export all settings
+"Exportar toda la configuración" = "导出全部设置";
+# en: Failed
+"Fallido" = "失败";
+# en: Quote of the day
+"Frase del día" = "每日一句";
+# en: GitHub
+"GitHub" = "GitHub";
+# en: Today: {}
+"Hoy: {}" = "今天：{}";
+# en: Habits
+"Hábitos" = "习惯";
+# en: Public IP
+"IP pública" = "公网 IP";
+# en: Ideas for the weekend
+"Ideas para el finde" = "周末计划";
+# en: Import all settings
+"Importar toda la configuración" = "导入全部设置";
+# en: Issues
+"Issues" = "Issues";
+# en: Read for 20 minutes
+"Leer 20 minutos" = "阅读 20 分钟";
+# en: Maps
+"Mapas" = "地图";
+# en: Meditate
+"Meditar" = "冥想";
+# en: Measuring
+"Midiendo" = "正在测速";
+# en: Simple mode
+"Modo simple" = "简洁模式";
+# en: Couldn't do it
+"No se pudo" = "未能完成";
+# en: Notes
+"Notas" = "便签";
+# en: Panels, island and widgets stay still, even with Windows animations on
+"Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas" = "面板、灵动岛和小组件保持静止，即使 Windows 开启了动画";
+# en: Streak: {} days
+"Racha: {} días" = "连续：{} 天";
+# en: Remember: the storage room key is in the hall drawer.
+"Recordar: la llave del trastero está en el cajón de la entrada." = "记住：储物间钥匙在门口的抽屉里。";
+# en: Sets at {} · UV {}
+"Se pone a las {} · UV {}" = "{} 日落 · 紫外线 {}";
+# en: No animations
+"Sin animaciones" = "无动画";
+# en: No batteries
+"Sin baterías" = "无电池";
+# en: No CI
+"Sin CI" = "无 CI";
+# en: No battery-powered devices
+"Sin dispositivos con batería" = "没有带电池的设备";
+# en: No screens before bed
+"Sin pantallas antes de dormir" = "睡前不看屏幕";
+# en: Just the bar and the island: turns off widgets and the Dock (they come back as they were when you turn it off)
+"Solo la barra y la isla: apaga los widgets y el Dock (al quitarlo vuelven como estaban)" = "只保留菜单栏和灵动岛：关闭小组件和程序坞（关掉此模式后恢复原样）";
+# en: Screen time
+"Tiempo de pantalla" = "屏幕使用时间";
+# en: All settings
+"Toda la configuración" = "全部设置";
+# en: Speed
+"Velocidad" = "速度";
+# en: Download speed
+"Velocidad de descarga" = "下载速度";
+# en: Word
+"Word" = "Word";
+# en: {} PRs · {} issues
+"{} PR · {} issues" = "{} 个 PR · {} 个 issue";
+# en: {} of {} today
+"{} de {} hoy" = "今天 {}/{}";
+# en: {} · charging
+"{} · cargando" = "{} · 充电中";
+# en: Know thyself.
+"Conócete a ti mismo." = "认识你自己。";
+# en: Life is short, art is long.
+"La vida es breve; el arte, largo." = "生命短暂，艺术长存。";
+# en: It is not the man who has too little, but the man who craves more, who is poor.
+"No es pobre el que tiene poco, sino el que mucho desea." = "贫穷的不是拥有太少的人，而是渴望太多的人。";
+# en: While we teach, we learn.
+"Mientras enseñamos, aprendemos." = "教学相长。";
+# en: Fortune favours the bold.
+"La suerte favorece a los audaces." = "幸运眷顾勇者。";
+# en: Traveller, there is no road; the road is made by walking.
+"Caminante, no hay camino, se hace camino al andar." = "行者，本没有路，路是走出来的。";
+# en: He who reads much and walks much, sees much and knows much.
+"El que lee mucho y anda mucho, ve mucho y sabe mucho." = "读万卷书，行万里路，见多而识广。";
+# en: Good things, when short, are twice as good.
+"Lo bueno, si breve, dos veces bueno." = "好东西若简短，便加倍美好。";
+# en: Nothing is permanent except change.
+"Nada es permanente, salvo el cambio." = "唯一不变的是变化。";
+# en: Happiness depends upon ourselves.
+"La felicidad depende de nosotros mismos." = "幸福取决于我们自己。";
+# en: A journey of a thousand miles begins with a single step.
+"Un viaje de mil millas comienza con un solo paso." = "千里之行，始于足下。";
+# en: It does not matter how slowly you go as long as you do not stop.
+"No importa lo despacio que vayas mientras no te detengas." = "不怕慢，就怕站。";
+# en: Patience is bitter, but its fruit is sweet.
+"La paciencia es amarga, pero su fruto es dulce." = "忍耐是苦涩的，但果实是甜美的。";
+# en: I think, therefore I am.
+"Pienso, luego existo." = "我思故我在。";
+# en: Things do not change; we change.
+"Las cosas no cambian; cambiamos nosotros." = "事物不变，变的是我们。";
+# en: The drop hollows the stone not by force, but by persistence.
+"La gota horada la piedra no por su fuerza, sino por su constancia." = "滴水穿石，不在其力，而在其恒。";
+# en: Make haste slowly.
+"Apresúrate despacio." = "欲速则不达。";
+# en: Well done is better than well said.
+"Bien hecho es mejor que bien dicho." = "做得好胜过说得好。";
+# en: Never leave till tomorrow what you can do today.
+"No dejes para mañana lo que puedas hacer hoy." = "今日事，今日毕。";
+# en: The wise do not say all they think, but they think all they say.
+"El sabio no dice todo lo que piensa, pero piensa todo lo que dice." = "智者不言其所思之全部，但思其所言之全部。";
+# en: The pen is the tongue of the soul.
+"La pluma es la lengua del alma." = "笔是灵魂的舌头。";
+# en: To know what you know and to know what you do not know: that is true knowledge.
+"Saber que se sabe lo que se sabe y que no se sabe lo que no se sabe: ese es el verdadero saber." = "知之为知之，不知为不知，是知也。";
+# en: Time is the most valuable thing a man can spend.
+"El tiempo es lo más valioso que una persona puede gastar." = "时间是一个人所能花费的最宝贵的东西。";
+# en: Do what you must, come what may.
+"Haz lo que debas, pase lo que pase." = "尽你该做的，无论结果如何。";
+# en: Also offers pre-releases, to try what's new early
+"Ofrece también las versiones previas, para probar lo nuevo antes" = "也提供预发布版本，抢先体验新功能";
+# en: Privacy
+"Privacidad" = "隐私";
+# en: No accounts or telemetry: what Glassbar connects to, and why
+"Sin cuentas ni telemetría: qué conexiones hace Glassbar y para qué" = "无需账户，无遥测：Glassbar 会连接哪些服务以及用途";
+# en: Beta versions
+"Versiones beta" = "测试版";
+# en: Shadow colour
+"Color de la sombra" = "阴影颜色";
+# en: Neutral or tinted with the accent colour
+"Neutro o teñido del color de acento" = "中性色或带强调色";
+# en: Neutral
+"Neutro" = "中性";
+# en: Accent
+"Del acento" = "强调色";
+# en: AIR
+"AIRE" = "空气";
+# en: European index {}
+"Índice europeo {}" = "欧洲指数 {}";
+# en: Very good
+"Muy buena" = "很好";
+# en: Good
+"Buena" = "良";
+# en: Moderate
+"Moderada" = "中等";
+# en: Poor
+"Mala" = "差";
+# en: Very poor
+"Muy mala" = "很差";
+# en: Extremely poor
+"Extrema" = "极差";
+# en: None
+"Ninguno" = "无";
+# en: With profile
+"Con el perfil" = "使用配置文件";
+# en: Animation speed
+"Velocidad de las animaciones" = "动画速度";
+# en: Slower or faster in panels, the island, the Dock and widgets
+"Más lentas o más rápidas en paneles, isla, Dock y widgets" = "面板、灵动岛、程序坞和小组件中的动画更慢或更快";
+# en: Slow
+"Lenta" = "慢";
+# en: Fast
+"Rápida" = "快";
+# en: Typeface
+"Tipografía" = "字体";
+# en: Font for the bar, the island and panels. Glassbar restarts when you change it
+"Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla" = "菜单栏、灵动岛和面板的字体。更改后 Glassbar 会重新启动";
+# en: System
+"Del sistema" = "系统";
+# en: Toggles
+"Interruptores" = "开关";
+# en: Per-app volume
+"Volumen de cada app" = "各应用音量";
+# en: System stats
+"Estado del equipo" = "系统状态";
+# en: Lock, sleep and shut down
+"Bloquear, suspender y apagar" = "锁定、睡眠和关机";
+# en: Rain starts in {} min
+"Empieza a llover en {} min" = "{} 分钟后开始下雨";
+# en: Rain stops in {} min
+"Deja de llover en {} min" = "{} 分钟后雨停";
+# en: Rain for the next 2 h
+"Lloverá las próximas 2 h" = "未来 2 小时有雨";
+# en: Desktop widgets
+"Widgets en el escritorio" = "桌面小组件";
+# en: Clock, weather, calendar, music and more. You pick which ones and where later.
+"Reloj, tiempo, calendario, música y más. Luego eliges cuáles y dónde." = "时钟、天气、日历、音乐等。稍后再选择要哪些、放在哪里。";
+# en: Show widgets
+"Poner widgets" = "显示小组件";
+# en: Your pinned apps and open windows at the bottom, with magnification, like on macOS.
+"Tus apps ancladas y las ventanas abiertas, abajo y con aumento, como en macOS." = "固定的应用和打开的窗口位于底部，带放大效果，就像 macOS。";
+# en: Use the Dock
+"Usar el Dock" = "使用程序坞";
+# en: With the Dock, you don't need the Windows taskbar. It comes back when Glassbar closes.
+"Con el Dock, la barra de Windows sobra. Vuelve sola al cerrar Glassbar." = "有了程序坞，就不需要 Windows 任务栏。关闭 Glassbar 后它会自动恢复。";
+# en: Hide it
+"Ocultarla" = "隐藏";
+# en: Step {} of {} · You can change everything later in Settings
+"Paso {} de {} · Todo se cambia luego en Configuración" = "第 {} 步，共 {} 步 · 之后都可以在设置中更改";
+# en: Back
+"Atrás" = "返回";
+# en: Start
+"Empezar" = "开始";
+# en: Screenshot copied · {}
+"Captura copiada · {}" = "截图已复制 · {}";
+# en: Couldn't take the screenshot
+"No se pudo hacer la captura" = "无法截图";
+# en: Screenshot to share
+"Captura para compartir" = "用于分享的截图";
+# en: The screen with Glassbar, saved to Pictures and copied
+"La pantalla con Glassbar, guardada en Imágenes y copiada" = "带 Glassbar 的屏幕截图，已保存到“图片”并复制";

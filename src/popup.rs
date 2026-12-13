@@ -603,6 +603,7 @@ pub fn hide_all() {
 
 /// Oculta un panel. Las llamadas a Windows van fuera del préstamo (ShowWindow manda WM_ACTIVATE al momento).
 fn hide(hwnd: HWND, restore: bool) {
+    crate::atajos::dejar();
     let ret = with_pw(hwnd, |w| { w.hidden_at = Some(Instant::now()); w.return_to });
     unsafe {
         if !shown(hwnd) { return; }
@@ -629,7 +630,7 @@ fn paint(hwnd: HWND) {
             let s = scale_of(hwnd);
             let (pw, ph) = w.size;
             // Fundido del brillo de "ratón encima": rápido al entrar, algo más lento al salir
-            let dt = w.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0);
+            let dt = crate::card::paso(w.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
             w.last_paint = Instant::now();
             if let Some(h) = w.hover { w.glow.entry(h).or_insert(0.0); }
             let mut moving = false;
@@ -744,6 +745,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_PAINT => { paint(hwnd); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_ACTIVATE => { if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE { hide(hwnd, false); } LRESULT(0) }
+            // Configuración está grabando un atajo: la tecla (también con Alt) es para eso
+            WM_KEYDOWN | WM_SYSKEYDOWN if crate::atajos::grabando().is_some() => {
+                crate::atajos::tecla(wp.0 as u16);
+                crate::settings::refresh();
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                LRESULT(0)
+            }
             WM_KEYDOWN => {
                 let k = wp.0 as u16;
                 let re = with_pw(hwnd, |w| w.content.as_mut().and_then(|c| c.key(k))).flatten();

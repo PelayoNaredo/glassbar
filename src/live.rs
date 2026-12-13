@@ -41,7 +41,37 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     /// Hay una versión nueva de Glassbar (`actualizar::nueva`)
     Update,
     /// Primera vez que arranca una versión nueva: un clic abre sus novedades
-    Novedades }
+    Novedades,
+    /// Una actividad de `glassbar activity` terminó (true) o falló; el título está en `actividad::FIN`
+    ActFin(bool),
+    /// Aviso de una automatización; el texto está en `automatizar::AVISO`
+    Auto,
+    /// Temporizador con nombre, alarma o vuelta del cronómetro (`relojes::AVISO`; 1 = cronómetro)
+    Reloj(u8),
+    /// Un asistente de IA (`asistentes::Ia` como número) terminó (false) o pide permiso (true)
+    Agente(u8, bool),
+    /// Evento del calendario: empieza ya (true) o en 5 min, y si trae enlace para unirse; está en `eventos::AVISO`
+    Evento(bool, bool),
+    /// Aviso de una app de Windows (texto en `avisos_win::AVISO`)
+    AvisoWin,
+    /// Una app empieza a grabar o compartir la pantalla
+    Graba,
+    /// Empieza a imprimirse un documento (true; el nombre en `PRINT_DOC`) o terminan todos (false)
+    Print(bool),
+    /// Terminó una ejecución de GitHub Actions (true = bien); el texto en `ci::NOTA`
+    Ci(bool),
+    /// Traducción hecha y copiada (true; el texto en `traducir::NOTA`) o que no se pudo hacer
+    Traduce(bool),
+    /// Aviso corto con su glifo y su texto (en `NOTA`): lo usan acciones sueltas (recuperar de la Papelera…)
+    Nota(&'static str) }
+
+/// Texto del aviso `Hud::Nota`.
+pub static NOTA: Mutex<String> = Mutex::new(String::new());
+/// Enseña en la isla un aviso corto con ese glifo de Segoe Fluent Icons.
+pub fn nota(glifo: &'static str, texto: &str) {
+    *NOTA.lock().unwrap() = texto.to_string();
+    show(Hud::Nota(glifo), 2600);
+}
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
@@ -68,9 +98,170 @@ pub static AUDIO_NAME: Mutex<String> = Mutex::new(String::new());
 /// Aviso que la isla muestra ahora mismo y hasta cuándo.
 pub static HUD: Mutex<Option<(Hud, Instant)>> = Mutex::new(None);
 
+// ---------------------------------------------------------------- qué avisos salen e historial
+/// Tipos de aviso que se pueden apagar uno a uno: (clave en `avisos_off`, nombre).
+pub const CATEGORIAS: [(&str, &str); 14] = [
+    ("volumen", "Volumen y brillo"), ("bateria", "Batería y carga"), ("red", "Red y Wi-Fi"),
+    ("teclado", "Mayúsculas e idioma del teclado"), ("escritorios", "Cambio de escritorio"), ("copiado", "Copiado y colores"),
+    ("dispositivos", "USB y salida de audio"), ("descargas", "Descargas y capturas"), ("camara", "Cámara y micrófono"),
+    ("sistema", "Procesador, memoria y disco"), ("ia", "Asistentes de IA"), ("bolsa", "Bolsa"), ("calendario", "Calendario"), ("ci", "GitHub Actions"),
+];
+
+/// A qué tipo pertenece un aviso (None: siempre sale, como el fin del temporizador).
+pub fn categoria(h: Hud) -> Option<usize> {
+    use Hud::*;
+    Some(match h {
+        Volume(..) | Bright(_) => 0,
+        Power(..) | LowBat(_) | Full | Saver(_) => 1,
+        Net(_) | Wifi => 2,
+        Caps(_) | Num(_) | Lang => 3,
+        Desk(..) => 4,
+        Copied | Color(_) => 5,
+        Usb(_) | Audio | Print(_) => 6,
+        Download | DlStart | Shot => 7,
+        CamOn | MicOn | Mic(_) | Graba => 8,
+        Cpu(_) | Mem(_) | Disk(_) => 9,
+        Claude(_) | Codex(_) | Agente(..) => 10,
+        Stock(_) => 11,
+        Evento(..) => 12,
+        Ci(_) => 13,
+        _ => return None,
+    })
+}
+
+static APAGADOS: Mutex<Option<Vec<String>>> = Mutex::new(None);
+fn apagados() -> Vec<String> {
+    APAGADOS.lock().unwrap().get_or_insert_with(|| sys::config_value("avisos_off").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
+}
+pub fn categoria_on(i: usize) -> bool { !apagados().iter().any(|k| k == CATEGORIAS[i].0) }
+pub fn set_categoria(i: usize, on: bool) {
+    let mut v = apagados();
+    v.retain(|k| k != CATEGORIAS[i].0);
+    if !on { v.push(CATEGORIAS[i].0.to_string()); }
+    if v.is_empty() { sys::remove_config_value("avisos_off") } else { sys::set_config_value("avisos_off", &v.join(",")) }
+    *APAGADOS.lock().unwrap() = None;
+}
+
+/// ¿Va al historial? Lo que se quiere poder mirar luego (no el volumen ni las mayúsculas).
+pub fn en_historial(h: Hud) -> bool {
+    use Hud::*;
+    matches!(h, TimerDone | Net(_) | LowBat(_) | Usb(_) | Download | Shot | Phone | Full | Saver(_) | Wifi | Disk(_) | Cpu(_) | Mem(_)
+        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_) | Ci(_) | Traduce(true) | Nota(_))
+}
+
+/// ¿Sonido del sistema con los avisos que van al historial? («avisos_sonido = 1»)
+static SONIDO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn sonido_on() -> bool {
+    let v = SONIDO.load(Ordering::Relaxed);
+    if v != 0 { return v == 1; }
+    let on = sys::config_value("avisos_sonido").is_some_and(|v| v.trim() == "1");
+    SONIDO.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    on
+}
+pub fn set_sonido(on: bool) {
+    SONIDO.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    if on { sys::set_config_value("avisos_sonido", "1") } else { sys::remove_config_value("avisos_sonido") }
+    if on { sonar(); }
+}
+/// El sonido de notificación de Windows (el que el usuario tenga puesto), sin esperar.
+pub fn sonar() {
+    use windows::Win32::Media::Audio::*;
+    unsafe { let _ = PlaySoundW(windows::core::w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT); }
+}
+
+/// Últimos avisos: (hora «14:05», glifo, texto), el más nuevo al final.
+pub static HISTORIAL: Mutex<Vec<(String, &'static str, String)>> = Mutex::new(Vec::new());
+
+pub fn anotar(glifo: &'static str, texto: String) {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let hora = format!("{}:{:02}", t.wHour, t.wMinute);
+    let mut h = HISTORIAL.lock().unwrap();
+    // El mismo aviso repetido en el mismo minuto (una descarga, la batería…) no se apunta dos veces
+    if h.last().is_some_and(|l| l.2 == texto && l.0 == hora) { return; }
+    h.push((hora, glifo, texto));
+    if h.len() > 30 { h.remove(0); }
+}
+
+// ---------------------------------------------------------------- enfoque
+/// Enfoque: la isla calla sus avisos un rato (los de tipo apagable, los de apps y los de Bluetooth); el
+/// temporizador, las alarmas y la batería baja siguen. No toca las notificaciones de Windows.
+/// Se guarda como hora Unix de fin («enfoque_hasta») para que sobreviva a un reinicio.
+static ENFOQUE: Mutex<Option<Option<u64>>> = Mutex::new(None);
+
+fn unix() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+
+/// Minutos que le quedan al enfoque (None = apagado).
+pub fn enfoque() -> Option<u32> {
+    let fin = *ENFOQUE.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
+    let fin = fin?;
+    let ahora = unix();
+    (fin > ahora).then(|| (fin - ahora).div_ceil(60) as u32)
+}
+
+/// «45», «45 min», «1 h», «1,5 h», «90m» o nada (una hora) → minutos (entre 1 y 24 h).
+pub fn minutos_de(s: &str) -> Option<u32> {
+    let s = s.trim().replace(',', ".");
+    if s.is_empty() { return Some(60); }
+    let (num, horas) = if let Some(n) = s.strip_suffix("horas").or(s.strip_suffix("hora")).or(s.strip_suffix("h")) { (n.trim().to_string(), true) }
+        else { (s.trim_end_matches("minutos").trim_end_matches("min").trim_end_matches('m').trim().to_string(), false) };
+    let v: f32 = num.parse().ok()?;
+    let m = if horas { v * 60.0 } else { v }.round() as u32;
+    (1..=24 * 60).contains(&m).then_some(m)
+}
+
+/// Enciende el enfoque `min` minutos (0 = apagarlo). Con un perfil para el enfoque (y perfiles en uso), cambia
+/// a él y apunta el de ahora para volver al acabar.
+pub fn set_enfoque(min: u32) {
+    let fin = (min > 0).then(|| unix() + min as u64 * 60);
+    match fin { Some(f) => sys::set_config_value("enfoque_hasta", &f.to_string()), None => sys::remove_config_value("enfoque_hasta") }
+    *ENFOQUE.lock().unwrap() = Some(fin);
+    if min > 0 {
+        let cur = crate::profiles::active();
+        if let (Some(p), Some(a)) = (enfoque_perfil(), cur) {
+            if p != a {
+                // Si ya se volvía a otro (enfoque encadenado), se respeta el primero
+                if sys::config_value("enfoque_volver").is_none() { sys::set_config_value("enfoque_volver", &a.to_string()); }
+                crate::profiles::choose(p);
+                return;
+            }
+        }
+    } else {
+        volver_del_enfoque();
+    }
+    crate::repaint_bars();
+}
+
+/// Perfil que se pone al empezar el enfoque (None = no se cambia).
+pub fn enfoque_perfil() -> Option<usize> {
+    sys::config_value("enfoque_perfil").and_then(|v| v.trim().parse().ok()).filter(|i| *i < crate::profiles::NAMES.len())
+}
+pub fn set_enfoque_perfil(p: Option<usize>) {
+    match p { Some(p) => sys::set_config_value("enfoque_perfil", &p.to_string()), None => sys::remove_config_value("enfoque_perfil") }
+}
+
+/// Vuelve al perfil de antes del enfoque, si se cambió.
+fn volver_del_enfoque() {
+    let Some(v) = sys::config_value("enfoque_volver") else { return };
+    sys::remove_config_value("enfoque_volver");
+    if let Ok(a) = v.trim().parse::<usize>() { crate::profiles::choose(a); }
+}
+
+/// Cada tic del reloj: si el enfoque acabó solo, se apaga del todo y se vuelve al perfil de antes.
+pub fn enfoque_tick() {
+    let fin = *ENFOQUE.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
+    if fin.is_some_and(|f| f <= unix()) {
+        *ENFOQUE.lock().unwrap() = Some(None);
+        sys::remove_config_value("enfoque_hasta");
+        volver_del_enfoque();
+        crate::repaint_bars();
+    }
+}
+
 pub fn show(h: Hud, ms: u64) {
+    if categoria(h).is_some_and(|c| !categoria_on(c)) { return; }
+    if enfoque().is_some() && (categoria(h).is_some_and(|c| c != 1 || !matches!(h, Hud::LowBat(_))) || matches!(h, Hud::AvisoWin | Hud::Phone | Hud::Bt(..) | Hud::Auto)) { return; }
     // En modo presentación solo pasa lo imprescindible
-    if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::LowBat(_) | Hud::Present(_)) { return; }
+    if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::Reloj(_) | Hud::LowBat(_) | Hud::Present(_)) { return; }
     *HUD.lock().unwrap() = Some((h, Instant::now() + Duration::from_millis(ms)));
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(0), LPARAM(0)); }
 }
@@ -141,10 +332,12 @@ fn pomo_count_one() {
     let mut t = POMO_TODAY.lock().unwrap();
     if t.0 != d { *t = (d, 0); }
     t.1 += 1;
+    crate::relojes::pomo_anotar();
 }
 
 fn timer_set(secs: u32) {
     *PAUSED.lock().unwrap() = None;
+    crate::relojes::NOMBRE.lock().unwrap().clear();
     *LAST_DONE.lock().unwrap() = None;
     *TIMER.lock().unwrap() = Some((Instant::now() + Duration::from_secs(secs as u64), secs));
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); }
@@ -369,6 +562,19 @@ unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
                     }
                 } else { NUM_DOWN.store(false, Ordering::Relaxed); }
             }
+            // Win+Alt+1…9: la app de ese sitio del Dock (si el Dock lo tiene encendido)
+            let m = wp.0 as u32;
+            // Fragmentos de texto (solo teclas de verdad: lo que se escribe al expandir llega inyectado)
+            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::fragmentos::tecla(k.vkCode, k.scanCode); }
+            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && (0x31..=0x39).contains(&k.vkCode)
+                && GetAsyncKeyState(VK_MENU.0 as i32) < 0 && (GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0)
+                && crate::dock::atajo_numero((k.vkCode - 0x31) as usize) {
+                // (una tecla vacía para que al soltar Win no se abra Inicio)
+                let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), ..Default::default() } } };
+                let u = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: KEYEVENTF_KEYUP, ..Default::default() } } };
+                SendInput(&[i, u], size_of::<INPUT>() as i32);
+                return LRESULT(1);
+            }
             if k.vkCode == VK_CAPITAL.0 as u32 {
                 let m = wp.0 as u32;
                 if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {
@@ -487,6 +693,21 @@ fn net_thread() {
         // Al empezar a usarse (no al soltarlos) la isla lo dice un momento, como el aviso de privacidad de iOS
         if n > 0 && cc && cam { show(Hud::CamOn, 2200); } else if n > 0 && pc && mic { show(Hud::MicOn, 2200); }
         if pc || cc { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); } }
+        // Pantalla grabándose o compartiéndose: punto rojo con el tiempo junto a la isla
+        let graba = if sys::demo() { std::env::var_os("MACBAR_GRABATEST").is_some() } else { graba_pantalla() };
+        let antes = { let mut g = GRABA.lock().unwrap(); let antes = g.is_some(); if graba != antes { *g = graba.then(Instant::now); } antes };
+        if graba != antes {
+            if graba && n > 0 { show(Hud::Graba, 2600); }
+            unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); }
+        }
+        // Impresión: cada 6 s (solo impresoras de este equipo)
+        if n % 3 == 1 && !sys::demo() {
+            static TRABAJOS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let (j, doc) = impresion();
+            let antes = TRABAJOS.swap(j, Ordering::Relaxed);
+            if j > 0 && antes == 0 { *PRINT_DOC.lock().unwrap() = doc; show(Hud::Print(true), 3000); }
+            else if j == 0 && antes > 0 { show(Hud::Print(false), 2400); }
+        }
         // Red: cada 4 s; la radio Wi-Fi, cada ~30 s
         if n % 2 == 0 {
             let radio_off = if n % 15 == 0 || NET.lock().unwrap().radio_off {
@@ -564,6 +785,48 @@ pub fn toggle_mic() {
 // ---------------------------------------------------------------- privacidad (punto naranja / verde)
 pub static MIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static CAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Desde cuándo una app graba o comparte la pantalla (None = nadie).
+pub static GRABA: Mutex<Option<Instant>> = Mutex::new(None);
+/// Documento que se está imprimiendo.
+pub static PRINT_DOC: Mutex<String> = Mutex::new(String::new());
+
+/// ¿Alguna app (que no sea Glassbar) captura la pantalla con la API de Windows? Lo apunta Windows en
+/// la misma lista de privacidad que la cámara (Teams, la Recortes al grabar, OBS con esa captura…).
+fn graba_pantalla() -> bool {
+    ["graphicsCaptureProgrammatic", "graphicsCaptureWithoutBorder"].iter().any(|c| in_use_app(c).is_some_and(|a| !a.to_lowercase().contains("glassbar")))
+}
+
+/// Trabajos en las impresoras de este equipo: (cuántos, nombre del primero).
+fn impresion() -> (u32, String) {
+    use windows::Win32::Graphics::Printing::*;
+    unsafe {
+        let (mut need, mut n) = (0u32, 0u32);
+        let _ = EnumPrintersW(PRINTER_ENUM_LOCAL, PCWSTR::null(), 2, None, &mut need, &mut n);
+        if need == 0 { return (0, String::new()); }
+        let mut buf = vec![0u8; need as usize];
+        if EnumPrintersW(PRINTER_ENUM_LOCAL, PCWSTR::null(), 2, Some(&mut buf), &mut need, &mut n).is_err() { return (0, String::new()); }
+        let ps = std::slice::from_raw_parts(buf.as_ptr() as *const PRINTER_INFO_2W, n as usize);
+        let mut total = 0;
+        let mut doc = String::new();
+        for p in ps.iter().filter(|p| p.cJobs > 0) {
+            total += p.cJobs;
+            if !doc.is_empty() { continue; }
+            let mut h = PRINTER_HANDLE::default();
+            if OpenPrinterW(p.pPrinterName, &mut h, None).is_err() { continue; }
+            let (mut need, mut nj) = (0u32, 0u32);
+            let _ = EnumJobsW(h, 0, 1, 1, None, &mut need, &mut nj);
+            if need > 0 {
+                let mut jb = vec![0u8; need as usize];
+                if EnumJobsW(h, 0, 1, 1, Some(&mut jb), &mut need, &mut nj).is_ok() && nj > 0 {
+                    let j = &*(jb.as_ptr() as *const JOB_INFO_1W);
+                    if !j.pDocument.is_null() { doc = j.pDocument.to_string().unwrap_or_default(); }
+                }
+            }
+            let _ = ClosePrinter(h);
+        }
+        (total, doc)
+    }
+}
 
 /// ¿Alguna app usa ahora el micrófono o la cámara? Windows lo apunta en el registro
 /// (LastUsedTimeStop = 0 mientras se usa), tanto para apps de la Tienda como de escritorio.
@@ -649,6 +912,19 @@ pub fn desktop_id() -> Option<String> {
     Some(guid_of(&cur).trim_matches(|c| c == '{' || c == '}').to_lowercase())
 }
 
+/// Escritorios virtuales en orden: (nombre, ¿es el actual?). Con uno solo (o si Windows no lo dice), uno.
+pub fn escritorios() -> Vec<(String, bool)> {
+    const VD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
+    let uno = || vec![(crate::i18n::tf("Escritorio {}", &[&1]), true)];
+    let (Some(cur), Some(ids)) = (reg_bin(VD, "CurrentVirtualDesktop"), reg_bin(VD, "VirtualDesktopIDs")) else { return uno() };
+    if ids.len() < 16 { return uno(); }
+    ids.chunks(16).filter(|c| c.len() == 16).enumerate().map(|(i, c)| {
+        let name = reg_sz(&format!("{VD}\\Desktops\\{}", guid_of(c)), "Name").filter(|s| !s.is_empty())
+            .unwrap_or_else(|| crate::i18n::tf("Escritorio {}", &[&(i + 1)]));
+        (name, c == cur.as_slice())
+    }).collect()
+}
+
 /// (índice desde 1, total) del escritorio virtual actual; None con un solo escritorio.
 fn desktop_now() -> Option<(u8, u8, String)> {
     const VD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
@@ -660,6 +936,27 @@ fn desktop_now() -> Option<(u8, u8, String)> {
     let name = reg_sz(&format!("{VD}\\Desktops\\{}", guid_of(&cur)), "Name").filter(|s| !s.is_empty())
         .unwrap_or_else(|| crate::i18n::tf("Escritorio {}", &[&(i + 1)]));
     Some(((i + 1) as u8, total as u8, name))
+}
+
+/// Para la barra: (código del idioma del teclado de la ventana activa, número del escritorio virtual y
+/// cuántos hay). Se lee como mucho dos veces por segundo (el registro no es gratis a 60 fotogramas).
+/// El idioma solo si hay más de una distribución instalada; el escritorio, solo con dos o más.
+pub fn barra_contexto() -> (Option<String>, Option<(u8, u8)>) {
+    static C: Mutex<Option<(Instant, Option<String>, Option<(u8, u8)>)>> = Mutex::new(None);
+    let mut g = C.lock().unwrap();
+    if let Some((t, a, b)) = g.as_ref() { if t.elapsed() < Duration::from_millis(500) { return (a.clone(), *b); } }
+    if sys::demo() { *g = Some((Instant::now(), Some("ES".into()), Some((2, 3)))); return (Some("ES".into()), Some((2, 3))); }
+    let tecl = unsafe {
+        let n = GetKeyboardLayoutList(None);
+        if n > 1 {
+            let fg = HWND(crate::LAST_FG.load(Ordering::Relaxed) as *mut _);
+            let hkl = GetKeyboardLayout(GetWindowThreadProcessId(fg, None)).0 as isize;
+            lang_name(hkl).rsplit(" · ").next().map(|s| s.to_string()).filter(|s| !s.is_empty())
+        } else { None }
+    };
+    let esc = desktop_now().map(|(i, t, _)| (i, t));
+    *g = Some((Instant::now(), tecl.clone(), esc));
+    (tecl, esc)
 }
 
 /// Nombre ("Español") y código corto ("ES") de una distribución de teclado.
@@ -911,7 +1208,7 @@ fn dl_thread() {
 pub fn human_bytes(b: f64) -> String {
     let (v, u) = if b >= 1e9 { (b / 1e9, "GB") } else if b >= 1e6 { (b / 1e6, "MB") } else { (b / 1e3, "KB") };
     let s = if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {u}", if crate::i18n::en() { s } else { s.replace('.', ",") })
+    format!("{} {u}", if !crate::i18n::coma() { s } else { s.replace('.', ",") })
 }
 
 // ---------------------------------------------------------------- rueda sobre el notch = volumen
@@ -1049,4 +1346,28 @@ mod tests_dl {
         assert!(human_bytes(45_200_000.0).starts_with("45"));
         assert!(human_bytes(1_300_000_000.0).ends_with("GB"));
     }
+}
+#[cfg(test)]
+mod enfoque_tests {
+    #[test]
+    fn minutos() {
+        use super::minutos_de as m;
+        assert_eq!(m(""), Some(60));
+        assert_eq!(m("45"), Some(45));
+        assert_eq!(m("45 min"), Some(45));
+        assert_eq!(m("90m"), Some(90));
+        assert_eq!(m("1 h"), Some(60));
+        assert_eq!(m("1,5 h"), Some(90));
+        assert_eq!(m("2 horas"), Some(120));
+        assert_eq!(m("0"), None);
+        assert_eq!(m("mañana"), None);
+    }
+}
+
+#[cfg(test)]
+mod lectura_real {
+    /// Solo lee: `cargo test -- --ignored graba_e_imprime --nocapture`.
+    #[test]
+    #[ignore]
+    fn graba_e_imprime() { println!("graba={} impresion={:?}", super::graba_pantalla(), super::impresion()); }
 }

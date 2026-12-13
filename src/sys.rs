@@ -352,7 +352,20 @@ pub fn restart() { let _ = std::process::Command::new("shutdown").args(["/r", "/
 pub fn shutdown() { let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).spawn(); }
 
 // ---------------------------------------------------------------- configuración
-pub fn config_dir() -> String { std::env::var("APPDATA").unwrap_or_default() + "\\glassbar" }
+/// Modo portátil: con una carpeta `glassbar-data` junto al exe, la configuración vive ahí (para llevarla en
+/// un USB) y no en `%APPDATA%`. Se decide una vez al arrancar.
+pub fn portatil() -> Option<&'static str> {
+    static P: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let d = std::env::current_exe().ok()?.parent()?.join("glassbar-data");
+        d.is_dir().then(|| d.to_string_lossy().into_owned())
+    }).as_deref()
+}
+
+pub fn config_dir() -> String {
+    if let Some(p) = portatil() { return p.to_string(); }
+    std::env::var("APPDATA").unwrap_or_default() + "\\glassbar"
+}
 pub fn config_path() -> String { config_dir() + "\\config.ini" }
 
 pub fn config_value(k: &str) -> Option<String> {
@@ -361,14 +374,99 @@ pub fn config_value(k: &str) -> Option<String> {
     txt.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()))
 }
 
-/// Cambia (o añade) `k = v` en config.ini, sin tocar el resto.
+/// Sección de config.ini a la que va cada clave (por su prefijo), para que el archivo se lea a mano.
+const SECCIONES: [(&str, &[&str]); 7] = [
+    ("Barra", &["barra_", "reloj_", "bateria_", "posicion", "pantalla_barra"]),
+    ("Isla", &["isla_", "avisos_", "aviso_", "tarjeta_", "enfoque_"]),
+    ("Dock", &["dock_", "pantalla_dock"]),
+    ("Aspecto", &["acento", "tipografia", "anim_velocidad", "sin_animaciones", "fondo_movil", "esquinas_redondas", "modo_simple"]),
+    ("Tiempo", &["ciudad", "lat", "lon"]),
+    ("Atajos", &["atajo_", "alt_tab", "alt_tab_"]),
+    ("Actualizaciones", &["actualizacion_", "buscar_actualizaciones", "canal_beta", "version_vista"]),
+];
+fn seccion(k: &str) -> &'static str {
+    SECCIONES.iter().find(|(_, ps)| ps.iter().any(|p| if p.ends_with('_') { k.starts_with(p) } else { k == *p })).map_or("General", |s| s.0)
+}
+fn cabecera(s: &str) -> String { format!("# ---- {s}") }
+/// Clave de una línea `clave = valor` (None en comentarios y líneas en blanco).
+fn clave_de(l: &str) -> Option<&str> {
+    let l = l.trim();
+    if l.is_empty() || l.starts_with('#') || l.starts_with(';') { return None; }
+    Some(l.split_once('=')?.0.trim())
+}
+
+/// Cambia `k = v` en su sitio, o la añade al final de su sección (creándola si no está).
 pub fn set_config_value(k: &str, v: &str) {
     let p = config_path();
     let old = std::fs::read_to_string(&p).unwrap_or_default();
-    let mut lines: Vec<String> = old.lines().filter(|l| l.trim().strip_prefix(k).is_none_or(|r| !r.trim_start().starts_with('='))).map(str::to_string).collect();
-    lines.push(format!("{k} = {v}"));
     let _ = std::fs::create_dir_all(config_dir());
-    let _ = std::fs::write(&p, lines.join("\n") + "\n");
+    let _ = std::fs::write(&p, con_valor(&old, k, v));
+}
+
+fn con_valor(old: &str, k: &str, v: &str) -> String {
+    let nueva = format!("{k} = {v}");
+    let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
+    if let Some(i) = lines.iter().position(|l| clave_de(l) == Some(k)) {
+        lines[i] = nueva;
+        // Repetidas de antes (versiones viejas añadían al final sin quitar): fuera
+        let mut j = lines.len();
+        while j > i + 1 { j -= 1; if clave_de(&lines[j]) == Some(k) { lines.remove(j); } }
+    } else {
+        let cab = cabecera(seccion(k));
+        match lines.iter().position(|l| l.trim() == cab) {
+            Some(h) => {
+                // Tras la última clave de la sección (antes de la siguiente cabecera)
+                let fin = lines[h + 1..].iter().position(|l| l.trim().starts_with("# ---- ")).map_or(lines.len(), |e| h + 1 + e);
+                let mut at = fin;
+                while at > h + 1 && lines[at - 1].trim().is_empty() { at -= 1; }
+                lines.insert(at, nueva);
+            }
+            None => {
+                while lines.last().is_some_and(|l| l.trim().is_empty()) { lines.pop(); }
+                if !lines.is_empty() { lines.push(String::new()); }
+                lines.push(cab);
+                lines.push(nueva);
+            }
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+/// Reordena config.ini por secciones (al abrirlo para editarlo a mano). Los comentarios sueltos del
+/// usuario quedan arriba, en su orden; los valores no cambian.
+pub fn ordenar_config() {
+    let p = config_path();
+    let Ok(old) = std::fs::read_to_string(&p) else { return };
+    let nuevo = ordenado(&old);
+    if nuevo != old { let _ = std::fs::write(&p, nuevo); }
+}
+
+fn ordenado(old: &str) -> String {
+    let mut sueltos: Vec<&str> = Vec::new();
+    let mut por: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut vistas: Vec<&str> = Vec::new();
+    for l in old.lines() {
+        match clave_de(l) {
+            Some(k) => {
+                if vistas.contains(&k) { continue; }
+                vistas.push(k);
+                let s = seccion(k);
+                match por.iter_mut().find(|x| x.0 == s) { Some(x) => x.1.push(l.trim()), None => por.push((s, vec![l.trim()])) }
+            }
+            None if l.trim().starts_with("# ---- ") || l.trim().is_empty() => {}
+            None => sueltos.push(l),
+        }
+    }
+    // Las secciones en el orden fijo, General al final
+    let orden: Vec<&str> = SECCIONES.iter().map(|s| s.0).chain(Some("General")).collect();
+    por.sort_by_key(|x| orden.iter().position(|o| *o == x.0));
+    let mut out: Vec<String> = sueltos.iter().map(|s| s.to_string()).collect();
+    for (s, ls) in por {
+        if !out.is_empty() { out.push(String::new()); }
+        out.push(cabecera(s));
+        out.extend(ls.iter().map(|l| l.to_string()));
+    }
+    out.join("\n") + "\n"
 }
 
 /// Quita `k` de config.ini (vuelve a su valor por defecto).
@@ -380,12 +478,38 @@ pub fn remove_config_value(k: &str) {
 }
 
 pub fn edit_config() {
+    ordenar_config();
     let p = config_path();
     if !std::path::Path::new(&p).exists() {
         let _ = std::fs::create_dir_all(config_dir());
         let _ = std::fs::write(&p, "# Ciudad para el tiempo (o usa lat = ... y lon = ...)\nciudad = Madrid\n");
     }
     open_args("notepad.exe", &format!("\"{p}\""));
+}
+
+#[cfg(test)]
+mod secciones {
+    use super::*;
+
+    #[test]
+    fn ordena_y_coloca() {
+        let viejo = "# mi nota\nciudad = Madrid\nbarra_velo = 1\nacento = 3\nbarra_titulo = 1\nciudad = Otra\nfoo = 2\n";
+        let o = ordenado(viejo);
+        assert_eq!(o, "# mi nota\n\n# ---- Barra\nbarra_velo = 1\nbarra_titulo = 1\n\n# ---- Aspecto\nacento = 3\n\n# ---- Tiempo\nciudad = Madrid\n\n# ---- General\nfoo = 2\n");
+        // Ordenar dos veces no cambia nada
+        assert_eq!(ordenado(&o), o);
+        // Clave nueva: al final de su sección; existente: en su sitio
+        let a = con_valor(&o, "barra_solida", "1");
+        assert!(a.contains("barra_titulo = 1\nbarra_solida = 1\n\n# ---- Aspecto"));
+        let b = con_valor(&a, "ciudad", "Oviedo");
+        assert!(b.contains("# ---- Tiempo\nciudad = Oviedo\n") && !b.contains("Madrid"));
+        // Sección que no está: se crea al final
+        let c = con_valor("ciudad = X\n", "dock_sigue", "1");
+        assert_eq!(c, "ciudad = X\n\n# ---- Dock\ndock_sigue = 1\n");
+        // Prefijos exactos: «lat» no se lleva «latido»
+        assert_eq!(seccion("latido"), "General");
+        assert_eq!(seccion("atajo_buscar"), "Atajos");
+    }
 }
 
 #[cfg(test)]
@@ -476,4 +600,17 @@ mod tests {
         // Las dos: se deja la de Glassbar y se quita la vieja (así no arrancan dos barras)
         assert_eq!(autostart_plan(Some("\"C:\\Apps\\macbar.exe\""), Some("\"D:\\glassbar.exe\""), cmd), (None, true));
     }
+}
+
+/// Abre con un verbo del Explorador: «properties», «openas», «runas»…
+pub fn verb(target: &str, verb: &str) {
+    use windows::Win32::UI::Shell::*;
+    let (t, v) = (HSTRING::from(target), HSTRING::from(verb));
+    let mut sei = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI,
+        lpVerb: PCWSTR(v.as_ptr()), lpFile: PCWSTR(t.as_ptr()), nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { let _ = ShellExecuteExW(&mut sei); }
 }

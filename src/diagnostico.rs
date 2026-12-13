@@ -18,9 +18,9 @@ pub fn texto() -> String {
             if p.principal { " · primary" } else { "" }, if i == ib { " · bar" } else { "" }, if i == id { " · dock" } else { "" });
     }
     let d = crate::dock::opts();
-    s += &format!("Bar: {} · solid {} · all displays {}\n", if crate::bar_bottom() { "bottom" } else { "top" }, b(crate::solid_bar()), b(crate::pantallas::en_todas()));
+    s += &format!("Bar: {} · solid {} · autohide {} · all displays {}\n", if crate::bar_bottom() { "bottom" } else { "top" }, b(crate::solid_bar()), b(crate::ocultar::activo()), b(crate::pantallas::en_todas()));
     s += &format!("Dock: {} · {} · autohide {} · magnify {} · hide taskbar {}\n", b(d.on), match d.edge { crate::dock::model::Edge::Left => "left", crate::dock::model::Edge::Bottom => "bottom", crate::dock::model::Edge::Right => "right" }, b(d.autohide), b(d.magnify), b(d.hide_taskbar));
-    s += &format!("Widgets: {} · language {} · reduced motion {}\n", b(crate::desk::enabled()), if i18n::en() { "en" } else { "es" }, b(crate::deskv3::reduced()));
+    s += &format!("Widgets: {} · language {} · reduced motion {}\n", b(crate::desk::enabled()), i18n::codigo(), b(crate::deskv3::reduced()));
     s += &format!("Alt+Tab: {}\n", b(crate::dock::alttab::activo()));
     for (nombre, n) in [("crash.log", 3usize), ("graficos.log", 2), ("bloqueos.log", 2)] {
         let cola = cola(&(sys::config_dir() + "\\" + nombre), n);
@@ -70,9 +70,16 @@ fn limpia(l: &str) -> String {
 /// Al arrancar la copia instalada: si es la primera vez con esta versión y antes hubo otra, la isla
 /// avisa una vez (un clic abre las novedades). En una instalación nueva solo se apunta la versión.
 pub fn novedades_al_arrancar() {
-    if !crate::instalar::instalada() || sys::demo() { return; }
+    if sys::demo() { return; }
     let ahora = env!("CARGO_PKG_VERSION");
     let antes = sys::config_value("version_vista");
+    // Versión distinta de la última vista: copia de la configuración de antes (se recupera con «Importar toda
+    // la configuración»)
+    if let Some(v) = antes.as_deref().filter(|v| *v != ahora) { crate::profiles::copia_al_actualizar(v); }
+    if !crate::instalar::instalada() {
+        if antes.as_deref() != Some(ahora) { sys::set_config_value("version_vista", ahora); }
+        return;
+    }
     if antes.as_deref() == Some(ahora) { return; }
     sys::set_config_value("version_vista", ahora);
     if antes.is_none() { return; }
