@@ -261,6 +261,28 @@ pub fn battery_menu(pct: u8, charging: bool, secs: Option<u32>) -> Menu {
     m
 }
 
+/// Modo de energía: los tres de Windows 11.
+pub fn energia_menu(actual: Option<usize>) -> Menu {
+    let mut m = Menu::default();
+    for (i, (n, _)) in crate::rapidos::MODOS.iter().enumerate() { m.check(t(n), actual == Some(i), A::Bar(crate::BAR_ENERGIA0 + i as u32)); }
+    m.sep().item(t("Energía y batería…"), A::Open("ms-settings:powersleep".into()));
+    m
+}
+
+pub fn luz_menu(on: bool) -> Menu {
+    let mut m = Menu::default();
+    m.check(t("Luz nocturna"), on, A::Bar(crate::BAR_LUZ))
+        .sep().item(t("Horario y tono…"), A::Open("ms-settings:nightlight".into()));
+    m
+}
+
+pub fn vpn_menu(vpns: &[(String, bool)]) -> Menu {
+    let mut m = Menu::default();
+    for (i, (n, on)) in vpns.iter().enumerate().take(16) { m.check(n.clone(), *on, A::Bar(crate::BAR_VPN0 + i as u32)); }
+    m.sep().item(t("Configuración de VPN…"), A::Open("ms-settings:network-vpn".into()));
+    m
+}
+
 pub fn weather_menu(city: &str, temp: f32, desc: &str) -> Menu {
     let mut m = Menu::default();
     m.info(if city.is_empty() { t("Tiempo").to_string() } else { city.to_string() })

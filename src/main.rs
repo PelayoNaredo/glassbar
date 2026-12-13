@@ -99,6 +99,7 @@ mod share;
 mod profiles;
 mod stocks;
 mod sys;
+mod rapidos;
 mod textfield;
 mod tray;
 mod trayhost;
@@ -259,6 +260,9 @@ pub const BAR_AUTOHIDE: u32 = 100;
 pub const BAR_GALLERY: u32 = 101;
 /// Perfiles de widgets: vista previa del perfil i (300 + i) y «Guardar disposición actual como perfil…»
 pub const BAR_WPROFILE0: u32 = 300;
+pub const BAR_ENERGIA0: u32 = 420;
+pub const BAR_LUZ: u32 = 425;
+pub const BAR_VPN0: u32 = 430;
 pub const BAR_WPROFILE_SAVE: u32 = 299;
 /// Posición: arriba 86, abajo 87
 pub const BAR_POS_TOP: u32 = 86;
@@ -510,11 +514,11 @@ enum Act {
     // Abren un panel propio
     Logo, Weather, Tray, Wifi, Bluetooth, Clock,
     // Acción directa
-    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse, Teclado, Escritorios,
+    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse, Teclado, Escritorios, Energia, Luz, Vpn,
 }
 
 impl Act {
-    fn is_menu(self) -> bool { matches!(self, Act::AppMenu | Act::Battery | Act::User) }
+    fn is_menu(self) -> bool { matches!(self, Act::AppMenu | Act::Battery | Act::User | Act::Energia | Act::Luz | Act::Vpn) }
     fn is_panel(self) -> bool { matches!(self, Act::Logo | Act::Weather | Act::Tray | Act::Wifi | Act::Bluetooth | Act::Clock) }
     /// Menús y paneles se abren al pulsar (como en macOS); el resto, al soltar.
     fn on_press(self) -> bool { self.is_menu() || self.is_panel() || matches!(self, Act::Script(_)) }
@@ -1348,6 +1352,11 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_ARRANGE => desk::arrange::now(),
         BAR_ARRANGE_UNDO => desk::arrange::undo(),
         BAR_WPROFILE_SAVE => settings::open_wprofile_save(),
+        i if (BAR_ENERGIA0..BAR_ENERGIA0 + 3).contains(&i) => rapidos::set_energia((i - BAR_ENERGIA0) as usize),
+        BAR_LUZ => rapidos::set_luz(!rapidos::estado().luz.unwrap_or(false)),
+        i if (BAR_VPN0..BAR_VPN0 + 16).contains(&i) => {
+            if let Some((n, on)) = rapidos::estado().vpns.get((i - BAR_VPN0) as usize).cloned() { rapidos::alternar_vpn(n, on); }
+        }
         i if (BAR_WPROFILE0..BAR_WPROFILE0 + 100).contains(&i) => desk::arrange::perfiles::preview((i - BAR_WPROFILE0) as usize),
         BAR_POMODORO => if live::POMO.load(Ordering::Relaxed) != 0 { live::timer_stop() } else { live::pomodoro_start() },
         BAR_POS_TOP => set_bar_bottom(false),
@@ -1475,6 +1484,9 @@ fn build_menu(a: Act, c: &menus::Ctx) -> menus::Menu {
             menus::battery_menu(s.BatteryLifePercent.min(100), s.ACLineStatus == 1, secs)
         }
         Act::User => menus::user_menu(),
+        Act::Energia => menus::energia_menu(rapidos::estado().energia),
+        Act::Luz => menus::luz_menu(rapidos::estado().luz.unwrap_or(false)),
+        Act::Vpn => menus::vpn_menu(&rapidos::estado().vpns),
         _ => menus::Menu::default(),
     }
 }
@@ -2753,7 +2765,9 @@ fn paint(hwnd: HWND) {
             // Idioma del teclado y escritorio virtual (solo si hay más de uno de cada)
             let (tecl_txt, esc_n) = if lay.shown(It::Teclado) || lay.shown(It::Escritorios) { live::barra_contexto() } else { (None, None) };
             let esc_txt = esc_n.map(|(i, _)| i.to_string());
-            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
+            // Energía, luz nocturna y VPN (solo si alguno está en la barra)
+            let rap = if lay.shown(It::Energia) || lay.shown(It::Luz) || lay.shown(It::Vpn) { rapidos::estado() } else { rapidos::Estado::default() };
+            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), It::Energia => rap.energia.is_some(), It::Luz => rap.luz.is_some(), It::Vpn => !rap.vpns.is_empty(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
             // Título de la ventana activa, en gris detrás del nombre (opcional)
             let titulo = if baritems::titulo() { titulo_activo(&app) } else { None };
@@ -2961,6 +2975,9 @@ fn paint(hwnd: HWND) {
                             continue;
                         }
                         It::Desktop => Act::Desktop,
+                        It::Energia => Act::Energia,
+                        It::Luz => Act::Luz,
+                        It::Vpn => Act::Vpn,
                         It::Bluetooth => Act::Bluetooth,
                         It::Wifi => Act::Wifi,
                         It::Battery => Act::Battery,
@@ -2982,6 +2999,12 @@ fn paint(hwnd: HWND) {
                     Act::Tray => ("\u{E70D}".into(), true),
                     Act::Search => ("\u{E721}".into(), true),
                     Act::Caffeine => ("\u{EC32}".into(), true),
+                    // Hoja (eficiencia), rayo (rendimiento) o el medidor (equilibrado)
+                    Act::Energia => (match rap.energia { Some(0) => "\u{EC0A}", Some(2) => "\u{E945}", _ => "\u{EC4A}" }.into(), true),
+                    // Luna; atenuada si está apagada
+                    Act::Luz => ("\u{E708}".into(), rap.luz == Some(true)),
+                    // Escudo; atenuado sin ninguna conectada
+                    Act::Vpn => ("\u{EA18}".into(), rap.vpns.iter().any(|v| v.1)),
                     _ => (String::new(), true),
                 };
                 let ib = if on { &white } else { &off_b };
