@@ -1222,6 +1222,225 @@ impl Widget for NetW {
     fn animating(&self, t: f32) -> bool { t < 1.2 || self.busy }
 }
 
+// ================================================================ tiempo de pantalla por app
+/// Cada cuánto se mira la app activa.
+const SCREEN_STEP: u64 = 5;
+/// Sin tocar teclado ni ratón en este rato, no cuenta (se ha ido o está viendo algo de lejos).
+const SCREEN_IDLE_S: u32 = 180;
+/// Días que se guardan.
+const SCREEN_KEEP: i64 = 30;
+
+fn screen_path() -> String { sys::config_dir() + "\\tiempo_pantalla.txt" }
+
+/// Día (desde 1970) → app → segundos.
+type ScreenDays = std::collections::BTreeMap<i64, HashMap<String, u64>>;
+
+static SCREEN: Mutex<Option<ScreenDays>> = Mutex::new(None);
+static SCREEN_THREAD: std::sync::Once = std::sync::Once::new();
+
+/// «2026-12-13<TAB>App<TAB>segundos» por línea.
+fn parse_screen(s: &str) -> ScreenDays {
+    let mut m = ScreenDays::new();
+    for l in s.lines() {
+        let mut it = l.split('\t');
+        let (Some(d), Some(app), Some(secs)) = (it.next(), it.next(), it.next()) else { continue };
+        let mut p = d.trim().split('-').map(|x| x.parse::<i32>().ok());
+        let (Some(Some(y)), Some(Some(mo)), Some(Some(dd))) = (p.next(), p.next(), p.next()) else { continue };
+        let (Ok(secs), app) = (secs.trim().parse::<u64>(), app.trim()) else { continue };
+        if app.is_empty() || !(1..=12).contains(&mo) || !(1..=31).contains(&dd) { continue; }
+        *m.entry(crate::deskw3::days_from_civil(y, mo as u32, dd as u32)).or_default().entry(app.to_string()).or_default() += secs;
+    }
+    m
+}
+
+fn fmt_screen(m: &ScreenDays, today: i64) -> String {
+    let mut out = String::new();
+    for (d, apps) in m.range(today - SCREEN_KEEP + 1..) {
+        let (y, mo, dd) = crate::deskw3::civil_from_days(*d);
+        let mut v: Vec<_> = apps.iter().collect();
+        v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        for (app, s) in v { out += &format!("{y:04}-{mo:02}-{dd:02}\t{app}\t{s}\n"); }
+    }
+    out
+}
+
+/// «2 h 5 min», «12 min», «<1 min».
+fn fmt_dur(secs: u64) -> String {
+    let m = secs / 60;
+    if m == 0 { return i18n::t("<1 min").to_string(); }
+    if m < 60 { return format!("{m} min"); }
+    if m % 60 == 0 { format!("{} h", m / 60) } else { format!("{} h {} min", m / 60, m % 60) }
+}
+
+/// App activa ahora mismo, si cuenta: ni el escritorio, ni la propia barra, ni la pantalla de bloqueo, ni sin usar.
+fn screen_sample() -> Option<String> {
+    unsafe {
+        let mut li = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if GetLastInputInfo(&mut li).as_bool() && windows::Win32::System::SystemInformation::GetTickCount().wrapping_sub(li.dwTime) > SCREEN_IDLE_S * 1000 { return None; }
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || sys::is_shell_window(fg) || sys::window_pid(fg) == std::process::id() { return None; }
+        let n = crate::app_name_of(fg)?;
+        (!n.eq_ignore_ascii_case("lockapp")).then_some(n)
+    }
+}
+
+/// Empieza a contar (una vez, al crear el widget): lo de cada día se queda en tiempo_pantalla.txt y no sale del equipo.
+fn start_screen_tracker() {
+    if sys::demo() { return; }
+    SCREEN_THREAD.call_once(|| { std::thread::spawn(|| {
+        *SCREEN.lock().unwrap() = Some(parse_screen(&std::fs::read_to_string(screen_path()).unwrap_or_default()));
+        let mut n = 0u32;
+        let mut dirty = false;
+        loop {
+            std::thread::sleep(Duration::from_secs(SCREEN_STEP));
+            if let Some(app) = screen_sample() {
+                let today = crate::deskw3::today();
+                if let Some(m) = SCREEN.lock().unwrap().as_mut() { *m.entry(today).or_default().entry(app).or_default() += SCREEN_STEP; }
+                dirty = true;
+            }
+            n += 1;
+            // Al disco una vez por minuto (si ha cambiado algo)
+            if dirty && n % 12 == 0 {
+                let s = SCREEN.lock().unwrap().as_ref().map(|m| fmt_screen(m, crate::deskw3::today()));
+                if let Some(s) = s { write_atomic(&screen_path(), &s); }
+                dirty = false;
+            }
+        }
+    }); });
+}
+
+fn demo_screen(today: i64) -> ScreenDays {
+    let mut m = ScreenDays::new();
+    if desk::shot_empty() { return m; }
+    let apps = [("Chrome", 8040u64), ("Code", 5880), ("Spotify", 3120), ("Slack", 2460), ("Explorador", 1080), ("Word", 720), ("Terminal", 540)];
+    m.insert(today, apps.iter().map(|(a, s)| (i18n::t(a).to_string(), *s)).collect());
+    for (i, tot) in [15000u64, 18120, 13500, 22800, 19800, 7800].iter().enumerate() {
+        m.insert(today - 6 + i as i64, HashMap::from([("Chrome".to_string(), tot / 2), ("Code".to_string(), tot - tot / 2)]));
+    }
+    m
+}
+
+/// Lo que se pinta: apps de hoy (de más a menos), total de hoy y totales de los últimos 7 días.
+#[derive(Clone, PartialEq, Default)]
+struct ScreenSnap { apps: Vec<(String, u64)>, total: u64, week: Vec<(i64, u64)> }
+
+fn screen_snap() -> ScreenSnap {
+    let today = crate::deskw3::today();
+    let g = SCREEN.lock().unwrap();
+    let demo;
+    let m = if sys::demo() { demo = demo_screen(today); &demo } else { match g.as_ref() { Some(m) => m, None => return ScreenSnap::default() } };
+    let mut apps: Vec<(String, u64)> = m.get(&today).map(|a| a.iter().map(|(k, v)| (k.clone(), *v)).collect()).unwrap_or_default();
+    apps.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let total = apps.iter().map(|a| a.1).sum();
+    let week = (0..7).map(|i| { let d = today - 6 + i; (d, m.get(&d).map(|a| a.values().sum()).unwrap_or(0)) }).collect();
+    ScreenSnap { apps, total, week }
+}
+
+#[derive(Default)]
+pub struct ScreenW { snap: ScreenSnap, loaded: bool, grow: f32, moving: bool }
+
+impl ScreenW {
+    /// Barras de los últimos 7 días (hoy, en blanco; los demás, tenues) con la inicial del día debajo.
+    fn week(&self, ui: &Ui, x0: f32, y0: f32, x1: f32, y1: f32) {
+        let max = self.snap.week.iter().map(|w| w.1).max().unwrap_or(0).max(3600) as f32;
+        let n = self.snap.week.len().max(1);
+        let cw = (x1 - x0) / n as f32;
+        let bw = (cw * 0.5).min(18.0);
+        let base = y1 - 20.0;
+        for (i, (d, s)) in self.snap.week.iter().enumerate() {
+            let cx = x0 + cw * (i as f32 + 0.5);
+            let hh = ((base - y0) * (*s as f32 / max) * self.grow).max(if *s > 0 { 3.0 } else { 0.0 });
+            let today = i == n - 1;
+            unsafe {
+                ui.rt.FillRoundedRectangle(&rrect(rect(cx - bw / 2.0, y0, cx + bw / 2.0, base), 4.0), &ui.wa(0.05));
+                if hh > 0.0 { ui.rt.FillRoundedRectangle(&rrect(rect(cx - bw / 2.0, base - hh, cx + bw / 2.0, base), 4.0), &ui.wa(if today { 0.95 } else { 0.4 })); }
+            }
+            // 1970-01-01 fue jueves: (d + 4) % 7 da 0 = domingo
+            let wd = (d + 4).rem_euclid(7) as usize;
+            ui.text_c(&ui.f.small, &i18n::weekday_short(wd).chars().take(1).collect::<String>(), cx, base + 4.0, 16.0, if today { &ui.white } else { &ui.faint });
+        }
+    }
+    /// Filas de apps: nombre y tiempo, con una barra proporcional a la que más.
+    fn rows(&self, ui: &Ui, t: f32, x0: f32, x1: f32, y0: f32, y1: f32, rh: f32) {
+        let max = self.snap.apps.first().map(|a| a.1).unwrap_or(1).max(1) as f32;
+        let n = (((y1 - y0) / rh).floor() as usize).max(1);
+        for (i, (app, s)) in self.snap.apps.iter().take(n).enumerate() {
+            let y = y0 + i as f32 * rh;
+            let k = ez(t, 0.1 + 0.04 * i as f32, 0.45);
+            popup::push_alpha(ui.rt, k);
+            let dur = fmt_dur(*s);
+            ui.text_r(&ui.f.sub, &dur, x1, y, 22.0, &ui.dim);
+            ui.text(&ui.f.name, &fit(ui, &ui.f.name, app, x1 - x0 - 12.0 - dur.chars().count() as f32 * 7.0), x0, y, 22.0, &ui.white);
+            unsafe {
+                let by = y + 25.0;
+                let bw = ((x1 - x0) * (*s as f32 / max) * self.grow).max(4.0);
+                ui.rt.FillRoundedRectangle(&rrect(rect(x0, by, x1, by + 4.0), 2.0), &ui.track);
+                ui.rt.FillRoundedRectangle(&rrect(rect(x0, by, x0 + bw, by + 4.0), 2.0), &ui.wa(if i == 0 { 0.95 } else { 0.7 }));
+                ui.rt.PopLayer();
+            }
+        }
+    }
+}
+
+impl Widget for ScreenW {
+    fn layouts(&self) -> bool { true }
+    fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32) {
+        let l = desk::lay(Kind::ScreenTime);
+        let (w, h) = (l.w, l.h);
+        if !self.loaded { start_screen_tracker(); self.snap = screen_snap(); self.loaded = true; }
+        self.moving = approach(&mut self.grow, ez(t, 0.1, 0.7), dt, 0.25);
+        let total = fmt_dur(self.snap.total);
+        if self.snap.total == 0 {
+            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Tiempo de pantalla"), "", w); }
+            ui.glyph(&d.glyph_l, "\u{E916}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
+            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Contando…") } else { i18n::t("Contando el tiempo de cada app…") };
+            ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
+            return;
+        }
+        match l.sz {
+            Sz::Pequeno => {
+                // Total de hoy y la barra de la semana
+                ui.text(&ui.f.sub, i18n::t("Hoy"), PAD, PAD - 4.0, 20.0, &ui.dim);
+                ui.text(&d.title, &fit(ui, &d.title, &total, w - 2.0 * PAD), PAD, PAD + 16.0, 28.0, &ui.white);
+                self.week(ui, PAD, PAD + 58.0, w - PAD, h - PAD + 6.0);
+            }
+            Sz::Mediano => {
+                header(ui, d, i18n::t("Tiempo de pantalla"), &total, w);
+                self.rows(ui, t, PAD, w - PAD, 46.0, h - PAD + 4.0, 34.0);
+            }
+            Sz::Banda | Sz::Extragrande => {
+                header(ui, d, i18n::t("Tiempo de pantalla"), &i18n::tf("Hoy: {}", &[&total]), w);
+                let mid = if l.sz == Sz::Banda { 300.0 } else { w / 2.0 };
+                self.week(ui, PAD, if l.sz == Sz::Banda { 52.0 } else { h - PAD - 190.0 }, mid - PAD, h - PAD + 6.0);
+                self.rows(ui, t, mid + PAD, w - PAD, 46.0, h - PAD + 4.0, 34.0);
+            }
+            Sz::Grande => {
+                header(ui, d, i18n::t("Tiempo de pantalla"), &i18n::tf("Hoy: {}", &[&total]), w);
+                self.week(ui, PAD, 52.0, w - PAD, 150.0);
+                self.rows(ui, t, PAD, w - PAD, 164.0, h - PAD + 4.0, 38.0);
+            }
+            _ => {
+                header(ui, d, i18n::t("Tiempo de pantalla"), "", w);
+                ui.text(&d.big, &fit(ui, &d.big, &total, w - 2.0 * PAD), PAD, 44.0, 38.0, &ui.white);
+                let y = if l.sz == Sz::Columna { self.week(ui, PAD, 92.0, w - PAD, 200.0); 214.0 } else { 94.0 };
+                self.rows(ui, t, PAD, w - PAD, y, h - PAD + 4.0, 38.0);
+            }
+        }
+    }
+    fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
+    fn tick(&mut self) -> bool {
+        // Se repinta cuando cambia algún minuto (no cada 5 s)
+        let s = screen_snap();
+        let mins = |x: &ScreenSnap| (x.total / 60, x.apps.iter().take(12).map(|a| (a.0.clone(), a.1 / 60)).collect::<Vec<_>>(), x.week.iter().map(|w| w.1 / 60).collect::<Vec<_>>());
+        if mins(&s) == mins(&self.snap) { return false; }
+        self.snap = s;
+        true
+    }
+    fn animating(&self, t: f32) -> bool { t < 1.2 || self.moving }
+    fn smooth(&self) -> bool { self.moving }
+    fn frame_ms(&self) -> u32 { 16 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1268,6 +1487,22 @@ mod tests {
         println!("ip pública: {ip:?}");
         assert!(ip.is_some());
         println!("local: {:?}  velocidad: {:?}", local_ip(), speed_job());
+    }
+
+    #[test]
+    fn tiempo_de_pantalla() {
+        let hoy = crate::deskw3::days_from_civil(2026, 12, 13);
+        let m = parse_screen("2026-12-13\tChrome\t120\n2026-12-13\tChrome\t60\n2026-12-12\tCode\t3600\nbasura\n2026-12-13\t\t5\n2026-12-13\tX\tno\n2025-01-01\tViejo\t9\n");
+        assert_eq!(m[&hoy]["Chrome"], 180);
+        assert_eq!(m[&(hoy - 1)]["Code"], 3600);
+        // Lo de hace más de un mes no se vuelve a escribir
+        let s = fmt_screen(&m, hoy);
+        assert!(!s.contains("Viejo"));
+        assert_eq!(parse_screen(&s)[&hoy]["Chrome"], 180);
+        assert_eq!(fmt_dur(30), "<1 min");
+        assert_eq!(fmt_dur(12 * 60 + 5), "12 min");
+        assert_eq!(fmt_dur(2 * 3600), "2 h");
+        assert_eq!(fmt_dur(2 * 3600 + 5 * 60), "2 h 5 min");
     }
 
     #[test]
