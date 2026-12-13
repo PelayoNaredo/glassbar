@@ -22,6 +22,8 @@ pub struct Forecast {
     pub uv: Option<f32>,
     /// Índice europeo de calidad del aire de ahora (0 muy bueno … 100+ extremo), de otra consulta.
     pub aire: Option<f32>,
+    /// Lluvia (mm) de cada cuarto de hora desde ahora (las próximas 2 h).
+    pub lluvia15: Vec<f32>,
     #[allow(dead_code)]
     pub at: Instant,
 }
@@ -76,7 +78,42 @@ pub fn parse(body: &str) -> Option<Forecast> {
     let hm = |k: &str| arr(d, k).first().and_then(|s| s.get(11..16)).map(str::to_string);
     let sun = hm("sunrise").zip(hm("sunset"));
     let uv = nums(d, "uv_index_max").first().copied().filter(|v| v.is_finite());
-    Some(Forecast { hours, days, rain, sun, uv, aire: None, at: Instant::now() })
+    let lluvia15 = section(body, "minutely_15").map(|m| nums(m, "precipitation").into_iter().map(|v| if v.is_finite() { v } else { 0.0 }).collect()).unwrap_or_default();
+    Some(Forecast { hours, days, rain, sun, uv, aire: None, lluvia15, at: Instant::now() })
+}
+
+/// Lo que pasa con la lluvia en las próximas 2 h, cuarto a cuarto: (empieza, minutos hasta el cambio).
+/// `Some((true, m))`: empieza a llover en m min; `Some((false, m))`: para en m min; `Some((false, 0))` con
+/// lluvia ahora: sigue las 2 h. None: nada que contar (seco todo el rato o sin datos).
+pub fn cambio_lluvia(v: &[f32]) -> Option<(bool, u32)> {
+    const MOJA: f32 = 0.1;
+    let ahora = *v.first()? >= MOJA;
+    match v.iter().position(|x| (*x >= MOJA) != ahora) {
+        Some(i) => Some((!ahora, i as u32 * 15)),
+        None => ahora.then_some((false, 0)),
+    }
+}
+
+/// Texto del cambio de lluvia para el recuadro del widget.
+pub fn texto_lluvia(v: &[f32]) -> Option<String> {
+    Some(match cambio_lluvia(v)? {
+        (true, m) => crate::i18n::tf("Empieza a llover en {} min", &[&m.to_string()]),
+        (false, 0) => crate::i18n::t("Lloverá las próximas 2 h").to_string(),
+        (false, m) => crate::i18n::tf("Deja de llover en {} min", &[&m.to_string()]),
+    })
+}
+
+#[cfg(test)]
+mod lluvia {
+    #[test]
+    fn cambios() {
+        use super::cambio_lluvia as c;
+        assert_eq!(c(&[0.0, 0.0, 0.3, 0.5]), Some((true, 30)));
+        assert_eq!(c(&[0.4, 0.2, 0.0, 0.0]), Some((false, 30)));
+        assert_eq!(c(&[0.4, 0.4]), Some((false, 0)));
+        assert_eq!(c(&[0.0, 0.05, 0.0]), None);
+        assert_eq!(c(&[]), None);
+    }
 }
 
 /// Lee el índice europeo de calidad del aire de la respuesta de la API de Open-Meteo.

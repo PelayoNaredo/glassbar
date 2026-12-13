@@ -1105,7 +1105,9 @@ fn weather_tiles(ui: &Ui, d: &DFonts, f: &weather::Forecast, rs: &[D2D_RECT_F], 
     let mut tiles: Vec<(String, String, String)> = Vec::new();
     let rain_now = f.rain.first().copied().unwrap_or(0.0);
     let rain_max = f.rain.iter().take(12).cloned().fold(0.0f32, f32::max);
-    tiles.push((i18n::t("LLUVIA").into(), format!("{rain_now:.0} %"), i18n::tf("Hasta {} % en 12 h", &[&format!("{rain_max:.0}")])));
+    // Si en las próximas 2 h empieza o para de llover, eso; si no, el máximo de las 12 h
+    let sub = weather::texto_lluvia(&f.lluvia15).unwrap_or_else(|| i18n::tf("Hasta {} % en 12 h", &[&format!("{rain_max:.0}")]));
+    tiles.push((i18n::t("LLUVIA").into(), format!("{rain_now:.0} %"), sub));
     // Con el índice UV máximo de hoy, si lo hay
     if let Some((rise, set)) = &f.sun {
         let sub = match f.uv { Some(uv) => i18n::tf("Se pone a las {} · UV {}", &[set, &format!("{uv:.0}")]), None => i18n::tf("Se pone a las {}", &[set]) };
