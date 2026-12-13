@@ -55,6 +55,7 @@ mod dock;
 mod deskw;
 mod deskw2;
 mod deskw3;
+mod deskw4;
 mod deskv;
 mod deskv2;
 mod deskv3;
@@ -200,8 +201,8 @@ pub const BAR_TOGGLE: u32 = 5;
 pub const BAR_NEXT: u32 = 6;
 pub const BAR_PLAYER: u32 = 7;
 pub const BAR_WIDGETS: u32 = 8;
-/// Del 20 al 25: poner o quitar cada widget del escritorio.
-pub const BAR_WIDGET0: u32 = 20;
+/// Del 400 en adelante (uno por widget): poner o quitar cada widget del escritorio.
+pub const BAR_WIDGET0: u32 = 400;
 /// Modo del texto de los widgets (auto, oscuro, claro): 40..42
 pub const BAR_INK0: u32 = 40;
 /// Idioma (automático, español, inglés): 50..52

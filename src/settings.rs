@@ -1408,9 +1408,9 @@ mod tests {
             assert!(rows.len() * 16 < ROWS_SPAN as usize);
             all.extend(rows);
         }
-        // Con los 14 widgets y 40 perfiles de widgets también cabe; y los ids de la última sección no
+        // Con todos los widgets y 40 perfiles de widgets también cabe; y los ids de la última sección no
         // llegan a los de Bolsa y Noticias
-        assert!(rows_of(Sec::Desk, 14, (40, true)).len() * 16 < ROWS_SPAN as usize);
+        assert!(rows_of(Sec::Desk, desk::ALL.len(), (40, true)).len() * 16 < ROWS_SPAN as usize);
         assert!(id_of(SECS.len() - 1, 249, 15) < feeds::FID);
         // El nombre del perfil solo sale mientras se escribe, justo debajo de «Guardar…»
         let d = rows_of(Sec::Desk, 3, (2, true));
