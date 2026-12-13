@@ -281,3 +281,25 @@ propio y actualizador.
 para emparejar y probar, y el enlace va cifrado con TLS: no hay crate de TLS en el proyecto (todo `--offline`),
 así que tocaría hacerlo con SChannel de Windows (`Win32_Security_Authentication_Identity`) y un certificado
 propio guardado en `%APPDATA%\glassbar`. Retomarlo cuando el usuario diga que tiene el móvil a mano.
+
+## Plan del resto (13-dic-2026)
+
+Una tanda por zona, un commit por ítem. Orden: lo pequeño y visible primero.
+
+- **Tanda 7, barra:** 10, 11, 7, 8, 20, 19, 18, 16, 14, 23, 22, 6, 21.
+- **Tanda 8, isla:** 47, 49, 50, 51, 39, 40, 31, 32, 35, 52, 41, 45, 33.
+- **Tanda 9, Dock y bandeja:** 72, 70, 69, 63, 66, 67, 78, 71, 73, 65, 77, 64, 75, 68, 62, 58, 53, 57, 54, 59.
+- **Tanda 10, ventanas y buscador:** 86, 81, 85, 83, 84, 82, 87, 89, 94, 103, 105, 102+, 93, 92, 99, 100, 95, 96, 91, 101.
+- **Tanda 11, widgets:** 109, 120, 121, 111, 115, 116, 117, 110, 112, 119, 118, 129, 123, 122, 114, 124, 128, 127.
+- **Tanda 12, sistema:** 131, 139, 132, 136, 137, 140, 133, 135, 142.
+- **Tanda 13, IA y desarrolladores:** 152, 154, 150, 148, 151, 153, 155, 156.
+- **Tanda 14, personalización:** 162, 166, 167, 168, 164, 163, 159, 160, 165, 158.
+- **Tanda 15, calidad y comunidad:** 174, 181, 180, 182, 179, 193, 194, 184, 183, 188, 189, 196, 198, 195.
+
+**Fuera de este plan** (necesitan algo que no está a mano): 146 KDE Connect y 143-145, 147 (el móvil);
+169 firma de código y 197 patrocinios (dinero o cuenta); 171 Microsoft Store (cuenta de desarrollador);
+186, 187, 191, 192 (vídeo, publicar en foros, Discord y hoja de ruta: los hace el usuario);
+56 AirDrop local (dos PC); 173 Windows 10 y 172 ARM64 (sin equipo ni toolchain para probar);
+178 informe de fallos (necesita servidor); 42, 43, 44 (paquetes, deportes y Shazam: APIs de pago o con clave);
+97, 108, 113, 125 (cuentas del usuario: correo, Google/Outlook, Home Assistant, To Do); 61 (Windows no
+deja leer el progreso de la barra de tareas de otras apps); 24, 88, 134, 176 (G: cada una pide su propio plan).
