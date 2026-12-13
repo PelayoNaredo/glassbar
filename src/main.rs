@@ -102,6 +102,7 @@ mod sys;
 mod rapidos;
 mod ci;
 mod esquinas;
+mod altarrastre;
 mod traducir;
 mod letras;
 mod textfield;
@@ -4285,6 +4286,7 @@ fn main() {
         hang_watch();
         search_extra::clip_start();
         esquinas::arrancar();
+        altarrastre::arrancar();
         if std::env::var_os("MACBAR_DLTEST").is_some() {
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(16000)); live::show(live::Hud::Power(80, true), 3000); });
         }
