@@ -102,6 +102,7 @@ mod sys;
 mod rapidos;
 mod ci;
 mod traducir;
+mod letras;
 mod textfield;
 mod tray;
 mod trayhost;
@@ -2226,6 +2227,11 @@ fn paint(hwnd: HWND) {
             let count_w = if count.is_empty() { 0.0 } else { p.width_num(&g.f.title, &count) };
             let ctrl_w = 3.0 * 26.0;
             let (title, artist) = media.as_ref().map(|m| (trunc(&m.title, 34), trunc(&m.artist, 22))).unwrap_or_default();
+            // Con la letra sincronizada encendida, la línea que suena ocupa el sitio del artista
+            let artist = media.as_ref().and_then(|m| {
+                let (pos, dur) = media_secs(m.playing)?;
+                letras::linea(&m.title, &m.artist, pos, dur).map(|l| trunc(&l, 40))
+            }).unwrap_or(artist);
             // Si no cabe, título y artista se recortan con «…» al ancho que queda (el artista cede antes)
             let (title, artist) = {
                 let fixed = 4.0 + 22.0 + 10.0 + 12.0 + ctrl_w + 4.0;

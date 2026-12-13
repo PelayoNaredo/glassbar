@@ -81,7 +81,7 @@ enum Row {
     /// Gestos sobre la barra: rueda, doble clic y clic central
     BarWheel, BarDouble, BarMiddle, BarVeil, BarTitle,
     /// La isla: sitio en la barra, forma y borde
-    IslaSitio, IslaForma, IslaBorde,
+    IslaSitio, IslaForma, IslaBorde, IslaLetra,
     /// Un tipo de aviso de la isla (índice en `live::CATEGORIAS`)
     AvisoCat(usize),
     AvisoSonido,
@@ -157,7 +157,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             ]
         }
         Sec::Island => vec![
-            (None, vec![IslaSitio, IslaForma, IslaBorde]),
+            (None, vec![IslaSitio, IslaForma, IslaBorde, IslaLetra]),
             (Some("Tarjeta de la isla"), vec![CardClick, CardHover, CardGlance]),
             (Some("Avisos"), vec![Cpu, BtHud, WinNotif, AvisoSonido]),
             (Some("Qué avisos salen"), (0..crate::live::CATEGORIAS.len()).map(AvisoCat).collect()),
@@ -375,7 +375,7 @@ enum Act {
     CalPaste,
     /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
-    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), AvisoCat(usize, bool), AvisoSonido(bool),
+    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), AvisoSonido(bool),
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -532,6 +532,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         IslaForma => match pick(2) { Some(i) => Act::IslaForma(i as usize), None => Act::Nothing },
         AvisoSonido if sub == 0 => Act::AvisoSonido(!crate::live::sonido_on()),
         AvisoCat(i) if sub == 0 => Act::AvisoCat(i, !crate::live::categoria_on(i)),
+        IslaLetra if sub == 0 => Act::IslaLetra(!crate::letras::on()),
         IslaBorde if sub == 0 => Act::IslaBorde(!baritems::isla_borde()),
         BarVeil => match pick(4) { Some(i) => Act::BarVeil(i as usize), None => Act::Nothing },
         BarTitle if sub == 0 => Act::BarTitle(!baritems::titulo()),
@@ -750,6 +751,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         IslaForma => (t("Forma"), String::new(), seg(&["Píldora", "Redondeada"], Some(baritems::isla_forma())), true),
         AvisoSonido => (t("Sonido"), t("El de notificación de Windows, con los avisos que se apuntan en el historial"), Ctl::Switch(crate::live::sonido_on()), true),
         AvisoCat(i) => (t(crate::live::CATEGORIAS[i].1), String::new(), Ctl::Switch(crate::live::categoria_on(i)), true),
+        IslaLetra => (t("Letra sincronizada"), t("La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)"), Ctl::Switch(crate::letras::on()), true),
         IslaBorde => (t("Borde y brillo"), t("El filo de luz y el color de la carátula al sonar"), Ctl::Switch(baritems::isla_borde()), true),
         BarVeil => (t("Sombra bajo la barra"), t("Para leerla sobre fondos claros"), seg(&["Nada", "Suave", "Normal", "Fuerte"], Some(baritems::velo())), true),
         BarTitle => (t("Título de la ventana"), t("En gris, junto al nombre de la app"), Ctl::Switch(baritems::titulo()), true),
@@ -1042,6 +1044,7 @@ impl Settings {
             Act::IslaForma(i) => Re::Run(Box::new(move || baritems::set_isla_forma(i))),
             Act::AvisoSonido(on) => Re::Run(Box::new(move || crate::live::set_sonido(on))),
             Act::AvisoCat(i, on) => Re::Run(Box::new(move || crate::live::set_categoria(i, on))),
+            Act::IslaLetra(on) => Re::Run(Box::new(move || crate::letras::set_on(on))),
             Act::IslaBorde(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
             Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),
             Act::BarTitle(on) => Re::Run(Box::new(move || baritems::set_titulo(on))),
