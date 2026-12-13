@@ -2430,3 +2430,81 @@
 "{}: correcto" = "{}: aprovado";
 # en: {}: failed
 "{}: ha fallado" = "{}: falhou";
+# en: Along the edge
+"A lo largo del borde" = "Ao longo da borda";
+# en: Custom: {} (by dragging a Dock separator)
+"A mano: {} (arrastrando un separador del Dock)" = "Personalizado: {} (arrastando um separador do Dock)";
+# en: Open or bring up the app in that place of the Dock
+"Abren o traen la app de ese sitio del Dock" = "Abrem ou trazem o app dessa posição do Dock";
+# en: Open the Recycle Bin
+"Abrir la Papelera" = "Abrir a Lixeira";
+# en: Group windows
+"Agrupar las ventanas" = "Agrupar as janelas";
+# en: Alignment
+"Alineación" = "Alinhamento";
+# en: Pin {} to the Dock
+"Anclar {} al Dock" = "Fixar {} no Dock";
+# en: Off: one icon per window for open apps that aren't pinned
+"Apagado: un icono por ventana en las apps abiertas sin anclar" = "Desligado: um ícone por janela nos apps abertos não fixados";
+# en: Step aside for windows
+"Apartarse de las ventanas" = "Afastar-se das janelas";
+# en: Recent apps
+"Apps recientes" = "Apps recentes";
+# en: Win+Alt+number shortcuts
+"Atajos Win+Alt+número" = "Atalhos Win+Alt+número";
+# en: Add a space
+"Añadir un espacio" = "Adicionar um espaço";
+# en: Add a separator
+"Añadir un separador" = "Adicionar um separador";
+# en: Encrypted with your Windows account; passwords never go in
+"Cifrado con tu cuenta de Windows; las contraseñas no entran" = "Criptografado com sua conta do Windows; senhas não entram";
+# en: Compress the video
+"Comprimir el vídeo" = "Comprimir o vídeo";
+# en: Copy the SHA-256
+"Copiar el SHA-256" = "Copiar o SHA-256";
+# en: Stop keeping the clipboard history
+"Dejar de guardar el historial del portapapeles" = "Parar de guardar o histórico da área de transferência";
+# en: Undo last deletion (“{}”)
+"Deshacer el último borrado («{}»)" = "Desfazer a última exclusão («{}»)";
+# en: The Dock follows the pointer
+"El Dock sigue al ratón" = "O Dock segue o ponteiro";
+# en: Pinned · Ctrl+Enter unpins it
+"Fijado · Ctrl+Intro lo suelta" = "Fixado · Ctrl+Enter desafixa";
+# en: Keep the clipboard history
+"Guardar el historial del portapapeles" = "Guardar o histórico da área de transferência";
+# en: The last three you closed, after the open ones
+"Las tres últimas que se cerraron, tras las abiertas" = "Os três últimos fechados, depois dos abertos";
+# en: Pinned items are still kept
+"Lo fijado se sigue guardando" = "O que está fixado continua guardado";
+# en: Minimize
+"Minimizar" = "Minimizar";
+# en: Couldn't run the action
+"No se pudo ejecutar la acción" = "Não foi possível executar a ação";
+# en: Couldn't read the file
+"No se pudo leer el archivo" = "Não foi possível ler o arquivo";
+# en: Moves to the display whose edge you push the pointer against, as in macOS
+"Pasa a la pantalla en cuyo borde empujas el ratón, como en macOS" = "Vai para a tela em cuja borda você empurra o ponteiro, como no macOS";
+# en: Restored: {}
+"Recuperado: {}" = "Recuperado: {}";
+# en: Halved
+"Reducida a la mitad" = "Reduzida pela metade";
+# en: Halve
+"Reducir a la mitad" = "Reduzir pela metade";
+# en: SHA-256 copied  {}
+"SHA-256 copiado  {}" = "SHA-256 copiado  {}";
+# en: Its shortcut is created in Glassbar's folder
+"Se crea su acceso en la carpeta de Glassbar" = "O atalho é criado na pasta do Glassbar";
+# en: Hides only when a window touches it
+"Se esconde solo cuando una ventana lo toca" = "Esconde-se só quando uma janela o toca";
+# en: You can also change it by dragging a Dock separator
+"También se cambia arrastrando un separador del Dock" = "Também muda arrastando um separador do Dock";
+# en: Compressed video in the shelf
+"Vídeo comprimido en la bandeja" = "Vídeo comprimido na bandeja";
+# en: just now
+"ahora mismo" = "agora mesmo";
+# en: compressed
+"comprimido" = "comprimido";
+# en: half
+"mitad" = "metade";
+# en: Restore
+"Restaurar" = "Restaurar";

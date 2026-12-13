@@ -2430,3 +2430,81 @@
 "{}: correcto" = "{}：通过";
 # en: {}: failed
 "{}: ha fallado" = "{}：失败";
+# en: Along the edge
+"A lo largo del borde" = "沿边缘";
+# en: Custom: {} (by dragging a Dock separator)
+"A mano: {} (arrastrando un separador del Dock)" = "自定义：{}（拖动程序坞分隔线）";
+# en: Open or bring up the app in that place of the Dock
+"Abren o traen la app de ese sitio del Dock" = "打开或切换到程序坞该位置的应用";
+# en: Open the Recycle Bin
+"Abrir la Papelera" = "打开回收站";
+# en: Group windows
+"Agrupar las ventanas" = "合并窗口";
+# en: Alignment
+"Alineación" = "对齐";
+# en: Pin {} to the Dock
+"Anclar {} al Dock" = "将 {} 固定到程序坞";
+# en: Off: one icon per window for open apps that aren't pinned
+"Apagado: un icono por ventana en las apps abiertas sin anclar" = "关闭：未固定的已打开应用每个窗口一个图标";
+# en: Step aside for windows
+"Apartarse de las ventanas" = "为窗口让位";
+# en: Recent apps
+"Apps recientes" = "最近的应用";
+# en: Win+Alt+number shortcuts
+"Atajos Win+Alt+número" = "Win+Alt+数字快捷键";
+# en: Add a space
+"Añadir un espacio" = "添加空白";
+# en: Add a separator
+"Añadir un separador" = "添加分隔线";
+# en: Encrypted with your Windows account; passwords never go in
+"Cifrado con tu cuenta de Windows; las contraseñas no entran" = "使用你的 Windows 帐户加密；不保存密码";
+# en: Compress the video
+"Comprimir el vídeo" = "压缩视频";
+# en: Copy the SHA-256
+"Copiar el SHA-256" = "复制 SHA-256";
+# en: Stop keeping the clipboard history
+"Dejar de guardar el historial del portapapeles" = "停止保存剪贴板历史";
+# en: Undo last deletion (“{}”)
+"Deshacer el último borrado («{}»)" = "撤销上次删除（“{}”）";
+# en: The Dock follows the pointer
+"El Dock sigue al ratón" = "程序坞跟随指针";
+# en: Pinned · Ctrl+Enter unpins it
+"Fijado · Ctrl+Intro lo suelta" = "已固定 · Ctrl+回车取消固定";
+# en: Keep the clipboard history
+"Guardar el historial del portapapeles" = "保存剪贴板历史";
+# en: The last three you closed, after the open ones
+"Las tres últimas que se cerraron, tras las abiertas" = "最近关闭的三个，排在已打开的之后";
+# en: Pinned items are still kept
+"Lo fijado se sigue guardando" = "已固定的内容仍会保存";
+# en: Minimize
+"Minimizar" = "最小化";
+# en: Couldn't run the action
+"No se pudo ejecutar la acción" = "无法运行该操作";
+# en: Couldn't read the file
+"No se pudo leer el archivo" = "无法读取文件";
+# en: Moves to the display whose edge you push the pointer against, as in macOS
+"Pasa a la pantalla en cuyo borde empujas el ratón, como en macOS" = "移到你把指针推向其边缘的显示器，与 macOS 相同";
+# en: Restored: {}
+"Recuperado: {}" = "已恢复：{}";
+# en: Halved
+"Reducida a la mitad" = "已缩小一半";
+# en: Halve
+"Reducir a la mitad" = "缩小一半";
+# en: SHA-256 copied  {}
+"SHA-256 copiado  {}" = "已复制 SHA-256  {}";
+# en: Its shortcut is created in Glassbar's folder
+"Se crea su acceso en la carpeta de Glassbar" = "会在 Glassbar 文件夹中创建快捷方式";
+# en: Hides only when a window touches it
+"Se esconde solo cuando una ventana lo toca" = "仅在窗口碰到时隐藏";
+# en: You can also change it by dragging a Dock separator
+"También se cambia arrastrando un separador del Dock" = "也可拖动程序坞分隔线来更改";
+# en: Compressed video in the shelf
+"Vídeo comprimido en la bandeja" = "压缩后的视频已放入托盘";
+# en: just now
+"ahora mismo" = "刚刚";
+# en: compressed
+"comprimido" = "已压缩";
+# en: half
+"mitad" = "一半";
+# en: Restore
+"Restaurar" = "还原";

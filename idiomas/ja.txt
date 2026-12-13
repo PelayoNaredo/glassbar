@@ -2430,3 +2430,81 @@
 "{}: correcto" = "{}：成功";
 # en: {}: failed
 "{}: ha fallado" = "{}：失敗";
+# en: Along the edge
+"A lo largo del borde" = "端に沿って";
+# en: Custom: {} (by dragging a Dock separator)
+"A mano: {} (arrastrando un separador del Dock)" = "カスタム：{}（Dock の区切りをドラッグ）";
+# en: Open or bring up the app in that place of the Dock
+"Abren o traen la app de ese sitio del Dock" = "Dock のその位置のアプリを開くか前面に出す";
+# en: Open the Recycle Bin
+"Abrir la Papelera" = "ごみ箱を開く";
+# en: Group windows
+"Agrupar las ventanas" = "ウィンドウをまとめる";
+# en: Alignment
+"Alineación" = "配置";
+# en: Pin {} to the Dock
+"Anclar {} al Dock" = "{} を Dock に固定";
+# en: Off: one icon per window for open apps that aren't pinned
+"Apagado: un icono por ventana en las apps abiertas sin anclar" = "オフ：固定していない開いているアプリはウィンドウごとにアイコン";
+# en: Step aside for windows
+"Apartarse de las ventanas" = "ウィンドウを避ける";
+# en: Recent apps
+"Apps recientes" = "最近のアプリ";
+# en: Win+Alt+number shortcuts
+"Atajos Win+Alt+número" = "Win+Alt+数字 のショートカット";
+# en: Add a space
+"Añadir un espacio" = "スペースを追加";
+# en: Add a separator
+"Añadir un separador" = "区切りを追加";
+# en: Encrypted with your Windows account; passwords never go in
+"Cifrado con tu cuenta de Windows; las contraseñas no entran" = "Windows アカウントで暗号化。パスワードは保存しません";
+# en: Compress the video
+"Comprimir el vídeo" = "動画を圧縮";
+# en: Copy the SHA-256
+"Copiar el SHA-256" = "SHA-256 をコピー";
+# en: Stop keeping the clipboard history
+"Dejar de guardar el historial del portapapeles" = "クリップボード履歴の保存をやめる";
+# en: Undo last deletion (“{}”)
+"Deshacer el último borrado («{}»)" = "最後の削除を元に戻す（「{}」）";
+# en: The Dock follows the pointer
+"El Dock sigue al ratón" = "Dock がポインタについていく";
+# en: Pinned · Ctrl+Enter unpins it
+"Fijado · Ctrl+Intro lo suelta" = "固定済み · Ctrl+Enter で解除";
+# en: Keep the clipboard history
+"Guardar el historial del portapapeles" = "クリップボード履歴を保存";
+# en: The last three you closed, after the open ones
+"Las tres últimas que se cerraron, tras las abiertas" = "最後に閉じた3つ（開いているアプリの後）";
+# en: Pinned items are still kept
+"Lo fijado se sigue guardando" = "固定した項目は引き続き保存されます";
+# en: Minimize
+"Minimizar" = "最小化";
+# en: Couldn't run the action
+"No se pudo ejecutar la acción" = "アクションを実行できませんでした";
+# en: Couldn't read the file
+"No se pudo leer el archivo" = "ファイルを読み取れませんでした";
+# en: Moves to the display whose edge you push the pointer against, as in macOS
+"Pasa a la pantalla en cuyo borde empujas el ratón, como en macOS" = "ポインタを端に押し当てた画面へ移動（macOS と同じ）";
+# en: Restored: {}
+"Recuperado: {}" = "復元しました：{}";
+# en: Halved
+"Reducida a la mitad" = "半分に縮小しました";
+# en: Halve
+"Reducir a la mitad" = "半分に縮小";
+# en: SHA-256 copied  {}
+"SHA-256 copiado  {}" = "SHA-256 をコピーしました  {}";
+# en: Its shortcut is created in Glassbar's folder
+"Se crea su acceso en la carpeta de Glassbar" = "ショートカットを Glassbar のフォルダーに作成します";
+# en: Hides only when a window touches it
+"Se esconde solo cuando una ventana lo toca" = "ウィンドウが触れたときだけ隠れます";
+# en: You can also change it by dragging a Dock separator
+"También se cambia arrastrando un separador del Dock" = "Dock の区切りをドラッグしても変更できます";
+# en: Compressed video in the shelf
+"Vídeo comprimido en la bandeja" = "圧縮した動画をシェルフに追加しました";
+# en: just now
+"ahora mismo" = "たった今";
+# en: compressed
+"comprimido" = "圧縮";
+# en: half
+"mitad" = "半分";
+# en: Restore
+"Restaurar" = "元に戻す";

@@ -2430,3 +2430,81 @@
 "{}: correcto" = "{}: erfolgreich";
 # en: {}: failed
 "{}: ha fallado" = "{}: fehlgeschlagen";
+# en: Along the edge
+"A lo largo del borde" = "Entlang des Rands";
+# en: Custom: {} (by dragging a Dock separator)
+"A mano: {} (arrastrando un separador del Dock)" = "Eigene: {} (durch Ziehen eines Dock-Trenners)";
+# en: Open or bring up the app in that place of the Dock
+"Abren o traen la app de ese sitio del Dock" = "Öffnen oder holen die App an dieser Stelle des Docks";
+# en: Open the Recycle Bin
+"Abrir la Papelera" = "Papierkorb öffnen";
+# en: Group windows
+"Agrupar las ventanas" = "Fenster gruppieren";
+# en: Alignment
+"Alineación" = "Ausrichtung";
+# en: Pin {} to the Dock
+"Anclar {} al Dock" = "{} im Dock anheften";
+# en: Off: one icon per window for open apps that aren't pinned
+"Apagado: un icono por ventana en las apps abiertas sin anclar" = "Aus: ein Symbol pro Fenster für offene, nicht angeheftete Apps";
+# en: Step aside for windows
+"Apartarse de las ventanas" = "Fenstern ausweichen";
+# en: Recent apps
+"Apps recientes" = "Zuletzt verwendete Apps";
+# en: Win+Alt+number shortcuts
+"Atajos Win+Alt+número" = "Tastenkürzel Win+Alt+Zahl";
+# en: Add a space
+"Añadir un espacio" = "Leerraum hinzufügen";
+# en: Add a separator
+"Añadir un separador" = "Trenner hinzufügen";
+# en: Encrypted with your Windows account; passwords never go in
+"Cifrado con tu cuenta de Windows; las contraseñas no entran" = "Mit deinem Windows-Konto verschlüsselt; Passwörter kommen nicht hinein";
+# en: Compress the video
+"Comprimir el vídeo" = "Video komprimieren";
+# en: Copy the SHA-256
+"Copiar el SHA-256" = "SHA-256 kopieren";
+# en: Stop keeping the clipboard history
+"Dejar de guardar el historial del portapapeles" = "Zwischenablage-Verlauf nicht mehr speichern";
+# en: Undo last deletion (“{}”)
+"Deshacer el último borrado («{}»)" = "Letztes Löschen rückgängig („{}“)";
+# en: The Dock follows the pointer
+"El Dock sigue al ratón" = "Das Dock folgt dem Mauszeiger";
+# en: Pinned · Ctrl+Enter unpins it
+"Fijado · Ctrl+Intro lo suelta" = "Angeheftet · Strg+Eingabe löst es";
+# en: Keep the clipboard history
+"Guardar el historial del portapapeles" = "Zwischenablage-Verlauf speichern";
+# en: The last three you closed, after the open ones
+"Las tres últimas que se cerraron, tras las abiertas" = "Die letzten drei geschlossenen, nach den offenen";
+# en: Pinned items are still kept
+"Lo fijado se sigue guardando" = "Angeheftetes bleibt gespeichert";
+# en: Minimize
+"Minimizar" = "Minimieren";
+# en: Couldn't run the action
+"No se pudo ejecutar la acción" = "Aktion konnte nicht ausgeführt werden";
+# en: Couldn't read the file
+"No se pudo leer el archivo" = "Datei konnte nicht gelesen werden";
+# en: Moves to the display whose edge you push the pointer against, as in macOS
+"Pasa a la pantalla en cuyo borde empujas el ratón, como en macOS" = "Wechselt auf den Bildschirm, an dessen Rand du den Zeiger drückst, wie bei macOS";
+# en: Restored: {}
+"Recuperado: {}" = "Wiederhergestellt: {}";
+# en: Halved
+"Reducida a la mitad" = "Auf die Hälfte verkleinert";
+# en: Halve
+"Reducir a la mitad" = "Auf die Hälfte verkleinern";
+# en: SHA-256 copied  {}
+"SHA-256 copiado  {}" = "SHA-256 kopiert  {}";
+# en: Its shortcut is created in Glassbar's folder
+"Se crea su acceso en la carpeta de Glassbar" = "Die Verknüpfung wird im Glassbar-Ordner erstellt";
+# en: Hides only when a window touches it
+"Se esconde solo cuando una ventana lo toca" = "Versteckt sich nur, wenn ein Fenster es berührt";
+# en: You can also change it by dragging a Dock separator
+"También se cambia arrastrando un separador del Dock" = "Auch durch Ziehen eines Dock-Trenners änderbar";
+# en: Compressed video in the shelf
+"Vídeo comprimido en la bandeja" = "Komprimiertes Video in der Ablage";
+# en: just now
+"ahora mismo" = "gerade eben";
+# en: compressed
+"comprimido" = "komprimiert";
+# en: half
+"mitad" = "Hälfte";
+# en: Restore
+"Restaurar" = "Wiederherstellen";
