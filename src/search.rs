@@ -868,6 +868,28 @@ impl SearchPanel {
                     }
                 }
             }
+            // «tokens»: lo que han gastado hoy los asistentes, con la semana en barritas
+            if ["tokens", "uso ia", "consumo ia", "ai usage", "token usage"].contains(&q.trim().to_lowercase().as_str()) {
+                if let Some(u) = crate::tokens::uso() {
+                    let mut fila = |nombre: &str, dias: &[u64; 7], extra: String| {
+                        let sub = format!("{} · {}{extra}", crate::tokens::grafico(dias), i18n::tf("{} esta semana", &[&crate::asistentes::compacto(dias.iter().sum())]));
+                        list.push((Item { cat: Cat::Cmd, title: i18n::tf("{}: {} tokens hoy", &[&nombre, &crate::asistentes::compacto(dias[0])]), sub, target: String::new(), icon: None, score: 0 }, Sec::Best));
+                    };
+                    if u.claude.iter().any(|d| *d > 0) {
+                        let c = if u.cache_hoy > 0 { format!(" · {}", i18n::tf("{} leídos de caché", &[&crate::asistentes::compacto(u.cache_hoy)])) } else { String::new() };
+                        fila("Claude Code", &u.claude, c);
+                    }
+                    if u.codex.iter().any(|d| *d > 0) { fila("Codex", &u.codex, String::new()); }
+                    for (p, n) in &u.proyectos {
+                        list.push((Item { cat: Cat::Cmd, title: format!("{p} · {}", crate::asistentes::compacto(*n)), sub: i18n::t("Proyecto, hoy").into(), target: String::new(), icon: None, score: 0 }, Sec::Best));
+                    }
+                    if u.claude.iter().chain(u.codex.iter()).all(|d| *d == 0) {
+                        list.push((Item { cat: Cat::Cmd, title: i18n::t("Sin uso de asistentes esta semana").into(), sub: i18n::t("Se lee de los registros de Claude Code y Codex en este equipo").into(), target: String::new(), icon: None, score: 0 }, Sec::Best));
+                    }
+                } else {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::t("Leyendo los registros…").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best));
+                }
+            }
             // «puertos»: servidores de desarrollo en escucha
             if crate::puertos::consulta(&q) {
                 let v = crate::puertos::escuchando();
