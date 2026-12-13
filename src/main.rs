@@ -105,6 +105,7 @@ mod esquinas;
 mod altarrastre;
 mod disenos;
 mod everything;
+mod preguntar;
 mod traducir;
 mod letras;
 mod textfield;

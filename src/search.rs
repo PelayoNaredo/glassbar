@@ -741,6 +741,12 @@ impl SearchPanel {
                         list.push((Item { cat: Cat::Cmd, title, sub, target: format!("traducir:{texto}"), icon: None, score: 0 }, Sec::Best));
                     }
                 }
+                // «preguntar cómo…»: una fila por asistente instalado; abre su terminal con la pregunta
+                if let Some(p) = crate::preguntar::consulta(&q) {
+                    for (o, n) in crate::preguntar::instalados() {
+                        list.push((Item { cat: Cat::Cmd, title: i18n::tf("Preguntar a {}", &[&n]), sub: crate::trunc(&p, 60), target: format!("ia:{o}|{p}"), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
                 // «definir fotosíntesis»: el resumen de Wikipedia (se pide al pulsar Intro; Ctrl+Intro abre el artículo)
                 if let Some(t) = ["definir ", "define ", "qué es ", "que es ", "what is "].iter().find_map(|p| ql.strip_prefix(p)).map(|t| t.trim().trim_end_matches('?').to_string()).filter(|t| !t.is_empty() && t.chars().count() <= 80) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Definir «{}»", &[&t]), sub: i18n::t("Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo").into(), target: format!("definir:{t}"), icon: None, score: 0 }, Sec::Best));
