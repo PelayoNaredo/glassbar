@@ -197,6 +197,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Bar gestures** | *Configuración → Barra de menús → Gestos*: what the scroll wheel does outside the island (volume, brightness or desktops), and what a double click or middle click on an empty spot does (maximize the active window, show the desktop or Mission Control) |
 | **Shadow and window title** | *Configuración → Barra de menús*: how strong the shadow under the bar is (none, soft, normal, strong), and the active window's title in grey next to the app name (without the trailing `- Google Chrome`) |
 | **Power mode, night light and VPN** | Three more bar items (off by default), each with its menu: Windows 11's power mode (best efficiency, balanced, best performance), night light on or off, and your Windows VPNs to connect or disconnect (`rasdial` with saved credentials; otherwise Settings opens). Each only shows if this PC has it |
+| **Now playing as text, Bluetooth battery** | A *Now playing* bar item (off by default) shows the song as text, for those who turn the island off; click it for the card. The Bluetooth icon carries the lowest battery of what's connected (headphones, mouse) |
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |

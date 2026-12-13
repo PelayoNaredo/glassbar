@@ -514,7 +514,7 @@ enum Act {
     // Abren un panel propio
     Logo, Weather, Tray, Wifi, Bluetooth, Clock,
     // Acción directa
-    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse, Teclado, Escritorios, Energia, Luz, Vpn,
+    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse, Teclado, Escritorios, Energia, Luz, Vpn, Suena,
 }
 
 impl Act {
@@ -526,7 +526,7 @@ impl Act {
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
     /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
     fn on_bar(self) -> bool {
-        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse | Act::Teclado | Act::Escritorios)
+        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse | Act::Teclado | Act::Escritorios | Act::Suena)
     }
     /// El asistente de IA de este botón de la barra.
     fn ia(self) -> Option<asistentes::Ia> {
@@ -1410,6 +1410,7 @@ fn run(a: Act) {
             give_back_focus(bar_hwnd(), fg);
         },
         Act::Escritorios => mision::alternar(),
+        Act::Suena => run(Act::Island),
         Act::Desktop => menus::toggle_desktop(),
         Act::Claude => open_claude(),
         Act::Codex => { asistentes::traer(asistentes::Ia::Codex); }
@@ -2766,8 +2767,14 @@ fn paint(hwnd: HWND) {
             let (tecl_txt, esc_n) = if lay.shown(It::Teclado) || lay.shown(It::Escritorios) { live::barra_contexto() } else { (None, None) };
             let esc_txt = esc_n.map(|(i, _)| i.to_string());
             // Energía, luz nocturna y VPN (solo si alguno está en la barra)
+            // «Ahora suena» en texto (para quien no quiera la isla) y la batería de lo Bluetooth
+            let suena = if lay.shown(It::Suena) { MEDIA.lock().unwrap().as_ref().map(|m| {
+                let t = if m.artist.is_empty() { m.title.clone() } else { format!("{} · {}", m.title, m.artist) };
+                if t.chars().count() > 28 { t.chars().take(27).collect::<String>().trim_end().to_string() + "…" } else { t }
+            }) } else { None };
+            let bt_bat = bt.filter(|b| b.1).and_then(|_| bluetooth::bateria()).map(|b| format!("{b}%"));
             let rap = if lay.shown(It::Energia) || lay.shown(It::Luz) || lay.shown(It::Vpn) { rapidos::estado() } else { rapidos::Estado::default() };
-            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), It::Energia => rap.energia.is_some(), It::Luz => rap.luz.is_some(), It::Vpn => !rap.vpns.is_empty(), _ => ia_of(i).is_none_or(asistentes::abierto) };
+            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), It::Energia => rap.energia.is_some(), It::Luz => rap.luz.is_some(), It::Vpn => !rap.vpns.is_empty(), It::Suena => suena.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
             // Título de la ventana activa, en gris detrás del nombre (opcional)
             let titulo = if baritems::titulo() { titulo_activo(&app) } else { None };
@@ -2786,6 +2793,8 @@ fn paint(hwnd: HWND) {
                         // Ancho del texto redondeado a saltos de 12: lo de al lado no baila con cada medida
                         It::Teclado => (s, p.width(&g.f.bold, tecl_txt.as_deref().unwrap_or("")) + 16.0, 4.0, 1.0),
                         It::Escritorios => (s, 30.0, 4.0, 1.0),
+                        It::Suena => (s, p.width(&g.f.mid, suena.as_deref().unwrap_or("")) + 26.0, 6.0, 1.0),
+                        It::Bluetooth => (s, 34.0 + bt_bat.as_deref().map_or(0.0, |t| p.width_num(&g.f.bold, t) + 1.0), 0.0, 1.0),
                         It::Net | It::Sys => {
                             let tw = uso_txt.as_ref().map_or(0.0, |(r, c)| if i == It::Net { p.width_num(&g.f.bold, r) } else { c.iter().map(|t| p.width_num(&g.f.bold, t) + USO_ICONO).sum::<f32>() + 10.0 });
                             (s, ((tw + 4.0) / 12.0).ceil() * 12.0 + 12.0, 6.0, 1.0)
@@ -2826,7 +2835,7 @@ fn paint(hwnd: HWND) {
             let mut left = left;
             let mut right = right;
             let ocupa = |v: &Vec<(Slot, f32, f32, f32)>| v.iter().map(|e| e.1 + e.2).sum::<f32>();
-            for quita in [It::Net, It::Sys] {
+            for quita in [It::Suena, It::Net, It::Sys] {
                 if left_x0 + ocupa(&left) > w / 2.0 - 100.0 { left.retain(|e| e.0 != Slot::It(quita)); }
                 if w - 11.0 - ocupa(&right) < w / 2.0 + 100.0 { right.retain(|e| e.0 != Slot::It(quita)); }
             }
@@ -2942,6 +2951,14 @@ fn paint(hwnd: HWND) {
                             let Some(t) = &tecl_txt else { continue };
                             p.text(&g.f.bold, t, lx + 8.0, &white, sh);
                             hits.push((rect(lx, sy, lx + iw, sb), Act::Teclado));
+                            continue;
+                        }
+                        It::Suena => {
+                            let Some(t) = &suena else { continue };
+                            let playing = MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
+                            p.glyph(&g.f.icon_s, if playing { "\u{E8D6}" } else { "\u{E769}" }, lx + 2.0, 14.0, &white, sh);
+                            p.text(&g.f.mid, t, lx + 22.0, &white, sh);
+                            hits.push((rect(lx, sy, lx + iw, sb), Act::Suena));
                             continue;
                         }
                         It::Escritorios => {
@@ -3065,6 +3082,10 @@ fn paint(hwnd: HWND) {
                     p.text(&g.f.bold, &t, tx, ib, sh);
                     hit_r = rx + iw - 4.0;
                 } else {
+                    if let (Act::Bluetooth, Some(t)) = (act, &bt_bat) {
+                        p.text(&g.f.bold, t, rx + 31.0, ib, sh);
+                        hit_r = rx + iw + 3.0;
+                    }
                     if act == Act::Battery && bat_mode == baritems::Bat::Both {
                         // El porcentaje pegado a la derecha del icono, como el uso de Claude
                         let t = bat_txt.clone().unwrap_or_default();

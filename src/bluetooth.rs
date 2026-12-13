@@ -206,6 +206,13 @@ pub fn set_bar_opt(on: bool) {
 pub fn hud_opt() -> bool { opt(&HUD_OPT, "avisos_bluetooth") }
 pub fn set_hud_opt(on: bool) { set_opt(&HUD_OPT, "avisos_bluetooth", on); }
 
+/// La batería más baja de lo conectado que la diga (auriculares, ratón…), para ponerla junto al icono.
+pub fn bateria() -> Option<u8> {
+    if !bar_opt() { return None; }
+    if sys::demo() { return demo_devs().iter().filter(|d| d.connected).filter_map(|d| d.battery).min(); }
+    ST.lock().unwrap().devs.iter().filter(|d| d.connected).filter_map(|d| d.battery).min()
+}
+
 /// Lo que pinta la barra: None = no se enseña (sin radio, oculto en Configuración o aún sin leer);
 /// Some((radio encendida, algún dispositivo conectado)).
 pub fn bar() -> Option<(bool, bool)> {
