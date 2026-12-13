@@ -200,13 +200,13 @@ fn queue_thread() {
 
 fn ft(f: FILETIME) -> u64 { ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64 }
 
-fn sys_times() -> Option<(u64, u64)> {
+pub(crate) fn sys_times() -> Option<(u64, u64)> {
     let (mut i, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
     unsafe { GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)).ok()?; }
     Some((ft(i), ft(k) + ft(u)))
 }
 
-fn net_bytes() -> (u64, u64) {
+pub(crate) fn net_bytes() -> (u64, u64) {
     use windows::Win32::NetworkManagement::IpHelper::*;
     let (mut i, mut o) = (0u64, 0u64);
     unsafe {

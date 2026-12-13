@@ -730,6 +730,8 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
                 baritems::Item::Bluetooth => t("Si el equipo tiene Bluetooth"),
                 baritems::Item::Weather => t("Cuando hay datos del tiempo"),
                 baritems::Item::Battery => t("En equipos con batería"),
+                baritems::Item::Net => t("Bajada y subida, cada 2 segundos"),
+                baritems::Item::Sys => t("Uso del procesador y de la memoria"),
                 baritems::Item::Claude | baritems::Item::Codex | baritems::Item::Gemini | baritems::Item::OpenCode => t("Solo mientras está abierto"),
                 _ => String::new(),
             };

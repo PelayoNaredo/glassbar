@@ -506,7 +506,7 @@ enum Act {
     // Abren un panel propio
     Logo, Weather, Tray, Wifi, Bluetooth, Clock,
     // Acción directa
-    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen,
+    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse,
 }
 
 impl Act {
@@ -518,7 +518,7 @@ impl Act {
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
     /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
     fn on_bar(self) -> bool {
-        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine)
+        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse)
     }
     /// El asistente de IA de este botón de la barra.
     fn ia(self) -> Option<asistentes::Ia> {
@@ -1351,9 +1351,14 @@ pub(crate) fn pick_color() {
     });
 }
 
+/// Hueco del iconito (chip, memoria) delante de cada cifra de la CPU.
+const USO_ICONO: f32 = 19.0;
+
 /// Acciones directas (sin menú).
 fn run(a: Act) {
     match a {
+        // Velocidad de red y CPU: el Administrador de tareas, donde está el detalle
+        Act::NetUse | Act::SysUse => sys::open("taskmgr.exe"),
         Act::Desktop => menus::toggle_desktop(),
         Act::Claude => open_claude(),
         Act::Codex => { asistentes::traer(asistentes::Ia::Codex); }
@@ -2690,7 +2695,9 @@ fn paint(hwnd: HWND) {
             let ia_txt = |ia: asistentes::Ia| -> Option<String> { if ia == asistentes::Ia::Claude { usage_txt.clone().filter(|_| asistentes::opciones().claude_uso) } else { asistentes::texto(ia) } };
             // Scripts de la barra: sus títulos (vacío si no hay)
             let stit = scripts::titulos();
-            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
+            // Velocidad de red y CPU (None si ninguno de los dos está en la barra)
+            let uso_txt = baritems::uso().map(baritems::textos);
+            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
             let clock = clock_text();
             let user = g.user.clone();
@@ -2703,6 +2710,11 @@ fn paint(hwnd: HWND) {
                         It::App => (s, p.width(&g.f.app, &app), 18.0, 1.0),
                         It::Scripts => (s, stit.iter().filter(|t| !t.is_empty()).map(|t| p.width(&g.f.bold, t) + 20.0).sum::<f32>() - 4.0, 4.0, 1.0),
                         It::Clock => (s, p.width_num(&g.f.bold, &clock), 26.0, 1.0),
+                        // Ancho del texto redondeado a saltos de 12: lo de al lado no baila con cada medida
+                        It::Net | It::Sys => {
+                            let tw = uso_txt.as_ref().map_or(0.0, |(r, c)| if i == It::Net { p.width_num(&g.f.bold, r) } else { c.iter().map(|t| p.width_num(&g.f.bold, t) + USO_ICONO).sum::<f32>() + 10.0 });
+                            (s, ((tw + 4.0) / 12.0).ceil() * 12.0 + 12.0, 6.0, 1.0)
+                        }
                         It::User => (s, 28.0 + p.width(&g.f.mid, &user), 22.0, 1.0),
                         It::Weather => {
                             let k = appear("weather", animating);
@@ -2838,6 +2850,25 @@ fn paint(hwnd: HWND) {
                                 hits.push((rect(x, sy, x + tw + 16.0, sb), Act::Script(n as u8)));
                                 x += tw + 20.0;
                             }
+                            continue;
+                        }
+                        It::Net | It::Sys => {
+                            let Some((red, cifras)) = &uso_txt else { continue };
+                            // Pegado al lado que da al borde de la pantalla, como el reloj
+                            let tw = if i == It::Net { p.width_num(&g.f.bold, red) } else { cifras.iter().map(|t| p.width_num(&g.f.bold, t) + USO_ICONO).sum::<f32>() + 10.0 };
+                            let mut tx = if lx > w / 2.0 { lx + iw - 6.0 - tw } else { lx + 6.0 };
+                            if i == It::Net {
+                                p.text(&g.f.bold, red, tx, &white, sh);
+                            } else {
+                                // Chip para el procesador y módulo de memoria para la RAM, cada uno con su cifra
+                                for (gl, t) in ["\u{E950}", "\u{EEA0}"].iter().zip(cifras) {
+                                    p.glyph(&g.f.icon_s, gl, tx - 1.0, 16.0, &white, sh);
+                                    tx += USO_ICONO;
+                                    p.text(&g.f.bold, t, tx, &white, sh);
+                                    tx += p.width_num(&g.f.bold, t) + 10.0;
+                                }
+                            }
+                            hits.push((rect(lx, sy, lx + iw, sb), if i == It::Net { Act::NetUse } else { Act::SysUse }));
                             continue;
                         }
                         It::Desktop => Act::Desktop,

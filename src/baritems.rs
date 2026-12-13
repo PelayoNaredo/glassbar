@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts }
+pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts, Net, Sys }
 
 impl Item {
-    pub const ALL: [Item; 15] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode];
+    pub const ALL: [Item; 17] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode, Item::Net, Item::Sys];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -20,7 +20,7 @@ impl Item {
             Item::Desktop => "escritorio", Item::Bluetooth => "bluetooth", Item::Wifi => "red", Item::Battery => "bateria",
             Item::Tray => "ocultos", Item::Search => "buscar", Item::Claude => "claude",
             Item::Codex => "codex", Item::Gemini => "gemini", Item::OpenCode => "opencode",
-            Item::Scripts => "scripts",
+            Item::Scripts => "scripts", Item::Net => "velocidad", Item::Sys => "cpu",
         }
     }
     fn from_key(s: &str) -> Option<Item> { Item::ALL.into_iter().find(|i| i.key().eq_ignore_ascii_case(s.trim())) }
@@ -32,7 +32,7 @@ impl Item {
             Item::Weather => "Tiempo", Item::Desktop => "Mostrar el escritorio", Item::Bluetooth => "Bluetooth",
             Item::Wifi => "Red", Item::Battery => "Batería", Item::Tray => "Iconos ocultos", Item::Search => "Buscar",
             Item::Claude => "Claude", Item::Codex => "Codex", Item::Gemini => "Gemini", Item::OpenCode => "OpenCode",
-            Item::Scripts => "Scripts",
+            Item::Scripts => "Scripts", Item::Net => "Velocidad de red", Item::Sys => "Procesador y memoria",
         }
     }
 }
@@ -52,7 +52,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         use Item::*;
-        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, Search, Tray, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![] }
+        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, Net, Sys, Search, Tray, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![Net, Sys] }
     }
 }
 
@@ -82,7 +82,10 @@ impl Layout {
             }
             out.right.insert(0, i);
         }
+        // La velocidad de red y la CPU llegaron ocultas: una lista guardada antes de ellas (sin «v2») no las enseña
+        let v2 = hidden.is_some_and(|s| s.split(',').any(|t| t.trim() == "v2"));
         out.hidden = list(hidden).unwrap_or_default();
+        if !v2 { for i in [Item::Net, Item::Sys] { if !out.hidden.contains(&i) { out.hidden.push(i); } } }
         out.hidden.dedup();
         out
     }
@@ -144,7 +147,9 @@ pub fn save(l: Layout) {
         sys::set_config_value("barra_derecha", &Layout::join(&l.right));
     }
     let hid: Vec<Item> = l.hidden.iter().copied().filter(|i| *i != Item::Bluetooth).collect();
-    if hid.is_empty() { sys::remove_config_value("barra_ocultos"); } else { sys::set_config_value("barra_ocultos", &Layout::join(&hid)); }
+    // «v2»: la lista ya conoce la velocidad de red y la CPU (vacía también se guarda, para no volver a ocultarlas)
+    let j = Layout::join(&hid);
+    sys::set_config_value("barra_ocultos", &if j.is_empty() { "v2".to_string() } else { format!("{j},v2") });
     *CACHE.lock().unwrap() = Some(l);
     crate::repaint_bar();
 }
@@ -222,6 +227,62 @@ pub fn set_battery(b: Bat) {
     crate::repaint_bar();
 }
 
+// ---------------------------------------------------------------- velocidad de red y CPU
+/// Lo último medido: CPU y memoria (%), bajada y subida (bytes/s).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Uso { pub cpu: f32, pub ram: f32, pub down: f32, pub up: f32 }
+
+static USO: Mutex<Option<Uso>> = Mutex::new(None);
+static USO_HILO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// La medida de ahora, si alguno de los dos está en la barra (el hilo arranca la primera vez que se pide).
+pub fn uso() -> Option<Uso> {
+    let l = layout();
+    if !l.shown(Item::Net) && !l.shown(Item::Sys) { return None; }
+    if sys::demo() { return Some(Uso { cpu: 14.0, ram: 62.0, down: 1_840_000.0, up: 210_000.0 }); }
+    if !USO_HILO.swap(true, Ordering::Relaxed) { std::thread::spawn(hilo_uso); }
+    *USO.lock().unwrap()
+}
+
+/// Cada 2 s, solo mientras alguno se vea; repinta las barras si la cifra que se lee cambió.
+fn hilo_uso() {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut prev: Option<(Option<(u64, u64)>, (u64, u64), std::time::Instant)> = None;
+    loop {
+        let l = layout();
+        if !l.shown(Item::Net) && !l.shown(Item::Sys) {
+            prev = None;
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            continue;
+        }
+        let (cpu_t, net, t) = (crate::deskdata::sys_times(), crate::deskdata::net_bytes(), std::time::Instant::now());
+        if let Some((c0, n0, t0)) = prev {
+            let secs = t0.elapsed().as_secs_f32().max(0.2);
+            let cpu = match (c0, cpu_t) { (Some((i0, a0)), Some((i1, a1))) if a1 > a0 => (1.0 - (i1 - i0) as f32 / (a1 - a0) as f32).clamp(0.0, 1.0) * 100.0, _ => 0.0 };
+            let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+            unsafe { let _ = GlobalMemoryStatusEx(&mut m); }
+            let u = Uso { cpu, ram: m.dwMemoryLoad as f32, down: net.0.saturating_sub(n0.0) as f32 / secs, up: net.1.saturating_sub(n0.1) as f32 / secs };
+            let antes = USO.lock().unwrap().replace(u);
+            if antes.map(textos) != Some(textos(u)) { crate::repaint_bars(); }
+        }
+        prev = Some((cpu_t, net, t));
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
+/// Velocidad corta para la barra: «0 K», «840 K», «1,8 M» (bytes por segundo).
+pub fn rapidez(bps: f32) -> String {
+    if bps >= 1e6 {
+        let s = if bps >= 1e8 { format!("{:.0} M", bps / 1e6) } else { format!("{:.1} M", bps / 1e6) };
+        if crate::i18n::coma() { s.replace('.', ",") } else { s }
+    } else { format!("{:.0} K", (bps / 1e3).floor()) }
+}
+
+/// (red, [procesador, memoria]) tal como se pintan (las dos cifras van detrás de su iconito, no de «CPU» y «RAM»).
+pub fn textos(u: Uso) -> (String, [String; 2]) {
+    (format!("\u{2193} {}  \u{2191} {}", rapidez(u.down), rapidez(u.up)), [format!("{:.0}%", u.cpu), format!("{:.0}%", u.ram)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,6 +327,27 @@ mod tests {
         let l4 = l3.swapped(App);
         assert_eq!(l4.left, vec![Clock]);
         assert_eq!(l4.right[0], App);
+    }
+
+    #[test]
+    fn red_y_cpu_llegan_ocultas() {
+        // Barra guardada antes de que existieran: ocultas, aunque hubiera otros ocultos
+        let l = Layout::parse(None, None, Some("buscar"));
+        assert!(!l.shown(Net) && !l.shown(Sys) && !l.shown(Search));
+        // Guardada ya con «v2»: lo que diga la lista
+        let l = Layout::parse(None, None, Some("v2"));
+        assert!(l.shown(Net) && l.shown(Sys));
+        let l = Layout::parse(None, None, Some("cpu,v2"));
+        assert!(l.shown(Net) && !l.shown(Sys));
+        assert!(!Layout::default().shown(Net));
+    }
+
+    #[test]
+    fn velocidad_corta() {
+        assert_eq!(rapidez(400.0), "0 K");
+        assert_eq!(rapidez(840_500.0), "840 K");
+        assert!(rapidez(1_840_000.0).starts_with("1") && rapidez(1_840_000.0).ends_with(" M"));
+        assert_eq!(rapidez(250_000_000.0), "250 M");
     }
 
     #[test]
