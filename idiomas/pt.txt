@@ -2508,3 +2508,75 @@
 "mitad" = "metade";
 # en: Restore
 "Restaurar" = "Restaurar";
+# en: Run as administrator
+"Abrir como administrador" = "Executar como administrador";
+# en: Open with…
+"Abrir con…" = "Abrir com…";
+# en: Now: {}
+"Ahora: {}" = "Agora: {}";
+# en: Alt and the left button move the window from anywhere; with the right button, resize it
+"Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño" = "Alt e o botão esquerdo movem a janela de qualquer ponto; com o direito, redimensiona";
+# en: Turn off the display
+"Apagar la pantalla" = "Desligar a tela";
+# en: Lock
+"Bloquear" = "Bloquear";
+# en: Delete the “{}” layout
+"Borrar el diseño «{}»" = "Apagar o layout «{}»";
+# en: Mission Control
+"Control de misiones" = "Mission Control";
+# en: Copy the name
+"Copiar el nombre" = "Copiar o nome";
+# en: Copy the path
+"Copiar la ruta" = "Copiar o caminho";
+# en: Define “{}”
+"Definir «{}»" = "Definir «{}»";
+# en: Rest the pointer in the corner for a moment
+"Deja el ratón un momento en la esquina" = "Deixe o ponteiro um momento no canto";
+# en: “{}” layout saved ({} windows)
+"Diseño «{}» guardado ({} ventanas)" = "Layout «{}» guardado ({} janelas)";
+# en: Where every open window is right now
+"Dónde está ahora cada ventana abierta" = "Onde está agora cada janela aberta";
+# en: Hot corners
+"Esquinas activas" = "Cantos ativos";
+# en: Rounded corners in every app
+"Esquinas redondeadas en todas las apps" = "Cantos arredondados em todos os apps";
+# en: This file type has no preview
+"Este tipo de archivo no tiene vista previa" = "Este tipo de arquivo não tem pré-visualização";
+# en: Save the “{}” layout
+"Guardar el diseño «{}»" = "Guardar o layout «{}»";
+# en: Send to the shelf
+"Llevar a la bandeja" = "Enviar para a bandeja";
+# en: Bookmarks
+"Marcadores" = "Favoritos";
+# en: Move with Alt+drag
+"Mover con Alt+arrastre" = "Mover com Alt+arrastar";
+# en: Your keyword
+"Palabra propia" = "Palavra própria";
+# en: Browser tab
+"Pestaña del navegador" = "Aba do navegador";
+# en: Ask {}
+"Preguntar a {}" = "Perguntar ao {}";
+# en: Properties
+"Propiedades" = "Propriedades";
+# en: Puts the windows back and opens missing apps
+"Recoloca las ventanas y abre las apps que falten" = "Reposiciona as janelas e abre os apps que faltam";
+# en: Always on top
+"Siempre encima" = "Sempre no topo";
+# en: No definition for “{}”
+"Sin definición de «{}»" = "Sem definição de «{}»";
+# en: Also old apps that show square corners (when activated)
+"También en las viejas que salen con esquinas en pico (al activarlas)" = "Também nos antigos que aparecem com cantos retos (ao ativá-los)";
+# en: Transparency
+"Transparencia" = "Transparência";
+# en: Open window
+"Ventana abierta" = "Janela aberta";
+# en: Windows
+"Ventanas" = "Janelas";
+# en: Quick look
+"Vista rápida" = "Visualização rápida";
+# en: Wikipedia on Enter; it gets copied. Ctrl+Enter opens the article
+"Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo" = "Wikipedia ao pressionar Enter; é copiada. Ctrl+Enter abre o artigo";
+# en: {} · Enter types it in the previous app
+"{} · Intro lo escribe en la app de antes" = "{} · Enter digita no app anterior";
+# en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
+"{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · Enter força o fecho, Ctrl+Enter pede para fechar";

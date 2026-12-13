@@ -2508,3 +2508,75 @@
 "mitad" = "一半";
 # en: Restore
 "Restaurar" = "还原";
+# en: Run as administrator
+"Abrir como administrador" = "以管理员身份运行";
+# en: Open with…
+"Abrir con…" = "打开方式…";
+# en: Now: {}
+"Ahora: {}" = "当前：{}";
+# en: Alt and the left button move the window from anywhere; with the right button, resize it
+"Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño" = "按住 Alt 用左键可从任意处移动窗口；用右键调整大小";
+# en: Turn off the display
+"Apagar la pantalla" = "关闭显示器";
+# en: Lock
+"Bloquear" = "锁定";
+# en: Delete the “{}” layout
+"Borrar el diseño «{}»" = "删除布局“{}”";
+# en: Mission Control
+"Control de misiones" = "调度中心";
+# en: Copy the name
+"Copiar el nombre" = "复制名称";
+# en: Copy the path
+"Copiar la ruta" = "复制路径";
+# en: Define “{}”
+"Definir «{}»" = "定义“{}”";
+# en: Rest the pointer in the corner for a moment
+"Deja el ratón un momento en la esquina" = "将指针在角落停留片刻";
+# en: “{}” layout saved ({} windows)
+"Diseño «{}» guardado ({} ventanas)" = "已保存布局“{}”（{} 个窗口）";
+# en: Where every open window is right now
+"Dónde está ahora cada ventana abierta" = "每个已打开窗口的当前位置";
+# en: Hot corners
+"Esquinas activas" = "触发角";
+# en: Rounded corners in every app
+"Esquinas redondeadas en todas las apps" = "所有应用都使用圆角";
+# en: This file type has no preview
+"Este tipo de archivo no tiene vista previa" = "此文件类型没有预览";
+# en: Save the “{}” layout
+"Guardar el diseño «{}»" = "保存布局“{}”";
+# en: Send to the shelf
+"Llevar a la bandeja" = "放入托盘";
+# en: Bookmarks
+"Marcadores" = "书签";
+# en: Move with Alt+drag
+"Mover con Alt+arrastre" = "Alt+拖动移动";
+# en: Your keyword
+"Palabra propia" = "自定义关键词";
+# en: Browser tab
+"Pestaña del navegador" = "浏览器标签页";
+# en: Ask {}
+"Preguntar a {}" = "询问 {}";
+# en: Properties
+"Propiedades" = "属性";
+# en: Puts the windows back and opens missing apps
+"Recoloca las ventanas y abre las apps que falten" = "恢复窗口位置并打开缺少的应用";
+# en: Always on top
+"Siempre encima" = "始终置顶";
+# en: No definition for “{}”
+"Sin definición de «{}»" = "没有“{}”的定义";
+# en: Also old apps that show square corners (when activated)
+"También en las viejas que salen con esquinas en pico (al activarlas)" = "包括显示直角的旧应用（激活时）";
+# en: Transparency
+"Transparencia" = "透明度";
+# en: Open window
+"Ventana abierta" = "已打开的窗口";
+# en: Windows
+"Ventanas" = "窗口";
+# en: Quick look
+"Vista rápida" = "快速查看";
+# en: Wikipedia on Enter; it gets copied. Ctrl+Enter opens the article
+"Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo" = "按回车查询维基百科并复制；Ctrl+回车打开条目";
+# en: {} · Enter types it in the previous app
+"{} · Intro lo escribe en la app de antes" = "{} · 回车在上一个应用中输入";
+# en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
+"{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · 回车强制结束，Ctrl+回车请求关闭";

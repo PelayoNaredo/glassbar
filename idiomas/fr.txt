@@ -2508,3 +2508,75 @@
 "mitad" = "moitié";
 # en: Restore
 "Restaurar" = "Restaurer";
+# en: Run as administrator
+"Abrir como administrador" = "Exécuter en tant qu'administrateur";
+# en: Open with…
+"Abrir con…" = "Ouvrir avec…";
+# en: Now: {}
+"Ahora: {}" = "Actuellement : {}";
+# en: Alt and the left button move the window from anywhere; with the right button, resize it
+"Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño" = "Alt et le bouton gauche déplacent la fenêtre depuis n'importe où ; avec le droit, redimensionnent";
+# en: Turn off the display
+"Apagar la pantalla" = "Éteindre l'écran";
+# en: Lock
+"Bloquear" = "Verrouiller";
+# en: Delete the “{}” layout
+"Borrar el diseño «{}»" = "Supprimer la disposition « {} »";
+# en: Mission Control
+"Control de misiones" = "Mission Control";
+# en: Copy the name
+"Copiar el nombre" = "Copier le nom";
+# en: Copy the path
+"Copiar la ruta" = "Copier le chemin";
+# en: Define “{}”
+"Definir «{}»" = "Définir « {} »";
+# en: Rest the pointer in the corner for a moment
+"Deja el ratón un momento en la esquina" = "Laissez le pointeur un instant dans le coin";
+# en: “{}” layout saved ({} windows)
+"Diseño «{}» guardado ({} ventanas)" = "Disposition « {} » enregistrée ({} fenêtres)";
+# en: Where every open window is right now
+"Dónde está ahora cada ventana abierta" = "L'emplacement actuel de chaque fenêtre ouverte";
+# en: Hot corners
+"Esquinas activas" = "Coins actifs";
+# en: Rounded corners in every app
+"Esquinas redondeadas en todas las apps" = "Coins arrondis dans toutes les apps";
+# en: This file type has no preview
+"Este tipo de archivo no tiene vista previa" = "Ce type de fichier n'a pas d'aperçu";
+# en: Save the “{}” layout
+"Guardar el diseño «{}»" = "Enregistrer la disposition « {} »";
+# en: Send to the shelf
+"Llevar a la bandeja" = "Envoyer sur l'étagère";
+# en: Bookmarks
+"Marcadores" = "Favoris";
+# en: Move with Alt+drag
+"Mover con Alt+arrastre" = "Déplacer avec Alt+glisser";
+# en: Your keyword
+"Palabra propia" = "Mot-clé perso";
+# en: Browser tab
+"Pestaña del navegador" = "Onglet du navigateur";
+# en: Ask {}
+"Preguntar a {}" = "Demander à {}";
+# en: Properties
+"Propiedades" = "Propriétés";
+# en: Puts the windows back and opens missing apps
+"Recoloca las ventanas y abre las apps que falten" = "Replace les fenêtres et ouvre les apps manquantes";
+# en: Always on top
+"Siempre encima" = "Toujours au premier plan";
+# en: No definition for “{}”
+"Sin definición de «{}»" = "Pas de définition pour « {} »";
+# en: Also old apps that show square corners (when activated)
+"También en las viejas que salen con esquinas en pico (al activarlas)" = "Aussi les anciennes apps aux coins carrés (à leur activation)";
+# en: Transparency
+"Transparencia" = "Transparence";
+# en: Open window
+"Ventana abierta" = "Fenêtre ouverte";
+# en: Windows
+"Ventanas" = "Fenêtres";
+# en: Quick look
+"Vista rápida" = "Coup d'œil";
+# en: Wikipedia on Enter; it gets copied. Ctrl+Enter opens the article
+"Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo" = "Wikipédia en appuyant sur Entrée ; copiée. Ctrl+Entrée ouvre l'article";
+# en: {} · Enter types it in the previous app
+"{} · Intro lo escribe en la app de antes" = "{} · Entrée le tape dans l'app précédente";
+# en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
+"{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · Entrée force la fermeture, Ctrl+Entrée la demande";

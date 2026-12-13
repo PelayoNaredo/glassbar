@@ -2508,3 +2508,75 @@
 "mitad" = "Hälfte";
 # en: Restore
 "Restaurar" = "Wiederherstellen";
+# en: Run as administrator
+"Abrir como administrador" = "Als Administrator ausführen";
+# en: Open with…
+"Abrir con…" = "Öffnen mit…";
+# en: Now: {}
+"Ahora: {}" = "Jetzt: {}";
+# en: Alt and the left button move the window from anywhere; with the right button, resize it
+"Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño" = "Alt und die linke Taste verschieben das Fenster von überall; mit der rechten ändert sich die Größe";
+# en: Turn off the display
+"Apagar la pantalla" = "Bildschirm ausschalten";
+# en: Lock
+"Bloquear" = "Sperren";
+# en: Delete the “{}” layout
+"Borrar el diseño «{}»" = "Layout „{}“ löschen";
+# en: Mission Control
+"Control de misiones" = "Mission Control";
+# en: Copy the name
+"Copiar el nombre" = "Namen kopieren";
+# en: Copy the path
+"Copiar la ruta" = "Pfad kopieren";
+# en: Define “{}”
+"Definir «{}»" = "„{}“ definieren";
+# en: Rest the pointer in the corner for a moment
+"Deja el ratón un momento en la esquina" = "Zeiger kurz in der Ecke lassen";
+# en: “{}” layout saved ({} windows)
+"Diseño «{}» guardado ({} ventanas)" = "Layout „{}“ gespeichert ({} Fenster)";
+# en: Where every open window is right now
+"Dónde está ahora cada ventana abierta" = "Wo jedes offene Fenster gerade ist";
+# en: Hot corners
+"Esquinas activas" = "Aktive Ecken";
+# en: Rounded corners in every app
+"Esquinas redondeadas en todas las apps" = "Abgerundete Ecken in allen Apps";
+# en: This file type has no preview
+"Este tipo de archivo no tiene vista previa" = "Für diesen Dateityp gibt es keine Vorschau";
+# en: Save the “{}” layout
+"Guardar el diseño «{}»" = "Layout „{}“ speichern";
+# en: Send to the shelf
+"Llevar a la bandeja" = "In die Ablage legen";
+# en: Bookmarks
+"Marcadores" = "Lesezeichen";
+# en: Move with Alt+drag
+"Mover con Alt+arrastre" = "Mit Alt+Ziehen verschieben";
+# en: Your keyword
+"Palabra propia" = "Eigenes Schlüsselwort";
+# en: Browser tab
+"Pestaña del navegador" = "Browser-Tab";
+# en: Ask {}
+"Preguntar a {}" = "{} fragen";
+# en: Properties
+"Propiedades" = "Eigenschaften";
+# en: Puts the windows back and opens missing apps
+"Recoloca las ventanas y abre las apps que falten" = "Ordnet die Fenster neu und öffnet fehlende Apps";
+# en: Always on top
+"Siempre encima" = "Immer im Vordergrund";
+# en: No definition for “{}”
+"Sin definición de «{}»" = "Keine Definition für „{}“";
+# en: Also old apps that show square corners (when activated)
+"También en las viejas que salen con esquinas en pico (al activarlas)" = "Auch alte Apps mit eckigen Ecken (beim Aktivieren)";
+# en: Transparency
+"Transparencia" = "Transparenz";
+# en: Open window
+"Ventana abierta" = "Offenes Fenster";
+# en: Windows
+"Ventanas" = "Fenster";
+# en: Quick look
+"Vista rápida" = "Übersicht";
+# en: Wikipedia on Enter; it gets copied. Ctrl+Enter opens the article
+"Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo" = "Wikipedia mit Eingabe; wird kopiert. Strg+Eingabe öffnet den Artikel";
+# en: {} · Enter types it in the previous app
+"{} · Intro lo escribe en la app de antes" = "{} · Eingabe tippt es in der vorherigen App";
+# en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
+"{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · Eingabe erzwingt das Beenden, Strg+Eingabe bittet darum";

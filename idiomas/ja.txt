@@ -2508,3 +2508,75 @@
 "mitad" = "半分";
 # en: Restore
 "Restaurar" = "元に戻す";
+# en: Run as administrator
+"Abrir como administrador" = "管理者として実行";
+# en: Open with…
+"Abrir con…" = "プログラムから開く…";
+# en: Now: {}
+"Ahora: {}" = "現在：{}";
+# en: Alt and the left button move the window from anywhere; with the right button, resize it
+"Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño" = "Alt と左ボタンでどこからでもウィンドウを移動、右ボタンでサイズ変更";
+# en: Turn off the display
+"Apagar la pantalla" = "画面をオフ";
+# en: Lock
+"Bloquear" = "ロック";
+# en: Delete the “{}” layout
+"Borrar el diseño «{}»" = "レイアウト「{}」を削除";
+# en: Mission Control
+"Control de misiones" = "Mission Control";
+# en: Copy the name
+"Copiar el nombre" = "名前をコピー";
+# en: Copy the path
+"Copiar la ruta" = "パスをコピー";
+# en: Define “{}”
+"Definir «{}»" = "「{}」を定義";
+# en: Rest the pointer in the corner for a moment
+"Deja el ratón un momento en la esquina" = "ポインタを角に少し置く";
+# en: “{}” layout saved ({} windows)
+"Diseño «{}» guardado ({} ventanas)" = "レイアウト「{}」を保存（{} 個のウィンドウ）";
+# en: Where every open window is right now
+"Dónde está ahora cada ventana abierta" = "開いている各ウィンドウの現在の位置";
+# en: Hot corners
+"Esquinas activas" = "ホットコーナー";
+# en: Rounded corners in every app
+"Esquinas redondeadas en todas las apps" = "すべてのアプリで角を丸く";
+# en: This file type has no preview
+"Este tipo de archivo no tiene vista previa" = "この種類のファイルはプレビューできません";
+# en: Save the “{}” layout
+"Guardar el diseño «{}»" = "レイアウト「{}」を保存";
+# en: Send to the shelf
+"Llevar a la bandeja" = "シェルフに送る";
+# en: Bookmarks
+"Marcadores" = "ブックマーク";
+# en: Move with Alt+drag
+"Mover con Alt+arrastre" = "Alt+ドラッグで移動";
+# en: Your keyword
+"Palabra propia" = "自分のキーワード";
+# en: Browser tab
+"Pestaña del navegador" = "ブラウザーのタブ";
+# en: Ask {}
+"Preguntar a {}" = "{} に質問";
+# en: Properties
+"Propiedades" = "プロパティ";
+# en: Puts the windows back and opens missing apps
+"Recoloca las ventanas y abre las apps que falten" = "ウィンドウを戻し、足りないアプリを開きます";
+# en: Always on top
+"Siempre encima" = "常に手前に表示";
+# en: No definition for “{}”
+"Sin definición de «{}»" = "「{}」の定義はありません";
+# en: Also old apps that show square corners (when activated)
+"También en las viejas que salen con esquinas en pico (al activarlas)" = "角が四角い古いアプリにも（アクティブ時）";
+# en: Transparency
+"Transparencia" = "透明度";
+# en: Open window
+"Ventana abierta" = "開いているウィンドウ";
+# en: Windows
+"Ventanas" = "ウィンドウ";
+# en: Quick look
+"Vista rápida" = "クイックルック";
+# en: Wikipedia on Enter; it gets copied. Ctrl+Enter opens the article
+"Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo" = "Enter で Wikipedia を取得してコピー。Ctrl+Enter で記事を開く";
+# en: {} · Enter types it in the previous app
+"{} · Intro lo escribe en la app de antes" = "{} · Enter で前のアプリに入力";
+# en: {} · {}{} · Enter forces quit, Ctrl+Enter asks to close
+"{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide" = "{} · {}{} · Enter で強制終了、Ctrl+Enter で終了を要求";
