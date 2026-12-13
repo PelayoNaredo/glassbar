@@ -35,7 +35,7 @@ const NEW_OFF_V4: [Kind; 7] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::T
 
 impl Kind {
     fn key(self) -> &'static str {
-        match self { Kind::Calendar => "calendario", Kind::Weather => "tiempo", Kind::Music => "musica", Kind::System => "sistema", Kind::Storage => "almacenamiento", Kind::Projects => "proyectos", Kind::Phone => "movil", Kind::Visual => "visualizador", Kind::Photos => "fotos", Kind::Clocks => "relojes", Kind::Todo => "tareas", Kind::Countdown => "cuentaatras", Kind::News => "noticias", Kind::Stocks => "bolsa", Kind::Notes => "notas", Kind::Links => "enlaces", Kind::Habits => "habitos", Kind::Batteries => "baterias", Kind::Network => "red", Kind::ScreenTime => "tiempo", Kind::GitHub => "github" }
+        match self { Kind::Calendar => "calendario", Kind::Weather => "tiempo", Kind::Music => "musica", Kind::System => "sistema", Kind::Storage => "almacenamiento", Kind::Projects => "proyectos", Kind::Phone => "movil", Kind::Visual => "visualizador", Kind::Photos => "fotos", Kind::Clocks => "relojes", Kind::Todo => "tareas", Kind::Countdown => "cuentaatras", Kind::News => "noticias", Kind::Stocks => "bolsa", Kind::Notes => "notas", Kind::Links => "enlaces", Kind::Habits => "habitos", Kind::Batteries => "baterias", Kind::Network => "red", Kind::ScreenTime => "pantalla", Kind::GitHub => "github" }
     }
     fn label(self) -> &'static str {
         i18n::t(match self { Kind::Calendar => "Calendario", Kind::Weather => "Tiempo", Kind::Music => "Música", Kind::System => "Sistema", Kind::Storage => "Almacenamiento y papelera", Kind::Projects => "Proyectos", Kind::Phone => "Móvil (Enlace Móvil)", Kind::Visual => "Visualizador de audio", Kind::Photos => "Marco de fotos", Kind::Clocks => "Relojes del mundo", Kind::Todo => "Tareas", Kind::Countdown => "Cuenta atrás", Kind::News => "Noticias", Kind::Stocks => "Bolsa", Kind::Notes => "Notas", Kind::Links => "Enlaces y carpetas", Kind::Habits => "Hábitos", Kind::Batteries => "Baterías", Kind::Network => "Red", Kind::ScreenTime => "Tiempo de pantalla", Kind::GitHub => "GitHub" })
@@ -2286,6 +2286,15 @@ mod tests {
     use super::*;
 
     fn r(l: i32, t: i32, w: i32, h: i32) -> RECT { RECT { left: l, top: t, right: l + w, bottom: t + h } }
+
+    #[test]
+    fn claves_y_nombres_unicos() {
+        // La clave nombra la ventana en widgets.ini (sitio, tamaño, diseño, fijado): no puede repetirse
+        let keys: std::collections::HashSet<&str> = ALL.iter().map(|k| k.key()).collect();
+        assert_eq!(keys.len(), ALL.len());
+        let labels: std::collections::HashSet<&str> = ALL.iter().map(|k| k.label()).collect();
+        assert_eq!(labels.len(), ALL.len());
+    }
 
     #[test]
     fn medidas_de_la_rejilla() {
