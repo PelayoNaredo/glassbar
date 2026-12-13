@@ -1699,7 +1699,7 @@ fn mat_mul(a: &windows_numerics::Matrix3x2, b: &windows_numerics::Matrix3x2) -> 
 // ---------------------------------------------------------------- asa de redimensionar (F1)
 /// ¿El punto (DIP de la ventana) cae en el asa? Solo si el widget admite más de un tamaño.
 fn in_grip(w: &Dw, x: f32, y: f32) -> bool {
-    w.dying.is_none() && x >= w.dims.0 - GRIP && y >= w.dims.1 - GRIP && x <= w.dims.0 && y <= w.dims.1 && all_sizes(w.kind).len() > 1
+    w.dying.is_none() && x >= w.dims.0 - GRIP && y >= w.dims.1 - GRIP && x <= w.dims.0 && y <= w.dims.1 && all_sizes(w.kind).len() > 1 && !arrange::locked(w.kind)
 }
 
 /// Asa discreta de la esquina inferior derecha: una curva fina concéntrica con la esquina redondeada.
@@ -2083,7 +2083,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = GetCursorPos(&mut c);
                     let (dx, dy) = (c.x - c0.x, c.y - c0.y);
                     let th = (5.0 * scale_of(hwnd)) as i32;
-                    if moved || dx.abs() > th || dy.abs() > th {
+                    // Bloqueado: el clic sigue valiendo, pero no se mueve
+                    let locked = !moved && with_dw(hwnd, |w| arrange::locked(w.kind)).unwrap_or(false);
+                    if moved || (!locked && (dx.abs() > th || dy.abs() > th)) {
                         // Empieza a arrastrarse: suelta el botón que hubiera bajo el ratón y se levanta
                         with_dw(hwnd, |w| { if let Some(d) = w.drag.as_mut() { d.2 = true; } w.pressed = None; });
                         let _ = SetWindowPos(hwnd, None, w0.x + dx, w0.y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -2200,7 +2202,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             let Some(kind) = with_dw(hwnd, |w| w.kind) else { return };
             let others: Vec<(usize, &str)> = ALL.iter().enumerate().filter(|(_, k)| !shown(**k)).map(|(i, k)| (i, k.label())).collect();
             // Cada entrada con lo que hace: quitar, estilo, diseños de este widget y añadir otros
-            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Profiles, Nothing }
+            enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Lock, Profiles, Nothing }
             let mut items: Vec<(String, Do)> = vec![(i18n::tf("Quitar «{}»", &[&kind.label()]), Do::Remove), (if floating() { i18n::t("Con fondo").into() } else { i18n::t("Sin fondo (flotantes)").into() }, Do::Style)];
             // Submenú «Tamaño» con los tamaños que admite (marcado el actual)
             let szs = all_sizes(kind);
@@ -2212,6 +2214,8 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             if arrange::can_undo() { items.push((i18n::t("Deshacer orden").into(), Do::Undo)); }
             // Fijado: no se mueve al ordenar (los demás se colocan alrededor)
             items.push((format!("{}{}", if arrange::pinned(kind) { "✓  " } else { "      " }, i18n::t("Fijar en su sitio")), Do::Pin));
+            // Bloqueado: tampoco se arrastra ni cambia de tamaño a mano
+            items.push((format!("{}{}", if arrange::locked(kind) { "✓  " } else { "      " }, i18n::t("Bloquear posición")), Do::Lock));
             // Perfiles de widgets: cada uno abre su vista previa; al final, guardar lo de ahora
             let profs: Vec<String> = arrange::perfiles::names().into_iter().map(|p| p.0).collect();
             let mut psub = profs.clone();
@@ -2237,6 +2241,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 Some((Do::Arrange, _)) => { arrange::now(); return; }
                 Some((Do::Undo, _)) => { arrange::undo(); return; }
                 Some((Do::Pin, _)) => { arrange::toggle_pin(kind); return; }
+                Some((Do::Lock, _)) => { arrange::toggle_lock(kind); return; }
                 Some((Do::Profiles, Some(j))) => {
                     if j < profs.len() { arrange::perfiles::preview(j); } else if j == profs.len() + 1 { crate::settings::open_wprofile_save(); }
                     return;
