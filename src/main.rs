@@ -3424,6 +3424,7 @@ fn refresh_foreground() {
     // Ninguna ventana de la propia barra (menús, centro de control) cuenta como app activa
     if fg.0.is_null() || sys::window_pid(fg) == std::process::id() { return; }
     LAST_FG.store(fg.0 as isize, Ordering::Relaxed);
+    altarrastre::redondear(fg);
     GFX.with(|g| {
         if let Some(g) = g.borrow_mut().as_mut() {
             if let Some(n) = app_name_of(fg) {

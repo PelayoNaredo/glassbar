@@ -129,3 +129,33 @@ mod tests {
         assert_eq!(calcular(r0, 1000, 1000, true, -1, -1), RECT { left: 440, top: 340, right: 600, bottom: 500 });
     }
 }
+
+// ---------------------------------------------------------------- esquinas redondeadas para apps viejas
+/// ¿Redondear las esquinas de las ventanas que no las piden? (`esquinas_redondas = 1`; de salida, no)
+static RED: AtomicU8 = AtomicU8::new(0);
+pub fn set_redondear(on: bool) {
+    if on { crate::sys::set_config_value("esquinas_redondas", "1") } else { crate::sys::remove_config_value("esquinas_redondas") }
+    RED.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+}
+pub fn redondear_on() -> bool {
+    let v = RED.load(Ordering::Relaxed);
+    if v != 0 { return v == 1; }
+    let on = crate::sys::config_value("esquinas_redondas").is_some_and(|v| v.trim() == "1");
+    RED.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    on
+}
+
+/// Pide a DWM esquinas redondeadas para esa ventana si no eligió ninguna (Windows deja hacerlo desde
+/// fuera). Las que pidieron esquinas cuadradas a propósito se respetan.
+pub fn redondear(h: HWND) {
+    use windows::Win32::Graphics::Dwm::*;
+    if !redondear_on() || h.0.is_null() { return; }
+    unsafe {
+        let st = GetWindowLongPtrW(h, GWL_STYLE) as u32;
+        if st & WS_CAPTION.0 == 0 && st & WS_THICKFRAME.0 == 0 { return; }
+        let mut v = 0i32;
+        if DwmGetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &mut v as *mut _ as *mut _, 4).is_ok() && v != DWMWCP_DEFAULT.0 { return; }
+        let r = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &r as *const _ as *const _, 4);
+    }
+}

@@ -75,7 +75,7 @@ impl Sec {
 enum Row {
     Autostart, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
-    ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow, Esquina(u8), AltDrag,
+    ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow, Esquina(u8), AltDrag, Redondear,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
     ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern,
     /// Gestos sobre la barra: rueda, doble clic y clic central
@@ -139,7 +139,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarTitle]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow]),
             (Some("Aspecto"), vec![Accent, Present]),
-            (Some("Ventanas"), vec![AltDrag]),
+            (Some("Ventanas"), vec![AltDrag, Redondear]),
             (Some("Esquinas activas"), (0..4).map(Esquina).collect()),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
         ],
@@ -419,6 +419,7 @@ enum Act {
     ScreenFollow(bool),
     Esquina(u8, u8),
     AltDrag(bool),
+    Redondear(bool),
     Ia(crate::asistentes::Opciones),
     PerDesk(bool),
     UpdCheck,
@@ -450,6 +451,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         ScreenBar => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.1 => Act::ScreenBar(i as usize), _ => Act::Nothing },
         ScreenFollow if sub == 0 && st.dock.on => Act::ScreenFollow(!crate::pantallas::sigue()),
         AltDrag if sub == 0 => Act::AltDrag(!crate::altarrastre::on()),
+        Redondear if sub == 0 => Act::Redondear(!crate::altarrastre::redondear_on()),
         Esquina(e) => match pick(crate::esquinas::EN_AJUSTES as u32) { Some(i) if i as u8 != crate::esquinas::conf()[e as usize] => Act::Esquina(e, i as u8), _ => Act::Nothing },
         ScreenDock if st.dock.on => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.2 => Act::ScreenDock(i as usize), _ => Act::Nothing },
         Position => match pick(2) {
@@ -634,6 +636,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t(if st.screens_all { "Barra principal en" } else { "Barra en" }), t(if one { "Solo hay una pantalla conectada" } else { "Si se desconecta, pasa a la principal" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.1)), !one)
         }
         AltDrag => (t("Mover con Alt+arrastre"), t("Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño"), Ctl::Switch(crate::altarrastre::on()), true),
+        Redondear => (t("Esquinas redondeadas en todas las apps"), t("También en las viejas que salen con esquinas en pico (al activarlas)"), Ctl::Switch(crate::altarrastre::redondear_on()), true),
         Esquina(e) => {
             let now = crate::esquinas::conf()[e as usize];
             let opts: Vec<&str> = crate::esquinas::ACCIONES[..crate::esquinas::EN_AJUSTES].iter().map(|a| a.1).collect();
@@ -1109,6 +1112,7 @@ impl Settings {
             Act::ScreenBar(i) => Re::Run(Box::new(move || crate::pantallas::set_barra(i))),
             Act::ScreenDock(i) => Re::Run(Box::new(move || crate::pantallas::set_dock(i))),
             Act::ScreenFollow(on) => Re::Run(Box::new(move || crate::pantallas::set_sigue(on))),
+            Act::Redondear(on) => Re::Run(Box::new(move || crate::altarrastre::set_redondear(on))),
             Act::AltDrag(on) => Re::Run(Box::new(move || crate::altarrastre::set_on(on))),
             Act::Esquina(e, a) => Re::Run(Box::new(move || crate::esquinas::poner(e as usize, a))),
             Act::Ia(o) => Re::Run(Box::new(move || crate::asistentes::set_opciones(o))),
