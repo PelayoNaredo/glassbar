@@ -584,3 +584,35 @@ mod papelera {
         }
     }
 }
+
+// ---------------------------------------------------------------- listas de salto (recientes de la app)
+/// Lo reciente de una app según Windows (lo de su lista de salto): (nombre, ruta o parsing), como mucho `max`.
+/// Solo para apps con identificador (AUMID): las de la Store y las de escritorio que lo declaran.
+pub(super) fn recent_docs(aumid: &str, max: usize) -> Vec<(String, String)> {
+    let mut v = Vec::new();
+    unsafe {
+        let Ok(dl) = CoCreateInstance::<_, IApplicationDocumentLists>(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER) else { return v };
+        if dl.SetAppID(&HSTRING::from(aumid)).is_err() { return v; }
+        let Ok(arr) = dl.GetList::<windows::Win32::UI::Shell::Common::IObjectArray>(ADLT_RECENT, max as u32) else { return v };
+        let n = arr.GetCount().unwrap_or(0);
+        for i in 0..n {
+            let Ok(it) = arr.GetAt::<IShellItem>(i) else { continue };
+            let get = |k| it.GetDisplayName(k).ok().map(|p| { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s });
+            let (Some(name), Some(path)) = (get(SIGDN_NORMALDISPLAY), get(SIGDN_DESKTOPABSOLUTEPARSING)) else { continue };
+            v.push((name, path));
+        }
+    }
+    v
+}
+
+#[cfg(test)]
+mod saltos {
+    /// `cargo test -- --ignored saltos_real --nocapture`: cuántos recientes da Windows para el Bloc de notas.
+    #[test]
+    #[ignore]
+    fn saltos_real() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let v = super::recent_docs("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", 8);
+        println!("{} recientes", v.len());
+    }
+}

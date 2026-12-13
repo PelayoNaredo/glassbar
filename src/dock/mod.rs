@@ -1413,6 +1413,15 @@ impl Dock {
                         v.push((title, w.hwnd == self.fg, true, Some(MAct::Win(w.hwnd))));
                     }
                 }
+                // Lo reciente de la app (su lista de salto de Windows)
+                if let Some(a) = &it.id.aumid {
+                    let docs = shell::recent_docs(a, 6);
+                    if !docs.is_empty() {
+                        v.push((String::new(), false, false, None));
+                        v.push((t("Recientes"), false, false, None));
+                        for (name, path) in docs { v.push((crate::trunc(&name, 48), false, true, Some(MAct::Open(path)))); }
+                    }
+                }
                 v.push((String::new(), false, false, None));
                 v.push((t("Abrir nueva ventana"), false, it.target.is_some() || it.id.exe.is_some() || it.id.aumid.is_some(), Some(MAct::New(it.key.clone()))));
                 if it.kind == Kind::Pin { v.push((t("Desanclar del Dock"), false, true, Some(MAct::Unpin(it.key.clone())))); }
