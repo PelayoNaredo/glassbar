@@ -510,7 +510,7 @@ enum Act {
     // Abren un panel propio
     Logo, Weather, Tray, Wifi, Bluetooth, Clock,
     // Acción directa
-    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse,
+    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse, Teclado, Escritorios,
 }
 
 impl Act {
@@ -522,7 +522,7 @@ impl Act {
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
     /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
     fn on_bar(self) -> bool {
-        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse)
+        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse | Act::Teclado | Act::Escritorios)
     }
     /// El asistente de IA de este botón de la barra.
     fn ia(self) -> Option<asistentes::Ia> {
@@ -1375,11 +1375,32 @@ pub(crate) fn pick_color() {
 /// Hueco del iconito (chip, memoria) delante de cada cifra de la CPU.
 const USO_ICONO: f32 = 19.0;
 
+/// Doble clic o clic central en un hueco de la barra.
+fn gesto(g: baritems::Gesto) {
+    match g {
+        baritems::Gesto::Nada => {}
+        // Como el doble clic en la barra de título: maximiza o restaura la ventana activa
+        baritems::Gesto::Maximizar => unsafe {
+            let fg = last_fg();
+            if !fg.is_invalid() && !sys::is_shell_window(fg) { let _ = ShowWindow(fg, if IsZoomed(fg).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); }
+        },
+        baritems::Gesto::Escritorio => menus::toggle_desktop(),
+        baritems::Gesto::Mision => mision::alternar(),
+    }
+}
+
 /// Acciones directas (sin menú).
 fn run(a: Act) {
     match a {
         // Velocidad de red y CPU: el Administrador de tareas, donde está el detalle
         Act::NetUse | Act::SysUse => sys::open("taskmgr.exe"),
+        // Idioma del teclado: el siguiente, en la ventana que estaba activa (como Win+Espacio)
+        Act::Teclado => unsafe {
+            let fg = last_fg();
+            let _ = PostMessageW(Some(fg), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(1));
+            give_back_focus(bar_hwnd(), fg);
+        },
+        Act::Escritorios => mision::alternar(),
         Act::Desktop => menus::toggle_desktop(),
         Act::Claude => open_claude(),
         Act::Codex => { asistentes::traer(asistentes::Ia::Codex); }
@@ -2726,7 +2747,10 @@ fn paint(hwnd: HWND) {
             let stit = scripts::titulos();
             // Velocidad de red y CPU (None si ninguno de los dos está en la barra)
             let uso_txt = baritems::uso().map(baritems::textos);
-            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
+            // Idioma del teclado y escritorio virtual (solo si hay más de uno de cada)
+            let (tecl_txt, esc_n) = if lay.shown(It::Teclado) || lay.shown(It::Escritorios) { live::barra_contexto() } else { (None, None) };
+            let esc_txt = esc_n.map(|(i, _)| i.to_string());
+            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
             let clock = clock_text();
             let user = g.user.clone();
@@ -2740,6 +2764,8 @@ fn paint(hwnd: HWND) {
                         It::Scripts => (s, stit.iter().filter(|t| !t.is_empty()).map(|t| p.width(&g.f.bold, t) + 20.0).sum::<f32>() - 4.0, 4.0, 1.0),
                         It::Clock => (s, p.width_num(&g.f.bold, &clock), 26.0, 1.0),
                         // Ancho del texto redondeado a saltos de 12: lo de al lado no baila con cada medida
+                        It::Teclado => (s, p.width(&g.f.bold, tecl_txt.as_deref().unwrap_or("")) + 16.0, 4.0, 1.0),
+                        It::Escritorios => (s, 30.0, 4.0, 1.0),
                         It::Net | It::Sys => {
                             let tw = uso_txt.as_ref().map_or(0.0, |(r, c)| if i == It::Net { p.width_num(&g.f.bold, r) } else { c.iter().map(|t| p.width_num(&g.f.bold, t) + USO_ICONO).sum::<f32>() + 10.0 });
                             (s, ((tw + 4.0) / 12.0).ceil() * 12.0 + 12.0, 6.0, 1.0)
@@ -2887,6 +2913,23 @@ fn paint(hwnd: HWND) {
                                 hits.push((rect(x, sy, x + tw + 16.0, sb), Act::Script(n as u8)));
                                 x += tw + 20.0;
                             }
+                            continue;
+                        }
+                        It::Teclado => {
+                            let Some(t) = &tecl_txt else { continue };
+                            p.text(&g.f.bold, t, lx + 8.0, &white, sh);
+                            hits.push((rect(lx, sy, lx + iw, sb), Act::Teclado));
+                            continue;
+                        }
+                        It::Escritorios => {
+                            // El número del escritorio en un recuadro redondeado, como una tecla
+                            let Some(t) = &esc_txt else { continue };
+                            let (bx, bw, bh) = (lx + 6.0, 18.0, 16.0);
+                            let rr = D2D1_ROUNDED_RECT { rect: rect(bx, cy - bh / 2.0, bx + bw, cy + bh / 2.0), radiusX: 4.0, radiusY: 4.0 };
+                            rt.DrawRoundedRectangle(&rr, &white, 1.3, None);
+                            let tw = p.width_num(&g.f.small, t);
+                            p.text(&g.f.small, t, bx + (bw - tw) / 2.0, &white, None);
+                            hits.push((rect(lx, sy, lx + iw, sb), Act::Escritorios));
                             continue;
                         }
                         It::Net | It::Sys => {
@@ -3462,12 +3505,34 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {
-                // Rueda sobre la zona central (el notch): volumen
-                let x = (lp.0 & 0xFFFF) as i16 as f32 / scale_of(hwnd);
+                // Rueda sobre la zona central (el notch): volumen; sobre el escritorio virtual, pasa de uno a
+                // otro; en el resto, lo elegido en Configuración → Barra de menús → Gestos
+                // (WM_MOUSEWHEEL trae la posición en pantalla, no en la ventana)
+                let mut pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
+                let _ = ScreenToClient(hwnd, &mut pt);
+                let lpc = LPARAM(((pt.y as u16 as isize) << 16) | pt.x as u16 as isize);
+                let x = pt.x as f32 / scale_of(hwnd);
                 let w = pantallas::de_ventana(hwnd).ancho() as f32 / scale_of(hwnd);
-                if (x - w / 2.0).abs() < 280.0 {
-                    let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
-                    live::nudge_volume(if d > 0 { 1 } else { -1 } * (d.abs() / 120).max(1));
+                let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
+                let pasos = if d > 0 { 1 } else { -1 } * (d.abs() / 120).max(1);
+                // Escritorios: un salto por gesto (los touchpads mandan muchos pasitos)
+                let salto = |dir: i32| {
+                    static ULT: Mutex<Option<Instant>> = Mutex::new(None);
+                    let mut u = ULT.lock().unwrap();
+                    if u.is_none_or(|t| t.elapsed() > Duration::from_millis(450)) { *u = Some(Instant::now()); mision::escritorio(-dir); }
+                };
+                if hit_at(lpc, hwnd) == Some(Act::Escritorios) { salto(pasos.signum()); }
+                else if (x - w / 2.0).abs() < 280.0 { live::nudge_volume(pasos); }
+                else {
+                    match baritems::rueda() {
+                        baritems::Rueda::Nada => {}
+                        baritems::Rueda::Volumen => live::nudge_volume(pasos),
+                        baritems::Rueda::Escritorio => salto(pasos.signum()),
+                        baritems::Rueda::Brillo => { std::thread::spawn(move || {
+                            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                            if let Some(wm) = ccenter::Wmi::new() { if let Some(b) = wm.brightness() { let _ = wm.set_brightness((b + 0.05 * pasos as f32).clamp(0.0, 1.0)); } }
+                        }); }
+                    }
                 }
                 LRESULT(0)
             }
@@ -3575,6 +3640,14 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_LBUTTONDOWN => {
                 // Estado pulsado al instante; menús y paneles se abren al pulsar (como en macOS), el resto al soltar
                 let a = hit_at(lp, hwnd);
+                // Doble clic en un hueco vacío: lo elegido en Gestos (la barra no pide CS_DBLCLKS: se cuenta a mano)
+                if a.is_none() {
+                    static ULT: Mutex<Option<(Instant, isize)>> = Mutex::new(None);
+                    let mut u = ULT.lock().unwrap();
+                    let lejos = |p: isize| ((p & 0xFFFF) as i16 as i32 - (lp.0 & 0xFFFF) as i16 as i32).abs() > 6;
+                    if u.is_some_and(|(t, p)| t.elapsed().as_millis() < GetDoubleClickTime() as u128 && !lejos(p)) { *u = None; drop(u); gesto(baritems::doble()); }
+                    else { *u = Some((Instant::now(), lp.0)); }
+                }
                 GFX.with(|g| if let Some(g) = g.borrow_mut().as_mut() { g.pressed = a; });
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 let _ = UpdateWindow(hwnd);
@@ -3617,6 +3690,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 let (mx, my) = ((lp.0 & 0xFFFF) as i16 as f32 / s, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 / s);
                 let in_isl = GFX.with(|g| g.borrow().as_ref().is_some_and(|g| { let r = g.isl_rect; mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom }));
                 if in_isl && MEDIA.lock().unwrap().is_some() { media(Cmd::Toggle); }
+                else if !in_isl && hit_at(lp, hwnd).is_none() { gesto(baritems::central()); }
                 LRESULT(0)
             }
             WM_RBUTTONUP => {

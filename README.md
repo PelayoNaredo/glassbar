@@ -193,6 +193,8 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Close a stuck app** | Search `kill chrome` (or `processes` for the ones using most memory): grouped by program with their memory; Enter force-closes all of them. Windows' own processes are never offered |
 | **Time zones and currency** | Search `time in tokyo`, `15:00 in new york` or `9am london to sydney` (Windows' own time zones, offline, daylight saving included), and `100 usd in eur`, `50 € to yen` or `20 pounds` (European Central Bank daily rates, refreshed every 12 h). Enter copies the result |
 | **Clock options** | *Configuración → Barra de menús → Reloj*: seconds, a second clock (`Tokyo 21:32`; or search `clock tokyo`) and your own format (search `format ddd d/MM HH:mm`: `ddd` weekday, `d`/`dd`, `MMM`/`MM`, `yy`/`yyyy`, `HH`/`hh`, `mm`, `ss`, `tt`) |
+| **Keyboard language and virtual desktop in the bar** | Two more bar items (off by default): the keyboard language of the active window (`ES`; click for the next one) and the current virtual desktop (`2`; click for Mission Control, scroll to switch). They only show with more than one layout or desktop |
+| **Bar gestures** | *Configuración → Barra de menús → Gestos*: what the scroll wheel does outside the island (volume, brightness or desktops), and what a double click or middle click on an empty spot does (maximize the active window, show the desktop or Mission Control) |
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |

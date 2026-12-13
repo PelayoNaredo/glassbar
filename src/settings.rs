@@ -78,6 +78,8 @@ enum Row {
     ScreenAll, ScreenDim, ScreenBar, ScreenDock,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
     ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern,
+    /// Gestos sobre la barra: rueda, doble clic y clic central
+    BarWheel, BarDouble, BarMiddle,
     /// Enlace iCal del calendario (próximo evento y «Unirse»)
     CalIcs,
     /// Carpeta de los scripts de la barra
@@ -144,6 +146,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
                 (Some("Asistentes de IA"), vec![IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos]),
                 (Some("A la izquierda"), l.left.iter().map(idx).collect()),
                 (Some("A la derecha"), l.right.iter().map(idx).collect()),
+                (Some("Gestos"), vec![BarWheel, BarDouble, BarMiddle]),
                 (Some("Scripts"), vec![ScriptsDir]),
                 (None, vec![BarReset]),
             ]
@@ -365,6 +368,7 @@ enum Act {
     CalPaste,
     /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
+    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto),
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -517,6 +521,9 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockAuto if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Auto(!st.dock.autohide)),
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
+        BarWheel => match pick(4) { Some(i) => Act::BarWheel(baritems::Rueda::ALL[i as usize]), None => Act::Nothing },
+        BarDouble => match pick(4) { Some(i) => Act::BarDouble(baritems::Gesto::ALL[i as usize]), None => Act::Nothing },
+        BarMiddle => match pick(4) { Some(i) => Act::BarMiddle(baritems::Gesto::ALL[i as usize]), None => Act::Nothing },
         ClockSecs if sub == 0 => Act::ClockSecs(!baritems::segundos()),
         ClockZone2 if sub == 1 => if baritems::zona2().is_some() { Act::Zone2Clear } else { Act::Zone2Pick },
         ClockPattern if sub == 1 => Act::PatternEdit,
@@ -725,6 +732,9 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t("Cuando pase algo, haz algo"), d, Ctl::Buttons(vec![("\u{E70F}", t("Editar"))]), true)
         }
         ScriptsDir => (t("Scripts en la barra"), t("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
+        BarWheel => (t("Rueda sobre la barra"), t("Sobre la isla siempre cambia el volumen"), seg(&["Nada", "Volumen", "Brillo", "Escritorios"], baritems::Rueda::ALL.iter().position(|x| *x == baritems::rueda())), true),
+        BarDouble => (t("Doble clic en un hueco"), t("Maximizar: como en la barra de título de la ventana"), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesto::ALL.iter().position(|x| *x == baritems::doble())), true),
+        BarMiddle => (t("Clic central en un hueco"), String::new(), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesto::ALL.iter().position(|x| *x == baritems::central())), true),
         ClockSecs => (t("Segundos"), t("El reloj de la barra los enseña"), Ctl::Switch(baritems::segundos()), true),
         ClockZone2 => {
             let z = baritems::zona2().and_then(|c| crate::husos::hora_de(&c));
@@ -999,6 +1009,9 @@ impl Settings {
             Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostico::url_novedades()))),
             Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
             Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
+            Act::BarWheel(r) => Re::Run(Box::new(move || baritems::set_rueda(r))),
+            Act::BarDouble(g) => Re::Run(Box::new(move || baritems::set_doble(g))),
+            Act::BarMiddle(g) => Re::Run(Box::new(move || baritems::set_central(g))),
             Act::ClockSecs(on) => Re::Run(Box::new(move || baritems::set_segundos(on))),
             Act::Zone2Pick => Re::CloseRun(Box::new(|| crate::search::abrir_con("reloj "))),
             Act::Zone2Clear => Re::Run(Box::new(|| baritems::set_zona2(None))),

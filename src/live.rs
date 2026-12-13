@@ -688,6 +688,27 @@ fn desktop_now() -> Option<(u8, u8, String)> {
     Some(((i + 1) as u8, total as u8, name))
 }
 
+/// Para la barra: (código del idioma del teclado de la ventana activa, número del escritorio virtual y
+/// cuántos hay). Se lee como mucho dos veces por segundo (el registro no es gratis a 60 fotogramas).
+/// El idioma solo si hay más de una distribución instalada; el escritorio, solo con dos o más.
+pub fn barra_contexto() -> (Option<String>, Option<(u8, u8)>) {
+    static C: Mutex<Option<(Instant, Option<String>, Option<(u8, u8)>)>> = Mutex::new(None);
+    let mut g = C.lock().unwrap();
+    if let Some((t, a, b)) = g.as_ref() { if t.elapsed() < Duration::from_millis(500) { return (a.clone(), *b); } }
+    if sys::demo() { *g = Some((Instant::now(), Some("ES".into()), Some((2, 3)))); return (Some("ES".into()), Some((2, 3))); }
+    let tecl = unsafe {
+        let n = GetKeyboardLayoutList(None);
+        if n > 1 {
+            let fg = HWND(crate::LAST_FG.load(Ordering::Relaxed) as *mut _);
+            let hkl = GetKeyboardLayout(GetWindowThreadProcessId(fg, None)).0 as isize;
+            lang_name(hkl).rsplit(" · ").next().map(|s| s.to_string()).filter(|s| !s.is_empty())
+        } else { None }
+    };
+    let esc = desktop_now().map(|(i, t, _)| (i, t));
+    *g = Some((Instant::now(), tecl.clone(), esc));
+    (tecl, esc)
+}
+
 /// Nombre ("Español") y código corto ("ES") de una distribución de teclado.
 fn lang_name(hkl: isize) -> String {
     use windows::Win32::Globalization::*;

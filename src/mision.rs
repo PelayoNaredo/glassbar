@@ -262,6 +262,9 @@ fn terminar() {
     }
 }
 
+/// Pasa al escritorio virtual de al lado (`-1` = el de la izquierda).
+pub fn escritorio(d: i32) { teclas(&[VK_CONTROL, VK_LWIN, if d < 0 { VK_LEFT } else { VK_RIGHT }]); }
+
 /// Pulsa una combinación (las teclas en orden y se sueltan al revés): así cambia Windows de escritorio.
 fn teclas(vk: &[VIRTUAL_KEY]) {
     let ev = |k: VIRTUAL_KEY, arriba: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {

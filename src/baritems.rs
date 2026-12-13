@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts, Net, Sys }
+pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts, Net, Sys, Teclado, Escritorios }
 
 impl Item {
-    pub const ALL: [Item; 17] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode, Item::Net, Item::Sys];
+    pub const ALL: [Item; 19] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode, Item::Net, Item::Sys, Item::Teclado, Item::Escritorios];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -20,7 +20,7 @@ impl Item {
             Item::Desktop => "escritorio", Item::Bluetooth => "bluetooth", Item::Wifi => "red", Item::Battery => "bateria",
             Item::Tray => "ocultos", Item::Search => "buscar", Item::Claude => "claude",
             Item::Codex => "codex", Item::Gemini => "gemini", Item::OpenCode => "opencode",
-            Item::Scripts => "scripts", Item::Net => "velocidad", Item::Sys => "cpu",
+            Item::Scripts => "scripts", Item::Net => "velocidad", Item::Sys => "cpu", Item::Teclado => "teclado", Item::Escritorios => "escritorios",
         }
     }
     fn from_key(s: &str) -> Option<Item> { Item::ALL.into_iter().find(|i| i.key().eq_ignore_ascii_case(s.trim())) }
@@ -32,7 +32,7 @@ impl Item {
             Item::Weather => "Tiempo", Item::Desktop => "Mostrar el escritorio", Item::Bluetooth => "Bluetooth",
             Item::Wifi => "Red", Item::Battery => "Batería", Item::Tray => "Iconos ocultos", Item::Search => "Buscar",
             Item::Claude => "Claude", Item::Codex => "Codex", Item::Gemini => "Gemini", Item::OpenCode => "OpenCode",
-            Item::Scripts => "Scripts", Item::Net => "Velocidad de red", Item::Sys => "Procesador y memoria",
+            Item::Scripts => "Scripts", Item::Net => "Velocidad de red", Item::Sys => "Procesador y memoria", Item::Teclado => "Idioma del teclado", Item::Escritorios => "Escritorio virtual",
         }
     }
 }
@@ -52,7 +52,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         use Item::*;
-        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, Net, Sys, Search, Tray, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![Net, Sys] }
+        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, Net, Sys, Search, Tray, Teclado, Escritorios, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![Net, Sys, Teclado, Escritorios] }
     }
 }
 
@@ -82,10 +82,10 @@ impl Layout {
             }
             out.right.insert(0, i);
         }
-        // La velocidad de red y la CPU llegaron ocultas: una lista guardada antes de ellas (sin «v2») no las enseña
-        let v2 = hidden.is_some_and(|s| s.split(',').any(|t| t.trim() == "v2"));
+        // Los elementos nuevos llegan ocultos: una lista guardada antes de ellos («vN» más bajo) no los enseña
+        let v = hidden.map_or(0, |s| s.split(',').filter_map(|t| t.trim().strip_prefix('v')?.parse::<u8>().ok()).max().unwrap_or(0));
         out.hidden = list(hidden).unwrap_or_default();
-        if !v2 { for i in [Item::Net, Item::Sys] { if !out.hidden.contains(&i) { out.hidden.push(i); } } }
+        for (desde, i) in NUEVOS { if v < desde && !out.hidden.contains(&i) { out.hidden.push(i); } }
         out.hidden.dedup();
         out
     }
@@ -122,6 +122,9 @@ impl Layout {
     fn join(v: &[Item]) -> String { v.iter().map(|i| i.key()).collect::<Vec<_>>().join(",") }
 }
 
+/// Elementos que llegaron después, ocultos de salida: (versión de la lista que ya los conoce, elemento).
+const NUEVOS: [(u8, Item); 4] = [(2, Item::Net), (2, Item::Sys), (3, Item::Teclado), (3, Item::Escritorios)];
+
 static CACHE: Mutex<Option<Layout>> = Mutex::new(None);
 
 /// La disposición de ahora (leída de config.ini una vez; el Bluetooth, de su propia opción).
@@ -149,7 +152,8 @@ pub fn save(l: Layout) {
     let hid: Vec<Item> = l.hidden.iter().copied().filter(|i| *i != Item::Bluetooth).collect();
     // «v2»: la lista ya conoce la velocidad de red y la CPU (vacía también se guarda, para no volver a ocultarlas)
     let j = Layout::join(&hid);
-    sys::set_config_value("barra_ocultos", &if j.is_empty() { "v2".to_string() } else { format!("{j},v2") });
+    let v = format!("v{}", NUEVOS.iter().map(|x| x.0).max().unwrap_or(2));
+    sys::set_config_value("barra_ocultos", &if j.is_empty() { v } else { format!("{j},{v}") });
     *CACHE.lock().unwrap() = Some(l);
     crate::repaint_bar();
 }
@@ -273,6 +277,30 @@ pub fn con_patron(p: &str, wd: usize, y: u16, mo: u16, d: u16, h: u16, mi: u16, 
     }
     out
 }
+
+// ---------------------------------------------------------------- gestos sobre la barra
+/// Qué hace la rueda fuera de la isla (en la isla sigue siendo el volumen).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rueda { Nada, Volumen, Brillo, Escritorio }
+impl Rueda { pub const ALL: [Rueda; 4] = [Rueda::Nada, Rueda::Volumen, Rueda::Brillo, Rueda::Escritorio]; }
+
+/// Qué hace un doble clic o un clic central en un hueco vacío de la barra.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Gesto { Nada, Maximizar, Escritorio, Mision }
+impl Gesto { pub const ALL: [Gesto; 4] = [Gesto::Nada, Gesto::Maximizar, Gesto::Escritorio, Gesto::Mision]; }
+
+const CLAVES_RUEDA: [&str; 4] = ["nada", "volumen", "brillo", "escritorio"];
+const CLAVES_GESTO: [&str; 4] = ["nada", "maximizar", "escritorio", "mision"];
+
+fn elegido(k: &str, claves: &[&str]) -> usize { sys::config_value(k).and_then(|v| claves.iter().position(|c| c.eq_ignore_ascii_case(v.trim()))).unwrap_or(0) }
+fn guardar_opcion(k: &str, claves: &[&str], i: usize) { if i == 0 { sys::remove_config_value(k); } else { sys::set_config_value(k, claves[i]); } }
+
+pub fn rueda() -> Rueda { Rueda::ALL[elegido("barra_rueda", &CLAVES_RUEDA)] }
+pub fn set_rueda(r: Rueda) { guardar_opcion("barra_rueda", &CLAVES_RUEDA, Rueda::ALL.iter().position(|x| *x == r).unwrap_or(0)); }
+pub fn doble() -> Gesto { Gesto::ALL[elegido("barra_doble", &CLAVES_GESTO)] }
+pub fn set_doble(g: Gesto) { guardar_opcion("barra_doble", &CLAVES_GESTO, Gesto::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
+pub fn central() -> Gesto { Gesto::ALL[elegido("barra_central", &CLAVES_GESTO)] }
+pub fn set_central(g: Gesto) { guardar_opcion("barra_central", &CLAVES_GESTO, Gesto::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
 
 pub fn set_battery(b: Bat) {
     BAT.store(1 + Bat::ALL.iter().position(|x| *x == b).unwrap_or(0) as u8, Ordering::Relaxed);
