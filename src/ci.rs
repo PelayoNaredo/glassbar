@@ -64,6 +64,8 @@ pub fn leer(json: &str) -> Option<Run> {
 pub fn empezar() {
     if EN_MARCHA.swap(true, Ordering::Relaxed) { return; }
     std::thread::spawn(|| loop {
+        // Modo juego: con algo a pantalla completa no se consulta la red
+        if crate::fullscreen() { std::thread::sleep(std::time::Duration::from_secs(30)); continue; }
         let espera = if let Some(r) = repo() {
             let nueva = if sys::demo() {
                 Some(Run { id: 1, name: "CI".into(), branch: "main".into(), status: "completed".into(), conclusion: "success".into(), url: format!("https://github.com/{r}/actions") })

@@ -46,7 +46,7 @@
 - **System tray** icons, battery and user avatar. Glassbar's own icon in the hidden-icons panel opens Settings.
 - **Bluetooth** icon next to Wi‑Fi with a devices panel and an island notice when a device connects.
 - **Cascading entrance animations** in the panels.
-- **Auto-hides with fullscreen apps** (games, video, F11) and comes back afterwards.
+- **Game mode, automatically:** with a fullscreen app (games, video, F11) the bar, island, Dock and widgets hide, and background refreshes (news, stocks, CI, system stats) pause until you leave it.
 - **Dock** (optional): pinned and open apps on real glass, magnification, live window previews, drag to reorder, file drops, and a position at the **bottom, left or right** of the screen.
 - **Several displays**: a menu bar on every display (the one you work on stays lit, the others dim), and you choose which display gets the main bar and the Dock.
 - **AI assistants in the bar**: Claude, Codex, Gemini and OpenCode show up only while they are running, with their usage next to the icon.
