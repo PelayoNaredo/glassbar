@@ -888,7 +888,22 @@ fn reserved_ok(hwnd: HWND) -> bool {
 // ---------------------------------------------------------------- datos de widgets
 fn clock_text() -> String {
     let t = unsafe { GetLocalTime() };
-    clock_fmt(t.wDayOfWeek as usize, t.wDay as u32, t.wMonth as usize, t.wHour, t.wMinute, baritems::hora(), baritems::fecha(), i18n::en())
+    let en = i18n::en();
+    let mut s = match baritems::patron() {
+        Some(p) => baritems::con_patron(&p, t.wDayOfWeek as usize, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, en),
+        None => {
+            let mut s = clock_fmt(t.wDayOfWeek as usize, t.wDay as u32, t.wMonth as usize, t.wHour, t.wMinute, baritems::hora(), baritems::fecha(), en);
+            // Segundos detrás de los minutos (la fecha no lleva «:»)
+            if baritems::segundos() { if let Some(i) = s.rfind(&format!(":{:02}", t.wMinute)) { s.insert_str(i + 3, &format!(":{:02}", t.wSecond)); } }
+            s
+        }
+    };
+    // Segundo reloj: «Tokio 19:20» detrás
+    if let Some((nombre, h, m)) = baritems::zona2().and_then(|c| husos::hora_de(&c)) {
+        let hm = if baritems::hora() == baritems::Hora::H12 { format!("{}:{:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, m, if h >= 12 { "PM" } else { "AM" }) } else { format!("{h}:{m:02}") };
+        s += &format!("   {} {hm}", i18n::t(nombre));
+    }
+    s
 }
 
 /// "Mié, 18 nov  14:05" / "Wed, Nov 18  2:05 PM" / "Mié  14:05" / "14:05", según las opciones del reloj
@@ -912,6 +927,8 @@ fn clock_fmt(wd: usize, day: u32, month: usize, h: u16, m: u16, hora: baritems::
 /// Milisegundos hasta el siguiente repaso lento de la barra: como mucho 10 s, pero nunca después del
 /// cambio de minuto (con un tick fijo de 10 s el reloj iba hasta 10 s por detrás del de Windows).
 fn next_tick_ms(sec: u16, ms: u16) -> u32 {
+    // Con segundos en el reloj, al cambiar cada segundo
+    if baritems::segundos() { return 1000 - ms.min(999) as u32 + 20; }
     let to_minute = (60 - sec.min(59) as u32) * 1000 - ms.min(999) as u32;
     // Un pelín después del cambio, para leer ya el minuto nuevo
     (to_minute + 40).min(10_000)

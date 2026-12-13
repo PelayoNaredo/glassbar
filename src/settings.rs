@@ -77,7 +77,7 @@ enum Row {
     /// En qué pantalla van la barra y el Dock
     ScreenAll, ScreenDim, ScreenBar, ScreenDock,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
-    ClockHour, ClockDate,
+    ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern,
     /// Enlace iCal del calendario (próximo evento y «Unirse»)
     CalIcs,
     /// Carpeta de los scripts de la barra
@@ -140,7 +140,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             let idx = |i: &baritems::Item| BarItem(baritems::Item::ALL.iter().position(|x| x == i).unwrap_or(0));
             vec![
                 (None, vec![BarBat]),
-                (Some("Reloj"), vec![ClockHour, ClockDate, CalIcs]),
+                (Some("Reloj"), vec![ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern, CalIcs]),
                 (Some("Asistentes de IA"), vec![IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos]),
                 (Some("A la izquierda"), l.left.iter().map(idx).collect()),
                 (Some("A la derecha"), l.right.iter().map(idx).collect()),
@@ -363,6 +363,8 @@ enum Act {
     AutoFile,
     CustomDir,
     CalPaste,
+    /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
+    ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -515,6 +517,10 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockAuto if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Auto(!st.dock.autohide)),
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
+        ClockSecs if sub == 0 => Act::ClockSecs(!baritems::segundos()),
+        ClockZone2 if sub == 1 => if baritems::zona2().is_some() { Act::Zone2Clear } else { Act::Zone2Pick },
+        ClockPattern if sub == 1 => Act::PatternEdit,
+        ClockPattern if sub == 2 => Act::PatternClear,
         CalIcs if sub == 1 => if crate::eventos::enlace().is_some() { Act::CalClear } else { Act::CalPaste },
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
         DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
@@ -719,6 +725,17 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t("Cuando pase algo, haz algo"), d, Ctl::Buttons(vec![("\u{E70F}", t("Editar"))]), true)
         }
         ScriptsDir => (t("Scripts en la barra"), t("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
+        ClockSecs => (t("Segundos"), t("El reloj de la barra los enseña"), Ctl::Switch(baritems::segundos()), true),
+        ClockZone2 => {
+            let z = baritems::zona2().and_then(|c| crate::husos::hora_de(&c));
+            let desc = z.map(|(n, h, m)| format!("{} · {h}:{m:02}", t(n))).unwrap_or_else(|| t("La hora de otra ciudad junto a la tuya").into());
+            (t("Segundo reloj"), desc, Ctl::Buttons(if z.is_some() { vec![("\u{E711}", t("Quitar"))] } else { vec![("\u{E909}", t("Elegir ciudad"))] }), true)
+        }
+        ClockPattern => {
+            let p = baritems::patron();
+            let desc = p.clone().unwrap_or_else(|| t("Como «ddd d MMM HH:mm:ss», a tu gusto").into());
+            (t("Formato propio"), desc, Ctl::Buttons(if p.is_some() { vec![("\u{E70F}", t("Cambiar")), ("\u{E711}", t("Quitar"))] } else { vec![("\u{E70F}", t("Escribir"))] }), true)
+        }
         CalIcs => (t("Calendario"), crate::eventos::estado(), Ctl::Buttons(if crate::eventos::enlace().is_some() { vec![("\u{E711}", t("Quitar"))] } else { vec![("\u{E77F}", t("Pegar enlace"))] }), true),
         DockFolder(i) => (t(if i == 0 { "Carpeta Descargas" } else { "Carpeta Documentos" }), t("Un clic enseña lo más reciente"), Ctl::Switch(st.dock.on && crate::dock::has_folder(i)), st.dock.on),
         DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
@@ -982,6 +999,11 @@ impl Settings {
             Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostico::url_novedades()))),
             Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
             Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
+            Act::ClockSecs(on) => Re::Run(Box::new(move || baritems::set_segundos(on))),
+            Act::Zone2Pick => Re::CloseRun(Box::new(|| crate::search::abrir_con("reloj "))),
+            Act::Zone2Clear => Re::Run(Box::new(|| baritems::set_zona2(None))),
+            Act::PatternEdit => Re::CloseRun(Box::new(|| crate::search::abrir_con(&format!("formato {}", baritems::patron().unwrap_or_else(|| "ddd d MMM  HH:mm".into()))))),
+            Act::PatternClear => Re::Run(Box::new(|| baritems::set_patron(None))),
             Act::CalPaste => Re::Run(Box::new(crate::eventos::pegar)),
             Act::CalClear => Re::Run(Box::new(|| crate::eventos::set_enlace(None))),
             Act::DockFolder(i) => Re::Run(Box::new(move || crate::dock::toggle_folder(i))),

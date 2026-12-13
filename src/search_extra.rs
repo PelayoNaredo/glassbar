@@ -466,6 +466,8 @@ pub fn run_cmd(code: &str) {
     if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::relojes::temporizador(n, s); } return; }
     if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::relojes::Alarma::de_linea(l) { crate::relojes::poner(a); } return; }
     if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::relojes::quitar(i); } return; }
+    if let Some(c) = code.strip_prefix("zona2:") { crate::baritems::set_zona2(Some(c).filter(|c| !c.is_empty())); return; }
+    if let Some(p) = code.strip_prefix("patron:") { crate::baritems::set_patron(Some(p).filter(|p| !p.is_empty())); return; }
     if let Some(e) = code.strip_prefix("kill:") { crate::procesos::cerrar(e); return; }
     if code == "crono" { crate::relojes::crono_empezar(); return; }
     if code == "crono-" { crate::relojes::crono_parar(); return; }

@@ -50,6 +50,15 @@ fn job(j: Job) {
     let _ = tx.send(j);
 }
 
+/// Lo que sale ya escrito la próxima vez que se abra.
+static PREVIO: Mutex<Option<String>> = Mutex::new(None);
+
+/// Abre el buscador con un texto ya escrito.
+pub fn abrir_con(texto: &str) {
+    *PREVIO.lock().unwrap() = Some(texto.to_string());
+    if popup::open_kind() != Some(popup::Kind::Search) { toggle(); }
+}
+
 /// Abre o cierra el buscador, centrado bajo la barra.
 pub fn toggle() {
     let s = scale_of(bar_hwnd());
@@ -657,6 +666,27 @@ impl SearchPanel {
             if let Some((title, sub, copy)) = crate::husos::convertir(&q) {
                 list.push((Item { cat: Cat::Calc, title, sub, target: copy, icon: None, score: 0 }, Sec::Best));
             }
+            // «reloj tokio»: segundo reloj en la barra; «formato ddd d MMM HH:mm»: el reloj a medida
+            {
+                let ql = q.trim().to_lowercase();
+                if let Some(c) = ql.strip_prefix("reloj ").or(ql.strip_prefix("clock ")) {
+                    if let Some((n, _, _)) = crate::husos::hora_de(c) {
+                        list.push((Item { cat: Cat::Cmd, title: i18n::tf("Segundo reloj en la barra: {}", &[&i18n::t(n)]), sub: i18n::t("Intro para ponerlo").into(), target: format!("zona2:{}", c.trim()), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
+                if ["quitar reloj", "reloj quitar", "remove clock"].contains(&ql.as_str()) {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::t("Quitar el segundo reloj").into(), sub: String::new(), target: "zona2:".into(), icon: None, score: 0 }, Sec::Best));
+                }
+                if let Some(p) = q.trim().strip_prefix("formato ").or(q.trim().strip_prefix("format ")) {
+                    if ["normal", "quitar"].contains(&p.trim()) {
+                        list.push((Item { cat: Cat::Cmd, title: i18n::t("Volver al formato normal del reloj").into(), sub: String::new(), target: "patron:".into(), icon: None, score: 0 }, Sec::Best));
+                    } else if p.contains(|c: char| "dMyHhms".contains(c)) {
+                        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+                        let vista = crate::baritems::con_patron(p.trim(), t.wDayOfWeek as usize, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, i18n::en());
+                        list.push((Item { cat: Cat::Cmd, title: vista, sub: i18n::t("Formato del reloj de la barra · Intro para usarlo").into(), target: format!("patron:{}", p.trim()), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
+            }
             // «kill chrome», «procesos»: Intro fuerza el cierre de todos los de ese ejecutable
             if let Some(f) = crate::procesos::consulta(&q) {
                 for g in crate::procesos::buscar(&f) {
@@ -805,6 +835,8 @@ impl Content for SearchPanel {
 
     fn shown(&mut self) {
         self.query.clear();
+        // Abierto desde otro sitio con algo ya escrito (Configuración → «Elegir ciudad»…)
+        if let Some(t) = PREVIO.lock().unwrap().take() { self.query = t; }
         self.all = false;
         self.opened = Instant::now();
         self.last = Instant::now();

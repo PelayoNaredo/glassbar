@@ -55,6 +55,14 @@ fn ciudad(s: &str) -> Option<(&'static str, &'static str)> {
     CIUDADES.iter().find(|c| c.0.contains(&s)).map(|c| (c.1, c.2))
 }
 
+/// La hora de ahora en una ciudad: (nombre, hora, minuto).
+pub fn hora_de(c: &str) -> Option<(&'static str, u16, u16)> {
+    let (n, clave) = ciudad(&c.to_lowercase())?;
+    let utc = unsafe { windows::Win32::System::SystemInformation::GetSystemTime() };
+    let l = a_local(&utc, Some(&zona(clave)?))?;
+    Some((n, l.wHour, l.wMinute))
+}
+
 fn zona(clave: &str) -> Option<DYNAMIC_TIME_ZONE_INFORMATION> {
     let mut i = 0;
     loop {

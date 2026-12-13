@@ -221,6 +221,59 @@ pub fn set_fecha(f: Fecha) {
     crate::repaint_bars();
 }
 
+// ---------------------------------------------------------------- reloj: segundos, segundo reloj y formato propio
+/// (segundos, ciudad del segundo reloj, formato propio), leídos de config.ini una vez.
+static RELOJ: Mutex<Option<(bool, Option<String>, Option<String>)>> = Mutex::new(None);
+
+fn reloj() -> (bool, Option<String>, Option<String>) {
+    RELOJ.lock().unwrap().get_or_insert_with(|| (
+        sys::config_value("reloj_segundos").is_some_and(|s| s.trim() == "1"),
+        sys::config_value("reloj_zona2").filter(|s| !s.trim().is_empty()),
+        sys::config_value("reloj_patron").filter(|s| !s.trim().is_empty()),
+    )).clone()
+}
+
+pub fn segundos() -> bool { reloj().0 }
+pub fn zona2() -> Option<String> { reloj().1 }
+pub fn patron() -> Option<String> { reloj().2 }
+
+fn guarda(k: &str, v: Option<&str>) {
+    match v { Some(v) => sys::set_config_value(k, v), None => sys::remove_config_value(k) }
+    *RELOJ.lock().unwrap() = None;
+    crate::repaint_bars();
+}
+pub fn set_segundos(on: bool) { guarda("reloj_segundos", on.then_some("1")); }
+pub fn set_zona2(c: Option<&str>) { guarda("reloj_zona2", c); }
+pub fn set_patron(p: Option<&str>) { guarda("reloj_patron", p); }
+
+/// Fecha y hora con un patrón propio: `ddd` (día de la semana), `d`/`dd`, `MMM` (mes), `M`/`MM`, `yy`/`yyyy`,
+/// `H`/`HH` (24 h), `h`/`hh` (12 h), `mm`, `ss`, `tt` (a. m. / p. m.). Lo demás sale tal cual.
+pub fn con_patron(p: &str, wd: usize, y: u16, mo: u16, d: u16, h: u16, mi: u16, s: u16, en: bool) -> String {
+    let c: Vec<char> = p.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        let ch = c[i];
+        let mut n = 1;
+        while i + n < c.len() && c[i + n] == ch { n += 1; }
+        let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+        let t = match (ch, n) {
+            ('d', 1) => d.to_string(), ('d', 2) => format!("{d:02}"), ('d', _) => crate::i18n::weekday_short(wd).to_string(),
+            ('M', 1) => mo.to_string(), ('M', 2) => format!("{mo:02}"), ('M', _) => crate::i18n::month_short((mo as usize + 11) % 12).to_string(),
+            ('y', 2) => format!("{:02}", y % 100), ('y', _) => y.to_string(),
+            ('H', 1) => h.to_string(), ('H', _) => format!("{h:02}"),
+            ('h', 1) => h12.to_string(), ('h', _) => format!("{h12:02}"),
+            ('m', _) => format!("{mi:02}"),
+            ('s', _) => format!("{s:02}"),
+            ('t', _) => match (en, h >= 12) { (true, false) => "AM", (true, true) => "PM", (false, false) => "a. m.", (false, true) => "p. m." }.to_string(),
+            _ => c[i..i + n].iter().collect(),
+        };
+        out += &t;
+        i += n;
+    }
+    out
+}
+
 pub fn set_battery(b: Bat) {
     BAT.store(1 + Bat::ALL.iter().position(|x| *x == b).unwrap_or(0) as u8, Ordering::Relaxed);
     if b == Bat::Icon { sys::remove_config_value("bateria_porcentaje"); } else { sys::set_config_value("bateria_porcentaje", b.key()); }
@@ -340,6 +393,16 @@ mod tests {
         let l = Layout::parse(None, None, Some("cpu,v2"));
         assert!(l.shown(Net) && !l.shown(Sys));
         assert!(!Layout::default().shown(Net));
+    }
+
+    #[test]
+    fn reloj_con_patron() {
+        // Domingo 13 de diciembre de 2026, 09:05:07
+        assert_eq!(con_patron("HH:mm:ss", 0, 2026, 12, 13, 9, 5, 7, false), "09:05:07");
+        assert_eq!(con_patron("d/M/yy H:mm", 0, 2026, 12, 13, 9, 5, 7, false), "13/12/26 9:05");
+        assert_eq!(con_patron("dd.MM.yyyy", 0, 2026, 1, 3, 9, 5, 7, false), "03.01.2026");
+        assert_eq!(con_patron("h:mm tt", 0, 2026, 12, 13, 21, 5, 7, true), "9:05 PM");
+        assert!(con_patron("ddd d MMM", 0, 2026, 12, 13, 9, 5, 7, false).contains(" 13 "));
     }
 
     #[test]
