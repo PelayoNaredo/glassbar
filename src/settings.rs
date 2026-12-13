@@ -787,6 +787,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
                 baritems::Item::Suena => t("La canción en texto, por si quitas la isla"),
                 baritems::Item::Sep1 | baritems::Item::Sep2 => t("Una raya fina para agrupar"),
                 baritems::Item::Hueco => t("Un hueco del ancho de un icono"),
+                baritems::Item::Ci => t("Última ejecución del repositorio (busca «ci dueño/nombre»)"),
                 baritems::Item::Claude | baritems::Item::Codex | baritems::Item::Gemini | baritems::Item::OpenCode => t("Solo mientras está abierto"),
                 _ => String::new(),
             };

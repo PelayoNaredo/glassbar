@@ -33,7 +33,7 @@ pub struct Release {
 // ---------------------------------------------------------------- lectura del JSON (pura)
 /// Campos del nivel de arriba de un objeto JSON (`{…}`): nombre y valor en crudo (las cadenas, sin comillas
 /// ni escapes que no sean `\"` y `\\`). Lo de dentro de objetos y listas se devuelve en crudo.
-fn campos(obj: &str) -> Vec<(String, String)> {
+pub(crate) fn campos(obj: &str) -> Vec<(String, String)> {
     let b = obj.as_bytes();
     let mut out = Vec::new();
     let Some(mut i) = obj.find('{').map(|p| p + 1) else { return out };
@@ -90,7 +90,7 @@ fn campos(obj: &str) -> Vec<(String, String)> {
 }
 
 /// Los objetos de una lista JSON (`[{…},{…}]`), en crudo.
-fn objetos(lista: &str) -> Vec<&str> {
+pub(crate) fn objetos(lista: &str) -> Vec<&str> {
     let b = lista.as_bytes();
     let mut out = Vec::new();
     let (mut prof, mut ini, mut en_cadena, mut i) = (0i32, 0usize, false, 0usize);

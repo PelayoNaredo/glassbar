@@ -100,6 +100,7 @@ mod profiles;
 mod stocks;
 mod sys;
 mod rapidos;
+mod ci;
 mod textfield;
 mod tray;
 mod trayhost;
@@ -130,7 +131,7 @@ impl Mode {
             Mode::Hud(live::Hud::Full) => 28, Mode::Hud(live::Hud::Saver(_)) => 29, Mode::Hud(live::Hud::Wifi) => 30,
             Mode::Hud(live::Hud::Disk(_)) => 31,
             Mode::Hud(live::Hud::Pomo(..)) => 32, Mode::Hud(live::Hud::Caffeine(_)) => 33, Mode::Hud(live::Hud::Color(_)) => 34, Mode::Hud(live::Hud::Cpu(_)) => 35, Mode::Hud(live::Hud::FileOp(..)) => 36, Mode::Hud(live::Hud::Face(_)) => 37, Mode::Hud(live::Hud::DlStart) => 39,
-            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Codex(_)) => 45, Mode::Hud(live::Hud::Update) => 44, Mode::Hud(live::Hud::Novedades) => 46, Mode::Hud(live::Hud::Auto) => 52, Mode::Hud(live::Hud::Reloj(_)) => 53, Mode::Hud(live::Hud::Graba) => 54, Mode::Hud(live::Hud::Print(_)) => 55,
+            Mode::Hud(live::Hud::Bt(..)) => 41, Mode::Hud(live::Hud::Arrange(_)) => 42, Mode::Hud(live::Hud::Stock(_)) => 43, Mode::Hud(live::Hud::Codex(_)) => 45, Mode::Hud(live::Hud::Update) => 44, Mode::Hud(live::Hud::Novedades) => 46, Mode::Hud(live::Hud::Auto) => 52, Mode::Hud(live::Hud::Reloj(_)) => 53, Mode::Hud(live::Hud::Graba) => 54, Mode::Hud(live::Hud::Print(_)) => 55, Mode::Hud(live::Hud::Ci(_)) => 56,
         }
     }
 }
@@ -183,6 +184,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Graba => ("\u{E7C8}", i18n::t("Se está grabando la pantalla").into(), false),
         Print(true) => ("\u{E749}", trunc(&i18n::tf("Imprimiendo {}", &[&*live::PRINT_DOC.lock().unwrap()]), 40), false),
         Print(false) => ("\u{E749}", i18n::t("Impresión terminada").into(), false),
+        Ci(bien) => (if bien { "\u{E73E}" } else { "\u{E783}" }, trunc(&i18n::tf(if bien { "{}: correcto" } else { "{}: ha fallado" }, &[&*ci::NOTA.lock().unwrap()]), 40), false),
         Full => ("\u{EBB5}", i18n::t("Batería cargada").into(), true),
         Saver(on) => ("\u{EBB6}", if on { i18n::t("Ahorro de batería activado").into() } else { i18n::t("Ahorro de batería desactivado").into() }, false),
         Wifi => ("\u{E701}", trunc(&i18n::tf("Conectado a {}", &[&*live::WIFI_NAME.lock().unwrap()]), 34), false),
@@ -519,7 +521,7 @@ enum Act {
     // Abren un panel propio
     Logo, Weather, Tray, Wifi, Bluetooth, Clock,
     // Acción directa
-    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse, Teclado, Escritorios, Energia, Luz, Vpn, Suena,
+    Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse, Teclado, Escritorios, Energia, Luz, Vpn, Suena, Ci,
 }
 
 impl Act {
@@ -531,7 +533,7 @@ impl Act {
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
     /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
     fn on_bar(self) -> bool {
-        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse | Act::Teclado | Act::Escritorios | Act::Suena)
+        matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse | Act::Teclado | Act::Escritorios | Act::Suena | Act::Ci)
     }
     /// El asistente de IA de este botón de la barra.
     fn ia(self) -> Option<asistentes::Ia> {
@@ -1447,6 +1449,7 @@ fn run(a: Act) {
         },
         Act::Escritorios => mision::alternar(),
         Act::Suena => run(Act::Island),
+        Act::Ci => { if let Some(r) = ci::ULTIMA.lock().unwrap().as_ref() { sys::open(&r.url); } }
         Act::Desktop => menus::toggle_desktop(),
         Act::Claude => open_claude(),
         Act::Codex => { asistentes::traer(asistentes::Ia::Codex); }
@@ -2841,8 +2844,9 @@ fn paint(hwnd: HWND) {
                 if t.chars().count() > 28 { t.chars().take(27).collect::<String>().trim_end().to_string() + "…" } else { t }
             }) } else { None };
             let bt_bat = bt.filter(|b| b.1).and_then(|_| bluetooth::bateria()).map(|b| format!("{b}%"));
+            let ci_run = if lay.shown(It::Ci) { ci::ULTIMA.lock().unwrap().clone() } else { None };
             let rap = if lay.shown(It::Energia) || lay.shown(It::Luz) || lay.shown(It::Vpn) { rapidos::estado() } else { rapidos::Estado::default() };
-            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), It::Energia => rap.energia.is_some(), It::Luz => rap.luz.is_some(), It::Vpn => !rap.vpns.is_empty(), It::Suena => suena.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
+            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), It::Energia => rap.energia.is_some(), It::Luz => rap.luz.is_some(), It::Vpn => !rap.vpns.is_empty(), It::Suena => suena.is_some(), It::Ci => ci_run.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
             // Título de la ventana activa, en gris detrás del nombre (opcional)
             let titulo = if baritems::titulo() { titulo_activo(&app) } else { None };
@@ -3071,6 +3075,7 @@ fn paint(hwnd: HWND) {
                         It::Energia => Act::Energia,
                         It::Luz => Act::Luz,
                         It::Vpn => Act::Vpn,
+                        It::Ci => Act::Ci,
                         It::Bluetooth => Act::Bluetooth,
                         It::Wifi => Act::Wifi,
                         It::Battery => Act::Battery,
@@ -3098,6 +3103,8 @@ fn paint(hwnd: HWND) {
                     Act::Luz => ("\u{E708}".into(), rap.luz == Some(true)),
                     // Escudo; atenuado sin ninguna conectada
                     Act::Vpn => ("\u{EA18}".into(), rap.vpns.iter().any(|v| v.1)),
+                    // En marcha (flechas), bien (visto) o mal (aspa)
+                    Act::Ci => (match &ci_run { Some(r) if r.en_marcha() => "\u{E895}", Some(r) if r.bien() => "\u{E73E}", _ => "\u{E711}" }.into(), true),
                     _ => (String::new(), true),
                 };
                 let ib = if on { &white } else { &off_b };
@@ -4164,6 +4171,7 @@ fn main() {
         scripts::empezar();
         automatizar::empezar();
         relojes::empezar();
+        if ci::repo().is_some() { ci::empezar(); }
         // Demostración: unos avisos de antes en el historial de la tarjeta
         if sys::demo() {
             *live::HISTORIAL.lock().unwrap() = vec![

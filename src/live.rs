@@ -57,7 +57,9 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     /// Una app empieza a grabar o compartir la pantalla
     Graba,
     /// Empieza a imprimirse un documento (true; el nombre en `PRINT_DOC`) o terminan todos (false)
-    Print(bool) }
+    Print(bool),
+    /// Terminó una ejecución de GitHub Actions (true = bien); el texto en `ci::NOTA`
+    Ci(bool) }
 
 /// Última notificación del móvil que se enseñó: (app, título)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
@@ -86,11 +88,11 @@ pub static HUD: Mutex<Option<(Hud, Instant)>> = Mutex::new(None);
 
 // ---------------------------------------------------------------- qué avisos salen e historial
 /// Tipos de aviso que se pueden apagar uno a uno: (clave en `avisos_off`, nombre).
-pub const CATEGORIAS: [(&str, &str); 13] = [
+pub const CATEGORIAS: [(&str, &str); 14] = [
     ("volumen", "Volumen y brillo"), ("bateria", "Batería y carga"), ("red", "Red y Wi-Fi"),
     ("teclado", "Mayúsculas e idioma del teclado"), ("escritorios", "Cambio de escritorio"), ("copiado", "Copiado y colores"),
     ("dispositivos", "USB y salida de audio"), ("descargas", "Descargas y capturas"), ("camara", "Cámara y micrófono"),
-    ("sistema", "Procesador, memoria y disco"), ("ia", "Asistentes de IA"), ("bolsa", "Bolsa"), ("calendario", "Calendario"),
+    ("sistema", "Procesador, memoria y disco"), ("ia", "Asistentes de IA"), ("bolsa", "Bolsa"), ("calendario", "Calendario"), ("ci", "GitHub Actions"),
 ];
 
 /// A qué tipo pertenece un aviso (None: siempre sale, como el fin del temporizador).
@@ -110,6 +112,7 @@ pub fn categoria(h: Hud) -> Option<usize> {
         Claude(_) | Codex(_) | Agente(..) => 10,
         Stock(_) => 11,
         Evento(..) => 12,
+        Ci(_) => 13,
         _ => return None,
     })
 }
@@ -131,7 +134,7 @@ pub fn set_categoria(i: usize, on: bool) {
 pub fn en_historial(h: Hud) -> bool {
     use Hud::*;
     matches!(h, TimerDone | Net(_) | LowBat(_) | Usb(_) | Download | Shot | Phone | Full | Saver(_) | Wifi | Disk(_) | Cpu(_) | Mem(_)
-        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_))
+        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_) | Ci(_))
 }
 
 /// ¿Sonido del sistema con los avisos que van al historial? («avisos_sonido = 1»)

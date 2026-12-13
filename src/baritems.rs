@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts, Net, Sys, Teclado, Escritorios, Energia, Luz, Vpn, Suena, Sep1, Sep2, Hueco }
+pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts, Net, Sys, Teclado, Escritorios, Energia, Luz, Vpn, Suena, Sep1, Sep2, Hueco, Ci }
 
 impl Item {
-    pub const ALL: [Item; 26] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode, Item::Net, Item::Sys, Item::Teclado, Item::Escritorios, Item::Energia, Item::Luz, Item::Vpn, Item::Suena, Item::Sep1, Item::Sep2, Item::Hueco];
+    pub const ALL: [Item; 27] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode, Item::Net, Item::Sys, Item::Teclado, Item::Escritorios, Item::Energia, Item::Luz, Item::Vpn, Item::Suena, Item::Sep1, Item::Sep2, Item::Hueco, Item::Ci];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -20,7 +20,7 @@ impl Item {
             Item::Desktop => "escritorio", Item::Bluetooth => "bluetooth", Item::Wifi => "red", Item::Battery => "bateria",
             Item::Tray => "ocultos", Item::Search => "buscar", Item::Claude => "claude",
             Item::Codex => "codex", Item::Gemini => "gemini", Item::OpenCode => "opencode",
-            Item::Scripts => "scripts", Item::Net => "velocidad", Item::Sys => "cpu", Item::Teclado => "teclado", Item::Escritorios => "escritorios", Item::Energia => "energia", Item::Luz => "luz", Item::Vpn => "vpn", Item::Suena => "suena", Item::Sep1 => "separador1", Item::Sep2 => "separador2", Item::Hueco => "espacio",
+            Item::Scripts => "scripts", Item::Net => "velocidad", Item::Sys => "cpu", Item::Teclado => "teclado", Item::Escritorios => "escritorios", Item::Energia => "energia", Item::Luz => "luz", Item::Vpn => "vpn", Item::Suena => "suena", Item::Sep1 => "separador1", Item::Sep2 => "separador2", Item::Hueco => "espacio", Item::Ci => "ci",
         }
     }
     fn from_key(s: &str) -> Option<Item> { Item::ALL.into_iter().find(|i| i.key().eq_ignore_ascii_case(s.trim())) }
@@ -32,7 +32,7 @@ impl Item {
             Item::Weather => "Tiempo", Item::Desktop => "Mostrar el escritorio", Item::Bluetooth => "Bluetooth",
             Item::Wifi => "Red", Item::Battery => "Batería", Item::Tray => "Iconos ocultos", Item::Search => "Buscar",
             Item::Claude => "Claude", Item::Codex => "Codex", Item::Gemini => "Gemini", Item::OpenCode => "OpenCode",
-            Item::Scripts => "Scripts", Item::Net => "Velocidad de red", Item::Sys => "Procesador y memoria", Item::Teclado => "Idioma del teclado", Item::Escritorios => "Escritorio virtual", Item::Energia => "Modo de energía", Item::Luz => "Luz nocturna", Item::Vpn => "VPN", Item::Suena => "Ahora suena", Item::Sep1 => "Separador", Item::Sep2 => "Otro separador", Item::Hueco => "Espacio",
+            Item::Scripts => "Scripts", Item::Net => "Velocidad de red", Item::Sys => "Procesador y memoria", Item::Teclado => "Idioma del teclado", Item::Escritorios => "Escritorio virtual", Item::Energia => "Modo de energía", Item::Luz => "Luz nocturna", Item::Vpn => "VPN", Item::Suena => "Ahora suena", Item::Sep1 => "Separador", Item::Sep2 => "Otro separador", Item::Hueco => "Espacio", Item::Ci => "GitHub Actions",
         }
     }
 }
@@ -52,7 +52,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         use Item::*;
-        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, Suena, Net, Sys, Search, Tray, Teclado, Escritorios, Vpn, Luz, Energia, Sep1, Sep2, Hueco, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![Net, Sys, Teclado, Escritorios, Energia, Luz, Vpn, Suena, Sep1, Sep2, Hueco] }
+        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, Suena, Net, Sys, Search, Tray, Teclado, Escritorios, Vpn, Luz, Energia, Ci, Sep1, Sep2, Hueco, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![Net, Sys, Teclado, Escritorios, Energia, Luz, Vpn, Suena, Sep1, Sep2, Hueco, Ci] }
     }
 }
 
@@ -123,7 +123,7 @@ impl Layout {
 }
 
 /// Elementos que llegaron después, ocultos de salida: (versión de la lista que ya los conoce, elemento).
-const NUEVOS: [(u8, Item); 11] = [(2, Item::Net), (2, Item::Sys), (3, Item::Teclado), (3, Item::Escritorios), (4, Item::Energia), (4, Item::Luz), (4, Item::Vpn), (5, Item::Suena), (6, Item::Sep1), (6, Item::Sep2), (6, Item::Hueco)];
+const NUEVOS: [(u8, Item); 12] = [(2, Item::Net), (2, Item::Sys), (3, Item::Teclado), (3, Item::Escritorios), (4, Item::Energia), (4, Item::Luz), (4, Item::Vpn), (5, Item::Suena), (6, Item::Sep1), (6, Item::Sep2), (6, Item::Hueco), (7, Item::Ci)];
 
 static CACHE: Mutex<Option<Layout>> = Mutex::new(None);
 

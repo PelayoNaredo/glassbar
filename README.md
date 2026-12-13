@@ -206,6 +206,7 @@ Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
 | **Screen recording and printing** | When an app records or shares the screen (Windows' capture API, the same privacy list as the camera), a red dot with the elapsed time sits next to the island. Printing shows the document's name in the island, and again when it's done |
 | **Two players at once** | When two apps are playing (Spotify and a browser, say), right-click the island → *Follow in the island* to pick which one it shows |
 | **Notice sound** | *Configuración → Isla y tarjeta → Avisos → Sound*: Windows' own notification sound with the notices that go to the history (off by default) |
+| **GitHub Actions** | Search `ci owner/name` to follow a public repository's workflows: a bar item (off by default) shows the last run (running, passed or failed; click opens it), and the island tells you when a run you saw running finishes. Uses GitHub's public API without a token (every minute while a run is going, every 5 minutes otherwise) |
 | **Color picker** | Bar menu or search `picker`; click a pixel to copy its HEX |
 | **Quick note** | Bar menu or search `note`. Hidden from screenshots and screen sharing |
 | **Presentation mode** | Bar menu or search `present`. Hides widgets and notices |
