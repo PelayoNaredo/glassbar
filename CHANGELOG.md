@@ -1,0 +1,128 @@
+# Changelog
+
+All notable changes to Glassbar. The same notes are on the [website](https://glassbar.pages.dev/changelog/) and on each [GitHub release](https://github.com/PelayoNaredo/glassbar/releases).
+
+## Unreleased
+
+- **Launchpad:** all your apps in a grid, from the first icon of the Dock, with search and pages.
+- **Smart stacks:** several desktop widgets in one spot; scroll to flip through them, or let the stack pick the most useful one for the time of day.
+- **Live theme editor:** blur, tint, light edge, corners, shadow and font, applied as you change them, and saved in exported themes.
+- **Annotated screenshot:** pick an area, mark it with arrows, boxes, text, pixelation or a marker, then copy, save or pin it on screen.
+- **Alt+Tab** with live thumbnails, in Glassbar's style (off by default).
+- **Minimize effect** into the Dock icon: Scale or Genie (off by default).
+- **First-run assistant:** three short steps for desktop widgets, the Dock and the Windows taskbar.
+- **Weather:** air quality and rain starting or stopping in the next two hours.
+- **Control Center modules** can be hidden; **animation speed** and **interface font** are now options; focus mode can switch to a profile; automations can run at sunrise or sunset and change the accent.
+- **Share screenshot:** the screen with a small Glassbar mark, saved and copied in one step.
+- Many smaller additions across the bar, island, Dock, search and widgets.
+
+## 0.11.0 (2026-12-11): Every display, every edge
+
+- **A menu bar on every display.** Each display gets its own bar, like on macOS. The bar on the display you're working on is the active one; the others dim. Panels, menus and the calendar open on the bar you click. Turn it off, or choose how much the other bars dim, in *Settings → General → Displays*.
+- **Choose where the bar and the Dock go.** Put the main bar and the Dock on any display. If that display is unplugged, they move to the main one and come back when you reconnect it. A full-screen video on another display no longer hides the bar.
+- **Dock on the left or right.** *Settings → Dock → Position on screen*: Left, Bottom or Right. On the sides the icons stack vertically with the same magnification, bounce and drag to reorder, and the Dock keeps its edge free of maximized windows.
+- **More Dock options.** Magnification size (small, medium, large), indicators for open apps, and whether apps bounce while they open.
+- **Codex, Gemini and OpenCode in the bar.** Next to Claude, each assistant shows up only while its app or CLI is running. Codex shows its weekly or 5-hour usage, OpenCode today's tokens. All of it is configurable in *Settings → Menu bar*.
+- **Clock options.** 24-hour or 12-hour time, and the full date, just the day, or no date.
+- Fixes: sturdier update checks, widgets per desktop restored on reopen, the News icon, and labels that got cut off.
+
+## 0.10.0 (2026-12-10): Updates, built in
+
+- **Glassbar checks for updates.** Once a day, the installed copy asks GitHub for the latest release. When there's a new one, the island tells you once, and *Settings → About* shows an **Install update** button.
+- **Nothing installs on its own.** Glassbar only updates when you click the button. It downloads `glassbar.exe` from this repository's releases, checks its size and SHA-256 against what GitHub publishes, then closes the bar, swaps the file and opens it again. Your settings and start-with-Windows choice stay as they were.
+- **You can turn it off** in *Settings → About*, or check by hand with **Check now**.
+- Copies you run without installing, and builds from source, never check.
+
+## 0.9.0 (2026-12-10): Your menu bar, your way
+
+- **Choose what the menu bar shows.** The new *Settings → Menu bar* section has a switch for each item. You can also move items up or down, or to the other side of the bar. The center stays for the island.
+- **Battery percentage at a glance**: icon only, icon and %, or % only.
+- **Drag a widget to the trash.** A trash target appears at the bottom of the screen while you drag. If you turn the widget back on, it returns to where it was.
+- **Different widgets on each virtual desktop**, if you want them. Each desktop remembers its own set.
+- **Glassbar installs itself.** Running `glassbar.exe` offers to install or just try it. A newer version offers to update, and you can uninstall from Windows Settings.
+- **Calmer numbers** in the System widget: values update at most every 2 s, and only the digits that change roll.
+- **Smoother everywhere**: no more brief flickers in the Dock, window previews, bar, island, panels or widgets. The weather curve's high no longer overlaps the sunrise and sunset times.
+
+## 0.8.0 (2026-12-05): Glassbar, new menus and a calmer Dock
+
+- **macbar is now Glassbar.** Settings move over by themselves the first time it starts, and the old folder stays as a backup.
+- **New right-click menus** everywhere (bar, widgets, Dock, file shelf): drawn by Glassbar in its own glass, in light and dark, with full keyboard control and submenus that stay open while you move into them.
+- **Dock**: hold a file over an open app and its window comes to the front. Store apps such as Claude group with their pinned icon. Icons shrink to fit when there are many apps.
+- **Dock**: an app asking for attention hops once instead of endlessly, and with auto-hide the Dock comes out to show it. The **Transparent** style no longer has a shadow behind it.
+- **Dock fixes**: a double click no longer opens an app twice, and the transparent area above the Dock no longer catches clicks meant for maximized windows. «Open new window» works for Store and web apps, and names follow the language without a restart.
+- **Island**: it never covers the icons on the right, long titles end in «…», and the card no longer closes by itself on the Call and Audio tabs.
+- **Reduced motion**: with Windows animation effects off, the bar, island, panels and control center only fade.
+- The clock changes minute on time, Esc gives focus back to your app, and text stays sharp after a display scale change.
+
+## 0.7.0 (2026-11-29): The Dock, automatic brightness and Arrange
+
+- **Dock**: pinned and open apps at the bottom of the screen, with glass that refracts the wallpaper, magnification, a bounce on launch and auto-hide. It can hide the Windows taskbar and give it back when you quit.
+- **Live window previews** in the Dock: rest the pointer on an open app to see each of its windows, click one to bring it to the front or close it from the card.
+- **Drop files on the Dock**: on an app to open them with it, on the Recycle Bin to move them there.
+- Two Dock styles, **Glass** and **Transparent**, and animations timed to the display's refresh.
+- **Automatic brightness** that follows the sun where you are and learns from your manual changes (laptop screens).
+- **Arrange widgets**: a tidy grid layout without overlaps, a preview with alternatives, pinning, undo, a magnet to the grid and a new layout when the screen changes.
+- Drop a widget on another and they swap places. **Widget layouts** save whole desktops; six come built in.
+- A symmetrical grid in whole pixels: equal gaps everywhere and sizes that add up.
+- **News** with photos and **Stocks** with market status, day range, crosshair, price alerts and a ticker.
+- **Memory**: one Direct2D factory for the whole program, from about 430 MB down to about 200–230 MB private.
+- Feed downloads are checked against the IP actually connected (safe against DNS rebinding), and redirects only go to public addresses.
+
+## 0.6.0 (2026-11-23): Seven widget sizes, Bluetooth, Stocks and News settings
+
+- **Widget sizes**: seven fixed sizes (Small, Medium, Strip, Tall, Large, Column, Extra large) with a size menu and a resize handle that snaps.
+- Every widget and every alternative design now adapts its content to each size.
+- **Stocks and News settings**: find a company by name, choose topics, add your own RSS or Atom feeds, mute words and hide outlets.
+- **Bluetooth** in the bar: icon, devices panel and an island notice when a device connects.
+- Off-screen rendering to check every widget at every size, plus layout fixes.
+
+## 0.5.0 (2026-11-22): Two desktop faces, new widgets and alternative designs
+
+- **Two desktop faces**: one for widgets, one for your icons. Double-click the desktop or press Win+Alt+W.
+- New widgets: **Visualizer**, **Photos**, **World clock**, **To-do**, **Countdown**, **News** (RSS) and **Stocks**.
+- Three rounds of **alternative designs** per widget, including Vinyl, Poster, Polaroid, Radial, Cassette and Eye.
+- Glass that refracts the background, used where it helps reading.
+- The island shows **calls** (with mute), **audio output**, **downloads** and **time to full charge**.
+- A Settings window with every option in one System Settings-style panel; Glassbar’s tray icon opens it.
+- A shorter right-click menu on the bar.
+
+## 0.4.0 (2026-11-20): The island card, the shelf and quick tools
+
+- **Island card**: click the island and it grows into a card with big artwork, a draggable progress bar, ±15 s and keyboard controls.
+- Card tabs for the **timer** and **Pomodoro**, a **file shelf** with drag and drop, and **Glance**.
+- Shelf actions: ZIP, convert images to PNG or JPG, and **copy text from an image** with Windows OCR.
+- **Shake the mouse while dragging files** to get a drop basket by the cursor.
+- **Caffeine**, **Pomodoro**, **colour picker** and developer utilities in search, which now works like Raycast.
+- **Profiles and themes**, an audio mixer and the option to put the bar at the bottom.
+- A floating **quick note** hidden from screenshots and screen sharing.
+- Gestures on the island, an optional solid bar and a high-CPU notice.
+- Generated passwords and private clipboard items stay out of clipboard history.
+
+## 0.3.0 (2026-11-19): English interface and steadier recovery
+
+- The interface is available in **English** when Windows is in English.
+- Dark text on light backgrounds where needed.
+- Glassbar relaunches itself after a crash.
+
+## 0.2.1 (2026-11-18): Phone widget
+
+- **Phone widget** for Phone Link: battery, latest photos and mirrored notifications.
+- Glassbar’s own icon among the hidden tray icons.
+- Projects widget: `.git/config` files with a BOM are read correctly.
+
+## 0.2.0 (2026-11-18): Desktop widgets and search
+
+- **Desktop widgets** drawn on the GPU: Calendar, Weather, Music, System, Storage and Projects.
+- Glassbar’s own **search** for apps, files, settings, maths and the web.
+- Cascading entrance animations in panels.
+- **Demo mode** (`MACBAR_DEMO=1`) replaces personal data with placeholders for screenshots.
+
+## 0.1.1 (2026-11-18): Sleep and resume fix
+
+- The bar keeps its reserved space after sleep: AppBar requests go straight to Explorer.
+
+## 0.1.0 (2026-11-18): First release
+
+- A macOS-style menu bar for Windows 11 that reserves its space like the taskbar.
+- The menu bar with the active app’s menu, the island with now playing, Control Center, Wi‑Fi, weather and calendar panels, and tray icons.
+- Clipboard items marked private by password managers are never read or shown.

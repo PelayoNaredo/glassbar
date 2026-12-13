@@ -610,7 +610,7 @@ fn short_cpu(s: &str) -> String {
     words.join(" ")
 }
 
-/// «OMEN-PELAYO» → «Omen-Pelayo».
+/// «DESKTOP-ANA» → «Desktop-Ana».
 fn title_case(s: &str) -> String {
     let mut out = String::new();
     let mut up = true;
@@ -1630,7 +1630,7 @@ mod tests {
         assert_eq!(short_cpu("Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz"), "Intel Core i7-9750H");
         assert_eq!(short_cpu("AMD Ryzen 9 5900X 12-Core Processor"), "AMD Ryzen 9 5900X");
         assert_eq!(short_cpu("AMD Ryzen AI 7 350 w/ Radeon 860M"), "AMD Ryzen AI 7 350");
-        assert_eq!(title_case("OMEN-PELAYO"), "Omen-Pelayo");
+        assert_eq!(title_case("DESKTOP-ANA"), "Desktop-Ana");
         assert_eq!(uptime_big(3 * 3600 + 25 * 60 + 9), "3:25");
         assert_eq!(uptime_big(2 * 86400 + 3 * 3600), "2d 3h");
         assert_eq!(uptime_words(90), "1 min");

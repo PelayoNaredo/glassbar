@@ -750,7 +750,7 @@ pub fn set_variant_i(i: usize, n: usize) {
     if let Some(k) = ALL.get(i) { if let Some(v) = compatible_variants(*k, sz(*k)).get(n) { set_variant(*k, *v); } }
 }
 
-// ---------------------------------------------------------------- tamaños fijos (ver PLAN_TAMANOS_WIDGETS.md)
+// ---------------------------------------------------------------- tamaños fijos
 /// Los siete tamaños fijos de los widgets, sobre una rejilla de celdas de 170 DIP con 20 de hueco.
 /// Se guardan en widgets.ini como `tam_<clave> = mediano`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]

@@ -1,7 +1,7 @@
 //! Los seis widgets grandes del escritorio: calendario, tiempo, música con letra en vivo, sistema,
 //! almacenamiento con papelera y proyectos (en local y en GitHub).
 //! Todos son **responsive** (`Widget::layouts`): cada uno pide su tamaño con `desk::lay` y, según sea,
-//! recoloca su contenido y añade o quita bloques (ver PLAN_TAMANOS_WIDGETS.md, §2). `W` y `H` son sus medidas.
+//! recoloca su contenido y añade o quita bloques. `W` y `H` son sus medidas.
 #![allow(non_snake_case)]
 
 use super::*;

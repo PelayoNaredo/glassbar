@@ -614,7 +614,7 @@ fn read_reg_sz(root: windows::Win32::System::Registry::HKEY, key: &str, val: &st
 }
 
 fn title_case(s: &str) -> String {
-    // "OMEN-PELAYO" → "Omen-Pelayo"
+    // "DESKTOP-ANA" → "Desktop-Ana"
     let mut out = String::new();
     let mut up = true;
     for ch in s.chars() {

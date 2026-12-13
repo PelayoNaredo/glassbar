@@ -1,5 +1,5 @@
 //! Tarjeta de la isla: la isla crece hacia abajo hasta convertirse en una tarjeta con controles
-//! (como la Dynamic Island expandida). Ver PLAN_TARJETA_ISLA.md.
+//! (como la Dynamic Island expandida).
 //!
 //! Es una ventana propia con alfa por píxel (Direct2D sobre un DIB + `UpdateLayeredWindow`), así que
 //! lo transparente deja pasar el ratón. Nace con la forma exacta de la isla: solo cuando su primer

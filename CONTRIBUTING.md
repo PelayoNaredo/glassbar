@@ -31,3 +31,9 @@ Issues labelled [`good first issue`](https://github.com/PelayoNaredo/glassbar/la
 ## Reporting a bug
 
 Use the bug report template. *Settings → About → Diagnostics → Copy* puts the version, Windows build, displays and recent errors on the clipboard (your user name is replaced with `…`); paste it into the issue.
+
+## Ideas and security
+
+Open ideas, grouped by area, are in [ROADMAP.md](ROADMAP.md); open an issue before starting on a big one. Security problems go through a private report, not an issue: see [SECURITY.md](SECURITY.md).
+
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).

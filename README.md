@@ -474,7 +474,7 @@ Run it with `MACBAR_DEMO=1` to replace personal data (name, account picture, Wiâ
 
 The binary ends up in `target/release/glassbar.exe`. Needs a recent stable Rust toolchain (edition 2024) for `x86_64-pc-windows-msvc` or `-gnu`.
 
-Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md) (building, tests, translations, good first issues). Testing, screenshots and debugging variables: [docs/TESTING.md](docs/TESTING.md).
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md) (building, tests, translations, good first issues). Testing, screenshots and debugging variables: [docs/TESTING.md](docs/TESTING.md). Ideas that are open for anyone to pick up are in [ROADMAP.md](ROADMAP.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 Release binaries can be checked against the source: the [Build workflow](.github/workflows/build.yml) compiles `glassbar.exe` from a clean checkout with a pinned Rust version and prints its SHA-256 in the run summary.
 

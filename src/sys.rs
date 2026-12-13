@@ -208,7 +208,7 @@ pub fn account_picture(px: u32) -> Option<String> {
     None
 }
 
-/// Nombre para mostrar de la cuenta (p. ej. "Pelayo Naredo"); si no hay, el usuario.
+/// Nombre para mostrar de la cuenta (p. ej. "Ana García"); si no hay, el usuario.
 pub fn display_name() -> String {
     use windows::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
     if demo() { return "Alex".into(); }

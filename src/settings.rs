@@ -112,7 +112,7 @@ enum Row {
     /// «Instalar Glassbar» (solo si este exe no es la copia instalada)
     Install,
     Face, Caffeine, Pomodoro, Picker, Annotate, Note,
-    // ---- tamaños de los widgets (PLAN_TAMANOS_WIDGETS, F0)
+    // ---- tamaños de los widgets
     /// Tamaño de cada widget (debajo de su interruptor, encima de su diseño)
     Size(usize),
     // ---- ordenar los widgets: ahora (y deshacer), anclaje y orden automático

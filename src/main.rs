@@ -4475,7 +4475,7 @@ fn main() {
                 let dir = std::env::current_exe().ok().and_then(|p| p.parent()?.parent()?.parent().map(|d| d.to_path_buf())).unwrap_or_default();
                 let f = |n: &str| dir.join(n).to_string_lossy().to_string();
                 std::thread::sleep(Duration::from_millis(1500));
-                live::shelf_add(vec![f("Cargo.toml"), f("README.md"), f("PLAN_TARJETA_ISLA.md"), f("docs\\glassbar-search.png"), f("tarjeta_abierta.png"), f("src")]);
+                live::shelf_add(vec![f("Cargo.toml"), f("README.md"), f("CONTRIBUTING.md"), f("docs\\glassbar-search.png"), f("tarjeta_abierta.png"), f("src")]);
                 std::thread::sleep(Duration::from_millis(2500));
                 post(6, 0);
                 std::thread::sleep(Duration::from_millis(1500));

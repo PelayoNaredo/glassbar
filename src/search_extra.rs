@@ -665,7 +665,7 @@ mod tests {
         assert!(looks_secret("Contraseña#2026Segura!"));
         assert!(!looks_secret("hola qué tal"));
         assert!(!looks_secret("https://github.com/PelayoNaredo/glassbar"));
-        assert!(!looks_secret("C:\\Users\\nared\\Desktop\\glassbar"));
+        assert!(!looks_secret("C:\\Users\\ana\\Desktop\\glassbar"));
         assert!(!looks_secret("supercalifragilistico"));
     }
     #[test]
