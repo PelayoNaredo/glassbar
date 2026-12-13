@@ -272,3 +272,12 @@ propio y actualizador.
 **Tanda 3: que se note cada día.** 26, 27, 149, 29, 130.
 **Tanda 4: que lo amplíen otros.** 2, 104, 106, 157, 175.
 **Después:** 80 (Mission Control), 138 (automatizaciones), 146 (KDE Connect).
+
+## Estado (13-dic-2026)
+
+**Hecho:** 1, 2, 26, 27, 29, 60, 79, 80, 90, 104, 106, 107, 130, 138, 141, 149, 157, 170, 175, 177, 185, 190.
+
+**Aplazado hasta tener el móvil conectado:** 146 (KDE Connect). Hace falta la app KDE Connect en el móvil
+para emparejar y probar, y el enlace va cifrado con TLS: no hay crate de TLS en el proyecto (todo `--offline`),
+así que tocaría hacerlo con SChannel de Windows (`Win32_Security_Authentication_Identity`) y un certificado
+propio guardado en `%APPDATA%\glassbar`. Retomarlo cuando el usuario diga que tiene el móvil a mano.
