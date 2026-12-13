@@ -122,7 +122,7 @@ pub fn hora_en(q: &str) -> Option<(String, String)> {
         let utc = unsafe { windows::Win32::System::SystemInformation::GetSystemTime() };
         let (alli, aqui) = (a_local(&utc, Some(&z))?, a_local(&utc, None)?);
         let t = format!("{:02}:{:02}{}", alli.wHour, alli.wMinute, dia(&alli, &aqui));
-        return Some((i18n::tf("{} en {}", &[&t, &nombre]), diferencia(minutos(&alli) - minutos(&aqui))));
+        return Some((i18n::tf("{} en {}", &[&t, &i18n::t(nombre)]), diferencia(minutos(&alli) - minutos(&aqui))));
     }
     // «15:00 en tokio», «15:00 madrid en tokio», «3pm london to tokyo»
     let (izq, dest) = [" en ", " a ", " to ", " in "].iter().find_map(|k| l.rsplit_once(k))?;
@@ -136,8 +136,8 @@ pub fn hora_en(q: &str) -> Option<(String, String)> {
     let utc = a_utc(&base, zo.as_ref())?;
     let alli = a_local(&utc, Some(&zona(dc)?))?;
     let hh = format!("{h:02}:{m:02}");
-    let sub = match oz { Some(o) => i18n::tf("Si son las {} en {}", &[&hh, &o.0]), None => i18n::tf("Si aquí son las {}", &[&hh]) };
-    Some((format!("{:02}:{:02}{} {}", alli.wHour, alli.wMinute, dia(&alli, &base), i18n::tf("en {}", &[&dn])), sub))
+    let sub = match oz { Some(o) => i18n::tf("Si son las {} en {}", &[&hh, &i18n::t(o.0)]), None => i18n::tf("Si aquí son las {}", &[&hh]) };
+    Some((format!("{:02}:{:02}{} {}", alli.wHour, alli.wMinute, dia(&alli, &base), i18n::tf("en {}", &[&i18n::t(dn)])), sub))
 }
 
 // ---------------------------------------------------------------- monedas

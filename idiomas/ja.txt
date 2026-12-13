@@ -2100,3 +2100,143 @@
 "{} reglas activas" = "{} 件のルールが有効";
 # en: Edit
 "Editar" = "編集";
+# en:  (yesterday)
+" (ayer)" = "（昨日）";
+# en:  (tomorrow)
+" (mañana)" = "（明日）";
+# en: Alarm
+"Alarma" = "アラーム";
+# en: Alarm: {}
+"Alarma: {}" = "アラーム：{}";
+# en: Download and upload, every 2 seconds
+"Bajada y subida, cada 2 segundos" = "ダウンロードとアップロード、2 秒ごと";
+# en: Getting today’s exchange rates…
+"Buscando el cambio del día…" = "本日の為替レートを取得中…";
+# en: ECB rate of {} · Enter to copy
+"Cambio del BCE del {} · Intro para copiar" = "ECB {} のレート · Enter でコピー";
+# en: Close {}
+"Cerrar {}" = "{} を終了";
+# en: Stopwatch
+"Cronómetro" = "ストップウォッチ";
+# en: Stopwatch: {}
+"Cronómetro: {}" = "ストップウォッチ：{}";
+# en: Stopwatch: {} in {} laps
+"Cronómetro: {} en {} vueltas" = "ストップウォッチ：{}（{} ラップ）";
+# en: From the European Central Bank
+"Del Banco Central Europeo" = "欧州中央銀行より";
+# en: Start the stopwatch
+"Empezar el cronómetro" = "ストップウォッチを開始";
+# en: Type “alarm 7:30” to set one
+"Escribe «alarma 7:30» para poner una" = "「alarm 7:30」と入力して設定";
+# en: Enter to set it
+"Intro para ponerla" = "Enter で設定";
+# en: Enter to remove it
+"Intro para quitarla" = "Enter で削除";
+# en: Stop the stopwatch
+"Parar el cronómetro" = "ストップウォッチを停止";
+# en: Processor and memory
+"Procesador y memoria" = "プロセッサとメモリ";
+# en: If it’s {} here
+"Si aquí son las {}" = "ここが {} のとき";
+# en: If it’s {} in {}
+"Si son las {} en {}" = "{}（{}）のとき";
+# en: No alarms
+"Sin alarmas" = "アラームなし";
+# en: “{}” timer for {}
+"Temporizador «{}» de {}" = "タイマー「{}」{}";
+# en: Click the island to mark a lap
+"Un clic en la isla marca una vuelta" = "アイランドをクリックでラップ";
+# en: Processor and memory use
+"Uso del procesador y de la memoria" = "プロセッサとメモリの使用率";
+# en: Network speed
+"Velocidad de red" = "ネットワーク速度";
+# en: Lap {}: {} · total {}
+"Vuelta {}: {} · total {}" = "ラップ {}：{} · 合計 {}";
+# en: every day
+"cada día" = "毎日";
+# en: in {}
+"en {}" = "{}";
+# en: weekdays
+"entre semana" = "平日";
+# en: weekend
+"fin de semana" = "週末";
+# en: same time as here
+"la misma hora que aquí" = "ここと同じ時刻";
+# en: once
+"una vez" = "1 回";
+# en: {} for {}: waiting
+"{} de {}: en espera" = "{}（{}）：待機中";
+# en: {} in {}
+"{} en {}" = "{}（{}）";
+# en: {} process
+"{} proceso" = "{} 個のプロセス";
+# en: {} processes
+"{} procesos" = "{} 個のプロセス";
+# en: {} from here
+"{} respecto a aquí" = "ここから {}";
+# en: {} · {} · Enter force-closes
+"{} · {} · Intro fuerza el cierre" = "{} · {} · Enter で強制終了";
+# en: {}: time’s up
+"{}: se acabó el tiempo" = "{}：時間です";
+# en: Madrid
+"Madrid" = "マドリード";
+# en: Canary Islands
+"Canarias" = "カナリア諸島";
+# en: Berlin
+"Berlín" = "ベルリン";
+# en: Athens
+"Atenas" = "アテネ";
+# en: Helsinki
+"Helsinki" = "ヘルシンキ";
+# en: Istanbul
+"Estambul" = "イスタンブール";
+# en: Moscow
+"Moscú" = "モスクワ";
+# en: Cairo
+"El Cairo" = "カイロ";
+# en: Johannesburg
+"Johannesburgo" = "ヨハネスブルグ";
+# en: Lagos
+"Lagos" = "ラゴス";
+# en: Dubai
+"Dubái" = "ドバイ";
+# en: India
+"India" = "インド";
+# en: Bangkok
+"Bangkok" = "バンコク";
+# en: Singapore
+"Singapur" = "シンガポール";
+# en: Beijing
+"Pekín" = "北京";
+# en: Seoul
+"Seúl" = "ソウル";
+# en: Sydney
+"Sídney" = "シドニー";
+# en: Auckland
+"Auckland" = "オークランド";
+# en: Honolulu
+"Honolulu" = "ホノルル";
+# en: Los Angeles
+"Los Ángeles" = "ロサンゼルス";
+# en: Denver
+"Denver" = "デンバー";
+# en: Chicago
+"Chicago" = "シカゴ";
+# en: Mexico City
+"Ciudad de México" = "メキシコシティ";
+# en: New York
+"Nueva York" = "ニューヨーク";
+# en: Bogotá
+"Bogotá" = "ボゴタ";
+# en: Havana
+"La Habana" = "ハバナ";
+# en: Caracas
+"Caracas" = "カラカス";
+# en: Santiago
+"Santiago" = "サンティアゴ";
+# en: Buenos Aires
+"Buenos Aires" = "ブエノスアイレス";
+# en: São Paulo
+"São Paulo" = "サンパウロ";
+# en: UTC
+"UTC" = "UTC";

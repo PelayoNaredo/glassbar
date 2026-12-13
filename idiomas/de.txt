@@ -2100,3 +2100,143 @@
 "{} reglas activas" = "{} aktive Regeln";
 # en: Edit
 "Editar" = "Bearbeiten";
+# en:  (yesterday)
+" (ayer)" = " (gestern)";
+# en:  (tomorrow)
+" (mañana)" = " (morgen)";
+# en: Alarm
+"Alarma" = "Wecker";
+# en: Alarm: {}
+"Alarma: {}" = "Wecker: {}";
+# en: Download and upload, every 2 seconds
+"Bajada y subida, cada 2 segundos" = "Download und Upload, alle 2 Sekunden";
+# en: Getting today’s exchange rates…
+"Buscando el cambio del día…" = "Tageskurs wird geladen…";
+# en: ECB rate of {} · Enter to copy
+"Cambio del BCE del {} · Intro para copiar" = "EZB-Kurs vom {} · Eingabe zum Kopieren";
+# en: Close {}
+"Cerrar {}" = "{} beenden";
+# en: Stopwatch
+"Cronómetro" = "Stoppuhr";
+# en: Stopwatch: {}
+"Cronómetro: {}" = "Stoppuhr: {}";
+# en: Stopwatch: {} in {} laps
+"Cronómetro: {} en {} vueltas" = "Stoppuhr: {} in {} Runden";
+# en: From the European Central Bank
+"Del Banco Central Europeo" = "Von der Europäischen Zentralbank";
+# en: Start the stopwatch
+"Empezar el cronómetro" = "Stoppuhr starten";
+# en: Type “alarm 7:30” to set one
+"Escribe «alarma 7:30» para poner una" = "Tippe „alarm 7:30“, um einen zu stellen";
+# en: Enter to set it
+"Intro para ponerla" = "Eingabe zum Stellen";
+# en: Enter to remove it
+"Intro para quitarla" = "Eingabe zum Entfernen";
+# en: Stop the stopwatch
+"Parar el cronómetro" = "Stoppuhr anhalten";
+# en: Processor and memory
+"Procesador y memoria" = "Prozessor und Speicher";
+# en: If it’s {} here
+"Si aquí son las {}" = "Wenn es hier {} ist";
+# en: If it’s {} in {}
+"Si son las {} en {}" = "Wenn es {} in {} ist";
+# en: No alarms
+"Sin alarmas" = "Keine Wecker";
+# en: “{}” timer for {}
+"Temporizador «{}» de {}" = "Timer „{}“ für {}";
+# en: Click the island to mark a lap
+"Un clic en la isla marca una vuelta" = "Ein Klick auf die Insel markiert eine Runde";
+# en: Processor and memory use
+"Uso del procesador y de la memoria" = "Prozessor- und Speicherauslastung";
+# en: Network speed
+"Velocidad de red" = "Netzwerkgeschwindigkeit";
+# en: Lap {}: {} · total {}
+"Vuelta {}: {} · total {}" = "Runde {}: {} · gesamt {}";
+# en: every day
+"cada día" = "täglich";
+# en: in {}
+"en {}" = "in {}";
+# en: weekdays
+"entre semana" = "werktags";
+# en: weekend
+"fin de semana" = "am Wochenende";
+# en: same time as here
+"la misma hora que aquí" = "gleiche Uhrzeit wie hier";
+# en: once
+"una vez" = "einmal";
+# en: {} for {}: waiting
+"{} de {}: en espera" = "{} für {}: wartet";
+# en: {} in {}
+"{} en {}" = "{} in {}";
+# en: {} process
+"{} proceso" = "{} Prozess";
+# en: {} processes
+"{} procesos" = "{} Prozesse";
+# en: {} from here
+"{} respecto a aquí" = "{} gegenüber hier";
+# en: {} · {} · Enter force-closes
+"{} · {} · Intro fuerza el cierre" = "{} · {} · Eingabe erzwingt das Beenden";
+# en: {}: time’s up
+"{}: se acabó el tiempo" = "{}: Zeit ist um";
+# en: Madrid
+"Madrid" = "Madrid";
+# en: Canary Islands
+"Canarias" = "Kanaren";
+# en: Berlin
+"Berlín" = "Berlin";
+# en: Athens
+"Atenas" = "Athen";
+# en: Helsinki
+"Helsinki" = "Helsinki";
+# en: Istanbul
+"Estambul" = "Istanbul";
+# en: Moscow
+"Moscú" = "Moskau";
+# en: Cairo
+"El Cairo" = "Kairo";
+# en: Johannesburg
+"Johannesburgo" = "Johannesburg";
+# en: Lagos
+"Lagos" = "Lagos";
+# en: Dubai
+"Dubái" = "Dubai";
+# en: India
+"India" = "Indien";
+# en: Bangkok
+"Bangkok" = "Bangkok";
+# en: Singapore
+"Singapur" = "Singapur";
+# en: Beijing
+"Pekín" = "Peking";
+# en: Seoul
+"Seúl" = "Seoul";
+# en: Sydney
+"Sídney" = "Sydney";
+# en: Auckland
+"Auckland" = "Auckland";
+# en: Honolulu
+"Honolulu" = "Honolulu";
+# en: Los Angeles
+"Los Ángeles" = "Los Angeles";
+# en: Denver
+"Denver" = "Denver";
+# en: Chicago
+"Chicago" = "Chicago";
+# en: Mexico City
+"Ciudad de México" = "Mexiko-Stadt";
+# en: New York
+"Nueva York" = "New York";
+# en: Bogotá
+"Bogotá" = "Bogotá";
+# en: Havana
+"La Habana" = "Havanna";
+# en: Caracas
+"Caracas" = "Caracas";
+# en: Santiago
+"Santiago" = "Santiago";
+# en: Buenos Aires
+"Buenos Aires" = "Buenos Aires";
+# en: São Paulo
+"São Paulo" = "São Paulo";
+# en: UTC
+"UTC" = "UTC";

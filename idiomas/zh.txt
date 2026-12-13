@@ -2100,3 +2100,143 @@
 "{} reglas activas" = "{} 条规则生效";
 # en: Edit
 "Editar" = "编辑";
+# en:  (yesterday)
+" (ayer)" = "（昨天）";
+# en:  (tomorrow)
+" (mañana)" = "（明天）";
+# en: Alarm
+"Alarma" = "闹钟";
+# en: Alarm: {}
+"Alarma: {}" = "闹钟：{}";
+# en: Download and upload, every 2 seconds
+"Bajada y subida, cada 2 segundos" = "下载和上传，每 2 秒";
+# en: Getting today’s exchange rates…
+"Buscando el cambio del día…" = "正在获取今日汇率…";
+# en: ECB rate of {} · Enter to copy
+"Cambio del BCE del {} · Intro para copiar" = "欧洲央行 {} 汇率 · 回车复制";
+# en: Close {}
+"Cerrar {}" = "关闭 {}";
+# en: Stopwatch
+"Cronómetro" = "秒表";
+# en: Stopwatch: {}
+"Cronómetro: {}" = "秒表：{}";
+# en: Stopwatch: {} in {} laps
+"Cronómetro: {} en {} vueltas" = "秒表：{}，共 {} 圈";
+# en: From the European Central Bank
+"Del Banco Central Europeo" = "来自欧洲中央银行";
+# en: Start the stopwatch
+"Empezar el cronómetro" = "开始秒表";
+# en: Type “alarm 7:30” to set one
+"Escribe «alarma 7:30» para poner una" = "输入“alarm 7:30”来设置";
+# en: Enter to set it
+"Intro para ponerla" = "回车设置";
+# en: Enter to remove it
+"Intro para quitarla" = "回车删除";
+# en: Stop the stopwatch
+"Parar el cronómetro" = "停止秒表";
+# en: Processor and memory
+"Procesador y memoria" = "处理器和内存";
+# en: If it’s {} here
+"Si aquí son las {}" = "如果这里是 {}";
+# en: If it’s {} in {}
+"Si son las {} en {}" = "若时间为 {}（{}）";
+# en: No alarms
+"Sin alarmas" = "没有闹钟";
+# en: “{}” timer for {}
+"Temporizador «{}» de {}" = "计时器“{}”，{}";
+# en: Click the island to mark a lap
+"Un clic en la isla marca una vuelta" = "点击灵动岛记录一圈";
+# en: Processor and memory use
+"Uso del procesador y de la memoria" = "处理器和内存占用";
+# en: Network speed
+"Velocidad de red" = "网速";
+# en: Lap {}: {} · total {}
+"Vuelta {}: {} · total {}" = "第 {} 圈：{} · 总计 {}";
+# en: every day
+"cada día" = "每天";
+# en: in {}
+"en {}" = "{}";
+# en: weekdays
+"entre semana" = "工作日";
+# en: weekend
+"fin de semana" = "周末";
+# en: same time as here
+"la misma hora que aquí" = "与这里时间相同";
+# en: once
+"una vez" = "一次";
+# en: {} for {}: waiting
+"{} de {}: en espera" = "{}（{}）：等待中";
+# en: {} in {}
+"{} en {}" = "{}（{}）";
+# en: {} process
+"{} proceso" = "{} 个进程";
+# en: {} processes
+"{} procesos" = "{} 个进程";
+# en: {} from here
+"{} respecto a aquí" = "比这里 {}";
+# en: {} · {} · Enter force-closes
+"{} · {} · Intro fuerza el cierre" = "{} · {} · 回车强制关闭";
+# en: {}: time’s up
+"{}: se acabó el tiempo" = "{}：时间到";
+# en: Madrid
+"Madrid" = "马德里";
+# en: Canary Islands
+"Canarias" = "加那利群岛";
+# en: Berlin
+"Berlín" = "柏林";
+# en: Athens
+"Atenas" = "雅典";
+# en: Helsinki
+"Helsinki" = "赫尔辛基";
+# en: Istanbul
+"Estambul" = "伊斯坦布尔";
+# en: Moscow
+"Moscú" = "莫斯科";
+# en: Cairo
+"El Cairo" = "开罗";
+# en: Johannesburg
+"Johannesburgo" = "约翰内斯堡";
+# en: Lagos
+"Lagos" = "拉各斯";
+# en: Dubai
+"Dubái" = "迪拜";
+# en: India
+"India" = "印度";
+# en: Bangkok
+"Bangkok" = "曼谷";
+# en: Singapore
+"Singapur" = "新加坡";
+# en: Beijing
+"Pekín" = "北京";
+# en: Seoul
+"Seúl" = "首尔";
+# en: Sydney
+"Sídney" = "悉尼";
+# en: Auckland
+"Auckland" = "奥克兰";
+# en: Honolulu
+"Honolulu" = "檀香山";
+# en: Los Angeles
+"Los Ángeles" = "洛杉矶";
+# en: Denver
+"Denver" = "丹佛";
+# en: Chicago
+"Chicago" = "芝加哥";
+# en: Mexico City
+"Ciudad de México" = "墨西哥城";
+# en: New York
+"Nueva York" = "纽约";
+# en: Bogotá
+"Bogotá" = "波哥大";
+# en: Havana
+"La Habana" = "哈瓦那";
+# en: Caracas
+"Caracas" = "加拉加斯";
+# en: Santiago
+"Santiago" = "圣地亚哥";
+# en: Buenos Aires
+"Buenos Aires" = "布宜诺斯艾利斯";
+# en: São Paulo
+"São Paulo" = "圣保罗";
+# en: UTC
+"UTC" = "UTC";
