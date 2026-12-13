@@ -114,9 +114,9 @@ mod tests {
     use super::*;
     #[test]
     fn archivo_y_claves() {
-        let l = leer_txt("# mis fragmentos\n;firma = Pelayo\\nGlassbar\n;dir=Calle 1\nx = corta\nmal clave = no\n;vacio =\n");
-        assert_eq!(l, vec![(";firma".to_string(), "Pelayo\nGlassbar".to_string()), (";dir".to_string(), "Calle 1".to_string())]);
-        assert_eq!(coincide("hola ;firma", &l), Some((6, "Pelayo\nGlassbar".to_string())));
+        let l = leer_txt("# mis fragmentos\n;firma = Alex\\nGlassbar\n;dir=Calle 1\nx = corta\nmal clave = no\n;vacio =\n");
+        assert_eq!(l, vec![(";firma".to_string(), "Alex\nGlassbar".to_string()), (";dir".to_string(), "Calle 1".to_string())]);
+        assert_eq!(coincide("hola ;firma", &l), Some((6, "Alex\nGlassbar".to_string())));
         assert_eq!(coincide("hola ;fir", &l), None);
         // La más larga gana
         let l2 = vec![("ab".to_string(), "1".to_string()), ("xab".to_string(), "2".to_string())];

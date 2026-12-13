@@ -147,7 +147,7 @@ Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+
 
 **Your own keywords**: put lines like `wiki = https://en.wikipedia.org/wiki/{}` or `work = C:\Projects` in `%APPDATA%\glassbar\palabras.txt`; typing the keyword (plus the text for `{}`) opens that site, folder, file or program.
 
-**Text snippets**: put lines like `;sig = Best regards,\nPelayo` in `%APPDATA%\glassbar\fragmentos.txt` and typing `;sig` in any app replaces it with the text (`\n` is a new line). Search `snippet` to list them and paste one into the app you were using. Glassbar only keeps the last 32 typed characters in memory to spot a keyword, never on disk, and only while the file has snippets.
+**Text snippets**: put lines like `;sig = Best regards,\nAlex` in `%APPDATA%\glassbar\fragmentos.txt` and typing `;sig` in any app replaces it with the text (`\n` is a new line). Search `snippet` to list them and paste one into the app you were using. Glassbar only keeps the last 32 typed characters in memory to spot a keyword, never on disk, and only while the file has snippets.
 
 Search **learns from you**: what you pick for a given text climbs to the top the next time you type it (kept locally in `aprendido.txt`; nothing is learned in presentation mode).
 
