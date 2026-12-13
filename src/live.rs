@@ -512,6 +512,17 @@ unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
                     }
                 } else { NUM_DOWN.store(false, Ordering::Relaxed); }
             }
+            // Win+Alt+1…9: la app de ese sitio del Dock (si el Dock lo tiene encendido)
+            let m = wp.0 as u32;
+            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && (0x31..=0x39).contains(&k.vkCode)
+                && GetAsyncKeyState(VK_MENU.0 as i32) < 0 && (GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0)
+                && crate::dock::atajo_numero((k.vkCode - 0x31) as usize) {
+                // (una tecla vacía para que al soltar Win no se abra Inicio)
+                let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), ..Default::default() } } };
+                let u = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: KEYEVENTF_KEYUP, ..Default::default() } } };
+                SendInput(&[i, u], size_of::<INPUT>() as i32);
+                return LRESULT(1);
+            }
             if k.vkCode == VK_CAPITAL.0 as u32 {
                 let m = wp.0 as u32;
                 if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {

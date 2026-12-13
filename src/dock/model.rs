@@ -31,6 +31,13 @@ impl Target {
     }
 }
 
+/// Separadores y espacios puestos a mano: se guardan como anclas con este nombre (y un número, para
+/// que cada uno tenga su clave). Some(true) separador, Some(false) espacio.
+pub(crate) fn deco(t: &Target) -> Option<bool> {
+    let Target::Path(p) = t else { return None };
+    if p.starts_with("::separador:") { Some(true) } else if p.starts_with("::espacio:") { Some(false) } else { None }
+}
+
 /// Minúsculas, sin espacios a los lados y con barras de Windows: así se comparan rutas e identificadores.
 pub(crate) fn norm(s: &str) -> String { s.trim().to_lowercase().replace('/', "\\") }
 
@@ -65,7 +72,24 @@ pub(crate) struct Opts {
     pub dots: bool,
     /// Las apps saltan mientras se abren
     pub bounce: bool,
+    /// Dónde va la fila a lo largo del borde: 0 centro (de serie), 1 al principio, 2 al final
+    pub align: u8,
+    /// Ocultación inteligente: se aparta solo cuando una ventana lo toca
+    pub smart: bool,
+    /// Un icono por app (de serie) o uno por ventana para las abiertas sin anclar
+    pub group: bool,
+    /// Sección de apps cerradas hace poco (tras las abiertas)
+    pub recent: bool,
+    /// Win+Alt+1…9 abre o trae la app de ese sitio del Dock
+    pub winkeys: bool,
+    /// Lado del icono a mano (DIP, 0 = el de `size`): se cambia arrastrando un separador
+    pub px: u8,
 }
+
+/// Claves de la alineación en dock.ini
+pub(crate) const ALIGN_KEYS: [&str; 3] = ["centro", "inicio", "fin"];
+/// Lados del icono que se pueden elegir arrastrando (DIP)
+pub(crate) const PX_RANGE: (u8, u8) = (28, 80);
 
 /// Lo que crece el icono bajo el ratón: poco, medio (el de siempre) o mucho
 pub(crate) const MAG_SIZES: [f32; 3] = [0.25, 0.40, 0.65];
@@ -117,11 +141,16 @@ pub(crate) fn place_card_side(ax: i32, ay: i32, w: i32, h: i32, work: (i32, i32,
 }
 
 impl Default for Opts {
-    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false, edge: Edge::Bottom, mag_size: 1, dots: true, bounce: true } }
+    fn default() -> Self { Opts { on: false, hide_taskbar: false, magnify: true, autohide: false, size: 1, running: true, trash: true, clear: false, edge: Edge::Bottom, mag_size: 1, dots: true, bounce: true, align: 0, smart: false, group: true, recent: false, winkeys: false, px: 0 } }
 }
 
 impl Opts {
-    pub fn icon(&self) -> f32 { SIZES[(self.size as usize).min(SIZES.len() - 1)] }
+    /// ¿Se esconde alguna vez? (ocultación automática o inteligente: no reserva hueco en la pantalla)
+    pub fn hides(&self) -> bool { self.autohide || self.smart }
+    pub fn icon(&self) -> f32 {
+        if self.px >= PX_RANGE.0 { return self.px.min(PX_RANGE.1) as f32; }
+        SIZES[(self.size as usize).min(SIZES.len() - 1)]
+    }
 }
 
 fn yes(v: &str) -> Option<bool> {
@@ -134,7 +163,8 @@ pub(crate) fn parse(txt: &str) -> (Opts, Option<Vec<Target>>) {
     let mut o = Opts::default();
     let mut pins = Vec::new();
     let mut saved = false;
-    for l in txt.lines() {
+    // (un dock.ini guardado con BOM, como hacen algunos editores, perdía su primera línea)
+    for l in txt.trim_start_matches('\u{feff}').lines() {
         let l = l.trim();
         if l.is_empty() || l.starts_with(';') || l.starts_with('#') { continue; }
         let Some((k, v)) = l.split_once('=') else { continue };
@@ -152,6 +182,12 @@ pub(crate) fn parse(txt: &str) -> (Opts, Option<Vec<Target>>) {
             "rebote_al_abrir" => if let Some(b) = yes(v) { o.bounce = b },
             "posicion" => if let Some(e) = Edge::ALL.into_iter().find(|e| e.key() == v.to_lowercase()) { o.edge = e },
             "tamano" => if let Some(i) = SIZE_KEYS.iter().position(|s| *s == v.to_lowercase()) { o.size = i as u8 },
+            "alineacion" => if let Some(i) = ALIGN_KEYS.iter().position(|s| *s == v.to_lowercase()) { o.align = i as u8 },
+            "apartarse" => if let Some(b) = yes(v) { o.smart = b },
+            "agrupar" => if let Some(b) = yes(v) { o.group = b },
+            "recientes" => if let Some(b) = yes(v) { o.recent = b },
+            "atajos_numero" => if let Some(b) = yes(v) { o.winkeys = b },
+            "tamano_px" => if let Ok(n) = v.parse::<u8>() { o.px = if n >= PX_RANGE.0 { n.min(PX_RANGE.1) } else { 0 } },
             "anclas" => saved = yes(v).unwrap_or(false) || saved,
             "anclada" => if let Some(t) = Target::from_ini(v) {
                 if !pins.iter().any(|p: &Target| p.key() == t.key()) { pins.push(t); }
@@ -169,6 +205,7 @@ pub(crate) fn write(o: &Opts, pins: Option<&[Target]>) -> String {
     s += &format!("activado = {}\nocultar_barra_windows = {}\nampliacion = {}\nocultar_solo = {}\n", b(o.on), b(o.hide_taskbar), b(o.magnify), b(o.autohide));
     s += &format!("tamano = {}\nabiertas = {}\npapelera = {}\nestilo = {}\n", SIZE_KEYS[(o.size as usize).min(2)], b(o.running), b(o.trash), if o.clear { "transparente" } else { "cristal" });
     s += &format!("posicion = {}\nampliacion_tamano = {}\nindicadores = {}\nrebote_al_abrir = {}\n", o.edge.key(), MAG_KEYS[(o.mag_size as usize).min(2)], b(o.dots), b(o.bounce));
+    s += &format!("alineacion = {}\napartarse = {}\nagrupar = {}\nrecientes = {}\natajos_numero = {}\ntamano_px = {}\n", ALIGN_KEYS[(o.align as usize).min(2)], b(o.smart), b(o.group), b(o.recent), b(o.winkeys), o.px);
     if let Some(p) = pins {
         s += "anclas = 1\n";
         for t in p { s += &format!("anclada = {}\n", t.to_ini()); }
@@ -919,11 +956,16 @@ mod tests {
         assert!(!o.on && !o.hide_taskbar);
         assert!(p.is_none());
         let pins = vec![Target::Path("C:\\Windows\\explorer.exe".into()), Target::App("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into())];
-        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true, edge: Edge::Left, mag_size: 2, dots: false, bounce: false };
+        let o2 = Opts { on: true, hide_taskbar: true, magnify: false, autohide: true, size: 2, running: false, trash: false, clear: true, edge: Edge::Left, mag_size: 2, dots: false, bounce: false, align: 2, smart: true, group: false, recent: true, winkeys: true, px: 64 };
         let txt = write(&o2, Some(&pins));
         let (o3, p3) = parse(&txt);
         assert_eq!(o3, o2);
         assert_eq!(p3.as_deref(), Some(&pins[..]));
+        // Con BOM (algunos editores lo ponen) la primera línea no se pierde
+        assert_eq!(parse(&format!("\u{feff}{txt}")).0, o2);
+        assert_eq!(deco(&Target::Path("::separador:2".into())), Some(true));
+        assert_eq!(deco(&Target::Path("::espacio:1".into())), Some(false));
+        assert_eq!(deco(&pins[0]), None);
         // Lo desancló todo: se respeta la lista vacía
         let (_, p4) = parse(&write(&o2, Some(&[])));
         assert_eq!(p4, Some(vec![]));

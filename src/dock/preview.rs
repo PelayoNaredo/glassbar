@@ -845,6 +845,31 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 kick();
                 LRESULT(0)
             }
+            WM_RBUTTONUP => {
+                // Menú de una miniatura: minimizar, maximizar o restaurar, y cerrar
+                let (x, y) = xy();
+                let w = with(|p| p.hit(x, y).0.and_then(|i| p.thumbs.get(i).map(|t| t.hwnd))).flatten();
+                if let Some(w) = w {
+                    use super::MAct;
+                    let t = |s: &'static str| crate::i18n::t(s).to_string();
+                    let zoomed = IsZoomed(HWND(w as _)).as_bool();
+                    let items = vec![
+                        (t("Minimizar"), false, true, Some(MAct::Min(w))),
+                        (t(if zoomed { "Restaurar" } else { "Maximizar" }), false, true, Some(MAct::Max(w))),
+                        (String::new(), false, false, None),
+                        (t("Cerrar"), false, true, Some(MAct::Shut(w))),
+                    ];
+                    let mut pt = POINT::default();
+                    let _ = GetCursorPos(&mut pt);
+                    match super::popup_menu(&items, pt) {
+                        Some(MAct::Min(w)) => { hide(true); shell::minimize(w); super::poke(); }
+                        Some(MAct::Max(w)) => { hide(true); let _ = ShowWindow(HWND(w as _), if zoomed { SW_RESTORE } else { SW_MAXIMIZE }); shell::activate(w); super::poke(); }
+                        Some(MAct::Shut(w)) => { shell::close(w); super::poke(); }
+                        _ => {}
+                    }
+                }
+                LRESULT(0)
+            }
             WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
                 let (x, y) = xy();
                 with(|p| { let (at, close, _) = p.hit(x, y); p.down = at.map(|i| (i, close || msg == WM_MBUTTONDOWN)); });

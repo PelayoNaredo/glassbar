@@ -51,6 +51,8 @@ const WM_DOCK_BADGES: u32 = WM_USER + 61;
 
 /// Separación con el borde de la pantalla (DIP): el Dock flota un poco, como el de macOS.
 const MARGIN: f32 = 6.0;
+/// Distancia al principio o al final del borde con la fila alineada a un lado (DIP)
+const ALIGN_MARGIN: f32 = 10.0;
 /// Cuánto más grande se hace el icono bajo el ratón con la ampliación (+40 %: de 48 a 67). El +75 %
 /// anterior se veía exagerado; esto queda cerca del deslizador de macOS en un tercio.
 pub(super) const MAG: f32 = 0.40;
@@ -121,7 +123,7 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 
 /// Lo que se cambia desde Configuración.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool) }
+pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool), Align(u8), Smart(bool), Group(bool), Recent(bool), WinKeys(bool), Px(u8) }
 
 /// Carpetas que Configuración ofrece poner en el Dock: 0 Descargas, 1 Documentos.
 pub(crate) fn folder(which: u8) -> Option<String> {
@@ -158,6 +160,32 @@ pub(crate) fn toggle_folder(which: u8) {
     poke();
 }
 
+/// Añade al final de lo anclado un separador (true) o un espacio (false); se mueven arrastrándolos.
+fn add_deco(sep: bool) {
+    with(|d| {
+        let n = (1..).find(|n| { let k = Target::Path(format!("::{}:{n}", if sep { "separador" } else { "espacio" })).key(); !d.items.iter().any(|it| it.key == k) }).unwrap_or(1);
+        let t = Target::Path(format!("::{}:{n}", if sep { "separador" } else { "espacio" }));
+        let at = d.items.iter().rposition(|x| x.kind == Kind::Pin).map(|p| p + 1).unwrap_or(0);
+        d.items.insert(at, Item::pinned(t.clone()));
+        d.pins.push(t);
+        save(&d.opts, Some(&d.pins));
+        d.refresh();
+    });
+    poke();
+}
+
+/// Ventana del Dock para otros hilos (0 si está cerrado).
+static DOCK_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// Mensaje de «abrir el elemento n» (wParam, desde 0) que manda el atajo Win+Alt+número.
+const WM_DOCK_NUM: u32 = WM_APP + 0x3A1;
+
+/// Win+Alt+número (lo llama el gancho de teclado): true si el Dock lo atiende (y entonces se traga la tecla).
+pub(crate) fn atajo_numero(n: usize) -> bool {
+    let h = DOCK_HWND.load(std::sync::atomic::Ordering::Relaxed);
+    if h == 0 || !opts().winkeys { return false; }
+    unsafe { PostMessageW(Some(HWND(h as _)), WM_DOCK_NUM, WPARAM(n), LPARAM(0)).is_ok() }
+}
+
 /// Aplica un cambio de Configuración (y lo guarda).
 pub(crate) fn set(v: Set) {
     let mut o = opts();
@@ -170,10 +198,16 @@ pub(crate) fn set(v: Set) {
         Set::Taskbar(b) => o.hide_taskbar = b,
         Set::Magnify(b) => o.magnify = b,
         Set::Auto(b) => o.autohide = b,
-        Set::Size(n) => o.size = n.min(model::SIZES.len() as u8 - 1),
+        Set::Size(n) => { o.size = n.min(model::SIZES.len() as u8 - 1); o.px = 0; }
         Set::Running(b) => o.running = b,
         Set::Trash(b) => o.trash = b,
         Set::Clear(b) => o.clear = b,
+        Set::Align(n) => o.align = n.min(2),
+        Set::Smart(b) => o.smart = b,
+        Set::Group(b) => o.group = b,
+        Set::Recent(b) => o.recent = b,
+        Set::WinKeys(b) => o.winkeys = b,
+        Set::Px(n) => o.px = if n >= model::PX_RANGE.0 { n.min(model::PX_RANGE.1) } else { 0 },
     }
     *OPTS.lock().unwrap() = Some(o);
     save(&o, None);
@@ -185,8 +219,8 @@ pub(crate) fn set(v: Set) {
         // (los iconos se vuelven a pedir al tamaño nuevo poco a poco; mientras, se ven los de antes)
         d.opts = o;
         d.expanded = false;
-        d.show_to = !o.autohide;
-        if !o.autohide { d.shown = model::Spring::at(1.0); }
+        d.show_to = !o.hides();
+        if !o.hides() { d.shown = model::Spring::at(1.0); }
         d.dirty = true;
         d.hwnd
     });
@@ -203,7 +237,7 @@ pub(crate) fn set(v: Set) {
     with(|d| d.refresh());
     if o.hide_taskbar { taskbar::hide(); } else { taskbar::restore(); }
     unsafe {
-        if o.autohide { SetTimer(Some(h), TIMER_PEEK, 120, None); } else { let _ = KillTimer(Some(h), TIMER_PEEK); }
+        if o.hides() { SetTimer(Some(h), TIMER_PEEK, 120, None); } else { let _ = KillTimer(Some(h), TIMER_PEEK); }
     }
     sync_window();
     sync_visible();
@@ -212,7 +246,7 @@ pub(crate) fn set(v: Set) {
 
 // ---------------------------------------------------------------- estado
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Kind { Pin, Run, Trash }
+enum Kind { Pin, Run, Trash, Recent }
 
 struct Item {
     key: String,
@@ -307,6 +341,8 @@ struct Dock {
     res: paint::Res,
     opts: Opts,
     pins: Vec<Target>,
+    /// Apps cerradas hace poco (la más reciente primero, tres como mucho) y cómo se reconocen sus ventanas
+    recent: Vec<(Target, Ident)>,
     items: Vec<Item>,
     seen: Vec<String>,
     wc: shell::WinCache,
@@ -416,7 +452,13 @@ impl Item {
         match (&self.kind, &self.target) { (Kind::Pin, Some(Target::Path(p))) if std::path::Path::new(p).is_dir() => Some(p.clone()), _ => None }
     }
 
+    /// Separador (true) o espacio (false) puesto a mano; None si es una app, archivo o carpeta.
+    fn deco(&self) -> Option<bool> { self.target.as_ref().and_then(model::deco) }
     fn pinned(t: Target) -> Item {
+        if let Some(sep) = model::deco(&t) {
+            let name = i18n::t(if sep { "Separador" } else { "Espacio" }).to_string();
+            return Item { key: t.key(), kind: Kind::Pin, id: Ident::default(), name, src: String::new(), src2: None, target: Some(t), wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, called: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() };
+        }
         let id = shell::ident(&t);
         // Un acceso directo: el icono del propio acceso; y si no, el de su ejecutable
         let src2 = id.exe.clone();
@@ -453,11 +495,43 @@ impl Dock {
         let q = self.view().rect([r.left, r.top, r.right, r.bottom]);
         RECT { left: self.rect.left + (q[0] * s) as i32, top: self.rect.top + (q[1] * s) as i32, right: self.rect.left + (q[2] * s) as i32, bottom: self.rect.top + (q[3] * s) as i32 }
     }
+    /// Centro de la fila a lo largo del borde (píxeles de pantalla) según la alineación. `half`: media
+    /// placa en DIP.
+    fn along(&self, half: f32) -> i32 {
+        let mon = primary();
+        let (lo, hi) = if self.opts.edge.vertical() { (mon.top, mon.bottom) } else { (mon.left, mon.right) };
+        let s = self.s();
+        let (h, m) = ((half * s).round() as i32, (ALIGN_MARGIN * s).round() as i32);
+        match self.opts.align { 1 => (lo + m + h).min((lo + hi) / 2), 2 => (hi - m - h).max((lo + hi) / 2), _ => (lo + hi) / 2 }
+    }
+
+    /// Dónde queda la placa a la vista (píxeles de pantalla), aunque ahora esté escondida.
+    fn rest_slab_scr(&self) -> RECT {
+        let s = self.s();
+        let m = self.metrics_full();
+        let half = self.half_slab(true);
+        let c = self.along(half);
+        let (h, band) = ((half * s).round() as i32, ((m.h + 2.0 * MARGIN) * s).round() as i32);
+        match self.opts.edge {
+            Edge::Bottom => RECT { left: c - h, right: c + h, top: self.floor - band, bottom: self.floor },
+            Edge::Left => RECT { left: self.floor, right: self.floor + band, top: c - h, bottom: c + h },
+            Edge::Right => RECT { left: self.floor - band, right: self.floor, top: c - h, bottom: c + h },
+        }
+    }
+
+    /// Media placa (DIP) con lo que se ve ahora o con todo ya aparecido.
+    fn half_slab(&self, full: bool) -> f32 {
+        let m = if full { self.metrics_full() } else { self.metrics() };
+        let slots: Vec<Slot> = self.cells(full).iter().map(|c| c.0).collect();
+        model::rest(&slots, &m).1 / 2.0 + m.pad
+    }
+
     /// Centro de la fila y línea del borde de la pantalla, en coordenadas del Dock.
     fn axis(&self) -> (f32, f32) {
+        let c = if self.opts.align == 0 { 0 } else { self.along(self.half_slab(false)) };
         let mon = primary();
-        if self.opts.edge.vertical() { self.to_log_f(self.floor as f32, (mon.top + mon.bottom) as f32 / 2.0) }
-        else { self.to_log_f((mon.left + mon.right) as f32 / 2.0, self.floor as f32) }
+        if self.opts.edge.vertical() { self.to_log_f(self.floor as f32, if c != 0 { c as f32 } else { (mon.top + mon.bottom) as f32 / 2.0 }) }
+        else { self.to_log_f(if c != 0 { c as f32 } else { (mon.left + mon.right) as f32 / 2.0 }, self.floor as f32) }
     }    fn index(&self, key: &str) -> Option<usize> { self.items.iter().position(|it| it.key == key && !it.leaving) }
     /// Medidas de este momento (las de la fila que se ve, con lo que llega y se va a medias).
     fn metrics(&self) -> Metrics { Metrics::of(self.icon_at(false)) }
@@ -501,10 +575,13 @@ impl Dock {
         self.expanded = true;
         // Escondido (ocultación automática): sale mientras salta, como la barra de tareas de Windows cuando
         // un botón parpadea; si no, el aviso se perdía debajo del borde. Se vuelve a ir solo (`peek`).
-        if self.opts.autohide && !self.show_to && !crate::fullscreen() { self.show_to = true; self.hide_at = None; }
+        if self.opts.hides() && !self.show_to && !crate::fullscreen() { self.show_to = true; self.hide_at = None; }
     }
     /// Lo anclado (en su orden), sin lo que se está yendo.
     fn pinned(&self) -> Vec<usize> { (0..self.items.len()).filter(|&i| self.items[i].kind == Kind::Pin && !self.items[i].leaving).collect() }
+
+    /// Casilla de un elemento: la de un icono o, si es un separador puesto a mano, la de un separador.
+    fn slot_of(&self, i: usize, a: f32) -> Slot { if self.items[i].deco() == Some(true) { Slot::Sep(a) } else { Slot::Icon(a) } }
 
     /// Casillas de la fila. `full`: todo ya aparecido (para medir el tamaño de la ventana).
     fn cells(&self, full: bool) -> Vec<(Slot, Of)> {
@@ -523,17 +600,23 @@ impl Dock {
             };
             for (k, &i) in pins.iter().enumerate() {
                 gaps(k, &mut v);
-                v.push((Slot::Icon(a(&self.items[i])), Of::Item(i)));
+                v.push((self.slot_of(i, a(&self.items[i])), Of::Item(i)));
             }
             gaps(pins.len(), &mut v);
         } else {
-            for &i in &pins { v.push((Slot::Icon(a(&self.items[i])), Of::Item(i))); }
+            for &i in &pins { v.push((self.slot_of(i, a(&self.items[i])), Of::Item(i))); }
         }
         let run: Vec<usize> = (0..self.items.len()).filter(|&i| self.items[i].kind == Kind::Run).collect();
         if !run.is_empty() {
             let sa = run.iter().map(|&i| a(&self.items[i])).fold(0.0, f32::max);
             if !v.is_empty() { v.push((Slot::Sep(sa), Of::Sep)); }
             for &i in &run { v.push((Slot::Icon(a(&self.items[i])), Of::Item(i))); }
+        }
+        let rec: Vec<usize> = (0..self.items.len()).filter(|&i| self.items[i].kind == Kind::Recent).collect();
+        if !rec.is_empty() {
+            let sa = rec.iter().map(|&i| a(&self.items[i])).fold(0.0, f32::max);
+            if !v.is_empty() { v.push((Slot::Sep(sa), Of::Sep)); }
+            for &i in &rec { v.push((Slot::Icon(a(&self.items[i])), Of::Item(i))); }
         }
         if let Some(t) = (0..self.items.len()).find(|&i| self.items[i].kind == Kind::Trash) {
             if !v.is_empty() { v.push((Slot::Sep(a(&self.items[t])), Of::Sep)); }
@@ -557,12 +640,13 @@ impl Dock {
         let half = total / 2.0 + m.pad + SIDE + ex;
         let mon = primary();
         let hw = (half * s).ceil() as i32;
+        let c = self.along(total / 2.0 + m.pad);
         let deep = ((m.h + MARGIN + SIDE + up) * s).ceil() as i32;
         match self.opts.edge {
-            Edge::Bottom => { let cx = (mon.left + mon.right) / 2; RECT { left: (cx - hw).max(mon.left), right: (cx + hw).min(mon.right), top: self.floor - deep, bottom: self.floor } }
+            Edge::Bottom => { let cx = c; RECT { left: (cx - hw).max(mon.left), right: (cx + hw).min(mon.right), top: self.floor - deep, bottom: self.floor } }
             // A un lado, el nombre sale al costado del icono: hace falta sitio para el más largo
             e => {
-                let cy = (mon.top + mon.bottom) / 2;
+                let cy = c;
                 let deep = deep + (TIP_SIDE * s).ceil() as i32;
                 let (top, bottom) = ((cy - hw).max(mon.top), (cy + hw).min(mon.bottom));
                 if e == Edge::Left { RECT { left: self.floor, right: self.floor + deep, top, bottom } } else { RECT { left: self.floor - deep, right: self.floor, top, bottom } }
@@ -686,6 +770,7 @@ impl Dock {
             for it in &mut self.items {
                 match it.kind {
                     Kind::Trash => it.name = i18n::t("Papelera").into(),
+                    Kind::Recent => {}
                     Kind::Pin => if let Some(t) = &it.target { it.name = shell::name_of(t); },
                     Kind::Run => if it.id.aumid.is_none() { if let Some(e) = &it.id.exe { it.name = shell::exe_name(e); } },
                 }
@@ -701,13 +786,33 @@ impl Dock {
             if it.launch.is_some_and(|t| t.elapsed() > Duration::from_secs(12)) { it.launch = None; }
         }
         // Las apps abiertas que no están ancladas
-        let groups = if self.opts.running { others } else { Vec::new() };
+        let mut groups = if self.opts.running { others } else { Vec::new() };
+        // Sin agrupar: un icono por ventana (su clave lleva la ventana detrás de la de la app)
+        if !self.opts.group {
+            let mut v = Vec::new();
+            for (k, idx) in groups { for j in idx { v.push((format!("{k}\u{1}{}", wins[j].hwnd), vec![j])); } }
+            groups = v;
+        }
+        let mut closed = Vec::new();
         for it in self.items.iter_mut().filter(|it| it.kind == Kind::Run) {
             match groups.iter().find(|g| g.0 == it.key) {
                 Some(g) => { it.wins = g.1.iter().map(|&j| wins[j].clone()).collect(); it.leaving = false; }
-                None => { it.wins.clear(); it.leaving = true; }
+                None => {
+                    // Se cerró: pasa a las recientes
+                    if !it.leaving { if let Some(w) = it.wins.first() { closed.push((w.exe.clone(), w.aumid.clone())); } }
+                    it.wins.clear(); it.leaving = true;
+                }
             }
         }
+        if self.opts.recent {
+            for (exe, aumid) in closed {
+                let Some(t) = shell::pin_target(&exe, aumid.as_deref()) else { continue };
+                self.recent.retain(|r| r.0.key() != t.key());
+                let id = shell::ident(&t);
+                self.recent.insert(0, (t, id));
+                self.recent.truncate(3);
+            }
+        } else { self.recent.clear(); }
         // Las ancladas que se están yendo pierden sus ventanas (ya no son suyas)
         for it in self.items.iter_mut().filter(|it| it.kind == Kind::Pin && it.leaving) { it.wins.clear(); }
         for (key, idx) in &groups {
@@ -715,6 +820,8 @@ impl Dock {
             let w = &wins[idx[0]];
             let (src, src2) = match &w.aumid { Some(a) => (format!("shell:AppsFolder\\{a}"), (!w.exe.is_empty()).then(|| w.exe.clone())), None => (w.exe.clone(), None) };
             let name = match self.names.get(key) {
+                // (una ventana suelta: su título)
+                _ if key.contains('\u{1}') && !w.title.trim().is_empty() => crate::trunc(w.title.trim(), 40),
                 Some(n) => n.clone(),
                 None => {
                     let n = w.aumid.as_ref().and_then(|_| shell::display_name(&src))
@@ -738,6 +845,24 @@ impl Dock {
             if let Some(dg) = &mut self.drag { dg.item = model::after_insert(Some(dg.item), at).unwrap_or(dg.item); }
         }
         self.seen = groups.iter().map(|g| g.0.clone()).collect();
+        // Las recientes que no están ancladas ni otra vez abiertas
+        let want: Vec<(Target, Ident)> = self.recent.iter().filter(|(t, id)| !self.pins.iter().any(|p| p.key() == t.key()) && !wins.iter().any(|w| model::matches(id, w))).cloned().collect();
+        for it in self.items.iter_mut().filter(|it| it.kind == Kind::Recent) {
+            if !want.iter().any(|(t, _)| format!("r:{}", t.key()) == it.key) { it.leaving = true; }
+        }
+        for (t, _) in want.iter().rev() {
+            let k = format!("r:{}", t.key());
+            if let Some(it) = self.items.iter_mut().find(|it| it.key == k) { it.leaving = false; continue; }
+            let mut it = Item::pinned(t.clone());
+            it.kind = Kind::Recent;
+            it.key = k;
+            let at = self.items.iter().position(|x| x.kind == Kind::Trash).unwrap_or(self.items.len());
+            self.items.insert(at, it);
+            let up = |v: &mut Option<usize>| *v = model::after_insert(*v, at);
+            up(&mut self.hover); up(&mut self.tip_at); up(&mut self.pressed);
+            if let Some(dr) = &mut self.drop { up(&mut dr.at); }
+            if let Some(dg) = &mut self.drag { dg.item = model::after_insert(Some(dg.item), at).unwrap_or(dg.item); }
+        }
         // Saltos: al abrir, hasta que sale su ventana; pidiendo atención, hasta que pasa al frente
         let (now, fg) = (self.now(), self.fg);
         for it in &mut self.items {
@@ -863,7 +988,7 @@ impl Dock {
         let to = if tip_on { self.tip_target() } else { None };
         moving |= self.tip.update(to.as_ref().map(|(t, x, y)| (t.as_str(), *x, *y)), dt, reduced);
         // Ocultación automática: con muelle (darse la vuelta a medio camino no frena en seco)
-        let show_to = if self.opts.autohide { if self.show_to { 1.0 } else { 0.0 } } else { 1.0 };
+        let show_to = if self.opts.hides() { if self.show_to { 1.0 } else { 0.0 } } else { 1.0 };
         if reduced { self.shown = model::Spring::at(show_to); } else { moving |= self.shown.step(show_to, dt, SLIDE.0, SLIDE.1); }
         // Tema y estilo: se funden al cambiar
         let (lt, ct) = (if self.light { 1.0 } else { 0.0 }, if self.opts.clear { 1.0 } else { 0.0 });
@@ -882,6 +1007,7 @@ impl Dock {
     fn tip_target(&self) -> Option<(String, f32, f32)> {
         let i = self.tip_at?;
         let it = self.items.get(i)?;
+        if it.deco().is_some() { return None; }
         let (m, _, placed, base) = self.layout();
         let p = placed.iter().find(|p| p.of == Of::Item(i))?;
         let size = m.icon * p.appear.clamp(0.0, 1.0) * p.scale;
@@ -934,7 +1060,7 @@ impl Dock {
             let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
             rt.CreateBitmap(D2D_SIZE_U { width: px, height: px }, Some(v.as_ptr() as _), px * 4, &bp).ok()
         };
-        for it in &self.items {
+        for it in self.items.iter().filter(|it| it.deco().is_none()) {
             // (al cambiar de escala o de tamaño se piden otra vez, poco a poco: mientras, se ven los de antes)
             let fits = |b: &Icons| unsafe { b.base.GetPixelSize().width == px && big.map_or(b.big.is_none(), |bp| b.big.as_ref().is_some_and(|x| x.GetPixelSize().width == bp)) };
             if self.bmps.get(&it.key).is_some_and(fits) || self.missing.get(&it.key).is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { continue; }
@@ -979,6 +1105,11 @@ impl Dock {
                 Of::Item(i) => {
                     let it = &self.items[i];
                     if self.drag.as_ref().is_some_and(|d| d.item == i) { continue; }
+                    // Separador o espacio puestos a mano: la línea o nada
+                    if let Some(sep) = it.deco() {
+                        if sep { seps.push((p.left + p.width / 2.0, p.appear)); }
+                        continue;
+                    }
                     let an = &it.an;
                     let size = m.icon * p.appear.clamp(0.0, 1.0) * p.scale * (1.0 + an.bump.x) * (1.0 + an.fs.x);
                     let cx = p.left + p.width / 2.0;
@@ -1056,6 +1187,7 @@ impl Dock {
     fn click(&mut self, i: usize) -> Option<Box<dyn FnOnce()>> {
         let (now, reduced) = (self.now(), crate::deskv3::reduced());
         let it = self.items.get_mut(i)?;
+        if it.deco().is_some() { return None; }
         if it.kind == Kind::Trash { return Some(Box::new(|| sys::open("shell:RecycleBinFolder"))); }
         // Una carpeta: enseña lo último que hay dentro, encima de su icono
         if let Some(dir) = it.folder() {
@@ -1091,6 +1223,7 @@ impl Dock {
     fn new_window(&mut self, i: usize) -> Option<Box<dyn FnOnce()>> {
         let (now, reduced) = (self.now(), crate::deskv3::reduced());
         let it = self.items.get_mut(i)?;
+        if it.deco().is_some() { return None; }
         if it.kind == Kind::Trash { return Some(Box::new(|| sys::open("shell:RecycleBinFolder"))); }
         let exe = it.id.exe.clone();
         // Una abierta sin anclar: lo mismo que se anclaría (su AUMID de «Todas las aplicaciones» si lo tiene).
@@ -1107,9 +1240,15 @@ impl Dock {
     /// Ancla una app abierta (al final de lo anclado).
     fn pin(&mut self, i: usize) {
         let Some(it) = self.items.get(i) else { return };
-        if it.kind != Kind::Run { return; }
-        let Some(w) = it.wins.first() else { return };
-        let Some(t) = shell::pin_target(&w.exe, w.aumid.as_deref()) else { return };
+        let t = match it.kind {
+            Kind::Recent => match it.target.clone() { Some(t) => t, None => return },
+            Kind::Run => {
+                let Some(w) = it.wins.first() else { return };
+                let Some(t) = shell::pin_target(&w.exe, w.aumid.as_deref()) else { return };
+                t
+            }
+            _ => return,
+        };
         if self.pins.iter().any(|p| p.key() == t.key()) { return; }
         let mut it = self.items.remove(i);
         if let Some(b) = self.bmps.remove(&it.key) { self.bmps.insert(t.key(), b); }
@@ -1207,6 +1346,9 @@ impl Dock {
                 v.push((t("Abrir"), false, true, Some(MAct::OpenTrash)));
                 v.push((t("Vaciar la Papelera…"), false, !shell::trash_empty(), Some(MAct::EmptyTrash)));
             }
+            Some((_, it)) if it.deco().is_some() => {
+                v.push((t("Quitar del Dock"), false, true, Some(MAct::Unpin(it.key.clone()))));
+            }
             Some((_, it)) if it.folder().is_some() => {
                 v.push((it.name.clone(), false, false, None));
                 v.push((String::new(), false, false, None));
@@ -1235,6 +1377,9 @@ impl Dock {
                 v.push((t("Ampliación"), self.opts.magnify, !crate::deskv3::reduced(), Some(MAct::Magnify)));
                 v.push((t("Ocultar automáticamente"), self.opts.autohide, true, Some(MAct::Auto)));
                 v.push((String::new(), false, false, None));
+                v.push((t("Añadir un separador"), false, true, Some(MAct::Deco(true))));
+                v.push((t("Añadir un espacio"), false, true, Some(MAct::Deco(false))));
+                v.push((String::new(), false, false, None));
                 v.push((t("Ajustes del Dock…"), false, true, Some(MAct::Settings)));
             }
         }
@@ -1243,7 +1388,7 @@ impl Dock {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), Open(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings }
+enum MAct { Win(isize), New(String), Pin(String), Unpin(String), Close(String), Open(String), OpenTrash, EmptyTrash, Magnify, Auto, Settings, Min(isize), Max(isize), Shut(isize), Deco(bool) }
 
 /// Menú (el propio, `popmenu`, como los de la barra) que sale hacia arriba, centrado en `pt`.
 fn popup_menu(items: &[(String, bool, bool, Option<MAct>)], pt: POINT) -> Option<MAct> {
@@ -1320,6 +1465,7 @@ fn open() {
         RegisterClassW(&wc);
         // Sin superficie propia de Windows: el contenido lo compone la GPU, con transparencia de verdad
         let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, class, w!("Glassbar dock"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst.into()), None) else { return };
+        DOCK_HWND.store(h.0 as isize, std::sync::atomic::Ordering::Relaxed);
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         let corner: i32 = 1;
@@ -1338,7 +1484,7 @@ fn open() {
             hwnd: h, gpu: None, res: paint::Res::new(), opts: o, pins, items, seen: Vec::new(), wc: Default::default(), names: HashMap::new(), fg: 0,
             bmps: HashMap::new(), bmp_dev: None, missing: HashMap::new(), trash_at: Instant::now(),
             mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: model::Tip::default(), tip_at: None, pressed: None, down: None, rdown: None, drag: None, drop: None, zone: None,
-            shown: model::Spring::at(if o.autohide { 0.0 } else { 1.0 }), show_to: !o.autohide, hide_at: None, expanded: false, reserved: false, covered: false,
+            shown: model::Spring::at(if o.hides() { 0.0 } else { 1.0 }), show_to: !o.hides(), hide_at: None, expanded: false, reserved: false, covered: false, recent: Vec::new(),
             light: popup::light_theme(), floor: mon.bottom, edge_reserved: o.edge, rect: RECT::default(), notes: Vec::new(), busy: false,
             t: 0.0, dirty: true, light_k: if popup::light_theme() { 1.0 } else { 0.0 }, clear_k: if o.clear { 1.0 } else { 0.0 },
             shell_msg: RegisterWindowMessageW(w!("SHELLHOOK")), en: i18n::en(),
@@ -1352,7 +1498,7 @@ fn open() {
         sync_window();
         if o.hide_taskbar { taskbar::hide(); }
         SetTimer(Some(h), TIMER_REFRESH, 1000, None);
-        if o.autohide { SetTimer(Some(h), TIMER_PEEK, 120, None); }
+        if o.hides() { SetTimer(Some(h), TIMER_PEEK, 120, None); }
         if prueba_vista() { SetTimer(Some(h), TIMER_PRUEBA, 700, None); }
         if prueba_soltar().is_some() { SetTimer(Some(h), TIMER_PRUEBA, 2500, None); }
         sync_visible();
@@ -1361,6 +1507,7 @@ fn open() {
 }
 
 fn close() {
+    DOCK_HWND.store(0, std::sync::atomic::Ordering::Relaxed);
     stop_badges();
     frames::sleep();
     // (la tarjeta es propiedad del Dock: se suelta antes que él)
@@ -1414,7 +1561,7 @@ fn place_appbar() {
         // (con el tamaño elegido aunque encoja para caber en la pantalla: así las ventanas maximizadas no
         // cambian de alto cada vez que llega o se va una app)
         let m = Metrics::of(d.opts.icon());
-        (d.hwnd, !d.opts.autohide, d.reserved, ((m.h + 2.0 * MARGIN) * d.s()).round() as i32)
+        (d.hwnd, !d.opts.hides(), d.reserved, ((m.h + 2.0 * MARGIN) * d.s()).round() as i32)
     }) else { return };
     let mon = primary();
     let edge = opts().edge;
@@ -1506,7 +1653,7 @@ fn sync_zone() {
 
 /// Muestra u oculta la ventana (pantalla completa, ocultación automática).
 fn sync_visible() {
-    let Some((h, vis)) = with(|d| (d.hwnd, !crate::fullscreen() && (!d.opts.autohide || d.show_to || d.shown.x > 0.002))) else { return };
+    let Some((h, vis)) = with(|d| (d.hwnd, !crate::fullscreen() && (!d.opts.hides() || d.show_to || d.shown.x > 0.002))) else { return };
     unsafe {
         let now = IsWindowVisible(h).as_bool();
         if vis && !now {
@@ -1559,7 +1706,7 @@ fn frame(_h: HWND) {
     }
     let pv = preview::frame(dt);
     // Escondido del todo (ocultación automática): fuera la ventana
-    if with(|d| d.opts.autohide && !d.show_to && d.shown.x <= 0.002).unwrap_or(false) { sync_visible(); }
+    if with(|d| d.opts.hides() && !d.show_to && d.shown.x <= 0.002).unwrap_or(false) { sync_visible(); }
     if !moving && !pv {
         frames::sleep();
         CLOCK.with(|c| c.borrow_mut().rest());
@@ -1734,8 +1881,11 @@ fn peek() {
     unsafe { let _ = GetCursorPos(&mut pt); }
     let mon = primary();
     let change = with(|d| {
-        if !d.opts.autohide { return None; }
+        if !d.opts.hides() { return None; }
         let r = d.want_rect();
+        // Ocultación inteligente: a la vista mientras ninguna ventana toque su sitio
+        let libre = d.opts.smart && !d.opts.autohide && !crate::fullscreen() && !shell::covered(d.rest_slab_scr());
+        if libre { d.hide_at = None; if !d.show_to { d.show_to = true; return Some(true); } return None; }
         if !d.show_to {
             let in_x = pt.x >= r.left - 20 && pt.x <= r.right + 20;
             let in_y = pt.y >= r.top - 20 && pt.y <= r.bottom + 20;
@@ -1938,6 +2088,32 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let _ = InvalidateRect(Some(h), None, false);
                 LRESULT(0)
             }
+            WM_DOCK_NUM => {
+                // El elemento n de la fila (sin separadores, espacios ni la Papelera), como un clic
+                let n = wp.0;
+                let run = with(|d| {
+                    let v: Vec<usize> = d.cells(true).iter().filter_map(|c| match c.1 { Of::Item(i) if d.items[i].kind != Kind::Trash && d.items[i].deco().is_none() && !d.items[i].leaving => Some(i), _ => None }).collect();
+                    v.get(n).and_then(|&i| d.click(i))
+                }).flatten();
+                if let Some(f) = run { cancel_preview(); f(); }
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                // La rueda sobre un icono pasa por sus ventanas (hacia abajo, la siguiente; hacia arriba, la de antes)
+                let pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
+                let up = ((wp.0 >> 16) & 0xFFFF) as i16 > 0;
+                static ULTIMA: Mutex<Option<Instant>> = Mutex::new(None);
+                let mut u = ULTIMA.lock().unwrap();
+                if u.is_some_and(|t| t.elapsed() < Duration::from_millis(160)) { return LRESULT(0); }
+                let target = with(|d| {
+                    d.mouse = Some(pt);
+                    let w: Vec<isize> = d.hit().map(|i| d.items[i].wins.iter().filter(|w| !w.min).map(|w| w.hwnd).collect()).unwrap_or_default();
+                    if w.len() < 2 { return w.first().copied(); }
+                    Some(if up { w[1] } else { w[w.len() - 1] })
+                }).flatten();
+                if let Some(t) = target { *u = Some(Instant::now()); drop(u); cancel_preview(); shell::activate(t); }
+                LRESULT(0)
+            }
             WM_MBUTTONUP => {
                 let pt = screen_pt(h, lp);
                 let run = with(|d| { d.mouse = Some(pt); d.hit().and_then(|i| d.new_window(i)) }).flatten();
@@ -1991,6 +2167,8 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 sync_window();
                 let refocus = !matches!(chosen, Some(MAct::Win(_)) | Some(MAct::New(_)) | Some(MAct::Open(_)) | Some(MAct::OpenTrash) | Some(MAct::Settings));
                 match chosen {
+                    Some(MAct::Min(_) | MAct::Max(_) | MAct::Shut(_)) => {}
+                    Some(MAct::Deco(sep)) => add_deco(sep),
                     Some(MAct::Win(w)) => shell::activate(w),
                     // (por su clave: mientras el menú estaba abierto la lista pudo cambiar)
                     Some(MAct::New(k)) => { if let Some(f) = with(|d| d.index(&k).and_then(|i| d.new_window(i))).flatten() { f(); } }

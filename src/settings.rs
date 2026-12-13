@@ -117,7 +117,7 @@ enum Row {
     // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
     WpSave, WpName, WpItem(usize),
     // ---- Dock
-    DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash, DockFolder(u8),
+    DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash, DockFolder(u8), DockAlign, DockSmart, DockGroup, DockRecent, DockWinKeys,
     // ---- barra de menús: cómo se ve la batería, cada elemento (su posición en `baritems::Item::ALL`) y volver a la de siempre
     BarBat, BarItem(usize), BarReset,
     /// Asistentes de IA: qué cifra va junto a cada uno y los avisos de uso
@@ -182,8 +182,8 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Dock => vec![
             (None, vec![DockOn]),
             (Some("Barra de tareas de Windows"), vec![DockTaskbar]),
-            (Some("Aspecto"), vec![DockEdge, DockStyle, DockSize, DockMagnify, DockMagSize, DockAuto, DockBounce]),
-            (Some("Contenido"), vec![DockRunning, DockDots, DockFolder(0), DockFolder(1), DockTrash]),
+            (Some("Aspecto"), vec![DockEdge, DockAlign, DockStyle, DockSize, DockMagnify, DockMagSize, DockAuto, DockSmart, DockBounce]),
+            (Some("Contenido"), vec![DockRunning, DockGroup, DockRecent, DockDots, DockFolder(0), DockFolder(1), DockTrash, DockWinKeys]),
         ],
         Sec::Shortcuts => vec![
             (Some("Glassbar"), (0..crate::atajos::PROPIOS).map(Hotkey).collect()),
@@ -526,6 +526,11 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockDots if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Dots(!st.dock.dots)),
         DockBounce if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Bounce(!st.dock.bounce)),
         DockAuto if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Auto(!st.dock.autohide)),
+        DockSmart if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Smart(!st.dock.smart)),
+        DockGroup if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Group(!st.dock.group)),
+        DockRecent if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Recent(!st.dock.recent)),
+        DockWinKeys if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::WinKeys(!st.dock.winkeys)),
+        DockAlign if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.align => Act::Dock(crate::dock::Set::Align(i as u8)), _ => Act::Nothing },
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
         IslaSitio => match pick(3) { Some(i) => Act::IslaSitio(i as usize), None => Act::Nothing },
@@ -737,6 +742,11 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         DockDots => (t("Puntos de las apps abiertas"), t("Bajo cada app que tiene ventanas"), Ctl::Switch(st.dock.dots && st.dock.on), st.dock.on),
         DockBounce => (t("Saltar al abrir apps"), t("Mientras arrancan; los avisos de atención saltan siempre"), Ctl::Switch(st.dock.bounce && st.dock.on), st.dock.on),
         DockAuto => (t("Ocultar automáticamente"), t("Sale al llevar el ratón a su borde"), Ctl::Switch(st.dock.autohide && st.dock.on), st.dock.on),
+        DockAlign => (t("Alineación"), t("A lo largo del borde"), seg(&["Centro", "Inicio", "Fin"], Some(st.dock.align as usize)), st.dock.on),
+        DockSmart => (t("Apartarse de las ventanas"), t("Se esconde solo cuando una ventana lo toca"), Ctl::Switch(st.dock.smart && st.dock.on), st.dock.on && !st.dock.autohide),
+        DockGroup => (t("Agrupar las ventanas"), t("Apagado: un icono por ventana en las apps abiertas sin anclar"), Ctl::Switch(st.dock.group && st.dock.on), st.dock.on),
+        DockRecent => (t("Apps recientes"), t("Las tres últimas que se cerraron, tras las abiertas"), Ctl::Switch(st.dock.recent && st.dock.on), st.dock.on),
+        DockWinKeys => (t("Atajos Win+Alt+número"), t("Abren o traen la app de ese sitio del Dock"), Ctl::Switch(st.dock.winkeys && st.dock.on), st.dock.on),
         DockRunning => (t("Mostrar las apps abiertas"), t("Las que no están ancladas, tras un separador"), Ctl::Switch(st.dock.running && st.dock.on), st.dock.on),
         CustomDir => (t("Manifiestos"), t("Un .json por widget: de dónde salen sus datos (script o dirección) y cada cuánto").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
         SearchExtDir => (t("Extensiones del buscador"), t("gh.ps1 responde a «gh …» con resultados en JSON (como Alfred)").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
