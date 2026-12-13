@@ -149,7 +149,7 @@ Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+
 | `caffeine`, `pomodoro`, `picker`, `note`, `face`, `present`, `settings` | Glassbar tools |
 | anything else | Web search |
 
-The clipboard history lives only in memory and skips passwords and anything password managers mark as private.
+The clipboard history skips passwords and anything password managers mark as private. **Ctrl+Enter** on a clipboard row pins it (pinned items come first and are kept); search `keep clipboard` to also keep the history between sessions. Whatever is kept is encrypted with your Windows account (DPAPI) in `%APPDATA%\glassbar\portapapeles.dat`; by default the history lives only in memory.
 
 ### Desktop and widgets
 

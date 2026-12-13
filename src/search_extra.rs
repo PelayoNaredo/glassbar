@@ -13,6 +13,7 @@ pub fn clip_start() {
     std::thread::Builder::new().name("portapapeles".into()).spawn(|| {
         use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
         let mut last = unsafe { GetClipboardSequenceNumber() };
+        clip_load();
         loop {
             std::thread::sleep(Duration::from_millis(700));
             let n = unsafe { GetClipboardSequenceNumber() };
@@ -27,6 +28,8 @@ pub fn clip_start() {
             c.retain(|x| x.0 != t);
             c.insert(0, (t, deskdata::now_unix()));
             c.truncate(CLIP_MAX);
+            drop(c);
+            if clip_keep() { clip_save(); }
         }
     }).ok();
 }
@@ -466,6 +469,7 @@ pub fn run_cmd(code: &str) {
     if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::relojes::temporizador(n, s); } return; }
     if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::relojes::Alarma::de_linea(l) { crate::relojes::poner(a); } return; }
     if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::relojes::quitar(i); } return; }
+    if let Some(v) = code.strip_prefix("clipguardar:") { set_clip_keep(v == "1"); return; }
     if let Some(u) = code.strip_prefix("dockweb:") { crate::dock::pin_web(u); return; }
     if let Some(t) = code.strip_prefix("traducir:") { crate::traducir::en_segundo_plano(t.to_string()); return; }
     if let Some(r) = code.strip_prefix("ci:") { crate::ci::set_repo(Some(r).filter(|r| !r.is_empty())); return; }
@@ -652,5 +656,97 @@ mod tests {
         assert!(quicklink("hola.", e).is_none());
         assert!(quicklink("3.14", e).is_none());
         assert!(quicklink("yo@x.com", e).is_none());
+    }
+}
+
+// ---------------------------------------------------------------- portapapeles fijado y guardado (cifrado)
+/// Textos fijados (Ctrl+Intro en una fila del portapapeles): no caducan y se guardan siempre.
+static FIJADOS: Mutex<Option<Vec<String>>> = Mutex::new(None);
+
+fn clip_file() -> String { sys::config_dir() + "\\portapapeles.dat" }
+
+/// ¿Se guarda también el historial entre sesiones? («portapapeles_guardar = 1»; de salida, no)
+pub fn clip_keep() -> bool { sys::config_value("portapapeles_guardar").is_some_and(|v| v.trim() == "1") }
+
+pub fn set_clip_keep(on: bool) {
+    if on { sys::set_config_value("portapapeles_guardar", "1") } else { sys::remove_config_value("portapapeles_guardar") }
+    clip_save();
+}
+
+/// Cifra o descifra con la clave de la cuenta de Windows (DPAPI): solo este usuario en este equipo lo lee.
+fn dpapi(data: &[u8], cifrar: bool) -> Option<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::*;
+    unsafe {
+        let inp = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        let r = if cifrar { CryptProtectData(&inp, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }
+            else { CryptUnprotectData(&inp, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
+        if r.is_err() || out.pbData.is_null() { return None; }
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        let _ = windows::Win32::Foundation::LocalFree(Some(windows::Win32::Foundation::HLOCAL(out.pbData as _)));
+        Some(v)
+    }
+}
+
+/// Formato (antes de cifrar): «F\ttexto» por fijado y «H\thora\ttexto» por entrada del historial, con
+/// los saltos de línea y tabuladores escapados.
+pub fn clip_pack(fijados: &[String], hist: &[(String, u64)]) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t");
+    let mut s = String::new();
+    for f in fijados { s += &format!("F\t{}\n", esc(f)); }
+    for (t, at) in hist { s += &format!("H\t{at}\t{}\n", esc(t)); }
+    s
+}
+
+pub fn clip_unpack(s: &str) -> (Vec<String>, Vec<(String, u64)>) {
+    let un = |s: &str| { let mut o = String::new(); let mut it = s.chars(); while let Some(c) = it.next() { if c == '\\' { match it.next() { Some('n') => o.push('\n'), Some('r') => o.push('\r'), Some('t') => o.push('\t'), Some(x) => o.push(x), None => {} } } else { o.push(c); } } o };
+    let (mut f, mut h) = (Vec::new(), Vec::new());
+    for l in s.lines() {
+        if let Some(t) = l.strip_prefix("F\t") { f.push(un(t)); }
+        else if let Some((at, t)) = l.strip_prefix("H\t").and_then(|r| r.split_once('\t')) { if let Ok(at) = at.parse() { h.push((un(t), at)); } }
+    }
+    (f, h)
+}
+
+fn clip_save() {
+    let f = FIJADOS.lock().unwrap().clone().unwrap_or_default();
+    let h = if clip_keep() { CLIPS.lock().unwrap().clone() } else { Vec::new() };
+    if f.is_empty() && h.is_empty() { let _ = std::fs::remove_file(clip_file()); return; }
+    if let Some(b) = dpapi(clip_pack(&f, &h).as_bytes(), true) { let _ = std::fs::write(clip_file(), b); }
+}
+
+/// Lee lo guardado (una vez, al empezar a vigilar el portapapeles).
+fn clip_load() {
+    let (f, h) = std::fs::read(clip_file()).ok().and_then(|b| dpapi(&b, false)).map(|b| clip_unpack(&String::from_utf8_lossy(&b))).unwrap_or_default();
+    *FIJADOS.lock().unwrap() = Some(f);
+    if clip_keep() && !h.is_empty() { *CLIPS.lock().unwrap() = h; }
+}
+
+pub fn pinned_clips() -> Vec<String> {
+    if crate::profiles::presenting() { return Vec::new(); }
+    FIJADOS.lock().unwrap().clone().unwrap_or_default()
+}
+
+/// Fija o suelta un texto del portapapeles.
+pub fn toggle_pin_clip(t: &str) {
+    {
+        let mut g = FIJADOS.lock().unwrap();
+        let f = g.get_or_insert_with(Vec::new);
+        if let Some(i) = f.iter().position(|x| x == t) { f.remove(i); } else { f.insert(0, t.to_string()); f.truncate(50); }
+    }
+    clip_save();
+}
+
+#[cfg(test)]
+mod fijados {
+    #[test]
+    fn empaquetar_y_cifrar() {
+        let f = vec!["hola\nmundo".to_string(), "con\ttab y \\barra".to_string()];
+        let h = vec![("uno".to_string(), 1700000000u64), ("dos\r\nlíneas".to_string(), 1700000100)];
+        let s = super::clip_pack(&f, &h);
+        assert_eq!(super::clip_unpack(&s), (f, h));
+        let c = super::dpapi(s.as_bytes(), true).unwrap();
+        assert!(!c.windows(4).any(|w| w == b"hola"));
+        assert_eq!(super::dpapi(&c, false).unwrap(), s.as_bytes());
     }
 }

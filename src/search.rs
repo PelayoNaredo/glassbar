@@ -571,10 +571,16 @@ fn win_items(q: &str) -> Vec<Item> {
 /// Textos copiados que contienen `q` (todos si está vacía), como filas.
 fn clip_items(q: &str) -> Vec<Item> {
     let fq = fold(q.trim());
-    search_extra::clips().into_iter().filter(|(t, _)| fq.is_empty() || fold(t).contains(&fq)).map(|(t, at)| {
-        let one: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
-        Item { cat: Cat::Clip, title: one, sub: deskdata::ago(at), target: t, icon: None, score: 0 }
-    }).collect()
+    let one = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Primero los fijados (Ctrl+Intro fija o suelta)
+    let pinned = search_extra::pinned_clips();
+    let mut v: Vec<Item> = pinned.iter().filter(|t| fq.is_empty() || fold(t).contains(&fq)).map(|t| {
+        Item { cat: Cat::Clip, title: one(t), sub: i18n::t("Fijado · Ctrl+Intro lo suelta").into(), target: t.clone(), icon: None, score: 0 }
+    }).collect();
+    v.extend(search_extra::clips().into_iter().filter(|(t, _)| !pinned.contains(t) && (fq.is_empty() || fold(t).contains(&fq))).map(|(t, at)| {
+        Item { cat: Cat::Clip, title: one(&t), sub: deskdata::ago(at), target: t, icon: None, score: 0 }
+    }));
+    v
 }
 
 // ---------------------------------------------------------------- panel
@@ -669,6 +675,12 @@ impl SearchPanel {
             // «enfoque 45», «no molestar 1 h»: la isla calla sus avisos ese rato; «quitar enfoque» lo termina
             {
                 let ql = q.trim().to_lowercase();
+                // «guardar portapapeles» / «no guardar portapapeles»: el historial entre sesiones (cifrado)
+                if ["guardar portapapeles", "recordar portapapeles", "keep clipboard"].contains(&ql.as_str()) && !search_extra::clip_keep() {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::t("Guardar el historial del portapapeles").into(), sub: i18n::t("Cifrado con tu cuenta de Windows; las contraseñas no entran").into(), target: "clipguardar:1".into(), icon: None, score: 0 }, Sec::Best));
+                } else if ["no guardar portapapeles", "olvidar portapapeles", "forget clipboard"].contains(&ql.as_str()) && search_extra::clip_keep() {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::t("Dejar de guardar el historial del portapapeles").into(), sub: i18n::t("Lo fijado se sigue guardando").into(), target: "clipguardar:0".into(), icon: None, score: 0 }, Sec::Best));
+                }
                 // «anclar https://…» o «dock https://…»: la web en el Dock (con el Dock encendido)
                 if let Some(u) = ["anclar ", "dock ", "pin "].iter().find_map(|p| q.trim().strip_prefix(p)).map(str::trim).filter(|u| (u.starts_with("https://") || u.starts_with("http://")) && !u.contains(' ')) {
                     if crate::dock::is_open() {
@@ -851,6 +863,7 @@ impl SearchPanel {
                 Cat::Web => sys::open(&format!("https://www.google.com/search?q={}", url_encode(&it.target))),
                 // Contraseñas generadas: se copian como privadas
                 Cat::Calc if it.target.starts_with(search_extra::SECRET) => deskw::copy_secret(&it.target[search_extra::SECRET.len()..]),
+                Cat::Clip if alt => search_extra::toggle_pin_clip(&it.target),
                 Cat::Calc | Cat::Clip | Cat::Emoji | Cat::Color => deskw::copy_text(&it.target),
                 Cat::Cmd => search_extra::run_cmd(&it.target),
                 Cat::Link => sys::open(&it.target),
