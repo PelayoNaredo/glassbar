@@ -487,6 +487,7 @@ pub fn run_cmd(code: &str) {
     if let Some(c) = code.strip_prefix("zona2:") { crate::baritems::set_zona2(Some(c).filter(|c| !c.is_empty())); return; }
     if let Some(p) = code.strip_prefix("patron:") { crate::baritems::set_patron(Some(p).filter(|p| !p.is_empty())); return; }
     if let Some(e) = code.strip_prefix("kill:") { crate::procesos::cerrar(e); return; }
+    if code == "agente:claude" { crate::asistentes::traer(crate::asistentes::Ia::Claude); return; }
     if let Some(c) = code.strip_prefix("cont:") { crate::contenedores::alternar(c); return; }
     if let Some((p, _)) = code.strip_prefix("repo:").and_then(|r| r.rsplit_once('|')) { sys::open(p); return; }
     if let Some((p, _)) = code.strip_prefix("puerto:").and_then(|r| r.split_once('|')) { sys::open(&format!("http://localhost:{p}")); return; }

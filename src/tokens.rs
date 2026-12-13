@@ -134,6 +134,41 @@ pub fn uso() -> Option<Uso> {
     c.map(|c| c.1)
 }
 
+/// Sesión de Claude Code en marcha: carpeta, última herramienta que usó y hace cuántos segundos escribió.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sesion { pub carpeta: String, pub herramienta: Option<String>, pub hace: u64 }
+
+/// Del final de un registro: la carpeta (`cwd`) y la última herramienta (`"type":"tool_use",…,"name":"X"`).
+pub fn de_la_cola(cola: &str) -> (Option<String>, Option<String>) {
+    let cwd = cola.rmatch_indices("\"cwd\":\"").next().and_then(|(i, _)| cadena(&cola[i..], "cwd")).map(|c| c.replace("\\\\", "\\"));
+    let h = cola.rmatch_indices("\"type\":\"tool_use\"").next().and_then(|(i, _)| cadena(&cola[i..(i + 300).min(cola.len())], "name")).map(str::to_string);
+    (cwd, h)
+}
+
+/// Registros de Claude Code escritos en los últimos cinco minutos.
+pub fn sesiones() -> Vec<Sesion> {
+    if crate::sys::demo() { return vec![Sesion { carpeta: "C:\\Proyectos\\web".into(), herramienta: Some("Edit".into()), hace: 12 }]; }
+    let home = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default());
+    let mut fs = Vec::new();
+    recientes(&home.join(".claude").join("projects"), 2, SystemTime::now() - Duration::from_secs(300), &mut fs);
+    let mut v: Vec<Sesion> = fs.iter().filter_map(|f| {
+        use std::io::{Read, Seek, SeekFrom};
+        let hace = std::fs::metadata(f).and_then(|m| m.modified()).ok()?.elapsed().map(|d| d.as_secs()).unwrap_or(0);
+        let mut a = std::fs::File::open(f).ok()?;
+        let n = a.metadata().ok()?.len();
+        a.seek(SeekFrom::Start(n.saturating_sub(64 * 1024))).ok()?;
+        let mut b = Vec::new();
+        a.read_to_end(&mut b).ok()?;
+        let (cwd, herramienta) = de_la_cola(&String::from_utf8_lossy(&b));
+        Some(Sesion { carpeta: cwd?, herramienta, hace })
+    }).collect();
+    v.sort_by_key(|s| s.hace);
+    // Una por carpeta (los subagentes escriben en otros archivos de la misma)
+    let mut vistas = HashSet::new();
+    v.retain(|s| vistas.insert(s.carpeta.to_lowercase()));
+    v
+}
+
 /// Siete barritas de texto, de hace seis días a hoy.
 pub fn grafico(dias: &[u64; 7]) -> String {
     const B: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
@@ -154,9 +189,16 @@ mod tests {
         assert!(super::linea_claude(r#"{"type":"user","timestamp":"2025-12-13T12:00:00Z"}"#, hoy, 0).is_none());
         assert!(super::linea_claude(&l.replace("2025-12-13", "2025-11-01"), hoy, 0).is_none());
         assert_eq!(super::grafico(&[8, 4, 0, 0, 0, 0, 1]), "▂····▅█");
+        let cola = r#"{"cwd":"C:\\A"}
+{"cwd":"C:\\Proyectos\\web","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Edit","input":{}}]}}"#;
+        assert_eq!(super::de_la_cola(cola), (Some("C:\\Proyectos\\web".into()), Some("Edit".into())));
     }
 
     /// Real: solo lee los registros locales.
+    #[test]
+    #[ignore]
+    fn sesiones_reales() { eprintln!("sesiones {:?}", super::sesiones().iter().map(|s| (s.herramienta.clone(), s.hace)).collect::<Vec<_>>()); }
+
     #[test]
     #[ignore]
     fn uso_real() { let u = super::leer(); eprintln!("claude {:?} codex {:?} cache {} proyectos {}", u.claude, u.codex, u.cache_hoy, u.proyectos.len()); }

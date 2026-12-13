@@ -169,6 +169,7 @@ Search **learns from you**: what you pick for a given text climbs to the top the
 | `git` (*rama*) | Branch and uncommitted changes of the repo you have open (VS Code, terminal, Explorer…; matched by the window title), or of your latest projects. `Enter` opens the folder, `Ctrl+Enter` its GitHub page |
 | `docker` · `wsl` | Docker containers and WSL distros with their state: `Enter` starts or stops a container, opens a distro in a terminal or shuts it down |
 | `tokens` | Tokens Claude Code and Codex used today, per project, with the week as a tiny bar chart. Read from their own logs on this PC; nothing is sent anywhere |
+| `agents` (*agentes*) | Claude Code sessions working right now: folder, last tool used and when. `Enter` takes you to its window |
 | `caffeine`, `pomodoro`, `picker`, `note`, `face`, `present`, `settings` | Glassbar tools |
 | anything else | Web search |
 

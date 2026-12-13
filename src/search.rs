@@ -868,6 +868,17 @@ impl SearchPanel {
                     }
                 }
             }
+            // «agentes»: sesiones de Claude Code en marcha (carpeta y qué hace); Intro va a su ventana
+            if ["agentes", "sesiones", "agents", "sessions"].contains(&q.trim().to_lowercase().as_str()) {
+                let v = crate::tokens::sesiones();
+                if v.is_empty() { list.push((Item { cat: Cat::Cmd, title: i18n::t("Ningún agente trabajando ahora").into(), sub: i18n::t("Sesiones de Claude Code con actividad en los últimos 5 minutos").into(), target: String::new(), icon: None, score: 0 }, Sec::Best)); }
+                for s in v {
+                    let nombre = s.carpeta.trim_end_matches('\\').rsplit('\\').next().unwrap_or(&s.carpeta).to_string();
+                    let hace = if s.hace < 60 { i18n::tf("hace {} s", &[&s.hace]) } else { i18n::tf("hace {} min", &[&(s.hace / 60)]) };
+                    let sub = match &s.herramienta { Some(h) => format!("Claude Code · {} · {hace}", i18n::tf("usó {}", &[h])), None => format!("Claude Code · {hace}") };
+                    list.push((Item { cat: Cat::Cmd, title: nombre, sub, target: "agente:claude".into(), icon: None, score: 0 }, Sec::Best));
+                }
+            }
             // «tokens»: lo que han gastado hoy los asistentes, con la semana en barritas
             if ["tokens", "uso ia", "consumo ia", "ai usage", "token usage"].contains(&q.trim().to_lowercase().as_str()) {
                 if let Some(u) = crate::tokens::uso() {
