@@ -1,9 +1,24 @@
 //! Preguntar a la IA desde el buscador con el asistente que haya instalado («preguntar cómo…»):
-//! abre una terminal con Claude Code, Codex, Gemini CLI u Ollama y la pregunta ya escrita.
+//! abre una terminal con Claude Code, Codex, Gemini CLI, Copilot CLI, Aider, Cursor Agent u Ollama y la
+//! pregunta ya escrita. «ollama» enseña además los modelos cargados y cuánta memoria de vídeo ocupan.
 //! La pregunta va en un archivo temporal que PowerShell lee: nunca se interpreta como órdenes.
 
 /// (orden, nombre visible). Ollama necesita un modelo: el primero que tenga descargado.
-pub const ASISTENTES: [(&str, &str); 4] = [("claude", "Claude Code"), ("codex", "Codex"), ("gemini", "Gemini CLI"), ("ollama", "Ollama")];
+pub const ASISTENTES: [(&str, &str); 7] = [("claude", "Claude Code"), ("codex", "Codex"), ("gemini", "Gemini CLI"), ("copilot", "Copilot CLI"),
+    ("cursor-agent", "Cursor Agent"), ("aider", "Aider"), ("ollama", "Ollama")];
+
+/// Modelos que Ollama tiene cargados: (nombre, bytes en la GPU, bytes en total). None si no está en marcha.
+pub fn ollama_cargados() -> Option<Vec<(String, u64, u64)>> {
+    if crate::sys::demo() { return Some(vec![("llama3.2:3b".into(), 2_900 << 20, 3_100 << 20)]); }
+    let b = crate::net::get("http://127.0.0.1:11434/api/ps")?;
+    Some(modelos_ps(&String::from_utf8_lossy(&b)))
+}
+
+pub fn modelos_ps(json: &str) -> Vec<(String, u64, u64)> {
+    let Some(i) = json.find("\"models\"") else { return Vec::new() };
+    let num = |o: &str, k: &str| o.find(&format!("\"{k}\"")).and_then(|p| o[p + k.len() + 2..].trim_start().strip_prefix(':')).map(|r| r.trim_start().chars().take_while(char::is_ascii_digit).collect::<String>()).and_then(|s| s.parse().ok()).unwrap_or(0u64);
+    crate::deskdata::json_objects(&json[i..]).into_iter().filter_map(|o| Some((crate::deskdata::jstr(o, "name")?, num(o, "size_vram"), num(o, "size")))).collect()
+}
 
 /// ¿Está esa orden en el PATH? (.exe, .cmd o .ps1)
 pub fn en_path(orden: &str) -> bool {
@@ -30,7 +45,10 @@ pub fn orden_ps(asistente: &str, archivo: &str) -> String {
     let leer = format!("(Get-Content -Raw -Encoding UTF8 -LiteralPath '{a}')");
     match asistente {
         "ollama" => format!("$m = (ollama list | Select-Object -Skip 1 | Select-Object -First 1) -split '\\s+' | Select-Object -First 1; if ($m) {{ ollama run $m {leer} }} else {{ 'Ollama no tiene modelos: ollama pull llama3.2' }}"),
-        "codex" | "claude" | "gemini" => format!("{asistente} {leer}"),
+        "codex" | "claude" | "gemini" | "cursor-agent" => format!("{asistente} {leer}"),
+        // Copilot y Aider: la pregunta con su opción (sin ella, Copilot no la toma como primer mensaje)
+        "copilot" => format!("copilot -i {leer}"),
+        "aider" => format!("aider --message {leer}"),
         _ => String::new(),
     }
 }
@@ -61,6 +79,10 @@ mod tests {
         let o = orden_ps("claude", "C:\\T\\it's.txt");
         assert_eq!(o, "claude (Get-Content -Raw -Encoding UTF8 -LiteralPath 'C:\\T\\it''s.txt')");
         assert!(orden_ps("ollama", "x").contains("ollama run $m"));
+        assert!(orden_ps("copilot", "x").starts_with("copilot -i ("));
+        let ps = r#"{"models":[{"name":"llama3.2:3b","model":"llama3.2:3b","size":3253706752,"digest":"a","details":{"format":"gguf","families":["llama"]},"expires_at":"2026-12-13T10:00:00Z","size_vram":3053706752}]}"#;
+        assert_eq!(modelos_ps(ps), vec![("llama3.2:3b".to_string(), 3053706752, 3253706752)]);
+        assert!(modelos_ps(r#"{"models":[]}"#).is_empty());
         assert!(orden_ps("rm", "x").is_empty());
     }
 }

@@ -844,6 +844,17 @@ impl SearchPanel {
                     list.push((Item { cat: Cat::Cmd, title: format!("{} · {}", r.name, r.branch), sub, target: format!("repo:{}|{}", r.path, r.remote.unwrap_or_default()), icon: None, score: 0 }, Sec::Best));
                 }
             }
+            // «ollama»: modelos cargados y memoria de vídeo
+            if q.trim().eq_ignore_ascii_case("ollama") && (crate::sys::demo() || crate::preguntar::en_path("ollama")) {
+                match crate::preguntar::ollama_cargados() {
+                    None => list.push((Item { cat: Cat::Cmd, title: i18n::t("Ollama no está en marcha").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)),
+                    Some(v) if v.is_empty() => list.push((Item { cat: Cat::Cmd, title: i18n::t("Ollama: ningún modelo cargado").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)),
+                    Some(v) => for (n, vram, total) in v {
+                        let sub = i18n::tf("{} en la GPU de {}", &[&crate::deskdata::fmt_bytes(vram), &crate::deskdata::fmt_bytes(total)]);
+                        list.push((Item { cat: Cat::Cmd, title: n, sub, target: String::new(), icon: None, score: 0 }, Sec::Best));
+                    },
+                }
+            }
             // «puertos»: servidores de desarrollo en escucha
             if crate::puertos::consulta(&q) {
                 let v = crate::puertos::escuchando();
