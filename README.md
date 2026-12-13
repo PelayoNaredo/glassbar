@@ -431,7 +431,7 @@ Requirements: Windows 11 (Windows 10 may work but is untested), x64.
 
 ## Configuration
 
-Optional file `%APPDATA%\glassbar\config.ini`:
+Optional file `%APPDATA%\glassbar\config.ini`. Settings are grouped under `# ---- Section` headers (bar, island, Dock, look, weather, shortcuts, updates, general); opening it from Glassbar tidies it into those groups first, keeping your values and comments:
 
 ```ini
 ; weather location (otherwise it is detected automatically)
