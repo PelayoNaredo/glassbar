@@ -141,6 +141,8 @@ Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+
 
 **Bookmarks** from Chrome, Edge, Brave, Vivaldi and Opera show up as you type (read on your PC, never sent anywhere; Firefox keeps them in a database Glassbar doesn't read).
 
+**Go to** a window or browser tab: `go to inbox` (or `ir a …`) lists open windows and Chrome/Edge/Brave/Firefox tabs with that title; Enter brings it to the front. Tabs are read with UI Automation only after you type `go to`.
+
 **File filters**: `type:pdf` (or `tipo:pdf`), `today`, `yesterday`, `week`, `month`, and `"some words"` in quotes to look inside files (for the file types Windows indexes by content). Example: `report type:pdf week`.
 
 **Your own keywords**: put lines like `wiki = https://en.wikipedia.org/wiki/{}` or `work = C:\Projects` in `%APPDATA%\glassbar\palabras.txt`; typing the keyword (plus the text for `{}`) opens that site, folder, file or program.

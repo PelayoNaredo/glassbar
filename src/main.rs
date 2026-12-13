@@ -107,6 +107,7 @@ mod disenos;
 mod everything;
 mod preguntar;
 mod marcadores;
+mod pestanas;
 mod traducir;
 mod letras;
 mod textfield;

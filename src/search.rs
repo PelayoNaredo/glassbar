@@ -741,6 +741,20 @@ impl SearchPanel {
                         list.push((Item { cat: Cat::Cmd, title, sub, target: format!("traducir:{texto}"), icon: None, score: 0 }, Sec::Best));
                     }
                 }
+                // «ir a correo»: ventanas abiertas y pestañas de los navegadores con ese título
+                if let Some(f) = crate::pestanas::consulta(&q).filter(|f| !f.is_empty()) {
+                    let fl = f.to_lowercase();
+                    let tabs = crate::pestanas::resultado(&f).unwrap_or_default();
+                    for h in sys::app_windows() {
+                        let t = search_extra::win_title(h);
+                        if t.to_lowercase().contains(&fl) && !tabs.iter().any(|x| x.0 == h.0 as isize && x.1 == t) {
+                            list.push((Item { cat: Cat::Cmd, title: t, sub: i18n::t("Ventana abierta").into(), target: format!("irv:{}", h.0 as isize), icon: None, score: 0 }, Sec::Win));
+                        }
+                    }
+                    for (h, t) in tabs {
+                        list.push((Item { cat: Cat::Cmd, title: t.clone(), sub: i18n::t("Pestaña del navegador").into(), target: format!("irp:{h}|{t}"), icon: None, score: 0 }, Sec::Win));
+                    }
+                }
                 // «preguntar cómo…»: una fila por asistente instalado; abre su terminal con la pregunta
                 if let Some(p) = crate::preguntar::consulta(&q) {
                     for (o, n) in crate::preguntar::instalados() {

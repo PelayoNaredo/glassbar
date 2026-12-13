@@ -474,6 +474,8 @@ pub fn run_cmd(code: &str) {
     if let Some(n) = code.strip_prefix("disenoborrar:") { crate::disenos::borrar(n); return; }
     if let Some(v) = code.strip_prefix("clipguardar:") { set_clip_keep(v == "1"); return; }
     if let Some(u) = code.strip_prefix("dockweb:") { crate::dock::pin_web(u); return; }
+    if let Some(h) = code.strip_prefix("irv:").and_then(|h| h.parse::<isize>().ok()) { sys::activate(HWND(h as _)); return; }
+    if let Some((h, t)) = code.strip_prefix("irp:").and_then(|r| r.split_once('|')) { if let Ok(h) = h.parse() { crate::pestanas::ir(h, t.to_string()); } return; }
     if let Some((a, p)) = code.strip_prefix("ia:").and_then(|r| r.split_once('|')) { crate::preguntar::preguntar(a, p); return; }
     if let Some(t) = code.strip_prefix("definir:") { crate::traducir::definir(t.to_string()); return; }
     if let Some(t) = code.strip_prefix("traducir:") { crate::traducir::en_segundo_plano(t.to_string()); return; }
