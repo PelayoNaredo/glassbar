@@ -125,7 +125,7 @@ enum Row {
     /// Widgets distintos en cada escritorio virtual
     PerDesk,
     /// Buscar actualizaciones: la de ahora (o actualizar) y hacerlo solo
-    Update, UpdateAuto,
+    Update, UpdateAuto, UpdateBeta,
 }
 
 /// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
@@ -204,7 +204,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Weather => vec![(None, vec![City, Refresh])],
         // Las dibuja `feeds` (no son filas de las de aquí)
         Sec::News | Sec::Stocks => vec![],
-        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Update, UpdateAuto, WhatsNew, Repo, Folder, Diag, Privacy]).collect()), (None, vec![Quit])],
+        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Update, UpdateAuto, UpdateBeta, WhatsNew, Repo, Folder, Diag, Privacy]).collect()), (None, vec![Quit])],
     }
 }
 
@@ -426,6 +426,7 @@ enum Act {
     UpdCheck,
     UpdGo,
     UpdAuto(bool),
+    UpdBeta(bool),
     /// Ir a otra sección.
     Go(Sec),
     Nothing,
@@ -595,6 +596,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
             _ => Act::UpdCheck,
         },
         UpdateAuto if sub == 0 && st.upd_ok => Act::UpdAuto(!st.upd_auto),
+        UpdateBeta if sub == 0 && st.upd_ok => Act::UpdBeta(!crate::actualizar::beta()),
         _ => Act::Nothing,
     }
 }
@@ -855,6 +857,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             }
         }
         UpdateAuto => (t("Buscar actualizaciones a diario"), t("Nunca instala sin preguntar"), Ctl::Switch(st.upd_auto && st.upd_ok), st.upd_ok),
+        UpdateBeta => (t("Versiones beta"), t("Ofrece también las versiones previas, para probar lo nuevo antes"), Ctl::Switch(crate::actualizar::beta() && st.upd_ok), st.upd_ok),
         IaClaudeUso => (t("Uso de Claude"), t("El % semanal junto a su icono"), Ctl::Switch(st.ia.claude_uso), true),
         ClockHour => (t("Formato de la hora"), t("24 h: 14:05 · 12 h: 2:05 p. m."), seg(&["24 h", "12 h"], baritems::Hora::ALL.iter().position(|h| *h == st.hora)), true),
         ClockDate => (t("Fecha junto a la hora"), t("Pulsa el reloj para ver el calendario"), seg(&["Día y fecha", "Solo el día", "Nada"], baritems::Fecha::ALL.iter().position(|f| *f == st.fecha)), true),
@@ -1153,6 +1156,7 @@ impl Settings {
             Act::UpdCheck => Re::Run(Box::new(|| crate::actualizar::comprobar(false))),
             Act::UpdGo => Re::Run(Box::new(crate::actualizar::actualizar)),
             Act::UpdAuto(on) => Re::Run(Box::new(move || crate::actualizar::set_activo(on))),
+            Act::UpdBeta(on) => Re::Run(Box::new(move || crate::actualizar::set_beta(on))),
         }
     }
 

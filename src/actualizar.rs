@@ -13,6 +13,22 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const API: &str = "https://api.github.com/repos/PelayoNaredo/glassbar/releases/latest";
+/// Canal beta: las últimas publicadas, también las previas.
+const API_BETA: &str = "https://api.github.com/repos/PelayoNaredo/glassbar/releases?per_page=10";
+
+/// ¿Ofrecer también las versiones previas (beta)?
+pub fn beta() -> bool { sys::config_value("canal_beta").is_some_and(|v| v == "1") }
+pub fn set_beta(on: bool) {
+    if on { sys::set_config_value("canal_beta", "1"); } else { sys::remove_config_value("canal_beta"); }
+    comprobar(false);
+}
+
+/// La más nueva de una lista de `releases` (con previas): la de versión más alta que sea válida.
+pub fn leer_beta(json: &str) -> Option<Release> {
+    objetos(json).into_iter().filter_map(|o| leer_rel(o, true)).max_by(|a, b| {
+        if mas_nueva(&a.version, &b.version) { std::cmp::Ordering::Greater } else if mas_nueva(&b.version, &a.version) { std::cmp::Ordering::Less } else { std::cmp::Ordering::Equal }
+    })
+}
 const EXE: &str = "glassbar.exe";
 /// Entre comprobaciones automáticas.
 const CADA: u64 = 24 * 3600;
@@ -113,10 +129,12 @@ pub(crate) fn objetos(lista: &str) -> Vec<&str> {
 
 /// La release de la respuesta de `releases/latest`, si trae `glassbar.exe` con su SHA-256. Los borradores y
 /// las versiones previas no cuentan.
-pub fn leer(json: &str) -> Option<Release> {
+pub fn leer(json: &str) -> Option<Release> { leer_rel(json, false) }
+
+fn leer_rel(json: &str, previas: bool) -> Option<Release> {
     let top = campos(json);
     let get = |k: &str| top.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-    if get("draft") == Some("true") || get("prerelease") == Some("true") { return None; }
+    if get("draft") == Some("true") || (!previas && get("prerelease") == Some("true")) { return None; }
     let tag = get("tag_name")?;
     instalar::version(tag)?;
     let assets = get("assets")?;
@@ -137,7 +155,9 @@ pub fn leer(json: &str) -> Option<Release> {
 
 /// ¿`otra` es más nueva que `propia`?
 pub fn mas_nueva(otra: &str, propia: &str) -> bool {
-    matches!((instalar::version(otra), instalar::version(propia)), (Some(a), Some(b)) if a > b)
+    // A igual número, la final es más nueva que su beta (0.13.0 > 0.13.0-beta.2)
+    let previa = |s: &str| s.trim().trim_start_matches(['v', 'V']).contains('-');
+    matches!((instalar::version(otra), instalar::version(propia)), (Some(a), Some(b)) if a > b || (a == b && previa(propia) && !previa(otra)))
 }
 
 /// SHA-256 en hexadecimal.
@@ -248,8 +268,9 @@ pub fn comprobar(aviso: bool) {
     if ESTADO.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |e| (e != 1 && e != 4).then_some(1)).is_err() { return; }
     avisar_config();
     std::thread::spawn(move || {
-        let r = get(API, 512 * 1024).and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
-        let leida = r.ok().as_deref().map(leer);
+        let b = beta();
+        let r = get(if b { API_BETA } else { API }, 2 * 1024 * 1024).and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
+        let leida = r.ok().as_deref().map(|j| if b { leer_beta(j) } else { leer(j) });
         // Solo cuenta si GitHub contestó: sin red al arrancar, se reintenta en la próxima hora
         if leida.is_some() { sys::set_config_value("actualizacion_comprobada", &ahora().to_string()); }
         match leida.flatten() {
@@ -326,6 +347,19 @@ mod tests {
         {"url":"u","uploader":{"login":"b","name":"glassbar.exe"},"name":"glassbar.exe","size":3458560,
          "digest":"sha256:71798232CD027E276A11A3163290BDFFDBDB84D3BCF17F57742FBD7B12C40AA1",
          "browser_download_url":"https://github.com/PelayoNaredo/glassbar/releases/download/v0.10.0/glassbar.exe"}]}"#;
+
+    #[test]
+    fn canal_beta() {
+        let beta = JSON.replace("v0.10.0", "v0.11.0-beta.1").replace("\"prerelease\":false", "\"prerelease\":true");
+        // Sin beta, una previa no cuenta; con beta, gana la más alta de la lista
+        assert!(leer(&beta).is_none());
+        let lista = format!("[{JSON},{beta}]");
+        assert_eq!(leer_beta(&lista).unwrap().version, "0.11.0-beta.1");
+        // La final es más nueva que su beta, y no al revés
+        assert!(mas_nueva("0.11.0", "0.11.0-beta.1"));
+        assert!(!mas_nueva("0.11.0-beta.1", "0.11.0"));
+        assert!(mas_nueva("0.11.0-beta.1", "0.10.0"));
+    }
 
     #[test]
     fn lee_la_release() {
