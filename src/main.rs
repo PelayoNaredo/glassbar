@@ -81,6 +81,7 @@ mod mision;
 mod galeria;
 mod automatizar;
 mod relojes;
+mod procesos;
 mod net;
 mod news;
 mod news_img;

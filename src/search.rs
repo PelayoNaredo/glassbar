@@ -460,6 +460,17 @@ pub fn selftest(q: &str) {
         let _ = std::fs::write(std::env::temp_dir().join("glassbar_search.txt"), s);
         return;
     }
+    if let Some(cons) = q.strip_prefix("__filas:") {
+        // Escribir una consulta entera y apuntar las filas que salen (título | subtítulo)
+        let mut p = SearchPanel::new();
+        p.shown();
+        for c in cons.chars() { p.chr(c); }
+        std::thread::sleep(Duration::from_millis(400));
+        p.data();
+        let s: String = p.rows.iter().map(|r| format!("{} | {} | {}\n", r.it.title, r.it.sub, r.it.target)).collect();
+        let _ = std::fs::write(std::env::temp_dir().join("glassbar_search.txt"), s);
+        return;
+    }
     let t = Instant::now();
     let apps = load_apps();
     let mut s = format!("apps cargadas: {} en {} ms\n", apps.len(), t.elapsed().as_millis());
@@ -637,6 +648,13 @@ impl SearchPanel {
             // «alarma 7:30 cada día Levantarse»; «alarmas» las enseña (Intro quita una)
             if let Some(a) = crate::relojes::alarma_de(&q) {
                 list.push((Item { cat: Cat::Cmd, title: i18n::tf("Alarma: {}", &[&a.texto()]), sub: i18n::t("Intro para ponerla").into(), target: format!("alarma:{}", a.linea()), icon: None, score: 0 }, Sec::Best));
+            }
+            // «kill chrome», «procesos»: Intro fuerza el cierre de todos los de ese ejecutable
+            if let Some(f) = crate::procesos::consulta(&q) {
+                for g in crate::procesos::buscar(&f) {
+                    let sub = i18n::tf("{} · {} · Intro fuerza el cierre", &[&i18n::tf(if g.n == 1 { "{} proceso" } else { "{} procesos" }, &[&g.n]), &crate::deskdata::fmt_bytes(g.ram)]);
+                    list.push((Item { cat: Cat::Cmd, title: i18n::tf("Cerrar {}", &[&g.exe]), sub, target: format!("kill:{}", g.exe), icon: None, score: 0 }, Sec::Best));
+                }
             }
             let ql = q.trim().to_lowercase();
             if ["alarmas", "alarma", "alarms", "alarm"].contains(&ql.as_str()) {
