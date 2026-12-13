@@ -271,6 +271,7 @@ pub const BAR_THEME_IMPORT: u32 = 71;
 pub const BAR_CONFIG_EXPORT: u32 = 72;
 pub const BAR_CONFIG_IMPORT: u32 = 73;
 pub const BAR_SIMPLE: u32 = 74;
+pub const BAR_NO_ANIM: u32 = 75;
 
 /// Modo simple: activado mientras quede apuntado lo que había antes (para devolverlo al quitarlo).
 pub fn modo_simple() -> bool { sys::config_value("modo_simple").is_some() }
@@ -1419,6 +1420,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_CONFIG_EXPORT => profiles::exportar_todo(),
         BAR_CONFIG_IMPORT => profiles::importar_todo(),
         BAR_SIMPLE => alternar_modo_simple(),
+        BAR_NO_ANIM => card::alternar_animaciones(),
         i if (BAR_PROFILE0..BAR_PROFILE0 + 3).contains(&i) => profiles::choose((i - BAR_PROFILE0) as usize),
         BAR_PROFILES_DIR => profiles::open_folder(),
         BAR_PRESENT => profiles::toggle_present(),

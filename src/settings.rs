@@ -73,7 +73,7 @@ impl Sec {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
-    Autostart, Simple, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
+    Autostart, Simple, NoAnim, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
     /// En qué pantalla van la barra y el Dock
     ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow, Esquina(u8), AltDrag, Redondear,
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
@@ -138,7 +138,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![Autostart, Simple, Lang, LangMore]),
             (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarTitle]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow]),
-            (Some("Aspecto"), vec![Accent, Present]),
+            (Some("Aspecto"), vec![Accent, Present, NoAnim]),
             (Some("Ventanas"), vec![AltDrag, Redondear]),
             (Some("Esquinas activas"), (0..4).map(Esquina).collect()),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
@@ -470,6 +470,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         AutoBrightReset if sub == 1 && st.bright_ok => Act::AutoBrightReset,
         Accent => match pick(profiles::ACCENTS.len() as u32) { Some(i) if st.accent != Some(i as usize) => Act::Bar(crate::BAR_ACCENT0 + i), _ => Act::Nothing },
         Present if sub == 0 => Act::Bar(crate::BAR_PRESENT),
+        NoAnim if sub == 0 => Act::Bar(crate::BAR_NO_ANIM),
         CardClick if sub == 0 => Act::Bar(crate::BAR_CARD_CLICK),
         CardHover if sub == 0 => Act::Bar(crate::BAR_CARD_HOVER),
         CardGlance if sub == 0 => Act::Bar(crate::BAR_CARD_GLANCE),
@@ -671,6 +672,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         AutoBrightReset => (t("Restablecer aprendizaje"), t("Olvida los ajustes a mano y vuelve a la curva del sol"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bright_ok),
         Present => (t("Modo presentación"), t("Sin avisos en la isla ni widgets"), Ctl::Switch(st.present), true),
+        NoAnim => (t("Sin animaciones"), t("Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas"), Ctl::Switch(card::sin_animaciones()), true),
         CardClick => (t("Abrir con un clic en la isla"), t("Si no, el clic pausa o reanuda la música"), Ctl::Switch(st.card[0]), true),
         CardHover => (t("Abrir al dejar el ratón encima"), t("La tarjeta sale sola tras un momento"), Ctl::Switch(st.card[1]), true),
         CardGlance => (t("Vistazo con la isla vacía"), t("La tarjeta enseña un resumen aunque no suene nada"), Ctl::Switch(st.card[2]), true),

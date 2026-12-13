@@ -222,8 +222,23 @@ struct CardFonts { clock: IDWriteTextFormat, icon_s: IDWriteTextFormat, big: IDW
     i_title: IDWriteTextFormat, i_small: IDWriteTextFormat, i_icon: IDWriteTextFormat }
 
 /// ¿Windows tiene desactivadas las animaciones? (Accesibilidad > Efectos visuales; MACBAR_REDUCED=1 lo simula)
+/// Sin animaciones por decisión propia (Configuración → Aspecto), aunque Windows las tenga. 0 = sin leer.
+static SIN_ANIM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub(crate) fn sin_animaciones() -> bool {
+    let v = SIN_ANIM.load(std::sync::atomic::Ordering::Relaxed);
+    if v != 0 { return v == 2; }
+    let on = crate::sys::config_value("sin_animaciones").is_some_and(|v| v == "1");
+    SIN_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+    on
+}
+pub(crate) fn alternar_animaciones() {
+    let on = !sin_animaciones();
+    if on { crate::sys::set_config_value("sin_animaciones", "1"); } else { crate::sys::remove_config_value("sin_animaciones"); }
+    SIN_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn reduced_motion() -> bool {
-    if std::env::var_os("MACBAR_REDUCED").is_some() { return true; }
+    if std::env::var_os("MACBAR_REDUCED").is_some() || sin_animaciones() { return true; }
     let mut on = windows::core::BOOL(1);
     unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
     !on.as_bool()
