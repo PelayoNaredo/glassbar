@@ -79,7 +79,7 @@ enum Row {
     /// Reloj de la barra: 24/12 h y qué fecha lleva delante
     ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern,
     /// Gestos sobre la barra: rueda, doble clic y clic central
-    BarWheel, BarDouble, BarMiddle,
+    BarWheel, BarDouble, BarMiddle, BarVeil, BarTitle,
     /// Enlace iCal del calendario (próximo evento y «Unirse»)
     CalIcs,
     /// Carpeta de los scripts de la barra
@@ -131,7 +131,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
     match sec {
         Sec::General => vec![
             (None, vec![Autostart, Lang, LangMore]),
-            (Some("Barra de menús"), vec![Position, BarHide, Solid]),
+            (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarTitle]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock]),
             (Some("Aspecto"), vec![Accent, Present]),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
@@ -368,7 +368,7 @@ enum Act {
     CalPaste,
     /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
-    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto),
+    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarTitle(bool),
     CalClear,
     HotkeyClear(usize),
     Folder,
@@ -521,6 +521,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockAuto if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Auto(!st.dock.autohide)),
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
+        BarVeil => match pick(4) { Some(i) => Act::BarVeil(i as usize), None => Act::Nothing },
+        BarTitle if sub == 0 => Act::BarTitle(!baritems::titulo()),
         BarWheel => match pick(4) { Some(i) => Act::BarWheel(baritems::Rueda::ALL[i as usize]), None => Act::Nothing },
         BarDouble => match pick(4) { Some(i) => Act::BarDouble(baritems::Gesto::ALL[i as usize]), None => Act::Nothing },
         BarMiddle => match pick(4) { Some(i) => Act::BarMiddle(baritems::Gesto::ALL[i as usize]), None => Act::Nothing },
@@ -732,6 +734,8 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t("Cuando pase algo, haz algo"), d, Ctl::Buttons(vec![("\u{E70F}", t("Editar"))]), true)
         }
         ScriptsDir => (t("Scripts en la barra"), t("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
+        BarVeil => (t("Sombra bajo la barra"), t("Para leerla sobre fondos claros"), seg(&["Nada", "Suave", "Normal", "Fuerte"], Some(baritems::velo())), true),
+        BarTitle => (t("Título de la ventana"), t("En gris, junto al nombre de la app"), Ctl::Switch(baritems::titulo()), true),
         BarWheel => (t("Rueda sobre la barra"), t("Sobre la isla siempre cambia el volumen"), seg(&["Nada", "Volumen", "Brillo", "Escritorios"], baritems::Rueda::ALL.iter().position(|x| *x == baritems::rueda())), true),
         BarDouble => (t("Doble clic en un hueco"), t("Maximizar: como en la barra de título de la ventana"), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesto::ALL.iter().position(|x| *x == baritems::doble())), true),
         BarMiddle => (t("Clic central en un hueco"), String::new(), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesto::ALL.iter().position(|x| *x == baritems::central())), true),
@@ -1009,6 +1013,8 @@ impl Settings {
             Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostico::url_novedades()))),
             Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
             Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
+            Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),
+            Act::BarTitle(on) => Re::Run(Box::new(move || baritems::set_titulo(on))),
             Act::BarWheel(r) => Re::Run(Box::new(move || baritems::set_rueda(r))),
             Act::BarDouble(g) => Re::Run(Box::new(move || baritems::set_doble(g))),
             Act::BarMiddle(g) => Re::Run(Box::new(move || baritems::set_central(g))),

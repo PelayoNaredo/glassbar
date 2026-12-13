@@ -278,6 +278,38 @@ pub fn con_patron(p: &str, wd: usize, y: u16, mo: u16, d: u16, h: u16, mi: u16, 
     out
 }
 
+// ---------------------------------------------------------------- velo y título de la ventana
+/// Fuerza del velo oscuro bajo la barra: (nombre, multiplicador).
+pub const VELOS: [(&str, f32); 4] = [("Nada", 0.0), ("Suave", 0.5), ("Normal", 1.0), ("Fuerte", 1.8)];
+static VELO_TIT: Mutex<Option<(usize, bool)>> = Mutex::new(None);
+fn velo_tit() -> (usize, bool) {
+    *VELO_TIT.lock().unwrap().get_or_insert_with(|| (
+        sys::config_value("barra_velo").and_then(|v| v.trim().parse::<usize>().ok()).filter(|v| *v < 4).unwrap_or(2),
+        sys::config_value("barra_titulo").is_some_and(|v| v.trim() == "1"),
+    ))
+}
+pub fn velo() -> usize { velo_tit().0 }
+pub fn set_velo(i: usize) { if i == 2 { sys::remove_config_value("barra_velo") } else { sys::set_config_value("barra_velo", &i.to_string()) }; *VELO_TIT.lock().unwrap() = None; crate::repaint_bars(); }
+/// ¿Título de la ventana activa junto al nombre de la app?
+pub fn titulo() -> bool { velo_tit().1 }
+pub fn set_titulo(on: bool) { if on { sys::set_config_value("barra_titulo", "1") } else { sys::remove_config_value("barra_titulo") }; *VELO_TIT.lock().unwrap() = None; crate::repaint_bars(); }
+
+/// Lo que el título añade al nombre de la app: sin el « - Chrome» del final y sin repetir el nombre.
+pub fn titulo_limpio(titulo: &str, app: &str) -> Option<String> {
+    let mut t = titulo.trim().to_string();
+    let al = app.to_lowercase();
+    for sep in [" - ", " — ", " – ", " | "] {
+        if let Some(i) = t.rfind(sep) {
+            let cola = t[i + sep.len()..].to_lowercase();
+            if !al.is_empty() && (cola.contains(&al) || al.contains(&cola)) { t.truncate(i); break; }
+        }
+    }
+    let t = t.trim();
+    if t.is_empty() || t.eq_ignore_ascii_case(app) { return None; }
+    // Corto: la barra no es la barra de título
+    Some(if t.chars().count() > 46 { t.chars().take(45).collect::<String>().trim_end().to_string() + "…" } else { t.to_string() })
+}
+
 // ---------------------------------------------------------------- gestos sobre la barra
 /// Qué hace la rueda fuera de la isla (en la isla sigue siendo el volumen).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -421,6 +453,15 @@ mod tests {
         let l = Layout::parse(None, None, Some("cpu,v2"));
         assert!(l.shown(Net) && !l.shown(Sys));
         assert!(!Layout::default().shown(Net));
+    }
+
+    #[test]
+    fn titulo_sin_la_app() {
+        assert_eq!(titulo_limpio("Bandeja de entrada - Gmail - Google Chrome", "Google Chrome").as_deref(), Some("Bandeja de entrada - Gmail"));
+        assert_eq!(titulo_limpio("main.rs — macbar — Visual Studio Code", "Visual Studio Code").as_deref(), Some("main.rs — macbar"));
+        assert_eq!(titulo_limpio("Explorador de archivos", "Explorador de archivos"), None);
+        assert_eq!(titulo_limpio("  ", "Notepad"), None);
+        assert!(titulo_limpio(&"x".repeat(80), "App").unwrap().ends_with('…'));
     }
 
     #[test]

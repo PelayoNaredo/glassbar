@@ -2017,8 +2017,11 @@ fn paint(hwnd: HWND) {
             popup::push_alpha(&rt, intro * g.dim_k);
 
             // Sombra suave de arriba abajo para que el texto se lea sobre cualquier fondo
-            let veil = p.vgrad(0.0, h, rgba(bk, bk, bk, 0.30 * (1.0 - bk) + 0.22 * bk), rgba(bk, bk, bk, 0.0));
-            rt.FillRectangle(&rect(-1.0, -8.0, w + 1.0, h), &veil);
+            let vk = baritems::VELOS[baritems::velo()].1;
+            if vk > 0.0 {
+                let veil = p.vgrad(0.0, h, rgba(bk, bk, bk, ((0.30 * (1.0 - bk) + 0.22 * bk) * vk).min(0.85)), rgba(bk, bk, bk, 0.0));
+                rt.FillRectangle(&rect(-1.0, -8.0, w + 1.0, h), &veil);
+            }
             // Con una ventana maximizada, la barra se vuelve sólida y se une a ella (como macOS con apps a pantalla
             // completa); vuelve a ser transparente sobre el escritorio
             {
@@ -2752,6 +2755,9 @@ fn paint(hwnd: HWND) {
             let esc_txt = esc_n.map(|(i, _)| i.to_string());
             let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
+            // Título de la ventana activa, en gris detrás del nombre (opcional)
+            let titulo = if baritems::titulo() { titulo_activo(&app) } else { None };
+            let tit_w = titulo.as_deref().map_or(0.0, |t| p.width(&g.f.mid, t) + 12.0);
             let clock = clock_text();
             let user = g.user.clone();
             let temp = wthr.map(|wt| format!("{}°C", wt.temp.round() as i32)).unwrap_or_default();
@@ -2760,7 +2766,7 @@ fn paint(hwnd: HWND) {
                 match s {
                     Slot::Caffeine => (s, 34.0, 0.0, 1.0),
                     Slot::It(i) => match i {
-                        It::App => (s, p.width(&g.f.app, &app), 18.0, 1.0),
+                        It::App => (s, p.width(&g.f.app, &app) + tit_w, 18.0, 1.0),
                         It::Scripts => (s, stit.iter().filter(|t| !t.is_empty()).map(|t| p.width(&g.f.bold, t) + 20.0).sum::<f32>() - 4.0, 4.0, 1.0),
                         It::Clock => (s, p.width_num(&g.f.bold, &clock), 26.0, 1.0),
                         // Ancho del texto redondeado a saltos de 12: lo de al lado no baila con cada medida
@@ -2848,6 +2854,9 @@ fn paint(hwnd: HWND) {
                                 rt.SetTransform(&base);
                             } else {
                                 p.text(&g.f.app, &app, lx, &white, sh);
+                            }
+                            if let Some(t) = &titulo {
+                                p.text(&g.f.mid, t, lx + iw - tit_w + 12.0, &p.brush(rgba(1.0, 1.0, 1.0, 0.6)), sh);
                             }
                             hits.push((rect(lx - 9.0, sy, lx + iw + 9.0, sb), Act::AppMenu));
                             continue;
@@ -3246,6 +3255,21 @@ fn refresh_avatar() {
             }
         }
     });
+}
+
+/// Título de la ventana activa (limpio), leído como mucho dos veces por segundo.
+fn titulo_activo(app: &str) -> Option<String> {
+    static C: Mutex<Option<(Instant, isize, Option<String>)>> = Mutex::new(None);
+    let fg = LAST_FG.load(Ordering::Relaxed);
+    let mut c = C.lock().unwrap();
+    if let Some((t, h, v)) = c.as_ref() { if *h == fg && t.elapsed() < Duration::from_millis(500) { return v.clone(); } }
+    let v = if sys::demo() { Some("Notas de la reunión.txt".to_string()) } else {
+        let mut b = [0u16; 256];
+        let n = unsafe { GetWindowTextW(HWND(fg as *mut _), &mut b) };
+        baritems::titulo_limpio(&String::from_utf16_lossy(&b[..n.max(0) as usize]), app)
+    };
+    *c = Some((Instant::now(), fg, v.clone()));
+    v
 }
 
 fn refresh_foreground() {
