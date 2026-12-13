@@ -72,10 +72,23 @@ pub fn parece_texto(ruta: &str) -> bool {
     n > 0 && !b.contains(&0) && (std::str::from_utf8(&b).is_ok() || std::str::from_utf8(&b[..n.saturating_sub(3)]).is_ok())
 }
 
+/// Zona de la marca de la web (ZoneId del flujo Zone.Identifier): 3 internet, 4 restringida.
+pub fn zona(ruta: &str) -> u32 {
+    std::fs::read_to_string(format!("{ruta}:Zone.Identifier")).ok().and_then(|s| zona_txt(&s)).unwrap_or(0)
+}
+
+pub fn zona_txt(s: &str) -> Option<u32> {
+    s.lines().find_map(|l| l.trim().strip_prefix("ZoneId=")).and_then(|z| z.trim().parse().ok())
+}
+
 fn cargar(hwnd: HWND, ruta: &str) -> Option<IPreviewHandler> {
+    // Lo bajado de internet no pasa por un controlador (Windows hace lo mismo en su panel: un documento
+    // preparado podría filtrar credenciales de red al abrirse); se queda en la miniatura
+    if zona(ruta) >= 3 { return None; }
     let clsid = controlador(ruta)?;
     unsafe {
-        let ctl: IPreviewHandler = CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER).ok()?;
+        // Fuera del proceso (prevhost) si se puede: un controlador que falla no tumba Glassbar
+        let ctl: IPreviewHandler = CoCreateInstance(&clsid, None, CLSCTX_LOCAL_SERVER).or_else(|_| CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER)).ok()?;
         let r = HSTRING::from(ruta);
         let hecho = if let Ok(i) = ctl.cast::<IInitializeWithFile>() { i.Initialize(&r, STGM_READ.0).is_ok() } else { false }
             || ctl.cast::<IInitializeWithItem>().ok().and_then(|i| { let it: IShellItem = SHCreateItemFromParsingName(&r, None).ok()?; i.Initialize(&it, STGM_READ.0).ok() }).is_some()
@@ -199,6 +212,12 @@ mod tests {
             super::cerrar();
         }
         for f in [txt, rs, png] { let _ = std::fs::remove_file(f); }
+    }
+
+    #[test]
+    fn marca_de_la_web() {
+        assert_eq!(super::zona_txt("[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://x\r\n"), Some(3));
+        assert_eq!(super::zona_txt("[ZoneTransfer]\nHostUrl=about:internet\n"), None);
     }
 
     #[test]
