@@ -171,10 +171,45 @@ pub fn set_en_todas(on: bool) {
     crate::otras_barras();
 }
 
-/// Pantalla del Dock.
+/// Pantalla del Dock (la elegida o, si sigue al ratón, a la que se llevó).
 pub fn dock() -> Pantalla {
     let (v, _, i) = eleccion();
+    if sigue() {
+        if let Some(n) = SIGUE.lock().unwrap().clone() { if let Some(p) = v.iter().find(|p| p.nombre == n) { return p.clone(); } }
+    }
     v.get(i).cloned().unwrap_or_else(reserva)
+}
+
+/// Pantalla a la que se llevó el Dock empujando el ratón contra su borde (solo en memoria).
+static SIGUE: Mutex<Option<String>> = Mutex::new(None);
+static SIGUE_ON: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// ¿El Dock sigue al ratón de pantalla en pantalla, como en macOS? («dock_sigue = 1»)
+pub fn sigue() -> bool {
+    use std::sync::atomic::Ordering;
+    let v = SIGUE_ON.load(Ordering::Relaxed);
+    if v != 0 { return v == 1; }
+    let on = crate::sys::config_value("dock_sigue").is_some_and(|v| v.trim() == "1");
+    SIGUE_ON.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    on
+}
+
+pub fn set_sigue(on: bool) {
+    SIGUE_ON.store(if on { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+    if on { crate::sys::set_config_value("dock_sigue", "1") } else { crate::sys::remove_config_value("dock_sigue"); *SIGUE.lock().unwrap() = None; }
+    crate::dock::pantalla_cambiada();
+}
+
+/// Lleva el Dock a esa pantalla (empujando el ratón contra su borde).
+pub fn llevar_dock(nombre: &str) {
+    *SIGUE.lock().unwrap() = Some(nombre.to_string());
+    crate::dock::pantalla_cambiada();
+}
+
+/// ¿Está el punto contra ese borde de la pantalla? `borde`: 0 izquierda, 1 abajo, 2 derecha.
+pub fn al_borde(rc: RECT, x: i32, y: i32, borde: u8) -> bool {
+    if x < rc.left || x >= rc.right || y < rc.top || y >= rc.bottom { return false; }
+    match borde { 0 => x <= rc.left + 1, 2 => x >= rc.right - 2, _ => y >= rc.bottom - 2 }
 }
 
 /// Nombre corto para el selector: «Principal», «Pantalla 2»…
@@ -220,6 +255,16 @@ mod tests {
         ordenar(&mut v);
         let n: Vec<&str> = v.iter().map(|x| x.nombre.as_str()).collect();
         assert_eq!(n, [r"\\.\DISPLAY1", r"\\.\DISPLAY2", r"\\.\DISPLAY3"]);
+    }
+
+    #[test]
+    fn borde_de_cada_pantalla() {
+        let rc = RECT { left: 1920, top: 0, right: 3840, bottom: 1080 };
+        assert!(al_borde(rc, 2500, 1079, 1) && al_borde(rc, 2500, 1078, 1) && !al_borde(rc, 2500, 1070, 1));
+        assert!(al_borde(rc, 1920, 500, 0) && !al_borde(rc, 1919, 500, 0));
+        assert!(al_borde(rc, 3839, 500, 2) && !al_borde(rc, 3000, 500, 2));
+        // (en otra pantalla, no)
+        assert!(!al_borde(rc, 100, 1079, 1));
     }
 
     #[test]

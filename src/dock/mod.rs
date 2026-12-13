@@ -41,6 +41,8 @@ use std::sync::{Condvar, Mutex};
 
 const TIMER_REFRESH: usize = 2;
 const TIMER_PEEK: usize = 3;
+/// Vigila si el ratón empuja el borde de otra pantalla (el Dock que sigue al ratón)
+const TIMER_FOLLOW: usize = 9;
 const TIMER_POKE: usize = 5;
 /// Con un archivo encima del icono de una app abierta: traer su ventana delante.
 const TIMER_DROP: usize = 6;
@@ -1583,6 +1585,7 @@ fn open() {
         SetTimer(Some(h), TIMER_REFRESH, 1000, None);
         if o.hides() { SetTimer(Some(h), TIMER_PEEK, 120, None); }
         if prueba_vista() { SetTimer(Some(h), TIMER_PRUEBA, 700, None); }
+        if crate::pantallas::sigue() && crate::pantallas::todas().len() > 1 { SetTimer(Some(h), TIMER_FOLLOW, 150, None); }
         if prueba_soltar().is_some() { SetTimer(Some(h), TIMER_PRUEBA, 2500, None); }
         sync_visible();
         start_badges(h);
@@ -1960,6 +1963,23 @@ fn prueba_tick(h: HWND) {
     if let Some(i) = info { preview::open_now(h, i); }
 }
 
+/// Dock que sigue al ratón: con el ratón contra el borde de otra pantalla un momento (350 ms, para no
+/// llevárselo al pasar de una a otra), devuelve el nombre de esa pantalla.
+fn follow() -> Option<String> {
+    static DESDE: Mutex<Option<(isize, Instant)>> = Mutex::new(None);
+    let mut pt = POINT::default();
+    unsafe { let _ = GetCursorPos(&mut pt); }
+    let borde = match opts().edge { Edge::Left => 0, Edge::Bottom => 1, Edge::Right => 2 };
+    let actual = crate::pantallas::dock().hm;
+    let mut d = DESDE.lock().unwrap();
+    let Some(p) = crate::pantallas::todas().into_iter().find(|p| p.hm != actual && crate::pantallas::al_borde(p.rc, pt.x, pt.y, borde)) else { *d = None; return None };
+    match *d {
+        Some((hm, t)) if hm == p.hm => { if t.elapsed() >= Duration::from_millis(350) { *d = None; return Some(p.nombre); } }
+        _ => *d = Some((p.hm, Instant::now())),
+    }
+    None
+}
+
 /// Vigilancia de la ocultación automática: el ratón en el borde de abajo lo saca; fuera un rato, se va.
 fn peek() {
     let mut pt = POINT::default();
@@ -2045,6 +2065,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         if before != after { let _ = InvalidateRect(Some(h), None, false); }
                     }
                     TIMER_PEEK => peek(),
+                    TIMER_FOLLOW => { if let Some(n) = follow() { let _ = KillTimer(Some(h), TIMER_FOLLOW); crate::pantallas::llevar_dock(&n); return LRESULT(0); } }
                     TIMER_DROP => {
                         // El archivo sigue encima de la misma app abierta: su ventana de arriba, delante
                         let _ = KillTimer(Some(h), TIMER_DROP);

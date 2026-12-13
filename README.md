@@ -183,6 +183,7 @@ An optional macOS-style Dock at the bottom, left or right of the display you cho
 - **Files and websites in the Dock**: drop files or folders on an empty part of the Dock to pin them, or search `pin https://…` to pin a website (its shortcut is kept in `%APPDATA%\glassbar\webs`).
 - **Any icon size**: drag a separator of the Dock up or down to resize it freely (28 to 80), as in macOS; picking Small, Medium or Large in Settings goes back to the presets.
 - **Recycle Bin**: a click shows the last things you deleted (and when), with **Undo last deletion** (puts it back where it was), *Open* and *Empty*.
+- **Dock that follows you** (several displays): with *El Dock sigue al ratón* on, push the pointer against the Dock's edge of another display for a moment and the Dock moves there, as in macOS.
 - **Hiding the Windows taskbar** is always reversible: Glassbar sets the taskbar to auto-hide and hides it on every monitor, after writing down how it was in `%APPDATA%\glassbar\barra_windows_oculta.ini`. It's put back when you turn the option or the Dock off, quit Glassbar, sign out or shut down, or if Glassbar crashes; if Glassbar was killed, it's fixed the next time it starts.
 
 Pinned apps and options live in `%APPDATA%\glassbar\dock.ini`.
