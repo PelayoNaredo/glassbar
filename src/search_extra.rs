@@ -753,3 +753,48 @@ mod fijados {
         assert_eq!(super::dpapi(&c, false).unwrap(), s.as_bytes());
     }
 }
+
+// ---------------------------------------------------------------- palabras propias
+/// Palabras clave del usuario en `palabras.txt` («clave = destino», una por línea; «#» comenta).
+/// El destino es una web, una carpeta, un archivo o un programa; «{}» se cambia por lo que se escriba
+/// detrás de la clave («wiki = https://es.wikipedia.org/wiki/{}» → «wiki gato»).
+pub fn palabras_txt(s: &str) -> Vec<(String, String)> {
+    s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| { let (k, v) = l.split_once('=')?; let (k, v) = (k.trim().to_lowercase(), v.trim().to_string()); (!k.is_empty() && !k.contains(' ') && !v.is_empty()).then_some((k, v)) })
+        .collect()
+}
+
+pub fn palabras_archivo() -> String { sys::config_dir() + "\\palabras.txt" }
+
+/// (título, destino) si la consulta empieza por una palabra propia.
+pub fn palabra(q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
+    let txt = std::fs::read_to_string(palabras_archivo()).ok()?;
+    palabra_en(&palabras_txt(&txt), q, enc)
+}
+
+pub fn palabra_en(lista: &[(String, String)], q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
+    let q = q.trim();
+    let (k, rest) = q.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((q, ""));
+    let (_, dest) = lista.iter().find(|(c, _)| c.eq_ignore_ascii_case(k))?;
+    if dest.contains("{}") {
+        if rest.is_empty() { return None; }
+        let web = dest.starts_with("http");
+        let d = dest.replace("{}", &if web { enc(rest) } else { rest.to_string() });
+        return Some((d.clone(), d));
+    }
+    rest.is_empty().then(|| (dest.clone(), dest.clone()))
+}
+
+#[cfg(test)]
+mod palabras {
+    #[test]
+    fn claves_propias() {
+        let l = super::palabras_txt("# mis atajos\nwiki = https://es.wikipedia.org/wiki/{}\nProyectos = C:\\Proyectos\nmal sin igual\nvacía =\n");
+        assert_eq!(l.len(), 2);
+        let enc = |s: &str| s.replace(' ', "%20");
+        assert_eq!(super::palabra_en(&l, "wiki gato montés", enc).unwrap().1, "https://es.wikipedia.org/wiki/gato%20montés");
+        assert_eq!(super::palabra_en(&l, "proyectos", enc).unwrap().1, "C:\\Proyectos");
+        assert!(super::palabra_en(&l, "proyectos algo", enc).is_none());
+        assert!(super::palabra_en(&l, "wiki", enc).is_none());
+    }
+}

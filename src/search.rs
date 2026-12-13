@@ -791,6 +791,11 @@ impl SearchPanel {
                 let hex = format!("#{:02X}{:02X}{:02X}", c.0, c.1, c.2);
                 list.push((Item { cat: Cat::Color, title: hex.clone(), sub: format!("rgb({}, {}, {})", c.0, c.1, c.2), target: hex, icon: Some(Arc::new(search_extra::swatch(c, ICON_PX))), score: 0 }, Sec::Best));
             }
+            // Palabras propias del usuario (palabras.txt), antes que las de serie
+            if let Some((title, dest)) = search_extra::palabra(&q, url_encode) {
+                let cat = if dest.starts_with("http") { Cat::Link } else { Cat::File };
+                list.push((Item { cat, title, sub: i18n::t("Palabra propia").into(), target: dest, icon: None, score: 0 }, Sec::Best));
+            }
             if let Some((title, sub, url)) = search_extra::quicklink(&q, url_encode) {
                 list.push((Item { cat: Cat::Link, title, sub, target: url, icon: None, score: 0 }, Sec::Best));
             }

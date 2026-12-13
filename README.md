@@ -139,6 +139,8 @@ Card keys: `Space` play/pause · `←`/`→` ±5 s · `↑`/`↓` volume · `Esc
 
 Open it with the magnifier and type. `↑`/`↓` to move, `Enter` to run, `Ctrl+Enter` opens a file's folder, `Ctrl+K` shows the result's actions (open with, copy path or name, send to the shelf, properties, run as administrator). With the box empty you see recent items and the last copied texts.
 
+**Your own keywords**: put lines like `wiki = https://en.wikipedia.org/wiki/{}` or `work = C:\Projects` in `%APPDATA%\glassbar\palabras.txt`; typing the keyword (plus the text for `{}`) opens that site, folder, file or program.
+
 | Type | What it does |
 |---|---|
 | an app, file, folder or setting name | Opens it (Start menu apps, Windows Search index, Settings pages) |
