@@ -319,13 +319,39 @@ fn connect() -> Option<IDispatch> {
 }
 
 /// Archivos y carpetas del perfil cuyo nombre empieza por las palabras escritas: (ruta, nombre).
+/// Filtros de archivos en la consulta: «tipo:pdf», «hoy», «ayer», «semana», «mes» y «"texto"» (dentro
+/// del archivo). → (palabras del nombre, condiciones extra). Todo saneado: solo letras, cifras y . _ -
+pub(crate) fn filtros(q: &str) -> (Vec<String>, Vec<String>) {
+    let limpio = |w: &str| w.chars().filter(|c| c.is_alphanumeric() || "._-".contains(*c)).collect::<String>();
+    let (mut words, mut extra) = (Vec::new(), Vec::new());
+    // Lo que va entre comillas se busca dentro de los archivos
+    let mut rest = String::new();
+    for (i, trozo) in q.split('"').enumerate() {
+        if i % 2 == 1 {
+            let t: Vec<String> = trozo.split_whitespace().map(limpio).filter(|w| !w.is_empty()).take(4).collect();
+            if !t.is_empty() { extra.push(format!("CONTAINS(*, '\"{}\"')", t.join(" "))); }
+        } else { rest += trozo; rest.push(' '); }
+    }
+    for w in rest.split_whitespace() {
+        let l = w.to_lowercase();
+        if let Some(e) = ["tipo:", "type:", "ext:"].iter().find_map(|p| l.strip_prefix(p)) {
+            let e = limpio(e.trim_start_matches('.'));
+            if !e.is_empty() { extra.push(format!("System.FileExtension = '.{e}'")); }
+            continue;
+        }
+        let dias = match l.as_str() { "hoy" | "today" => Some(1), "ayer" | "yesterday" => Some(2), "semana" | "week" => Some(7), "mes" | "month" => Some(31), _ => None };
+        if let Some(d) = dias { extra.push(format!("System.DateModified >= DATEADD(DAY, -{d}, GETGMTDATE())")); continue; }
+        let w = limpio(w);
+        if !w.is_empty() && words.len() < 4 { words.push(w); }
+    }
+    (words, extra)
+}
+
 fn index_files(conn: &IDispatch, q: &str) -> Vec<(String, String)> {
     // Solo letras, números y . _ - : nada que pueda romper la consulta
-    let words: Vec<String> = q.split_whitespace()
-        .map(|w| w.chars().filter(|c| c.is_alphanumeric() || "._-".contains(*c)).collect::<String>())
-        .filter(|w| !w.is_empty()).take(4).collect();
-    if words.is_empty() { return Vec::new(); }
-    let cond = words.iter().map(|w| format!("CONTAINS(System.FileName, '\"{w}*\"')")).collect::<Vec<_>>().join(" AND ");
+    let (words, extra) = filtros(q);
+    if words.is_empty() && extra.is_empty() { return Vec::new(); }
+    let cond = words.iter().map(|w| format!("CONTAINS(System.FileName, '\"{w}*\"')")).chain(extra).collect::<Vec<_>>().join(" AND ");
     let scope = std::env::var("USERPROFILE").unwrap_or_default().replace('\\', "/");
     let sql = format!("SELECT TOP 60 System.ItemUrl, System.ItemNameDisplay FROM SystemIndex WHERE SCOPE='file:{scope}' AND {cond} ORDER BY System.Search.Rank DESC");
     let mut out = Vec::new();
@@ -434,7 +460,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
             let home = std::env::var("USERPROFILE").unwrap_or_default();
             ["Presupuesto 2026.xlsx", "Notas de la reunión.docx", "Fotos del viaje"].iter()
                 .filter(|n| fold(n).split_whitespace().any(|w| w.starts_with(&fold(q.trim())))).map(|n| (format!("{home}\\Documents\\{n}"), n.to_string())).collect()
-        } else if let Some(v) = crate::everything::buscar(q.trim(), 8) {
+        } else if let Some(v) = filtros(q.trim()).1.is_empty().then(|| crate::everything::buscar(q.trim(), 8)).flatten() {
             // Everything abierto: todo el disco y al instante
             v
         } else { match &conn { Some(c) => index_files(c, q.trim()), None => Vec::new() } };
@@ -1132,5 +1158,31 @@ impl Content for SearchPanel {
         self.all = false;
         self.changed();
         true
+    }
+}
+
+#[cfg(test)]
+mod filtros_prueba {
+    #[test]
+    fn filtros_de_archivos() {
+        let (w, e) = super::filtros("informe tipo:.PDF semana \"plan de ventas\"");
+        assert_eq!(w, vec!["informe"]);
+        assert_eq!(e, vec!["CONTAINS(*, '\"plan de ventas\"')", "System.FileExtension = '.pdf'", "System.DateModified >= DATEADD(DAY, -7, GETGMTDATE())"]);
+        // Nada de comillas sueltas ni punto y coma
+        let (w, e) = super::filtros("a';DROP tipo:p'df");
+        assert_eq!(w, vec!["aDROP"]);
+        assert_eq!(e, vec!["System.FileExtension = '.pdf'"]);
+    }
+}
+
+#[cfg(test)]
+mod filtros_real {
+    /// Real (solo lee el índice): el índice acepta los filtros; se cuentan los resultados, sin enseñarlos.
+    #[test]
+    #[ignore]
+    fn indice_acepta_filtros() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let c = super::connect().expect("conexión");
+        for q in ["tipo:pdf", "semana", "tipo:md mes", "\"factura\""] { eprintln!("{q}: {}", super::index_files(&c, q).len()); }
     }
 }
