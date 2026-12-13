@@ -2912,3 +2912,37 @@
 "Estado del equipo" = "系统状态";
 # en: Lock, sleep and shut down
 "Bloquear, suspender y apagar" = "锁定、睡眠和关机";
+# en: Rain starts in {} min
+"Empieza a llover en {} min" = "{} 分钟后开始下雨";
+# en: Rain stops in {} min
+"Deja de llover en {} min" = "{} 分钟后雨停";
+# en: Rain for the next 2 h
+"Lloverá las próximas 2 h" = "未来 2 小时有雨";
+# en: Desktop widgets
+"Widgets en el escritorio" = "桌面小组件";
+# en: Clock, weather, calendar, music and more. You pick which ones and where later.
+"Reloj, tiempo, calendario, música y más. Luego eliges cuáles y dónde." = "时钟、天气、日历、音乐等。稍后再选择要哪些、放在哪里。";
+# en: Show widgets
+"Poner widgets" = "显示小组件";
+# en: Your pinned apps and open windows at the bottom, with magnification, like on macOS.
+"Tus apps ancladas y las ventanas abiertas, abajo y con aumento, como en macOS." = "固定的应用和打开的窗口位于底部，带放大效果，就像 macOS。";
+# en: Use the Dock
+"Usar el Dock" = "使用程序坞";
+# en: With the Dock, you don't need the Windows taskbar. It comes back when Glassbar closes.
+"Con el Dock, la barra de Windows sobra. Vuelve sola al cerrar Glassbar." = "有了程序坞，就不需要 Windows 任务栏。关闭 Glassbar 后它会自动恢复。";
+# en: Hide it
+"Ocultarla" = "隐藏";
+# en: Step {} of {} · You can change everything later in Settings
+"Paso {} de {} · Todo se cambia luego en Configuración" = "第 {} 步，共 {} 步 · 之后都可以在设置中更改";
+# en: Back
+"Atrás" = "返回";
+# en: Start
+"Empezar" = "开始";
+# en: Screenshot copied · {}
+"Captura copiada · {}" = "截图已复制 · {}";
+# en: Couldn't take the screenshot
+"No se pudo hacer la captura" = "无法截图";
+# en: Screenshot to share
+"Captura para compartir" = "用于分享的截图";
+# en: The screen with Glassbar, saved to Pictures and copied
+"La pantalla con Glassbar, guardada en Imágenes y copiada" = "带 Glassbar 的屏幕截图，已保存到“图片”并复制";

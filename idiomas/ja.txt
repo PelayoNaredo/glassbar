@@ -2912,3 +2912,37 @@
 "Estado del equipo" = "システムの状態";
 # en: Lock, sleep and shut down
 "Bloquear, suspender y apagar" = "ロック、スリープ、シャットダウン";
+# en: Rain starts in {} min
+"Empieza a llover en {} min" = "{} 分後に雨が降り始めます";
+# en: Rain stops in {} min
+"Deja de llover en {} min" = "{} 分後に雨がやみます";
+# en: Rain for the next 2 h
+"Lloverá las próximas 2 h" = "この先 2 時間は雨";
+# en: Desktop widgets
+"Widgets en el escritorio" = "デスクトップのウィジェット";
+# en: Clock, weather, calendar, music and more. You pick which ones and where later.
+"Reloj, tiempo, calendario, música y más. Luego eliges cuáles y dónde." = "時計、天気、カレンダー、音楽など。どれをどこに置くかは後で選べます。";
+# en: Show widgets
+"Poner widgets" = "ウィジェットを表示";
+# en: Your pinned apps and open windows at the bottom, with magnification, like on macOS.
+"Tus apps ancladas y las ventanas abiertas, abajo y con aumento, como en macOS." = "ピン留めしたアプリと開いているウィンドウを下に、拡大表示付きで。macOS のように。";
+# en: Use the Dock
+"Usar el Dock" = "Dock を使う";
+# en: With the Dock, you don't need the Windows taskbar. It comes back when Glassbar closes.
+"Con el Dock, la barra de Windows sobra. Vuelve sola al cerrar Glassbar." = "Dock があれば Windows のタスクバーは不要です。Glassbar を閉じると元に戻ります。";
+# en: Hide it
+"Ocultarla" = "隠す";
+# en: Step {} of {} · You can change everything later in Settings
+"Paso {} de {} · Todo se cambia luego en Configuración" = "ステップ {} / {} · すべて後から設定で変更できます";
+# en: Back
+"Atrás" = "戻る";
+# en: Start
+"Empezar" = "始める";
+# en: Screenshot copied · {}
+"Captura copiada · {}" = "スクリーンショットをコピーしました · {}";
+# en: Couldn't take the screenshot
+"No se pudo hacer la captura" = "スクリーンショットを撮れませんでした";
+# en: Screenshot to share
+"Captura para compartir" = "共有用のスクリーンショット";
+# en: The screen with Glassbar, saved to Pictures and copied
+"La pantalla con Glassbar, guardada en Imágenes y copiada" = "Glassbar を含む画面を「ピクチャ」に保存してコピー";

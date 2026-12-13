@@ -2912,3 +2912,37 @@
 "Estado del equipo" = "Estado do computador";
 # en: Lock, sleep and shut down
 "Bloquear, suspender y apagar" = "Bloquear, suspender e desligar";
+# en: Rain starts in {} min
+"Empieza a llover en {} min" = "Começa a chover em {} min";
+# en: Rain stops in {} min
+"Deja de llover en {} min" = "Para de chover em {} min";
+# en: Rain for the next 2 h
+"Lloverá las próximas 2 h" = "Vai chover nas próximas 2 h";
+# en: Desktop widgets
+"Widgets en el escritorio" = "Widgets na área de trabalho";
+# en: Clock, weather, calendar, music and more. You pick which ones and where later.
+"Reloj, tiempo, calendario, música y más. Luego eliges cuáles y dónde." = "Relógio, clima, calendário, música e mais. Depois você escolhe quais e onde.";
+# en: Show widgets
+"Poner widgets" = "Mostrar widgets";
+# en: Your pinned apps and open windows at the bottom, with magnification, like on macOS.
+"Tus apps ancladas y las ventanas abiertas, abajo y con aumento, como en macOS." = "Seus apps fixados e janelas abertas embaixo, com ampliação, como no macOS.";
+# en: Use the Dock
+"Usar el Dock" = "Usar o Dock";
+# en: With the Dock, you don't need the Windows taskbar. It comes back when Glassbar closes.
+"Con el Dock, la barra de Windows sobra. Vuelve sola al cerrar Glassbar." = "Com o Dock, a barra do Windows sobra. Ela volta sozinha ao fechar o Glassbar.";
+# en: Hide it
+"Ocultarla" = "Ocultá-la";
+# en: Step {} of {} · You can change everything later in Settings
+"Paso {} de {} · Todo se cambia luego en Configuración" = "Passo {} de {} · Tudo pode ser mudado depois nas Configurações";
+# en: Back
+"Atrás" = "Voltar";
+# en: Start
+"Empezar" = "Começar";
+# en: Screenshot copied · {}
+"Captura copiada · {}" = "Captura copiada · {}";
+# en: Couldn't take the screenshot
+"No se pudo hacer la captura" = "Não foi possível fazer a captura";
+# en: Screenshot to share
+"Captura para compartir" = "Captura para compartilhar";
+# en: The screen with Glassbar, saved to Pictures and copied
+"La pantalla con Glassbar, guardada en Imágenes y copiada" = "A tela com o Glassbar, salva em Imagens e copiada";

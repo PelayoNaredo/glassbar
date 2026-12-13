@@ -2912,3 +2912,37 @@
 "Estado del equipo" = "État de l'ordinateur";
 # en: Lock, sleep and shut down
 "Bloquear, suspender y apagar" = "Verrouiller, mettre en veille et éteindre";
+# en: Rain starts in {} min
+"Empieza a llover en {} min" = "Il commence à pleuvoir dans {} min";
+# en: Rain stops in {} min
+"Deja de llover en {} min" = "La pluie s'arrête dans {} min";
+# en: Rain for the next 2 h
+"Lloverá las próximas 2 h" = "Pluie pendant les 2 prochaines heures";
+# en: Desktop widgets
+"Widgets en el escritorio" = "Widgets sur le bureau";
+# en: Clock, weather, calendar, music and more. You pick which ones and where later.
+"Reloj, tiempo, calendario, música y más. Luego eliges cuáles y dónde." = "Horloge, météo, calendrier, musique et plus. Vous choisirez lesquels et où ensuite.";
+# en: Show widgets
+"Poner widgets" = "Afficher les widgets";
+# en: Your pinned apps and open windows at the bottom, with magnification, like on macOS.
+"Tus apps ancladas y las ventanas abiertas, abajo y con aumento, como en macOS." = "Vos apps épinglées et fenêtres ouvertes en bas, avec agrandissement, comme sur macOS.";
+# en: Use the Dock
+"Usar el Dock" = "Utiliser le Dock";
+# en: With the Dock, you don't need the Windows taskbar. It comes back when Glassbar closes.
+"Con el Dock, la barra de Windows sobra. Vuelve sola al cerrar Glassbar." = "Avec le Dock, la barre des tâches de Windows devient inutile. Elle revient quand Glassbar se ferme.";
+# en: Hide it
+"Ocultarla" = "La masquer";
+# en: Step {} of {} · You can change everything later in Settings
+"Paso {} de {} · Todo se cambia luego en Configuración" = "Étape {} sur {} · Tout se modifie ensuite dans les Paramètres";
+# en: Back
+"Atrás" = "Retour";
+# en: Start
+"Empezar" = "Commencer";
+# en: Screenshot copied · {}
+"Captura copiada · {}" = "Capture copiée · {}";
+# en: Couldn't take the screenshot
+"No se pudo hacer la captura" = "Impossible de faire la capture";
+# en: Screenshot to share
+"Captura para compartir" = "Capture à partager";
+# en: The screen with Glassbar, saved to Pictures and copied
+"La pantalla con Glassbar, guardada en Imágenes y copiada" = "L'écran avec Glassbar, enregistré dans Images et copié";
