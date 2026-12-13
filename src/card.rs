@@ -1888,6 +1888,9 @@ fn item_menu(hwnd: HWND, i: usize) {
         7 => fileops::ocr(path),
         8 => fileops::zip(vec![path]),
         9 => fileops::zip(live::SHELF.lock().unwrap().iter().map(|x| x.0.clone()).collect()),
+        10 => fileops::halve(path),
+        11 => fileops::hash(path),
+        12 => fileops::shrink_video(path),
         _ => {}
     }
 }
@@ -1902,7 +1905,10 @@ pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
         v.push(it(5, i18n::t("Convertir a PNG")));
         v.push(it(6, i18n::t("Convertir a JPG")));
         v.push(it(7, i18n::t("Copiar el texto (OCR)")));
+        v.push(it(10, i18n::t("Reducir a la mitad")));
     }
+    if fileops::is_video(path) && fileops::ffmpeg() { v.push(it(12, i18n::t("Comprimir el vídeo"))); }
+    if std::path::Path::new(path).is_file() { v.push(it(11, i18n::t("Copiar el SHA-256"))); }
     v.push(it(8, i18n::t("Comprimir en ZIP")));
     if many { v.push(it(9, i18n::t("Comprimir todo en ZIP"))); }
     v.push(Row::Sep);

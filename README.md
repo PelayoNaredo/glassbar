@@ -124,7 +124,7 @@ Click it to open the **card**:
 - **Timer & Pomodoro**: ring, +1 min, pause, skip phase, *Repeat*.
 - **Call**: mute and go back to the call app.
 - **Audio**: choose the output device, volume and mute.
-- **Shelf**: drop files on the island (or **shake the mouse while dragging a file** to get a drop basket next to the cursor). Open, share, drag out, **ZIP**, **convert to PNG/JPG**, **copy text from an image (OCR)**.
+- **Shelf**: drop files on the island (or **shake the mouse while dragging a file** to get a drop basket next to the cursor). Open, share, drag out, **ZIP**, **convert to PNG/JPG**, **copy text from an image (OCR)**, **halve an image**, **copy a file's SHA-256** and, if `ffmpeg` is installed, **compress a video**.
 - **Glance** (optional): clock, weather, battery and shortcuts.
 
 Card keys: `Space` play/pause · `←`/`→` ±5 s · `↑`/`↓` volume · `Esc` close.
