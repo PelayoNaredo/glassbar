@@ -855,6 +855,19 @@ impl SearchPanel {
                     },
                 }
             }
+            // «docker» / «wsl»: estado, arrancar y parar
+            let ql0 = q.trim().to_lowercase();
+            if ql0 == "docker" || ql0 == "wsl" || ql0 == "contenedores" || ql0 == "containers" {
+                let docker = (ql0 != "wsl").then(crate::contenedores::docker).flatten();
+                let wsl = (ql0 != "docker").then(crate::contenedores::wsl).flatten();
+                for (tipo, v) in [("docker", docker), ("wsl", wsl)] {
+                    for c in v.unwrap_or_default() {
+                        let pie = match (tipo, c.en_marcha) { (_, true) => i18n::t("Intro lo para"), ("docker", false) => i18n::t("Intro lo arranca"), _ => i18n::t("Intro lo abre en una terminal") };
+                        let sub = format!("{} · {} · {pie}", if tipo == "docker" { "Docker" } else { "WSL" }, c.estado);
+                        list.push((Item { cat: Cat::Cmd, title: c.nombre.clone(), sub, target: format!("cont:{tipo}:{}|{}", c.nombre, c.en_marcha as u8), icon: None, score: 0 }, Sec::Best));
+                    }
+                }
+            }
             // «puertos»: servidores de desarrollo en escucha
             if crate::puertos::consulta(&q) {
                 let v = crate::puertos::escuchando();
