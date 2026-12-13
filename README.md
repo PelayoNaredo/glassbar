@@ -204,7 +204,7 @@ Widgets: Calendar, Weather, Music, System, Storage, Projects, Phone (Phone Link)
 - **Links and folders**: an iOS-style grid of shortcuts (icon and name) read from `%APPDATA%\glassbar\enlaces.txt`, one `Name = target` per line (a website, folder, file or app; `%VARIABLES%` work); click one to open it, right-click a shortcut to edit the file.
 - **UV index**: the Weather widget's *Sol* tile also shows today's maximum UV index (Open-Meteo, same request).
 - **Air quality**: the large Weather widget swaps the *Tomorrow* tile (tomorrow is already in the day columns) for the European air quality index and its band, from Open-Meteo's keyless air quality API.
-- **Rain soon**: when rain starts or stops in the next two hours, the Weather widget's *Rain* tile says so («starts in 30 min», «stops in 15 min»), from Open-Meteo's 15-minute forecast.
+- **Rain soon**: when rain starts or stops in the next two hours, the Weather widget's *Rain* tile says so ("starts in 30 min", "stops in 15 min"), from Open-Meteo's 15-minute forecast.
 - **Notes**: a sticky note on the desktop with the text of `%APPDATA%\glassbar\notas.txt` (first line as title, `- ` for bullets); click it to edit the file in your default editor and the widget updates as soon as you save.
 
 ### Dock
@@ -409,7 +409,7 @@ The first four rows are global and can be changed in *Configuración → Atajos 
 
 ## Download
 
-Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/glassbar/releases/latest) and run it. It is still a single file with no dependencies, and it installs itself: a welcome window offers **Install** or **Try without installing** (with **Open when Windows starts** on by default).
+Grab `glassbar.exe` from the [latest release](https://github.com/PelayoNaredo/glassbar/releases/latest) and run it. It is still a single file with no dependencies, and it installs itself: a welcome window offers **Install** or **Try without installing** (with **Open when Windows starts** on by default). Either way, three short steps follow: desktop widgets on or off, the Dock on or off, and, with the Dock, whether to hide the Windows taskbar. Everything can be changed later in Settings.
 
 - **Install** copies the exe to `%LOCALAPPDATA%\Programs\Glassbar`, adds a Start menu shortcut and an entry in *Settings → Apps → Installed apps*. Per user, no admin rights. The downloaded file is left alone.
 - **Try without installing** runs it in place and doesn't ask again (install later from *Settings → About*).

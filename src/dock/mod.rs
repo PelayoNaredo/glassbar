@@ -114,6 +114,15 @@ pub(super) fn registro(linea: impl FnOnce() -> String) {
     }
 }
 
+/// Primer uso (asistente de la instalación): encendido y barra de Windows, antes de que arranque la barra.
+pub(crate) fn preparar(on: bool, ocultar_barra: bool) {
+    let mut o = load().0;
+    o.on = on;
+    o.hide_taskbar = ocultar_barra;
+    save(&o, None);
+    *OPTS.lock().unwrap() = None;
+}
+
 /// Guarda las opciones y, si se dan, las anclas (si no, se quedan las que había).
 fn save(o: &Opts, pins: Option<&[Target]>) {
     let keep = if pins.is_none() { load().1 } else { None };

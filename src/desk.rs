@@ -231,6 +231,14 @@ fn ini_get(txt: &str, k: &str) -> Option<String> {
     txt.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()))
 }
 
+/// Primer uso (asistente de la instalación): widgets puestos o no, antes de que arranque la barra.
+pub fn preparar(on: bool) {
+    let txt = ini();
+    let mut out = format!("activados = {}\n", on as u8);
+    for l in txt.lines().filter(|l| ini_get(l, "activados").is_none()) { out.push_str(l); out.push('\n'); }
+    ini_write(out);
+}
+
 /// ¿Están activados? (por defecto sí)
 pub fn enabled() -> bool { ini_get(&ini(), "activados").map(|v| v != "0").unwrap_or(true) }
 
