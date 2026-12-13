@@ -275,7 +275,7 @@ propio y actualizador.
 
 ## Estado (13-dic-2026)
 
-**Hecho:** 1, 2, 26, 27, 29, 60, 79, 80, 90, 104, 106, 107, 130, 138, 141, 149, 157, 170, 175, 177, 185, 190.
+**Hecho:** 1, 2, 3, 4, 26, 27, 29, 36, 37, 38, 60, 79, 80, 90, 98, 102, 104, 106, 107, 130, 138, 141, 149, 157, 170, 175, 177, 185, 190.
 
 **Aplazado hasta tener el móvil conectado:** 146 (KDE Connect). Hace falta la app KDE Connect en el móvil
 para emparejar y probar, y el enlace va cifrado con TLS: no hay crate de TLS en el proyecto (todo `--offline`),
