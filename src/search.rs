@@ -171,6 +171,7 @@ const SETTINGS: &[(&str, &str, &str, &str)] = &[
     ("Pantalla inalámbrica", "ms-settings-connectabledevices:devicediscovery", "inalambrica miracast transmitir proyectar tele", "wireless miracast cast project tv"),
     ("Zona con cobertura inalámbrica móvil", "ms-settings:network-mobilehotspot", "punto acceso hotspot compartir internet", "hotspot tethering share internet"),
     ("Ahorro de batería", "ms-settings:batterysaver", "ahorro bateria energia", "battery saver energy"),
+    ("Aplicaciones de inicio", "ms-settings:startupapps", "inicio arranque limpiar limpieza", "startup boot clean cleanup"),
     ("Luz nocturna", "ms-settings:nightlight", "noche luz azul", "night light blue"),
     ("Sonido", "ms-settings:sound", "sonido audio volumen altavoces microfono", "sound audio volume speakers microphone"),
     ("Notificaciones", "ms-settings:notifications", "avisos no molestar", "alerts do not disturb"),
@@ -722,6 +723,13 @@ impl SearchPanel {
                     for d in crate::disenos::nombres().into_iter().filter(|d| d.to_lowercase().contains(n.trim_start_matches('s').trim())) {
                         list.push((Item { cat: Cat::Cmd, title: i18n::tf("Diseño «{}»", &[&d]), sub: i18n::t("Recoloca las ventanas y abre las apps que falten").into(), target: format!("diseno:{d}"), icon: None, score: 0 }, Sec::Best));
                     }
+                }
+                // Limpieza: temporales viejos y descargas de hace más de 90 días
+                if ["limpiar", "limpieza", "limpiar temporales", "temporales", "clean", "clean temp", "cleanup"].contains(&ql.as_str()) {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::t("Limpiar archivos temporales").into(), sub: i18n::t("Borra los de más de un día; lo que esté en uso se queda").into(), target: "limpiar:temp".into(), icon: None, score: 0 }, Sec::Best));
+                }
+                if ["limpiar", "limpieza", "descargas viejas", "limpiar descargas", "clean", "cleanup", "old downloads"].contains(&ql.as_str()) {
+                    list.push((Item { cat: Cat::Cmd, title: i18n::t("Mover a la Papelera las descargas viejas").into(), sub: i18n::t("Lo de Descargas de hace más de 90 días; se puede recuperar").into(), target: "limpiar:descargas".into(), icon: None, score: 0 }, Sec::Best));
                 }
                 // «guardar portapapeles» / «no guardar portapapeles»: el historial entre sesiones (cifrado)
                 if ["guardar portapapeles", "recordar portapapeles", "keep clipboard"].contains(&ql.as_str()) && !search_extra::clip_keep() {

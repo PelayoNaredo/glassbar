@@ -127,6 +127,9 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool), Align(u8), Smart(bool), Group(bool), Recent(bool), WinKeys(bool), Px(u8) }
 
+/// A la Papelera (recuperable), con la ventana de progreso de Windows.
+pub(crate) fn a_papelera(paths: Vec<String>) { shell::recycle(paths); }
+
 /// Carpetas que Configuración ofrece poner en el Dock: 0 Descargas, 1 Documentos.
 pub(crate) fn folder(which: u8) -> Option<String> {
     use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads};

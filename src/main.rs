@@ -112,6 +112,7 @@ mod fragmentos;
 mod vistazo;
 mod bateria;
 mod ddc;
+mod limpieza;
 mod traducir;
 mod letras;
 mod textfield;
