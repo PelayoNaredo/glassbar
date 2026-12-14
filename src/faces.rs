@@ -120,6 +120,7 @@ fn on_desktop(pt: POINT) -> bool {
 }
 
 unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code >= 0 && matches!(wp.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN) { crate::basket::mouse_down(); }
     unsafe {
         if code >= 0 && wp.0 as u32 == WM_LBUTTONDOWN && DBL_ON.load(Ordering::Relaxed) {
             let m = &*(lp.0 as *const MSLLHOOKSTRUCT);

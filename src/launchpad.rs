@@ -235,6 +235,27 @@ fn request(px: u32) {
     if ok.is_err() { LOADING.store(false, Ordering::SeqCst); }
 }
 
+/// Icons are dropped this long after closing, unless it reopened meanwhile.
+const RELEASE_AFTER: Duration = Duration::from_secs(300);
+static CLOSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static RELEASER: AtomicBool = AtomicBool::new(false);
+
+/// One short-lived thread waits out the delay after the last close.
+fn schedule_release() {
+    CLOSES.fetch_add(1, Ordering::SeqCst);
+    if RELEASER.swap(true, Ordering::SeqCst) { return; }
+    let ok = std::thread::Builder::new().name("launchpad-release".into()).spawn(|| loop {
+        let n = CLOSES.load(Ordering::SeqCst);
+        std::thread::sleep(RELEASE_AFTER);
+        if CLOSES.load(Ordering::SeqCst) != n { continue; }
+        if WINDOW.load(Ordering::SeqCst) == 0 && !LOADING.load(Ordering::SeqCst) { *CACHE.lock().unwrap() = None; }
+        RELEASER.store(false, Ordering::SeqCst);
+        // A close that raced with the exit keeps the thread going
+        if CLOSES.load(Ordering::SeqCst) == n || RELEASER.swap(true, Ordering::SeqCst) { break; }
+    });
+    if ok.is_err() { RELEASER.store(false, Ordering::SeqCst); }
+}
+
 fn notify() {
     let h = WINDOW.load(Ordering::Relaxed);
     if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_LP_DATA, WPARAM(0), LPARAM(0)); } }
@@ -654,6 +675,8 @@ fn finish() {
     let Some(lp) = LP.with(|c| c.borrow_mut().take()) else { return };
     WINDOW.store(0, Ordering::Relaxed);
     unsafe { let _ = DestroyWindow(lp.hwnd); }
+    crate::wallpaper::forget(lp.hwnd);
+    schedule_release();
     match lp.target {
         Some(t) => sys::open(&t),
         None => unsafe { if !lp.prev_fg.0.is_null() && IsWindow(Some(lp.prev_fg)).as_bool() { let _ = SetForegroundWindow(lp.prev_fg); } },

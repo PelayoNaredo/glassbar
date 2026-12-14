@@ -51,6 +51,41 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 /// Is any widget visible? (set by the UI). While covered, threads only do the cheap work.
 pub static VISIBLE: AtomicBool = AtomicBool::new(true);
 
+/// Data sources, each fed by its own thread.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Src { Sys = 0, Store = 1, Proj = 2, Queue = 3 }
+
+/// Which sources the placed widgets read. A thread whose source nobody reads sleeps blocked.
+static NEED: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+static WAKE: (Mutex<()>, std::sync::Condvar) = (Mutex::new(()), std::sync::Condvar::new());
+
+/// Sources read by a set of placed widgets.
+pub fn needs_of(kinds: &[desk::Kind]) -> [bool; 4] {
+    use desk::Kind::*;
+    let has = |k: desk::Kind| kinds.contains(&k);
+    // The System widgets also show the main disk (from the storage data)
+    [has(System), has(System) || has(Storage), has(Projects), has(Music)]
+}
+
+/// Sets what the placed widgets need and wakes threads that became needed.
+pub fn set_needs(n: [bool; 4]) {
+    let mut woke = false;
+    for (a, v) in NEED.iter().zip(n) { if !a.swap(v, Ordering::SeqCst) && v { woke = true; } }
+    if woke { let _g = WAKE.0.lock().unwrap(); WAKE.1.notify_all(); }
+    // A stale queue would keep naming the player "YouTube Music"
+    if !n[Src::Queue as usize] && !sys::demo() { QUEUE.lock().unwrap().clear(); }
+}
+
+pub fn needed(s: Src) -> bool { NEED[s as usize].load(Ordering::SeqCst) }
+
+/// Blocks until a placed widget reads `s`. Returns true if it had to wait.
+fn wait_needed(s: Src) -> bool {
+    if needed(s) { return false; }
+    let mut g = WAKE.0.lock().unwrap();
+    while !needed(s) { g = WAKE.1.wait(g).unwrap(); }
+    true
+}
+
 pub fn start() {
     if STARTED.swap(true, Ordering::Relaxed) { return; }
     std::thread::spawn(sys_thread);
@@ -61,7 +96,7 @@ pub fn start() {
 
 pub static YTM_OPEN: AtomicBool = AtomicBool::new(false);
 /// Is there a YouTube Music window? (set by the queue thread)
-pub fn ytm_open() -> bool { YTM_OPEN.load(Ordering::Relaxed) }
+pub fn ytm_open() -> bool { if needed(Src::Queue) || sys::demo() { YTM_OPEN.load(Ordering::Relaxed) } else { ytm_window().is_some() } }
 
 /// YouTube Music window: the installed app or a browser tab.
 fn ytm_window() -> Option<HWND> {
@@ -161,6 +196,8 @@ fn queue_thread() {
         let mut last = Instant::now() - Duration::from_secs(60);
         loop {
             std::thread::sleep(Duration::from_millis(250));
+            // No Music widget placed: sleep until one is
+            if wait_needed(Src::Queue) { last = Instant::now() - Duration::from_secs(60); key.clear(); }
             // Click on a queue entry: press its "Reproducir …" button in YouTube Music
             if let Some(title) = PLAY_REQ.lock().unwrap().take() {
                 if let Some(h) = ytm_window() { play_in_queue(&uia, h, &title); last = Instant::now() - Duration::from_secs(60); }
@@ -285,6 +322,7 @@ fn sys_thread() {
     let mut paused = false;
     loop {
         std::thread::sleep(Duration::from_millis(1000));
+        if wait_needed(Src::Sys) { paused = true; }
         if !VISIBLE.load(Ordering::Relaxed) { paused = true; continue; }
         if paused {
             // When visible again, take fresh baselines (no fake network or CPU spikes)
@@ -425,13 +463,14 @@ pub fn read_store() -> StoreData {
 
 fn store_thread() {
     loop {
+        wait_needed(Src::Store);
         let s = read_store();
         *STORE.lock().unwrap() = Some(s);
         for _ in 0..20 {
             if STORE_NOW.swap(false, Ordering::Relaxed) { break; }
             std::thread::sleep(Duration::from_millis(1000));
         }
-        while !VISIBLE.load(Ordering::Relaxed) && !STORE_NOW.load(Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(1000)); }
+        while !VISIBLE.load(Ordering::Relaxed) && !STORE_NOW.load(Ordering::Relaxed) && needed(Src::Store) { std::thread::sleep(Duration::from_millis(1000)); }
     }
 }
 
@@ -715,6 +754,7 @@ fn proj_thread() {
         return;
     }
     loop {
+        wait_needed(Src::Proj);
         let local = scan_local();
         { let mut p = PROJ.lock().unwrap(); p.local = local; p.scanned = true; }
         if n % 10 == 0 {
@@ -728,7 +768,7 @@ fn proj_thread() {
             if PROJ_NOW.swap(false, Ordering::Relaxed) { n = 0; break; }
             std::thread::sleep(Duration::from_millis(1000));
         }
-        while !VISIBLE.load(Ordering::Relaxed) && !PROJ_NOW.load(Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(1000)); }
+        while !VISIBLE.load(Ordering::Relaxed) && !PROJ_NOW.load(Ordering::Relaxed) && needed(Src::Proj) { std::thread::sleep(Duration::from_millis(1000)); }
     }
 }
 
@@ -792,6 +832,20 @@ mod tests {
     }
 }
 
+
+#[cfg(test)]
+mod needs {
+    use crate::desk::Kind::*;
+    #[test]
+    fn threads_follow_placed_widgets() {
+        assert_eq!(super::needs_of(&[]), [false; 4]);
+        assert_eq!(super::needs_of(&[Calendar, Weather, Notes]), [false; 4]);
+        // System also shows the main disk
+        assert_eq!(super::needs_of(&[System]), [true, true, false, false]);
+        assert_eq!(super::needs_of(&[Storage, Projects]), [false, true, true, false]);
+        assert_eq!(super::needs_of(&[Music]), [false, false, false, true]);
+    }
+}
 
 #[cfg(test)]
 mod repo_from_title {

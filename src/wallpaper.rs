@@ -321,10 +321,16 @@ pub(crate) fn under_rt(rt: &ID2D1RenderTarget, s: f32, hwnd: Option<HWND>) -> Op
     let bmp = unsafe { rt.CreateBitmap(D2D_SIZE_U { width: win.2 as u32, height: win.3 as u32 }, Some(px.as_ptr() as _), win.2 as u32 * 4, &bp).ok()? };
     CROPS.with(|c| {
         let mut c = c.borrow_mut();
+        c.retain(|&h, _| h == -1 || unsafe { IsWindow(Some(HWND(h as _))).as_bool() });
         if c.len() > 32 { c.clear(); }
         c.insert(k, (key, unk, bmp.clone()));
     });
     Some((bmp, key))
+}
+
+/// Drops the crop kept for `hwnd` (call when that window is destroyed, on its own thread).
+pub(crate) fn forget(hwnd: HWND) {
+    let _ = CROPS.try_with(|c| { if let Ok(mut c) = c.try_borrow_mut() { c.remove(&(hwnd.0 as isize)); } });
 }
 
 /// Paints the wallpaper as an opaque backdrop, only for test screenshots (MACBAR_DEMO with

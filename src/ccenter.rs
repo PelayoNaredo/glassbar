@@ -1077,6 +1077,11 @@ fn redraw(hwnd: HWND) { unsafe { let _ = InvalidateRect(Some(hwnd), None, false)
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
+            WM_SHOWWINDOW if wp.0 == 0 => {
+                // Fade-out finished: drop the GPU target, caches, avatar bitmap and audio sessions
+                let _ = CC.try_with(|c| if let Ok(mut c) = c.try_borrow_mut() { if let Some(c) = c.as_mut() { c.target = None; c.avatar = None; c.cache.replace(Caches::default()); c.apps.clear(); } });
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
             WM_PAINT => { paint(hwnd); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_ACTIVATE => {

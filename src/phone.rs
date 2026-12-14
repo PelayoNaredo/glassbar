@@ -189,6 +189,7 @@ pub fn pick_wallpaper() {
         lines.push(format!("fondo_movil = {path}"));
         let _ = std::fs::create_dir_all(sys::config_dir());
         let _ = std::fs::write(&cfg, lines.join("\n") + "\n");
+        sys::invalidate_config_cache();
         PHONE_NOW.store(true, Ordering::Relaxed);
     });
 }

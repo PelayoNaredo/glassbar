@@ -290,6 +290,15 @@ fn shown(k: Kind) -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.kind == k
 /// Any widget placed (not counting those being retired)?
 fn any_live() -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.dying.is_none())) }
 
+/// Tells the data threads which sources the placed widgets read.
+fn sync_data_needs() {
+    let mut kinds: Vec<Kind> = DESKS.with(|d| d.borrow().iter().map(|w| w.kind).collect());
+    // Widgets parked in a shown stack keep their data fresh for when they rotate in
+    for p in stack::load() { if p.kinds.iter().any(|k| kinds.contains(k)) { kinds.extend(p.kinds); } }
+    deskdata::set_needs(deskdata::needs_of(&kinds));
+    deskw4::set_screen_tracking(kinds.contains(&Kind::ScreenTime));
+}
+
 /// Removes a widget with its exit animation (closes itself when done).
 fn retire(h: HWND) {
     with_dw(h, |w| { if w.dying.is_none() { w.dying = Some(Instant::now()); } });
@@ -1229,6 +1238,7 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
             layer: None, lcache: RefCell::new(Caches::default()), layer_hits: Vec::new(), mouse: (-1.0, -1.0),
             light: ink_mode() == 1, ink: if ink_mode() == 1 { 1.0 } else { 0.0 }, lum_n: 0,
             dims, ldims, morph: None, grip_on: false, grip: 0.0, resize: None, guide: None, swap: None, wheel_acc: 0 }));
+        sync_data_needs();
         // Created hidden on the icons face (shows when returning to widgets)
         let show = if faces::AWAY.load(Ordering::Relaxed) { SET_WINDOW_POS_FLAGS(0) } else { SWP_SHOWWINDOW };
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | show);
@@ -1446,6 +1456,7 @@ pub fn repaint_all() {
 /// Changes the mode (bar menu) and saves it.
 pub fn set_ink_mode(m: i8) {
     INK_MODE.store(m, Ordering::Relaxed);
+    crate::wake_bar_ink();
     let txt = ini();
     let mut out: Vec<String> = txt.lines().filter(|l| !l.trim_start().starts_with("texto")).map(str::to_string).collect();
     out.push(format!("texto = {}", match m { 1 => "oscuro", 2 => "claro", _ => "auto" }));
@@ -2065,7 +2076,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             if k >= 1.0 {
                                 let _ = KillTimer(Some(hwnd), TIMER_FADE);
                                 DESKS.with(|ds| ds.borrow_mut().retain(|w| w.hwnd != hwnd));
+                                sync_data_needs();
                                 let _ = DestroyWindow(hwnd);
+                                crate::wallpaper::forget(hwnd);
                             }
                             return LRESULT(0);
                         }

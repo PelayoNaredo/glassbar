@@ -468,9 +468,18 @@ fn bar_ink_thread() {
         if let Some(w) = want {
             if BAR_LIGHT.swap(w, Ordering::Relaxed) != w { unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } }
         }
-        std::thread::sleep(Duration::from_millis(if desk::ink_mode() == 0 { 3000 } else { 700 }));
+        let m = desk::ink_mode();
+        if m == 0 { std::thread::sleep(Duration::from_millis(3000)); continue; }
+        // Fixed ink: nothing to sample until the mode changes (`wake_bar_ink`)
+        let mut g = INK_WAKE.0.lock().unwrap();
+        while desk::ink_mode() == m { g = INK_WAKE.1.wait(g).unwrap(); }
     });
 }
+
+static INK_WAKE: (Mutex<()>, std::sync::Condvar) = (Mutex::new(()), std::sync::Condvar::new());
+
+/// The ink mode changed: the bar ink thread re-evaluates.
+pub fn wake_bar_ink() { let _g = INK_WAKE.0.lock().unwrap(); INK_WAKE.1.notify_all(); }
 
 /// Average luminance of a strip under the bar, counting only points where the desktop shows.
 fn bar_backdrop_luma() -> Option<f32> {
@@ -1817,11 +1826,43 @@ struct Caches {
     /// Real ink box of a glyph: (left, top, width, height).
     ink: std::collections::HashMap<(usize, String), [f32; 4]>,
     /// Already laid-out texts (layout every frame was the biggest CPU cost)
-    layouts: std::collections::HashMap<(usize, String), IDWriteTextLayout>,
+    layouts: TwoGen<(usize, String), IDWriteTextLayout>,
     /// Solid and gradient brushes, tied to canvas `rt_key` (dropped if it changes)
     brushes: std::collections::HashMap<u32, ID2D1Brush>,
     grads: std::collections::HashMap<(i32, i32, i32, i32, u32, u32), ID2D1Brush>,
     rt_key: RtKey,
+}
+
+/// Bounded cache in two generations: when the new one fills up, the old one is dropped, so what is
+/// still in use survives (promoted on read) and a changing clock text can only waste one generation.
+struct TwoGen<K, V> { new: std::collections::HashMap<K, V>, old: std::collections::HashMap<K, V> }
+
+impl<K, V> Default for TwoGen<K, V> { fn default() -> Self { TwoGen { new: Default::default(), old: Default::default() } } }
+
+impl<K: std::hash::Hash + Eq, V: Clone> TwoGen<K, V> {
+    const CAP: usize = 128;
+    fn get(&mut self, k: &K) -> Option<V> {
+        if let Some(v) = self.new.get(k) { return Some(v.clone()); }
+        let (k, v) = self.old.remove_entry(k)?;
+        self.insert(k, v.clone());
+        Some(v)
+    }
+    fn insert(&mut self, k: K, v: V) {
+        if self.new.len() >= Self::CAP { self.old = std::mem::take(&mut self.new); }
+        self.new.insert(k, v);
+    }
+}
+
+#[cfg(test)]
+mod two_gen_tests {
+    #[test]
+    fn bounded_and_keeps_what_is_used() {
+        let mut c = super::TwoGen::<u32, u32>::default();
+        for i in 0..1000 { c.insert(i, i); assert_eq!(c.get(&0), Some(0)); }
+        assert!(c.new.len() + c.old.len() <= 2 * super::TwoGen::<u32, u32>::CAP);
+        assert_eq!(c.get(&999), Some(999));
+        assert_eq!(c.get(&5), None);
+    }
 }
 
 struct Painter<'a> { rt: &'a ID2D1RenderTarget, dw: &'a IDWriteFactory, cache: &'a RefCell<Caches>, h: f32, s: f32 }
@@ -1895,11 +1936,9 @@ impl Painter<'_> {
     /// Text laid out once and reused (layout doesn't depend on the canvas).
     fn cached_layout(&self, fmt: &IDWriteTextFormat, s: &str) -> IDWriteTextLayout {
         let k = (fkey(fmt), s.to_string());
-        if let Some(l) = self.cache.borrow().layouts.get(&k) { return l.clone(); }
+        if let Some(l) = self.cache.borrow_mut().layouts.get(&k) { return l; }
         let l = self.layout(fmt, s);
-        let mut c = self.cache.borrow_mut();
-        if c.layouts.len() > 800 { c.layouts.clear(); }
-        c.layouts.insert(k, l.clone());
+        self.cache.borrow_mut().layouts.insert(k, l.clone());
         l
     }
     /// Vertical gradient from `top` to `bottom`.

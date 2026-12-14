@@ -238,6 +238,7 @@ fn finish() {
         for v in &mc.wins { if let Some(id) = v.id { let _ = DwmUnregisterThumbnail(id); } }
         let _ = DestroyWindow(mc.hwnd);
     }
+    crate::wallpaper::forget(mc.hwnd);
     match mc.then {
         Then::Nothing => {}
         Then::Activate(h) => sys::activate(HWND(h as _)),

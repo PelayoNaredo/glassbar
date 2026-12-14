@@ -381,17 +381,14 @@ pub fn usage() -> Option<Usage> {
     *USAGE.lock().unwrap()
 }
 
-/// Every 2 s, only while either is visible; repaints the bars if the displayed text changed.
+/// Every 2 s while either is on the bar; repaints the bars if the displayed text changed.
 fn usage_thread() {
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut prev: Option<(Option<(u64, u64)>, (u64, u64), std::time::Instant)> = None;
     loop {
         let l = layout();
-        if !l.shown(Item::Net) && !l.shown(Item::Sys) {
-            prev = None;
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            continue;
-        }
+        // Neither on the bar: the thread ends (`usage` starts another when one comes back)
+        if !l.shown(Item::Net) && !l.shown(Item::Sys) { USAGE_THREAD.store(false, Ordering::Relaxed); return; }
         let (cpu_t, net, t) = (crate::deskdata::sys_times(), crate::deskdata::net_bytes(), std::time::Instant::now());
         if let Some((c0, n0, t0)) = prev {
             let secs = t0.elapsed().as_secs_f32().max(0.2);

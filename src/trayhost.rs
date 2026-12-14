@@ -165,7 +165,9 @@ fn icon_px(h: u32) -> Option<Vec<u8>> {
     if h == 0 { return None; }
     unsafe {
         let hi = HICON(h as isize as _);
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        // One factory per thread (icons arrive often: animated ones, tooltips with the icon flag)
+        thread_local! { static WIC: std::cell::RefCell<Option<IWICImagingFactory>> = const { std::cell::RefCell::new(None) }; }
+        let wic = WIC.with(|w| { let mut w = w.borrow_mut(); if w.is_none() { *w = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok(); } w.clone() })?;
         let src: IWICBitmapSource = wic.CreateBitmapFromHICON(hi).ok()?.into();
         wic_square(&wic, &src)
     }

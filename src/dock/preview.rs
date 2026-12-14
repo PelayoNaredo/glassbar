@@ -213,6 +213,7 @@ pub(super) fn destroy() {
     if let Some(mut p) = st {
         p.unregister();
         unsafe { let _ = DestroyWindow(p.hwnd); }
+        crate::wallpaper::forget(p.hwnd);
     }
 }
 

@@ -1,7 +1,7 @@
 //! Floating drop basket (like Dropover): shaking the cursor while dragging files shows a card
 //! next to it; whatever is dropped goes to the island shelf.
 
-// No global hooks: a 25 ms thread counts horizontal direction changes of the held button and needs an OLE
+// No hook of its own (it is woken by the faces mouse hook): a 25 ms thread counts horizontal direction changes of the held button and needs an OLE
 // drag signal (or a longer shake), so selecting text or moving windows doesn't trigger it.
 
 use std::cell::{Cell, RefCell};
@@ -25,6 +25,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::Matrix3x2;
 
 const POLL_MS: u64 = 25;
+/// With the button up the watcher waits for the mouse hook (`mouse_down`); this is only a fallback.
+const WAIT_MS: u64 = 300;
 /// Minimum leg length (physical px) for a direction change to count.
 const MIN_RUN: i32 = 40;
 /// Normal shake (with a drag signal): this many turns within this window.
@@ -320,13 +322,34 @@ fn bitmap_into(hb: HBITMAP, hash: &mut u64) -> bool {
     }
 }
 
-/// Watcher loop: with the button released it only sleeps and polls the button.
+static WAITING: AtomicBool = AtomicBool::new(false);
+static WAKE: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+
+/// A mouse button went down (from the low-level hook): wakes the idle watcher.
+pub fn mouse_down() {
+    if !WAITING.load(Ordering::Relaxed) { return; }
+    if let Ok(mut g) = WAKE.0.lock() { *g = true; WAKE.1.notify_one(); }
+}
+
+/// Button up: blocks until the hook reports a press (or the fallback timeout).
+fn idle_wait() {
+    let Ok(mut g) = WAKE.0.lock() else { return };
+    if !*g {
+        WAITING.store(true, Ordering::Relaxed);
+        if let Ok((ng, _)) = WAKE.1.wait_timeout(g, Duration::from_millis(WAIT_MS)) { g = ng; } else { WAITING.store(false, Ordering::Relaxed); return; }
+        WAITING.store(false, Ordering::Relaxed);
+    }
+    *g = false;
+}
+
+/// Watcher loop: with the button released it waits for a press; held, it samples every `POLL_MS`.
 fn watch() {
     let t0 = Instant::now();
     let mut shake = Shake::default();
     let (mut was_down, mut fired) = (false, false);
     let mut cursors: Option<Cursors> = None;
     loop {
+        if !was_down { idle_wait(); }
         std::thread::sleep(Duration::from_millis(POLL_MS));
         if !primary_down() {
             if was_down { shake.reset(); was_down = false; fired = false; }

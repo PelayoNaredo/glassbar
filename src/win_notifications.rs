@@ -21,7 +21,12 @@ pub fn windows_has_them() -> bool {
     r.is_err() || v != 0
 }
 
-pub fn set(on: bool) { sys::set_config_value("avisos_windows", if on { "si" } else { "no" }); }
+pub fn set(on: bool) { sys::set_config_value("avisos_windows", if on { "si" } else { "no" }); sys::invalidate_config_cache(); if on { wake(); } }
+
+/// Off, the watcher sleeps until `set(true)` (or a slow recheck, for a hand-edited config.ini).
+static WAKE: (std::sync::Mutex<()>, std::sync::Condvar) = (std::sync::Mutex::new(()), std::sync::Condvar::new());
+const OFF_RECHECK: Duration = Duration::from_secs(60);
+fn wake() { let _g = WAKE.0.lock(); WAKE.1.notify_all(); }
 
 /// Value of an attribute of the `<toast …>` tag.
 fn toast_attr(xml: &str, name: &str) -> Option<String> {
@@ -85,8 +90,14 @@ pub fn start() {
         let mut last: Option<i64> = None;
         let mut names = std::collections::HashMap::new();
         loop {
+            let off = || !enabled() || (sys::demo() && test_app.is_none());
+            if off() {
+                last = None;
+                // Checked again under the lock so a `set(true)` in between is not missed
+                if let Ok(g) = WAKE.0.lock() { if off() { let _ = WAKE.1.wait_timeout(g, OFF_RECHECK); } }
+                continue;
+            }
             std::thread::sleep(Duration::from_secs(3));
-            if !enabled() || (sys::demo() && test_app.is_none()) { last = None; continue; }
             let Some(v) = crate::phone::recent_notices(15) else { continue };
             let max = v.iter().map(|a| a.1).max().unwrap_or(0);
             // The first pass only records how far we have seen

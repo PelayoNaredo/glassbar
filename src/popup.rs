@@ -745,6 +745,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_PAINT => { paint(hwnd); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_ACTIVATE => { if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE { hide(hwnd, false); } LRESULT(0) }
+            // Fade-out finished: hidden panels keep no GPU target or text caches
+            WM_SHOWWINDOW if wp.0 == 0 => {
+                let _ = PANELS.try_with(|p| if let Ok(mut p) = p.try_borrow_mut() { if let Some(w) = p.iter_mut().find(|w| w.hwnd == hwnd) { w.target = None; w.cache.replace(Caches::default()); w.glow.clear(); } });
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
             // Settings is recording a shortcut: the key (Alt included) goes there
             WM_KEYDOWN | WM_SYSKEYDOWN if crate::shortcuts::recording().is_some() => {
                 crate::shortcuts::on_key(wp.0 as u16);
