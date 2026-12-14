@@ -287,13 +287,11 @@ pub fn check(notify: bool) {
 /// Startup: checks after a delay, then once a day.
 pub fn start() {
     if !can_update() { return; }
-    std::thread::spawn(|| {
-        std::thread::sleep(INITIAL_DELAY);
-        loop {
-            let last = sys::config_value("actualizacion_comprobada").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-            if enabled() && now_secs().saturating_sub(last) >= CHECK_EVERY { check(true); }
-            std::thread::sleep(Duration::from_secs(3600));
-        }
+    // Scheduler job: `check` does the download on its own thread
+    crate::scheduler::add("actualizador", INITIAL_DELAY, || {
+        let last = sys::config_value("actualizacion_comprobada").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        if enabled() && now_secs().saturating_sub(last) >= CHECK_EVERY { check(true); }
+        Duration::from_secs(3600)
     });
 }
 

@@ -86,6 +86,26 @@ pub fn explorer_tray() -> Option<HWND> {
 
 fn taskbar_created() -> u32 { unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) } }
 
+static EX_HOOK: AtomicIsize = AtomicIsize::new(0);
+
+/// Follows Explorer's taskbar being shown (moves and resizes arrive as display/work-area changes); replaces
+/// the hook for a previous Explorer. Location events are left out: the cursor sends them on every move.
+fn watch_explorer(ex: HWND) {
+    unsafe {
+        let old = EX_HOOK.swap(0, Ordering::Relaxed);
+        if old != 0 { let _ = UnhookWinEvent(HWINEVENTHOOK(old as _)); }
+        let h = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(top_event), sys::window_pid(ex), 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        EX_HOOK.store(h.0 as isize, Ordering::Relaxed);
+    }
+}
+
+/// Explorer's taskbar changed, or the foreground did (clicking the taskbar lifts it over ours): check our place.
+unsafe extern "system" fn top_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, _: i32, _: u32, _: u32) {
+    if event != EVENT_SYSTEM_FOREGROUND && (id_object != OBJID_WINDOW.0 || explorer_tray() != Some(hwnd)) { return; }
+    let own = own();
+    if !own.0.is_null() { raise(own); }
+}
+
 /// Runs the host on its own thread so a hung bar never blocks apps.
 pub fn start() {
     std::thread::spawn(|| unsafe {
@@ -103,7 +123,10 @@ pub fn start() {
         let _ = CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), PCWSTR::null(), WS_CHILD, 0, 0, 1, 1, Some(hwnd), None, Some(hinst.into()), None);
         raise(hwnd);
         ACTIVE.store(true, Ordering::Relaxed);
-        SetTimer(Some(hwnd), TIMER_TOP, 400, None);
+        // Events keep our place; the slow timer only backs them up
+        watch_explorer(ex);
+        let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(top_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        SetTimer(Some(hwnd), TIMER_TOP, 5000, None);
         broadcast();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -252,9 +275,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_TIMER => {
                 if wp.0 == TIMER_TOP { raise(hwnd); }
-                if wp.0 == TIMER_REBROADCAST { let _ = KillTimer(Some(hwnd), TIMER_REBROADCAST); raise(hwnd); broadcast(); }
+                if wp.0 == TIMER_REBROADCAST { let _ = KillTimer(Some(hwnd), TIMER_REBROADCAST); if let Some(ex) = explorer_tray() { watch_explorer(ex); } raise(hwnd); broadcast(); }
                 LRESULT(0)
             }
+            WM_WINDOWPOSCHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => { raise(hwnd); DefWindowProcW(hwnd, msg, wp, lp) }
             // Messages apps (or Explorer itself) send to "the taskbar": passed through as is.
             WM_COMMAND => forward(msg, wp, lp),
             m if (WM_USER..0x8000).contains(&m) => forward(msg, wp, lp),

@@ -41,7 +41,8 @@ pub fn list() -> Vec<(String, String)> {
 pub fn start() {
     let _ = list();
     // The keyboard hook never touches disk, so poll the file every 30 s
-    std::thread::Builder::new().name("fragmentos".into()).spawn(|| loop { std::thread::sleep(std::time::Duration::from_secs(30)); let _ = list(); }).ok();
+    let every = std::time::Duration::from_secs(30);
+    crate::scheduler::add("fragmentos", every, || { let _ = list(); std::time::Duration::from_secs(30) });
 }
 
 /// Does `buffer` end in a key? Returns (key length in chars, text); the longest key wins.

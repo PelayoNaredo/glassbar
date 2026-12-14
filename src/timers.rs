@@ -27,6 +27,7 @@ pub fn start_timer(name: &str, secs: u32) {
         *NAME.lock().unwrap() = name.to_string();
     } else {
         QUEUED.lock().unwrap().push((name.to_string(), Instant::now() + Duration::from_secs(secs as u64), secs));
+        crate::scheduler::poke("temporizadores");
         let n = if name.is_empty() { i18n::t("Temporizador").to_string() } else { name.to_string() };
         notify(i18n::tf("{} de {}: en espera", &[&n, &live::mmss(secs)]), false, false);
     }
@@ -171,60 +172,77 @@ pub fn remove_alarm(i: usize) {
 }
 
 // ---- Ticker
-/// Every second: background timers and alarms.
-pub fn start() {
-    std::thread::spawn(|| {
-        let mut last_min = (99u8, 99u8);
-        loop {
-            std::thread::sleep(Duration::from_secs(1));
-            let now = Instant::now();
-            let finished: Vec<String> = {
-                let mut q = QUEUED.lock().unwrap();
-                let (done, pending): (Vec<_>, Vec<_>) = q.drain(..).partition(|x| x.1 <= now);
-                *q = pending;
-                done.into_iter().map(|x| x.0).collect()
-            };
-            for n in finished {
-                let n = if n.is_empty() { i18n::t("Temporizador").to_string() } else { n };
-                notify(i18n::tf("{}: se acabó el tiempo", &[&n]), false, true);
-            }
-            // Island free (and the previous notice seen): promote the one ending soonest
-            let free = live::timer_left().is_none() && (*live::LAST_DONE.lock().unwrap()).is_none_or(|d| d.1.elapsed().as_secs() >= 8);
-            if free {
-                let next = {
-                    let mut q = QUEUED.lock().unwrap();
-                    let i = q.iter().enumerate().min_by_key(|(_, x)| x.1).map(|(i, _)| i);
-                    i.map(|i| q.remove(i))
-                };
-                if let Some((n, end, _)) = next {
-                    let left = end.saturating_duration_since(now).as_secs().max(1) as u32;
-                    live::timer_start(left);
-                    *NAME.lock().unwrap() = n;
-                }
-            }
-            // Alarms: once per minute, on the minute change
-            let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-            let min = (t.wHour as u8, t.wMinute as u8);
-            if min == last_min { continue; }
-            last_min = min;
-            let v = alarms();
-            let ringing: Vec<usize> = v.iter().enumerate().filter(|(_, a)| (a.h, a.m) == min && a.rings_on(t.wDayOfWeek)).map(|(i, _)| i).collect();
-            for &i in &ringing {
-                let a = &v[i];
-                let n = if a.name.is_empty() { i18n::t("Alarma").to_string() } else { a.name.clone() };
-                notify(format!("{n} · {:02}:{:02}", a.h, a.m), false, true);
-            }
-            if ringing.iter().any(|&i| v[i].days == 0) {
-                let once: Vec<Alarm> = ringing.iter().map(|&i| v[i].clone()).filter(|a| a.days == 0).collect();
-                edit_alarms(|cur| { let n = cur.len(); cur.retain(|a| !once.contains(a)); cur.len() != n });
-            }
+/// Wait until the next tick: 1 s while timers wait in the background, otherwise just past the next minute.
+fn next_tick(queued: bool, sec: u16, ms: u16) -> Duration {
+    if queued { return Duration::from_secs(1); }
+    Duration::from_millis(((60 - sec.min(59) as u64) * 1000).saturating_sub(ms as u64) + 50)
+}
+
+static LAST_MIN: Mutex<(u8, u8)> = Mutex::new((99, 99));
+
+/// Scheduler job: background timers and alarms. `start_timer` pokes it when it queues one.
+pub fn start() { crate::scheduler::add("temporizadores", Duration::from_secs(1), tick); }
+
+fn tick() -> Duration {
+    let now = Instant::now();
+    let finished: Vec<String> = {
+        let mut q = QUEUED.lock().unwrap();
+        let (done, pending): (Vec<_>, Vec<_>) = q.drain(..).partition(|x| x.1 <= now);
+        *q = pending;
+        done.into_iter().map(|x| x.0).collect()
+    };
+    for n in finished {
+        let n = if n.is_empty() { i18n::t("Temporizador").to_string() } else { n };
+        notify(i18n::tf("{}: se acabó el tiempo", &[&n]), false, true);
+    }
+    // Island free (and the previous notice seen): promote the one ending soonest
+    let free = live::timer_left().is_none() && (*live::LAST_DONE.lock().unwrap()).is_none_or(|d| d.1.elapsed().as_secs() >= 8);
+    if free {
+        let next = {
+            let mut q = QUEUED.lock().unwrap();
+            let i = q.iter().enumerate().min_by_key(|(_, x)| x.1).map(|(i, _)| i);
+            i.map(|i| q.remove(i))
+        };
+        if let Some((n, end, _)) = next {
+            let left = end.saturating_duration_since(now).as_secs().max(1) as u32;
+            live::timer_start(left);
+            *NAME.lock().unwrap() = n;
         }
-    });
+    }
+    // Alarms: once per minute, on the minute change
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let wait = next_tick(!QUEUED.lock().unwrap().is_empty(), t.wSecond, t.wMilliseconds);
+    let min = (t.wHour as u8, t.wMinute as u8);
+    {
+        let mut last = LAST_MIN.lock().unwrap();
+        if min == *last { return wait; }
+        *last = min;
+    }
+    let v = alarms();
+    let ringing: Vec<usize> = v.iter().enumerate().filter(|(_, a)| (a.h, a.m) == min && a.rings_on(t.wDayOfWeek)).map(|(i, _)| i).collect();
+    for &i in &ringing {
+        let a = &v[i];
+        let n = if a.name.is_empty() { i18n::t("Alarma").to_string() } else { a.name.clone() };
+        notify(format!("{n} · {:02}:{:02}", a.h, a.m), false, true);
+    }
+    if ringing.iter().any(|&i| v[i].days == 0) {
+        let once: Vec<Alarm> = ringing.iter().map(|&i| v[i].clone()).filter(|a| a.days == 0).collect();
+        edit_alarms(|cur| { let n = cur.len(); cur.retain(|a| !once.contains(a)); cur.len() != n });
+    }
+    wait
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ticks_every_second_only_with_queued_timers() {
+        assert_eq!(next_tick(true, 30, 0), Duration::from_secs(1));
+        assert_eq!(next_tick(false, 0, 0), Duration::from_millis(60_050));
+        assert_eq!(next_tick(false, 59, 900), Duration::from_millis(150));
+        assert_eq!(next_tick(false, 60, 999), Duration::from_millis(51));
+    }
 
     #[test]
     fn named_timer() {
