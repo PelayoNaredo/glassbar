@@ -232,7 +232,7 @@ fn scaled(src: &str, out: &str, k: f32) -> Option<()> {
 pub fn hash(path: String) {
     std::thread::spawn(move || {
         let ok = match std::fs::read(&path) {
-            Ok(b) => { let h = crate::actualizar::sha256(&b); crate::deskw::copy_text(&h); *live::CLIP.lock().unwrap() = format!("{}…", &h[..12]); true }
+            Ok(b) => { let h = crate::updater::sha256(&b); crate::deskw::copy_text(&h); *live::CLIP.lock().unwrap() = format!("{}…", &h[..12]); true }
             Err(_) => false,
         };
         live::show(live::Hud::FileOp(5, ok), 2600);

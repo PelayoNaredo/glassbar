@@ -33,7 +33,7 @@ fn run_output(prog: &str, args: &[&str]) -> Option<Vec<u8>> {
 
 pub fn docker() -> Option<Vec<Cosa>> {
     if crate::sys::demo() { return Some(vec![Cosa { nombre: "postgres".into(), en_marcha: true, estado: "Up 2 hours".into() }, Cosa { nombre: "redis".into(), en_marcha: false, estado: "Exited (0) 3 days ago".into() }]); }
-    if !crate::preguntar::en_path("docker") { return None; }
+    if !crate::ask_ai::en_path("docker") { return None; }
     Some(docker_de(&String::from_utf8_lossy(&run_output("docker", &["ps", "-a", "--format", "{{.Names}}|{{.State}}|{{.Status}}"])?)))
 }
 

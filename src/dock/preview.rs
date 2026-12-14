@@ -679,7 +679,7 @@ fn paint_now(p: &mut Pv) -> bool {
     let Ok(rt) = gpu.dc.cast::<ID2D1RenderTarget>() else { p.place_thumbs(false); return false };
     let sc = p.scene();
     let (w, hh) = ((p.win.right - p.win.left) as f32 / s, (p.win.bottom - p.win.top) as f32 / s);
-    let wall = if p.covered { None } else { fondo::under_rt(&rt, s, Some(p.hwnd)) };
+    let wall = if p.covered { None } else { wallpaper::under_rt(&rt, s, Some(p.hwnd)) };
     let lk = p.light_k;
     let mut ok = true;
     unsafe {

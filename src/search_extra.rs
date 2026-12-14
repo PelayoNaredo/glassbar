@@ -467,38 +467,38 @@ pub const CMDS: &[(&str, &str, &str, &str, &str)] = &[
 
 pub fn run_cmd(code: &str) {
     // A new timer doesn't replace a running one: it waits in the background
-    if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { crate::relojes::temporizador("", n); } return; }
-    if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::relojes::temporizador(n, s); } return; }
-    if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::relojes::Alarma::de_linea(l) { crate::relojes::poner(a); } return; }
-    if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::relojes::quitar(i); } return; }
-    if let Some(n) = code.strip_prefix("disenoguardar:") { let k = crate::disenos::guardar(n); live::nota("\u{E8A1}", &i18n::tf("Diseño «{}» guardado ({} ventanas)", &[&n, &k.to_string()])); return; }
-    if let Some(n) = code.strip_prefix("diseno:") { crate::disenos::aplicar(n, true); return; }
-    if let Some(n) = code.strip_prefix("disenoborrar:") { crate::disenos::borrar(n); return; }
+    if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { crate::timers::temporizador("", n); } return; }
+    if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::timers::temporizador(n, s); } return; }
+    if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::timers::Alarma::de_linea(l) { crate::timers::poner(a); } return; }
+    if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::timers::quitar(i); } return; }
+    if let Some(n) = code.strip_prefix("disenoguardar:") { let k = crate::layouts::guardar(n); live::nota("\u{E8A1}", &i18n::tf("Diseño «{}» guardado ({} ventanas)", &[&n, &k.to_string()])); return; }
+    if let Some(n) = code.strip_prefix("diseno:") { crate::layouts::aplicar(n, true); return; }
+    if let Some(n) = code.strip_prefix("disenoborrar:") { crate::layouts::borrar(n); return; }
     if let Some(v) = code.strip_prefix("clipguardar:") { set_clip_keep(v == "1"); return; }
-    if code == "captura:compartir" { crate::compartir::capturar(); return; }
-    if code == "limpiar:temp" { crate::limpieza::temporales(); return; }
-    if code == "limpiar:descargas" { crate::limpieza::descargas(); return; }
+    if code == "captura:compartir" { crate::share_shot::capturar(); return; }
+    if code == "limpiar:temp" { crate::cleanup::temporales(); return; }
+    if code == "limpiar:descargas" { crate::cleanup::descargas(); return; }
     if let Some(u) = code.strip_prefix("dockweb:") { crate::dock::pin_web(u); return; }
-    if let Some(t) = code.strip_prefix("frag:") { crate::fragmentos::pegar(t.to_string()); return; }
+    if let Some(t) = code.strip_prefix("frag:") { crate::snippets::pegar(t.to_string()); return; }
     if let Some(h) = code.strip_prefix("irv:").and_then(|h| h.parse::<isize>().ok()) { sys::activate(HWND(h as _)); return; }
-    if let Some((h, t)) = code.strip_prefix("irp:").and_then(|r| r.split_once('|')) { if let Ok(h) = h.parse() { crate::pestanas::ir(h, t.to_string()); } return; }
-    if let Some((a, p)) = code.strip_prefix("ia:").and_then(|r| r.split_once('|')) { crate::preguntar::preguntar(a, p); return; }
-    if let Some(t) = code.strip_prefix("definir:") { crate::traducir::definir(t.to_string()); return; }
-    if let Some(t) = code.strip_prefix("traducir:") { crate::traducir::en_segundo_plano(t.to_string()); return; }
+    if let Some((h, t)) = code.strip_prefix("irp:").and_then(|r| r.split_once('|')) { if let Ok(h) = h.parse() { crate::tabs::ir(h, t.to_string()); } return; }
+    if let Some((a, p)) = code.strip_prefix("ia:").and_then(|r| r.split_once('|')) { crate::ask_ai::preguntar(a, p); return; }
+    if let Some(t) = code.strip_prefix("definir:") { crate::translate::definir(t.to_string()); return; }
+    if let Some(t) = code.strip_prefix("traducir:") { crate::translate::en_segundo_plano(t.to_string()); return; }
     if let Some(r) = code.strip_prefix("ci:") { crate::ci::set_repo(Some(r).filter(|r| !r.is_empty())); return; }
     if let Some(m) = code.strip_prefix("enfoque:") { crate::live::set_enfoque(m.parse().unwrap_or(0)); return; }
     if let Some(c) = code.strip_prefix("zona2:") { crate::baritems::set_zona2(Some(c).filter(|c| !c.is_empty())); return; }
     if let Some(p) = code.strip_prefix("patron:") { crate::baritems::set_patron(Some(p).filter(|p| !p.is_empty())); return; }
-    if let Some(e) = code.strip_prefix("kill:") { crate::procesos::cerrar(e); return; }
+    if let Some(e) = code.strip_prefix("kill:") { crate::processes::cerrar(e); return; }
     if let Some(i) = code.strip_prefix("ajuste:").and_then(|i| i.parse().ok()) { crate::settings::open_at_index(i); return; }
-    if code == "agente:claude" { crate::asistentes::traer(crate::asistentes::Ia::Claude); return; }
-    if let Some(c) = code.strip_prefix("cont:") { crate::contenedores::alternar(c); return; }
+    if code == "agente:claude" { crate::assistants::traer(crate::assistants::Ia::Claude); return; }
+    if let Some(c) = code.strip_prefix("cont:") { crate::containers::alternar(c); return; }
     if let Some((p, _)) = code.strip_prefix("repo:").and_then(|r| r.rsplit_once('|')) { sys::open(p); return; }
     if let Some((p, _)) = code.strip_prefix("puerto:").and_then(|r| r.split_once('|')) { sys::open(&format!("http://localhost:{p}")); return; }
-    if code == "crono" { crate::relojes::crono_empezar(); return; }
-    if code == "crono-" { crate::relojes::crono_parar(); return; }
+    if code == "crono" { crate::timers::crono_empezar(); return; }
+    if code == "crono-" { crate::timers::crono_parar(); return; }
     // Widget profile: its preview
-    if let Some(s) = code.strip_prefix("wprof:") { if let Ok(i) = s.parse() { crate::desk::arrange::perfiles::preview(i); } return; }
+    if let Some(s) = code.strip_prefix("wprof:") { if let Ok(i) = s.parse() { crate::desk::arrange::profiles::preview(i); } return; }
     if let Some(s) = code.strip_prefix("caf:") { if let Ok(n) = s.parse::<u32>() { live::caffeine_set(true, Some(n / 60)); } return; }
     match code {
         "lock" => sys::lock(),
@@ -513,7 +513,7 @@ pub fn run_cmd(code: &str) {
         "caffeine" => live::caffeine_toggle(),
         "pomodoro" => live::pomodoro_start(),
         "picker" => crate::pick_color(),
-        "annotate" => crate::anotar::abrir(),
+        "annotate" => crate::annotate::abrir(),
         "note" => crate::notes::toggle(),
         "face" => crate::faces::toggle(),
         "arrange" => crate::desk::arrange::now_direct(),

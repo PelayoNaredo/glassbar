@@ -302,13 +302,13 @@ fn rest_centers(apps: &[App], size: u8) -> Vec<(usize, f32)> {
     placed.iter().filter_map(|p| match p.of { Of::Item(i) => Some((i, p.left + p.width / 2.0)), _ => None }).collect()
 }
 
-fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res, cres: &mut paint::Res, apps: &[App], p: &Pass, mon: fondo::R) -> Option<(u32, u32, Vec<u8>)> {
+fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res, cres: &mut paint::Res, apps: &[App], p: &Pass, mon: wallpaper::R) -> Option<(u32, u32, Vec<u8>)> {
     // (with the preview, a taller strip: the card sits above the Dock)
     let ch = if p.card.is_some() || p.st.cardv.is_some() { CH_CARD } else { CH };
     let (pw, ph) = ((CW * S).round() as u32, (ch * S).round() as u32);
     // The bottom strip, centered on the primary monitor
     let win = (mon.0 + (mon.2 - pw as i32) / 2, mon.1 + mon.3 - ph as i32, pw as i32, ph as i32);
-    fondo::set_shot_window(Some((win, mon)));
+    wallpaper::set_shot_window(Some((win, mon)));
     let m = Metrics::of(model::SIZES[p.size as usize]);
     let st = &p.st;
     let cells = demo_cells(apps, st);
@@ -357,7 +357,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
         rt.BeginDraw();
         rt.SetTransform(&popup::IDENTITY);
         rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
-        let wall = fondo::under_rt(rt, S, None);
+        let wall = wallpaper::under_rt(rt, S, None);
         match p.back {
             Back::Light | Back::Dark => {
                 // A light busy background (vivid colors, high contrast) or a dark one: checks everything
@@ -394,8 +394,8 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
         paint::draw(rt, S, res, &sc, wall_for, CW, ch);
         if let Some(c) = &p.card { card(rt, S, cres, apps, c, &placed, &m, base, ch, p.light, p.back == Back::Window, p.clear, wall_for); }
         if let Some(c) = &st.cardv { card_anim(rt, S, cres, apps, c, ch, p.light, clear_k, wall_for); }
-        if rt.EndDraw(None, None).is_err() { fondo::set_shot_window(None); return None; }
-        fondo::set_shot_window(None);
+        if rt.EndDraw(None, None).is_err() { wallpaper::set_shot_window(None); return None; }
+        wallpaper::set_shot_window(None);
         dc.SetTarget(None);
     }
     let px = read_back(dc, &target, pw, ph)?;
@@ -656,7 +656,7 @@ fn crop_at(w: u32, h: u32, px: &[u8], cx: f32, cw: f32, top: f32) -> (u32, u32, 
 /// Shots of both styles (glass and clear, Dock and preview, light and dark theme, over a light busy and a
 /// dark background) and frame strips of the transitions with the screen's curves and springs (`model`).
 #[allow(clippy::too_many_arguments)]
-fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res, cres: &mut paint::Res, apps: &[App], mon: fondo::R, fails: &mut Vec<String>) {
+fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res, cres: &mut paint::Res, apps: &[App], mon: wallpaper::R, fails: &mut Vec<String>) {
     let find = |n: &str, d: usize| apps.iter().position(|a| a.name == n).unwrap_or(d.min(apps.len().saturating_sub(1)));
     let (explorer, term, store, notepad) = (0usize, find("Terminal", 2), find("Microsoft Store", 3), find("Bloc de notas", 4));
     let trash = apps.len().saturating_sub(1);

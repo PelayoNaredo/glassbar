@@ -310,7 +310,7 @@ pub(crate) fn transition(to: &[Target], undo: bool) {
     preview::close();
     ensure_ready();
     // The profile alone decides what is shown, so stacks are dissolved
-    super::super::pila::clear();
+    super::super::stack::clear();
     // Size, design and pin for all (removed ones too, so undo restores everything)
     let mut kv: Vec<(String, String)> = Vec::new();
     for t in to {

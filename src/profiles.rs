@@ -114,7 +114,7 @@ pub fn load_accent() { ACCENT.store(resolve(&sys::config_value("acento").unwrap_
 fn resolve(v: &str) -> u32 {
     let v = v.trim();
     if v.eq_ignore_ascii_case("windows") { return windows_accent().unwrap_or(0x3B82F5); }
-    if v.eq_ignore_ascii_case("fondo") { return crate::fondo::acento_del_fondo().unwrap_or(0x3B82F5); }
+    if v.eq_ignore_ascii_case("fondo") { return crate::wallpaper::acento_del_fondo().unwrap_or(0x3B82F5); }
     u32::from_str_radix(v.trim_start_matches('#'), 16).ok().filter(|_| v.trim_start_matches('#').len() == 6).unwrap_or(0x3B82F5)
 }
 
@@ -167,7 +167,7 @@ fn theme_changes(txt: &str) -> Vec<(&'static str, Option<String>)> {
         let Some(&(kk, _)) = THEME_KEYS.iter().find(|x| x.0 == k) else { continue };
         if !valid(kk, val) || v.iter().any(|c| c.0 == kk) { continue; }
         // (defaults aren't written: they're removed, as when chosen in Settings)
-        let is_default = crate::cristal::CLAVES.iter().any(|c| c.0 == kk && val.parse::<usize>().ok() == Some(c.2))
+        let is_default = crate::glass_theme::CLAVES.iter().any(|c| c.0 == kk && val.parse::<usize>().ok() == Some(c.2))
             || (kk == "tipografia" && val.eq_ignore_ascii_case(crate::TIPOGRAFIAS[0].1));
         v.push((kk, (!is_default).then(|| val.to_string())));
     }
@@ -198,7 +198,7 @@ fn valid(k: &str, v: &str) -> bool {
         "estilo" => matches!(v, "flotante" | "tarjeta"),
         // Only fonts from the Settings list (an arbitrary name might not be installed)
         "tipografia" => crate::TIPOGRAFIAS.iter().any(|t| t.1.eq_ignore_ascii_case(v)),
-        _ => crate::cristal::valido(k, v),
+        _ => crate::glass_theme::valido(k, v),
     }
 }
 
@@ -212,7 +212,7 @@ fn apply_theme(txt: &str) -> bool {
             (None, _) => sys::remove_config_value(k),
         }
     }
-    crate::cristal::recargar();
+    crate::glass_theme::recargar();
     !changes.is_empty()
 }
 
@@ -398,7 +398,7 @@ pub fn leer_enlace(url: &str) -> Option<(String, Vec<(&'static str, String)>)> {
 
 /// "Acento #EC4899", "Sombra Marcada"…: a theme key as shown before applying it.
 fn theme_key_label(k: &str, v: &str) -> String {
-    use crate::cristal::*;
+    use crate::glass_theme::*;
     let option = |n: &[&'static str]| v.trim().parse::<usize>().ok().and_then(|i| n.get(i).copied()).map(|s| i18n::t(s).to_string()).unwrap_or_else(|| v.to_string());
     let (label, value) = match k {
         "acento" => ("Acento", v.to_string()),
@@ -428,8 +428,8 @@ pub fn instalar_enlace(url: &str) -> i32 {
         let txt: String = keys.iter().map(|(k, v)| format!("{k} = {v}\n")).collect();
         if !apply_theme(&txt) { return 1; }
         // The running bar reads settings at startup: close it and reopen with the theme applied
-        let running = crate::instalar::cerrar_instancias();
-        for exe in running { crate::instalar::lanzar(&exe, true); }
+        let running = crate::install::cerrar_instancias();
+        for exe in running { crate::install::lanzar(&exe, true); }
         0
     }
 }

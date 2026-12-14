@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::dock::model::{approach, Spring};
-use crate::instalar;
+use crate::install;
 use crate::popup::Ui;
 use std::collections::HashMap;
 
@@ -61,7 +61,7 @@ impl Model {
 fn initial_option(v: &Vista) -> bool {
     match v {
         Vista::Bienvenida => true,
-        Vista::Mover => instalar::arranque_actual(),
+        Vista::Mover => install::arranque_actual(),
         Vista::Asistente { paso, eleccion, .. } => eleccion[(*paso as usize).min(2)],
         _ => false,
     }
@@ -573,25 +573,25 @@ fn primary_action(w: &mut Win) -> Action {
             }
             w.m.view = Vista::Asistente { paso, instalar: inst, arranque, eleccion };
             apply_choices(eleccion);
-            if !inst { instalar::recordar_probar(); return Action::Close(Salida::Seguir); }
+            if !inst { install::recordar_probar(); return Action::Close(Salida::Seguir); }
             Action::Work(Box::new(move || {
-                let exe = instalar::instalar(Some(arranque))?;
-                if instalar::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
+                let exe = install::instalar(Some(arranque))?;
+                if install::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
             }))
         }
         (_, Vista::Mover) => {
             let on = w.m.option;
             Action::Work(Box::new(move || {
-                let exe = instalar::instalar(Some(on))?;
-                if instalar::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
+                let exe = install::instalar(Some(on))?;
+                if install::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
             }))
         }
         (_, Vista::Actualizar { .. }) => Action::Work(Box::new(|| {
-            let exe = instalar::instalar(None)?;
-            if instalar::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
+            let exe = install::instalar(None)?;
+            if install::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
         })),
-        (_, Vista::MasVieja { .. }) => { instalar::lanzar(&instalar::rutas().exe, false); Action::Close(Salida::Salir) }
-        (_, Vista::Desinstalar) => { let b = w.m.option; Action::Work(Box::new(move || instalar::desinstalar(b))) }
+        (_, Vista::MasVieja { .. }) => { install::lanzar(&install::rutas().exe, false); Action::Close(Salida::Salir) }
+        (_, Vista::Desinstalar) => { let b = w.m.option; Action::Work(Box::new(move || install::desinstalar(b))) }
     }
 }
 
@@ -601,7 +601,7 @@ fn secondary_action(w: &mut Win) -> Action {
         (Phase::Working | Phase::Done, _) => Action::Nothing,
         // «Probar sin instalar» and «Ahora no» (move) are remembered: not asked again
         (_, Vista::Bienvenida) => { start_wizard(w, false); Action::Nothing }
-        (_, Vista::Mover) => { instalar::recordar_probar(); Action::Close(Salida::Seguir) }
+        (_, Vista::Mover) => { install::recordar_probar(); Action::Close(Salida::Seguir) }
         // Back: previous step, or the welcome from the first one
         (_, Vista::Asistente { paso, instalar: inst, arranque, eleccion }) => {
             let (paso, inst, arranque, mut eleccion) = (*paso, *inst, *arranque, *eleccion);
@@ -846,13 +846,13 @@ pub mod shot {
 
     /// Renders the window (`body` draws its inside from (0, 0)) centered on the monitor over its blurred
     /// wallpaper with shadow, and returns the pixels.
-    fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: fondo::R, ph: f32, s: f32, light: bool, body: impl FnOnce(&ID2D1RenderTarget)) -> Option<(u32, u32, Vec<u8>)> {
+    fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: wallpaper::R, ph: f32, s: f32, light: bool, body: impl FnOnce(&ID2D1RenderTarget)) -> Option<(u32, u32, Vec<u8>)> {
         let pw = W;
         let (cw, ch) = (pw + 2.0 * M, ph + 2.0 * M);
         let (wpx, hpx) = ((cw * s).round() as u32, (ch * s).round() as u32);
         let x = mon.0 + (mon.2 - wpx as i32) / 2;
         let y = mon.1 + ((mon.3 - hpx as i32) as f32 * 0.42) as i32;
-        fondo::set_shot_window(Some(((x, y, wpx as i32, hpx as i32), mon)));
+        wallpaper::set_shot_window(Some(((x, y, wpx as i32, hpx as i32), mon)));
         let out = (|| unsafe {
             let target = bitmap(dc, wpx, hpx, 96.0 * s, D2D1_BITMAP_OPTIONS_TARGET)?;
             dc.SetTarget(&target);
@@ -869,7 +869,7 @@ pub mod shot {
             rt.BeginDraw();
             rt.SetTransform(&popup::IDENTITY);
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
-            let wall = fondo::under_rt(rt, s, None).map(|w| w.0);
+            let wall = wallpaper::under_rt(rt, s, None).map(|w| w.0);
             if let Some(b) = &wall { rt.DrawBitmap(b, Some(&rect(0.0, 0.0, cw, ch)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
             // Window shadow: diffuse, a bit lower than higher
             for i in 0..16 {
@@ -910,7 +910,7 @@ pub mod shot {
             let px = read_back(dc, &target, wpx, hpx)?;
             Some((wpx, hpx, px))
         })();
-        fondo::set_shot_window(None);
+        wallpaper::set_shot_window(None);
         out
     }
 }

@@ -369,7 +369,7 @@ fn open() {
         RegisterClassW(&wc);
 
         // Saved position (if still visible) or top right of the primary.
-        let pr = crate::pantallas::barra().rc;
+        let pr = crate::displays::barra().rc;
         let (pwork, pmon, pdpi) = monitor_at(POINT { x: pr.left + 1, y: pr.top + 1 }, MONITOR_DEFAULTTOPRIMARY);
         let saved = load_pos();
         let mut dpi = match saved { Some((x, y)) => monitor_at(POINT { x, y }, MONITOR_DEFAULTTONEAREST).2, None => pdpi };

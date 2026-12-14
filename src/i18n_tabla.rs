@@ -841,14 +841,14 @@ pub static EN: &[(&str, &str)] = &[
     ("Ajustes del Dock…", "Dock settings…"),
     ("Bloc de notas", "Notepad"),
     ("Fotos", "Photos"),
-    // ---- brillo.rs: auto brightness by the sun ("Pantalla" is already above)
+    // ---- brightness.rs: auto brightness by the sun ("Pantalla" is already above)
     ("Brillo automático", "Auto-brightness"),
     ("Sigue al sol y aprende de tus ajustes, como en Android", "Follows the sun and learns from your changes, like Android"),
     ("Esta pantalla no deja cambiar el brillo desde Windows", "This display doesn't allow changing brightness from Windows"),
     ("Restablecer aprendizaje", "Reset learning"),
     ("Olvida los ajustes a mano y vuelve a la curva del sol", "Forgets your manual changes and goes back to the sun curve"),
     ("Restablecer", "Reset"),
-    // ---- instalar.rs and bienvenida.rs: per-user install ("Cerrar" and "Cancelar" are already above)
+    // ---- install.rs and welcome.rs: per-user install ("Cerrar" and "Cancelar" are already above)
     ("Barra de menús, isla dinámica, widgets y Dock para Windows 11.", "Menu bar, Dynamic Island, widgets and Dock for Windows 11."),
     ("Abrir al iniciar Windows", "Open when Windows starts"),
     ("Se instala solo para tu usuario, sin permisos de administrador.", "Installs for your user only. No administrator rights needed."),
@@ -908,7 +908,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Claude", "Claude"),
     ("Distintos en cada escritorio virtual", "Different on each virtual desktop"),
     ("Cada escritorio de Windows guarda sus propios widgets", "Each Windows desktop keeps its own widgets"),
-    // ---- actualizar.rs
+    // ---- updater.rs
     ("Buscar actualizaciones", "Check for updates"),
     ("Solo en la copia instalada", "Only in the installed copy"),
     ("Buscar ahora", "Check now"),
@@ -927,7 +927,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Se cortó la descarga", "The download was interrupted"),
     ("La descarga es demasiado grande", "The download is too large"),
     ("La descarga no coincide con la publicada", "The download doesn't match the published file"),
-    // ---- asistentes.rs
+    // ---- assistants.rs
     ("Uso semanal de Codex", "Codex weekly usage"),
     ("Asistentes de IA", "AI assistants"),
     ("Uso de Claude", "Claude usage"),
@@ -942,7 +942,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Avisos de uso", "Usage alerts"),
     ("En la isla al pasar del 50, 75 y 90 %", "In the island at 50, 75 and 90 %"),
     ("Solo mientras está abierto", "Only while it's open"),
-    // ---- pantallas.rs
+    // ---- displays.rs
     ("Pantallas", "Displays"),
     ("Principal", "Main"),
     ("Pantalla {}", "Display {}"),

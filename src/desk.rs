@@ -14,7 +14,7 @@ pub mod grid;
 /// Floating trash shown while dragging a widget (drop on it to remove).
 mod trash;
 /// Smart stacks: several same-size widgets in one slot (wheel to flip, hourly rotation).
-pub mod pila;
+pub mod stack;
 
 /// Snap without the grid ("snap to grid while moving" off): the corner lands on 8-DIP steps.
 const SNAP: f32 = 8.0;
@@ -147,7 +147,7 @@ struct Dw {
     /// Snap guide while dragging (ghost outline of where it will land)
     guide: Option<HWND>,
     /// Stack swap in progress (vertical slide, see `pila`)
-    swap: Option<pila::Swap>,
+    swap: Option<stack::Swap>,
     /// Accumulated wheel (touchpads send small deltas) for flipping the stack
     wheel_acc: i32,
 }
@@ -227,7 +227,7 @@ fn ini() -> String { if shot() { return String::new(); } std::fs::read_to_string
 /// Writes widgets.ini (never during the offscreen render).
 fn ini_write(s: String) {
     // (stacks are re-read from what was written)
-    pila::forget_cache();
+    stack::forget_cache();
     // (nor in the arrange visual test, `MACBAR_ARRANGE`)
     if shot() || arrange::env_test() { return; }
     let _ = std::fs::create_dir_all(sys::config_dir());
@@ -285,7 +285,7 @@ fn save(enabled: bool) {
 fn is_hidden_in(txt: &str, k: Kind) -> bool { ini_get(txt, "ocultos").is_some_and(|v| v.split(',').any(|s| s.trim() == k.key())) }
 
 /// Placed? (also when parked in a visible stack)
-fn shown(k: Kind) -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.kind == k && w.dying.is_none())) || pila::parked_shown(k) }
+fn shown(k: Kind) -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.kind == k && w.dying.is_none())) || stack::parked_shown(k) }
 
 /// Any widget placed (not counting those being retired)?
 fn any_live() -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.dying.is_none())) }
@@ -434,7 +434,7 @@ pub fn soltar(i: usize, x: i32, y: i32) {
 pub fn toggle_kind(i: usize) {
     let Some(&k) = ALL.get(i) else { return };
     // In a stack: leaves it (if it was in front, the next one comes in)
-    if pila::remove(k) { arrange::after_change(); return; }
+    if stack::remove(k) { arrange::after_change(); return; }
     let txt = ini();
     if let Some(h) = DESKS.with(|d| d.borrow().iter().find(|w| w.kind == k).map(|w| w.hwnd)) {
         // Save its spot before removing so it returns to the same place
@@ -632,12 +632,12 @@ pub fn start() {
 /// Never on top of another nor outside the work area.
 fn place(k: Kind, order: usize) {
     // Parked in a stack: no window (it enters when the stack flips)
-    if pila::parked(k) { return; }
+    if stack::parked(k) { return; }
     let saved: Option<(i32, i32)> = ini_get(&ini(), &pos_key(k)).and_then(|v| { let (a, b) = v.split_once(',')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) });
     let (x, y) = saved.unwrap_or_else(|| {
         let s = scale_of(bar_hwnd()) * ZOOM;
         // A new widget goes on the bar's screen
-        default_spot(crate::pantallas::barra().work(), s, k, sz)
+        default_spot(crate::displays::barra().work(), s, k, sz)
     });
     // Size with the DPI of the monitor it lands on
     let (wa, ms) = monitor_at(x + 1, y + 1);
@@ -961,7 +961,7 @@ pub fn set_sz(k: Kind, s: Sz) {
     set_ini_value(&format!("tam_{}", k.key()), s.key());
     if let Some(m) = SZ.lock().unwrap().as_mut() { m.insert(k.key(), s); }
         // All widgets in a stack share a size: they follow the front one (or the misfit leaves the stack)
-    pila::sync_size(k);
+    stack::sync_size(k);
     let Some(old) = live else { return };
     let r0 = win_rect(old);
     let s0 = scale(old);
@@ -1305,12 +1305,12 @@ fn paint(hwnd: HWND) {
 fn fade_alpha(w: &Dw) -> f32 {
     let t = age(w.born);
     let a = if t < 0.0 { 0.0 } else { popup::ease_out((t / 0.35).min(1.0)) };
-    // (one leaving a stack fades with its slide, see `pila::slide`)
+    // (one leaving a stack fades with its slide, see `stack::slide`)
     match w.dying { Some(d) if w.swap.is_none() => a * (1.0 - popup::ease_out((d.elapsed().as_secs_f32() / DIE_S).min(1.0))), _ => a }
 }
 
 /// How long a removed widget takes to leave (leaving a stack: the slide duration).
-fn die_s(w: &Dw) -> f32 { if w.swap.is_some() { pila::SWAP_S } else { DIE_S } }
+fn die_s(w: &Dw) -> f32 { if w.swap.is_some() { stack::SWAP_S } else { DIE_S } }
 
 // ---- GPU drawing (DirectComposition)
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
@@ -1592,9 +1592,9 @@ fn paint_real(hwnd: HWND) {
             let mr = w.morph.map(|m| m.rect()).unwrap_or([0.0, 0.0, ww, wh]);
             let t = age(w.born).max(0.0);
             // Stack swap: content (and card) slides vertically
-            if w.swap.is_some_and(|s| s.incoming && s.at.elapsed().as_secs_f32() >= pila::SWAP_S) { w.swap = None; }
-            let swap_k = w.swap.map(|s| (s.at.elapsed().as_secs_f32() / pila::SWAP_S).min(1.0));
-            let (sy, sa) = match (w.swap, swap_k) { (Some(s), Some(k)) => pila::slide(k, s.dir, wh, s.incoming), _ => (0.0, 1.0) };
+            if w.swap.is_some_and(|s| s.incoming && s.at.elapsed().as_secs_f32() >= stack::SWAP_S) { w.swap = None; }
+            let swap_k = w.swap.map(|s| (s.at.elapsed().as_secs_f32() / stack::SWAP_S).min(1.0));
+            let (sy, sa) = match (w.swap, swap_k) { (Some(s), Some(k)) => stack::slide(k, s.dir, wh, s.incoming), _ => (0.0, 1.0) };
             if w.swap.is_some() { moving = true; }
             // Static layer: what changes at most once a second is painted to a bitmap and just blitted each
             // frame; moving parts go on top (`paint_live`)
@@ -1625,7 +1625,7 @@ fn paint_real(hwnd: HWND) {
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             // In test screenshots the widget sits over other windows: paint the wallpaper piece it would
             // have behind it on the desktop
-            fondo::paint_test_backdrop(&ui, ww, wh);
+            wallpaper::paint_test_backdrop(&ui, ww, wh);
             // Fade in/out inside the drawing itself (layered windows forced a CPU copy per frame).
             // Icons face: the widget slides toward its side and fades
             popup::push_alpha(&rt, fade_alpha(w) * sa);
@@ -1664,10 +1664,10 @@ fn paint_real(hwnd: HWND) {
             rt.PopLayer();
             // Stack dots: fixed on the edge (don't slide with content); during a swap only the incoming
             // one draws them, the pill moving from the previous dot to its own
-            if let Some((n, idx)) = pila::dots(w.kind).filter(|_| !w.swap.is_some_and(|s| !s.incoming) && w.morph.is_none()) {
-                let pos = match (w.swap, swap_k) { (Some(s), Some(k)) => s.from + (idx as f32 - s.from) * pila::ease(k), _ => idx as f32 };
+            if let Some((n, idx)) = stack::dots(w.kind).filter(|_| !w.swap.is_some_and(|s| !s.incoming) && w.morph.is_none()) {
+                let pos = match (w.swap, swap_k) { (Some(s), Some(k)) => s.from + (idx as f32 - s.from) * stack::ease(k), _ => idx as f32 };
                 popup::push_alpha(&rt, fade_alpha(w));
-                pila::draw_dots(&ui, ww, wh, n, pos);
+                stack::draw_dots(&ui, ww, wh, n, pos);
                 rt.PopLayer();
             }
             let anim = moving || w.w.animating(t) || w.dying.is_some();
@@ -1921,7 +1921,7 @@ pub(crate) fn drag_step(hwnd: HWND) {
     // Over the trash: no guide, no moving aside, it is about to be removed
     if trash::over() { arrange::drag_cancel(hwnd); guide_off(hwnd); return; }
     // With Ctrl over a same-size widget: it will stack (others stay; the guide marks it)
-    if let Some(t) = pila::ctrl_target(hwnd) {
+    if let Some(t) = stack::ctrl_target(hwnd) {
         arrange::drag_cancel(hwnd);
         unsafe { SetTimer(Some(hwnd), arrange::TIMER_DRAGESC, 30, None); }
         let r = win_rect(t);
@@ -1940,13 +1940,13 @@ pub(crate) fn drag_release(hwnd: HWND) {
     with_dw(hwnd, |w| { w.pressed = None; w.drag = None; });
     guide_off(hwnd);
     // Dropped with Ctrl on a same-size widget: they stack
-    if let Some(t) = pila::ctrl_target(hwnd) {
+    if let Some(t) = stack::ctrl_target(hwnd) {
         arrange::drag_cancel(hwnd);
         unsafe {
             let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC);
             let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
-        pila::stack_onto(hwnd, t);
+        stack::stack_onto(hwnd, t);
         return;
     }
     let r = win_rect(hwnd);
@@ -1978,7 +1978,7 @@ fn trash_drop(hwnd: HWND, w0: POINT) {
     let Some(k) = with_dw(hwnd, |w| w.kind) else { return };
     let Some(i) = ALL.iter().position(|x| *x == k) else { return };
     // From a stack: first return to its slot (the next stacked one enters there, not by the trash)
-    if pila::dots(k).is_some() { unsafe { let _ = SetWindowPos(hwnd, None, w0.x, w0.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } }
+    if stack::dots(k).is_some() { unsafe { let _ = SetWindowPos(hwnd, None, w0.x, w0.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } }
     toggle_kind(i);
     set_ini_value(&pos_key(k), &format!("{},{}", w0.x, w0.y));
 }
@@ -2054,7 +2054,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         let tick_n = with_dw(hwnd, |w| { w.lum_n = w.lum_n.wrapping_add(1); w.lum_n }).unwrap_or(0);
                         if !hidden && tick_n % 4 == 1 { refresh_ink(hwnd, false); }
                         // Smart stack rotation (every 15 s, only if visible)
-                        if !hidden && tick_n % 15 == 3 { pila::auto_tick(hwnd); }
+                        if !hidden && tick_n % 15 == 3 { stack::auto_tick(hwnd); }
                         // The first in the list decides whether data threads work
                         if DESKS.with(|d| d.borrow().first().map(|w| w.hwnd) == Some(hwnd)) { deskdata::VISIBLE.store(!covered(), Ordering::Relaxed); }
                         // When uncovered, animations resume too (painting requests frames again)
@@ -2208,9 +2208,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 // the wheel, the stack)
                 let r = win_rect(hwnd);
                 let x = (lp_xy(lp).0 - r.left) as f32 / scale(hwnd);
-                if pila::on_dots(hwnd, x) && pila::wheel(hwnd, d) { return LRESULT(0); }
+                if stack::on_dots(hwnd, x) && stack::wheel(hwnd, d) { return LRESULT(0); }
                 if with_dw(hwnd, |w| w.w.wheel(d)).unwrap_or(false) { let _ = InvalidateRect(Some(hwnd), None, false); }
-                else { pila::wheel(hwnd, d); }
+                else { stack::wheel(hwnd, d); }
                 LRESULT(0)
             }
             WM_DPICHANGED | WM_DISPLAYCHANGE => {
@@ -2267,23 +2267,23 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
             // Locked: also can't be dragged or resized by hand
             items.push((format!("{}{}", if arrange::locked(kind) { "✓  " } else { "      " }, i18n::t("Bloquear posición")), Do::Lock));
             // Widget profiles: each opens its preview; last, save the current one
-            let profs: Vec<String> = arrange::perfiles::names().into_iter().map(|p| p.0).collect();
+            let profs: Vec<String> = arrange::profiles::names().into_iter().map(|p| p.0).collect();
             let mut psub = profs.clone();
             psub.push(String::new());
             psub.push(i18n::t("Guardar disposición actual como perfil…").into());
             items.push((i18n::t("Perfiles de widgets").into(), Do::Profiles));
             // Stacks: stack with a same-size widget (or its stack), take out of its own, and rotation
-            let cands = pila::candidates(hwnd);
-            let ssub: Vec<String> = cands.iter().map(|(_, k)| match pila::dots(*k) {
+            let cands = stack::candidates(hwnd);
+            let ssub: Vec<String> = cands.iter().map(|(_, k)| match stack::dots(*k) {
                 Some((n, _)) => i18n::tf("{} (pila de {})", &[&k.label(), &n.to_string()]),
                 None => k.label().to_string(),
             }).collect();
-            let stacked = pila::dots(kind).is_some();
+            let stacked = stack::dots(kind).is_some();
             if !cands.is_empty() || stacked { items.push((String::new(), Do::Nothing)); }
             if !cands.is_empty() { items.push((i18n::t("Apilar con…").into(), Do::Stack)); }
             if stacked {
                 items.push((i18n::t("Sacar de la pila").into(), Do::Unstack));
-                items.push((format!("{}{}", if pila::rotation_on() { "✓  " } else { "      " }, i18n::t("Rotación inteligente")), Do::Rotate));
+                items.push((format!("{}{}", if stack::rotation_on() { "✓  " } else { "      " }, i18n::t("Rotación inteligente")), Do::Rotate));
             }
             // Only designs that support the current size
             let vs = variants(kind);
@@ -2305,11 +2305,11 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 Some((Do::Undo, _)) => { arrange::undo(); return; }
                 Some((Do::Pin, _)) => { arrange::toggle_pin(kind); return; }
                 Some((Do::Lock, _)) => { arrange::toggle_lock(kind); return; }
-                Some((Do::Stack, Some(j))) => { if let Some((t, _)) = cands.get(j) { pila::stack_onto(hwnd, *t); } return; }
-                Some((Do::Unstack, _)) => { pila::take_out(hwnd); return; }
-                Some((Do::Rotate, _)) => { pila::toggle_rotation(); return; }
+                Some((Do::Stack, Some(j))) => { if let Some((t, _)) = cands.get(j) { stack::stack_onto(hwnd, *t); } return; }
+                Some((Do::Unstack, _)) => { stack::take_out(hwnd); return; }
+                Some((Do::Rotate, _)) => { stack::toggle_rotation(); return; }
                 Some((Do::Profiles, Some(j))) => {
-                    if j < profs.len() { arrange::perfiles::preview(j); } else if j == profs.len() + 1 { crate::settings::open_wprofile_save(); }
+                    if j < profs.len() { arrange::profiles::preview(j); } else if j == profs.len() + 1 { crate::settings::open_wprofile_save(); }
                     return;
                 }
                 _ => {}

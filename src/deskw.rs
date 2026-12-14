@@ -184,7 +184,7 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::Countdown => Box::new(crate::deskw3::CountdownW::default()),
         Kind::News => Box::new(crate::news::NewsW::default()),
         Kind::Stocks => Box::new(crate::stocks::StocksW::default()),
-        Kind::Custom => Box::new(crate::widgets_propios::PropiosW::default()),
+        Kind::Custom => Box::new(crate::custom_widgets::PropiosW::default()),
         Kind::Notes if desk::variant(k) == 1 => Box::new(crate::deskw4::QuoteW::default()),
         Kind::Notes => Box::new(crate::deskw4::NotesW::default()),
         Kind::Links => Box::new(crate::deskw4::LinksW::default()),

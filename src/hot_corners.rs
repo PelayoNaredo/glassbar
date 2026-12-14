@@ -89,7 +89,7 @@ pub fn hacer(action: usize) {
         Some("buscar") => crate::search::toggle(),
         Some("bloquear") => unsafe { let _ = windows::Win32::System::Shutdown::LockWorkStation(); },
         Some("control") => crate::ccenter::toggle(crate::bar_hwnd()),
-        Some("mision") => crate::mision::alternar(),
+        Some("mision") => crate::mission::alternar(),
         Some("avisos") => combo(&[VK_LWIN, vk(b'N')]),
         Some("pantalla") => unsafe { let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2), SMTO_ABORTIFHUNG, 500, None); },
         _ => {}

@@ -37,22 +37,22 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
 mod basket;
-mod bienvenida;
-mod actividad;
-mod actualizar;
-mod eventos;
-mod avisos_win;
+mod welcome;
+mod activity;
+mod updater;
+mod events;
+mod win_notifications;
 mod scripts;
-mod buscador_ext;
-mod widgets_propios;
-mod atajos;
-mod ocultar;
-mod diagnostico;
-mod asistentes;
-mod pantallas;
+mod search_ext;
+mod custom_widgets;
+mod shortcuts;
+mod autohide;
+mod diagnostics;
+mod assistants;
+mod displays;
 mod baritems;
 mod bluetooth;
-mod brillo;
+mod brightness;
 mod calendar;
 mod card;
 mod ccenter;
@@ -71,19 +71,19 @@ mod audioout;
 mod dnd;
 mod faces;
 mod fileops;
-mod fondo;
+mod wallpaper;
 mod i18n;
 mod i18n_tabla;
-mod instalar;
+mod install;
 mod live;
 mod menus;
-mod mision;
+mod mission;
 mod launchpad;
-mod galeria;
-mod automatizar;
-mod relojes;
-mod procesos;
-mod husos;
+mod gallery;
+mod automations;
+mod timers;
+mod processes;
+mod time_zones;
 mod net;
 mod news;
 mod news_img;
@@ -100,28 +100,28 @@ mod share;
 mod profiles;
 mod stocks;
 mod sys;
-mod rapidos;
+mod quick_toggles;
 mod ci;
-mod esquinas;
-mod altarrastre;
-mod disenos;
+mod hot_corners;
+mod alt_drag;
+mod layouts;
 mod everything;
-mod preguntar;
-mod marcadores;
-mod pestanas;
-mod fragmentos;
-mod vistazo;
-mod bateria;
+mod ask_ai;
+mod bookmarks;
+mod tabs;
+mod snippets;
+mod quick_look;
+mod battery;
 mod ddc;
-mod limpieza;
-mod compartir;
-mod anotar;
-mod puertos;
-mod contenedores;
-mod cristal;
+mod cleanup;
+mod share_shot;
+mod annotate;
+mod ports;
+mod containers;
+mod glass_theme;
 mod tokens;
-mod traducir;
-mod letras;
+mod translate;
+mod lyrics;
 mod textfield;
 mod tray;
 mod trayhost;
@@ -211,7 +211,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Print(true) => ("\u{E749}", trunc(&i18n::tf("Imprimiendo {}", &[&*live::PRINT_DOC.lock().unwrap()]), 40), false),
         Print(false) => ("\u{E749}", i18n::t("Impresión terminada").into(), false),
         Nota(g) => (g, trunc(&live::NOTA.lock().unwrap(), 44), false),
-        Traduce(ok) => ("\u{E8C1}", if ok { trunc(&traducir::NOTA.lock().unwrap(), 44) } else { i18n::t("No se pudo traducir").into() }, false),
+        Traduce(ok) => ("\u{E8C1}", if ok { trunc(&translate::NOTA.lock().unwrap(), 44) } else { i18n::t("No se pudo traducir").into() }, false),
         Ci(bien) => (if bien { "\u{E73E}" } else { "\u{E783}" }, trunc(&i18n::tf(if bien { "{}: correcto" } else { "{}: ha fallado" }, &[&*ci::NOTA.lock().unwrap()]), 40), false),
         Full => ("\u{EBB5}", i18n::t("Batería cargada").into(), true),
         Saver(on) => ("\u{EBB6}", if on { i18n::t("Ahorro de batería activado").into() } else { i18n::t("Ahorro de batería desactivado").into() }, false),
@@ -230,21 +230,21 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Arrange(5) => ("\u{F0E2}", i18n::t("Perfil de widgets aplicado · clic para deshacer").into(), false),
         Arrange(_) => ("\u{E7A7}", i18n::t("Orden deshecho").into(), false),
         // Price alert: «SAN.MC sube de 7,20 € · 7,23 €» (▲▼ as in the widget, no color)
-        ActFin(ok) => (if ok { "\u{E73E}" } else { "\u{E783}" }, trunc(&i18n::tf(if ok { "{} terminado" } else { "{} falló" }, &[&actividad::FIN.lock().unwrap().0]), 44), false),
+        ActFin(ok) => (if ok { "\u{E73E}" } else { "\u{E783}" }, trunc(&i18n::tf(if ok { "{} terminado" } else { "{} falló" }, &[&activity::FIN.lock().unwrap().0]), 44), false),
         Agente(ia, permiso) => {
             let n = ["Claude", "Codex", "Gemini", "OpenCode"][(ia as usize).min(3)];
             (if permiso { "\u{E72E}" } else { "\u{E73E}" }, trunc(&i18n::tf(if permiso { "{} necesita tu permiso" } else { "{} ha terminado" }, &[&n]), 44), false)
         }
-        AvisoWin => { let (app, t) = avisos_win::AVISO.lock().unwrap().clone(); ("\u{EA8F}", trunc(&if app.is_empty() { t } else { format!("{app} · {t}") }, 46), false) }
+        AvisoWin => { let (app, t) = win_notifications::AVISO.lock().unwrap().clone(); ("\u{EA8F}", trunc(&if app.is_empty() { t } else { format!("{app} · {t}") }, 46), false) }
         Evento(ya, unir) => {
-            let t = eventos::AVISO.lock().unwrap().as_ref().map(|e| e.titulo.clone()).unwrap_or_default();
+            let t = events::AVISO.lock().unwrap().as_ref().map(|e| e.titulo.clone()).unwrap_or_default();
             let base = if ya { i18n::tf("{} empieza ahora", &[&trunc(&t, 26)]) } else { i18n::tf("{} en 5 min", &[&trunc(&t, 28)]) };
             ("\u{E787}", trunc(&if unir { format!("{base} · {}", i18n::t("Unirse")) } else { base }, 46), false)
         }
         Novedades => ("\u{E789}", trunc(&i18n::tf("Glassbar {} · clic para ver las novedades", &[&env!("CARGO_PKG_VERSION")]), 44), false),
-        Update => ("\u{E896}", trunc(&i18n::tf("Glassbar {} disponible · clic para ver", &[&actualizar::nueva().unwrap_or_default()]), 44), false),
-        Auto => ("\u{E945}", trunc(&automatizar::AVISO.lock().unwrap(), 46), false),
-        Reloj(c) => (if c == 1 { "\u{E916}" } else { "\u{EA8F}" }, trunc(&relojes::AVISO.lock().unwrap(), 46), false),
+        Update => ("\u{E896}", trunc(&i18n::tf("Glassbar {} disponible · clic para ver", &[&updater::nueva().unwrap_or_default()]), 44), false),
+        Auto => ("\u{E945}", trunc(&automations::AVISO.lock().unwrap(), 46), false),
+        Reloj(c) => (if c == 1 { "\u{E916}" } else { "\u{EA8F}" }, trunc(&timers::AVISO.lock().unwrap(), 46), false),
         Stock(up) => (if up { "\u{E70E}" } else { "\u{E70D}" }, trunc(&stocks::ALERT_NOTE.lock().unwrap(), 44), false),
     }
 }
@@ -383,8 +383,8 @@ fn toggle_solid_bar() {
 
 /// Auto-hide: applies to every bar (with or without reserved space).
 fn toggle_autohide() {
-    ocultar::set(!ocultar::activo());
-    for h in todas_las_barras() { ocultar::arrancar(h); con_gfx(h, || reserve(h)); }
+    autohide::set(!autohide::activo());
+    for h in todas_las_barras() { autohide::arrancar(h); con_gfx(h, || reserve(h)); }
 }
 
 /// Checks whether the active window is maximized on the bar's monitor; repaints on change.
@@ -478,7 +478,7 @@ fn bar_backdrop_luma() -> Option<f32> {
         let bar = bar_hwnd();
         if bar.0.is_null() { return None; }
         let s = scale_of(bar);
-        let pm = pantallas::barra();
+        let pm = displays::barra();
         let (x0, sw) = (pm.rc.left, pm.ancho());
         let hh = (10.0 * s) as i32;
         // The background strip next to the bar: below if it's at the top, above if at the bottom
@@ -589,15 +589,15 @@ impl Act {
         matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse | Act::Teclado | Act::Escritorios | Act::Suena | Act::Ci)
     }
     /// The AI assistant of this bar button.
-    fn ia(self) -> Option<asistentes::Ia> {
-        use asistentes::Ia;
+    fn ia(self) -> Option<assistants::Ia> {
+        use assistants::Ia;
         match self { Act::Claude => Some(Ia::Claude), Act::Codex => Some(Ia::Codex), Act::Gemini => Some(Ia::Gemini), Act::OpenCode => Some(Ia::OpenCode), _ => None }
     }
 }
 
 /// Reveal keys (icon and its text) for each assistant.
-fn ia_claves(ia: asistentes::Ia) -> (&'static str, &'static str) {
-    use asistentes::Ia;
+fn ia_claves(ia: assistants::Ia) -> (&'static str, &'static str) {
+    use assistants::Ia;
     match ia { Ia::Claude => ("ia_claude", "usage"), Ia::Codex => ("ia_codex", "txt_codex"), Ia::Gemini => ("ia_gemini", "txt_gemini"), Ia::OpenCode => ("ia_opencode", "txt_opencode") }
 }
 
@@ -645,7 +645,7 @@ struct Gfx {
     /// Claude logo path (created once).
     claude_geo: Option<ID2D1PathGeometry>,
     /// Other assistants' logos (created when first seen).
-    logos: HashMap<asistentes::Ia, Vec<asistentes::Pieza>>,
+    logos: HashMap<assistants::Ia, Vec<assistants::Pieza>>,
     // Reactive island: current (animated) and target width, whether hovered, and until when it stays
     // expanded after a song change
     isl_w: f32,
@@ -826,7 +826,7 @@ pub fn bar_bottom() -> bool {
 /// Where a panel of height `hpx` opens: below the bar if at the top, above if at the bottom.
 pub fn panel_y(hpx: i32, s: f32) -> i32 {
     let gap = ((BAR_H + 4.0) * s) as i32;
-    let pm = pantallas::barra();
+    let pm = displays::barra();
     if bar_bottom() { pm.rc.bottom - gap - hpx } else { pm.rc.top + gap }
 }
 
@@ -857,7 +857,7 @@ fn position_appbar(hwnd: HWND) {
     unsafe {
         let h = (BAR_H * scale_of(hwnd)).round() as i32;
         // Test screen (MACBAR_PANTALLA_PRUEBA): don't ask Windows for space
-        let pm = pantallas::de_ventana(hwnd);
+        let pm = displays::de_ventana(hwnd);
         if pm.es_prueba() {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pm.rc.left, pm.rc.top, pm.ancho(), h, SWP_NOACTIVATE);
             let _ = InvalidateRect(Some(hwnd), None, false);
@@ -865,14 +865,14 @@ fn position_appbar(hwnd: HWND) {
         }
         let bottom = bar_bottom();
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: if bottom { ABE_BOTTOM } else { ABE_TOP }, ..Default::default() };
-        if ocultar::activo() {
+        if autohide::activo() {
             // Auto-hides: no reserved space, stuck to its edge with whatever it hides
             appbar(ABM_REMOVE, &mut abd);
             if bottom { windows_taskbar(false); }
-            ocultar::colocar(hwnd, h, true);
+            autohide::colocar(hwnd, h, true);
         } else {
             // On its screen (primary, or the chosen one if connected)
-            abd.rc = pantallas::de_ventana(hwnd).rc;
+            abd.rc = displays::de_ventana(hwnd).rc;
             appbar(ABM_QUERYPOS, &mut abd);
             if bottom { abd.rc.top = abd.rc.bottom - h; } else { abd.rc.bottom = abd.rc.top + h; }
             appbar(ABM_SETPOS, &mut abd);
@@ -918,10 +918,10 @@ fn reserve(hwnd: HWND) {
 /// Maximized windows left covering the bar (Windows restores the space but doesn't always move those already
 /// maximized): refits them into the work area without unmaximizing. Returns how many were fixed.
 fn fix_maximized(bar: HWND) -> usize {
-    if FULLSCREEN.load(Ordering::Relaxed) || ocultar::activo() { return 0; }
+    if FULLSCREEN.load(Ordering::Relaxed) || autohide::activo() { return 0; }
     let mut fixed = 0;
     unsafe {
-        let pm = pantallas::de_ventana(bar);
+        let pm = displays::de_ventana(bar);
         let wa = pm.work();
         let h_bar = (BAR_H * scale_of(bar)).round() as i32;
         let bottom = bar_bottom();
@@ -959,9 +959,9 @@ fn guard(hwnd: HWND) {
 
 /// Is the space still reserved? (its screen's work area must start below the bar)
 fn reserved_ok(hwnd: HWND) -> bool {
-    if FULLSCREEN.load(Ordering::Relaxed) || ocultar::activo() { return true; }
+    if FULLSCREEN.load(Ordering::Relaxed) || autohide::activo() { return true; }
     unsafe {
-        let pm = pantallas::de_ventana(hwnd);
+        let pm = displays::de_ventana(hwnd);
         let wa = pm.work();
         let h = (BAR_H * scale_of(hwnd)).round() as i32;
         if bar_bottom() { wa.bottom <= pm.rc.bottom - h + 1 } else { wa.top >= pm.rc.top + h - 1 }
@@ -982,7 +982,7 @@ fn clock_text() -> String {
         }
     };
     // Second clock: «Tokio 19:20» appended
-    if let Some((nombre, h, m)) = baritems::zona2().and_then(|c| husos::hora_de(&c)) {
+    if let Some((nombre, h, m)) = baritems::zona2().and_then(|c| time_zones::hora_de(&c)) {
         let hm = if baritems::hora() == baritems::Hora::H12 { format!("{}:{:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, m, if h >= 12 { "PM" } else { "AM" }) } else { format!("{h}:{m:02}") };
         s += &format!("   {} {hm}", i18n::t(nombre));
     }
@@ -1343,7 +1343,7 @@ fn json_num(s: &str, key: &str) -> Option<f64> {
 
 fn fetch_weather(lat: f64, lon: f64) -> Option<Weather> {
     // Auto brightness follows the sun at this same location
-    brillo::ubicacion(lat, lon);
+    brightness::ubicacion(lat, lon);
     // Coordinates rounded to ~1 km: enough for weather and more private
     let body = http_get(format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max&minutely_15=precipitation&forecast_minutely_15=8&forecast_days=6&timezone=auto"))?;
     // Forecast for the weather panel (if it fails, current data still stands)
@@ -1408,7 +1408,7 @@ fn open_claude() {
             return;
         }
     }
-    if asistentes::traer(asistentes::Ia::Claude) { return; }
+    if assistants::traer(assistants::Ia::Claude) { return; }
     sys::open("shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude");
 }
 
@@ -1439,7 +1439,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_NEXT => media(Cmd::Next),
         BAR_PLAYER => run(Act::OpenPlayer),
         BAR_WIDGETS => desk::toggle(),
-        BAR_GALLERY => galeria::abrir(),
+        BAR_GALLERY => gallery::abrir(),
         i if (BAR_WIDGET0..BAR_WIDGET0 + desk::ALL.len() as u32).contains(&i) => desk::toggle_kind((i - BAR_WIDGET0) as usize),
         i if (BAR_INK0..BAR_INK0 + 3).contains(&i) => desk::set_ink_mode((i - BAR_INK0) as i8),
         i if (BAR_ACCENT0..BAR_ACCENT0 + profiles::ACCENTS.len() as u32).contains(&i) => profiles::set_accent((i - BAR_ACCENT0) as usize),
@@ -1454,7 +1454,7 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_PRESENT => profiles::toggle_present(),
         BAR_CAFFEINE => live::caffeine_toggle(),
         BAR_PICKER => pick_color(),
-        BAR_ANOTAR => anotar::abrir(),
+        BAR_ANOTAR => annotate::abrir(),
         BAR_CARD_CLICK => card::toggle_opt(card::OPT_CLICK),
         BAR_CARD_HOVER => card::toggle_opt(card::OPT_HOVER),
         BAR_CARD_GLANCE => card::toggle_opt(card::OPT_GLANCE),
@@ -1466,18 +1466,18 @@ fn bar_action(hwnd: HWND, id: u32) {
         BAR_ARRANGE => desk::arrange::now(),
         BAR_ARRANGE_UNDO => desk::arrange::undo(),
         BAR_WPROFILE_SAVE => settings::open_wprofile_save(),
-        i if (BAR_ENERGIA0..BAR_ENERGIA0 + 3).contains(&i) => rapidos::set_energia((i - BAR_ENERGIA0) as usize),
+        i if (BAR_ENERGIA0..BAR_ENERGIA0 + 3).contains(&i) => quick_toggles::set_energia((i - BAR_ENERGIA0) as usize),
         i if (BAR_ENFOQUE0..BAR_ENFOQUE0 + 5).contains(&i) => live::set_enfoque([30, 60, 120, 240, 0][(i - BAR_ENFOQUE0) as usize]),
         i if (BAR_ENFOQUE_PERFIL0..BAR_ENFOQUE_PERFIL0 + 4).contains(&i) => live::set_enfoque_perfil((i - BAR_ENFOQUE_PERFIL0).checked_sub(1).map(|p| p as usize)),
         i if (BAR_FUENTE0..BAR_FUENTE0 + 8).contains(&i) => {
             if let Some(f) = FUENTES.lock().unwrap().get((i - BAR_FUENTE0) as usize) { *FUENTE.lock().unwrap() = Some(f.0.clone()); }
         }
-        BAR_LUZ => rapidos::set_luz(!rapidos::estado().luz.unwrap_or(false)),
-        BAR_AVISO80 => bateria::set_aviso_80(!bateria::aviso_80()),
+        BAR_LUZ => quick_toggles::set_luz(!quick_toggles::estado().luz.unwrap_or(false)),
+        BAR_AVISO80 => battery::set_aviso_80(!battery::aviso_80()),
         i if (BAR_VPN0..BAR_VPN0 + 16).contains(&i) => {
-            if let Some((n, on)) = rapidos::estado().vpns.get((i - BAR_VPN0) as usize).cloned() { rapidos::alternar_vpn(n, on); }
+            if let Some((n, on)) = quick_toggles::estado().vpns.get((i - BAR_VPN0) as usize).cloned() { quick_toggles::alternar_vpn(n, on); }
         }
-        i if (BAR_WPROFILE0..BAR_WPROFILE0 + 100).contains(&i) => desk::arrange::perfiles::preview((i - BAR_WPROFILE0) as usize),
+        i if (BAR_WPROFILE0..BAR_WPROFILE0 + 100).contains(&i) => desk::arrange::profiles::preview((i - BAR_WPROFILE0) as usize),
         BAR_POMODORO => if live::POMO.load(Ordering::Relaxed) != 0 { live::timer_stop() } else { live::pomodoro_start() },
         BAR_POS_TOP => set_bar_bottom(false),
         BAR_POS_BOTTOM => set_bar_bottom(true),
@@ -1514,7 +1514,7 @@ fn gesto(g: baritems::Gesto) {
             if !fg.is_invalid() && !sys::is_shell_window(fg) { let _ = ShowWindow(fg, if IsZoomed(fg).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); }
         },
         baritems::Gesto::Escritorio => menus::toggle_desktop(),
-        baritems::Gesto::Mision => mision::alternar(),
+        baritems::Gesto::Mision => mission::alternar(),
     }
 }
 
@@ -1529,16 +1529,16 @@ fn run(a: Act) {
             let _ = PostMessageW(Some(fg), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(1));
             give_back_focus(bar_hwnd(), fg);
         },
-        Act::Escritorios => mision::alternar(),
+        Act::Escritorios => mission::alternar(),
         Act::Suena => run(Act::Island),
         Act::Ci => { if let Some(r) = ci::ULTIMA.lock().unwrap().as_ref() { sys::open(&r.url); } }
         Act::Desktop => menus::toggle_desktop(),
         Act::Claude => open_claude(),
-        Act::Codex => { asistentes::traer(asistentes::Ia::Codex); }
-        Act::Gemini => { asistentes::traer(asistentes::Ia::Gemini); }
-        Act::OpenCode => { asistentes::traer(asistentes::Ia::OpenCode); }
+        Act::Codex => { assistants::traer(assistants::Ia::Codex); }
+        Act::Gemini => { assistants::traer(assistants::Ia::Gemini); }
+        Act::OpenCode => { assistants::traer(assistants::Ia::OpenCode); }
         Act::Search => search::toggle(),
-        Act::TimerStop => if live::timer_left().is_none() && relojes::crono().is_some() { relojes::crono_parar() } else { live::timer_stop() },
+        Act::TimerStop => if live::timer_left().is_none() && timers::crono().is_some() { timers::crono_parar() } else { live::timer_stop() },
         Act::Caffeine => live::caffeine_toggle(),
         Act::ShelfCard => card::open_tab(card::Origin::Click, Some(card::Tab::Shelf)),
         Act::Glance => card::open_tab(card::Origin::Click, Some(card::Tab::Glance)),
@@ -1567,16 +1567,16 @@ fn run(a: Act) {
                 (Some(live::Hud::Update), _) => settings::open_at_about(),
                 (Some(live::Hud::Agente(ia, _)), _) => {
                     live::dismiss();
-                    let h = HWND(actividad::AGENTE.lock().unwrap().2 as *mut _);
+                    let h = HWND(activity::AGENTE.lock().unwrap().2 as *mut _);
                     if !h.0.is_null() && unsafe { IsWindow(Some(h)).as_bool() } { sys::activate(h); }
-                    else { let _ = asistentes::traer(asistentes::Ia::ALL[(ia as usize).min(3)]); }
+                    else { let _ = assistants::traer(assistants::Ia::ALL[(ia as usize).min(3)]); }
                 }
-                (Some(live::Hud::AvisoWin), _) => { live::dismiss(); avisos_win::abrir(); }
+                (Some(live::Hud::AvisoWin), _) => { live::dismiss(); win_notifications::abrir(); }
                 (Some(live::Hud::Evento(..)), _) => {
                     live::dismiss();
-                    match eventos::AVISO.lock().unwrap().as_ref().and_then(|e| e.unirse.clone()) { Some(u) => sys::open(&u), None => { popup::toggle(popup::Kind::Calendar, pantallas::barra().rc.right); } }
+                    match events::AVISO.lock().unwrap().as_ref().and_then(|e| e.unirse.clone()) { Some(u) => sys::open(&u), None => { popup::toggle(popup::Kind::Calendar, displays::barra().rc.right); } }
                 }
-                (Some(live::Hud::Novedades), _) => { live::dismiss(); sys::open(&diagnostico::url_novedades()); }
+                (Some(live::Hud::Novedades), _) => { live::dismiss(); sys::open(&diagnostics::url_novedades()); }
                 // Just arranged: the click undoes the arrangement
                 (Some(live::Hud::Arrange(0 | 3 | 5)), _) => { live::dismiss(); desk::arrange::undo(); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } return; }
                 _ => {}
@@ -1606,9 +1606,9 @@ fn build_menu(a: Act, c: &menus::Ctx) -> menus::Menu {
             menus::battery_menu(s.BatteryLifePercent.min(100), s.ACLineStatus == 1, secs)
         }
         Act::User => menus::user_menu(),
-        Act::Energia => menus::energia_menu(rapidos::estado().energia),
-        Act::Luz => menus::luz_menu(rapidos::estado().luz.unwrap_or(false)),
-        Act::Vpn => menus::vpn_menu(&rapidos::estado().vpns),
+        Act::Energia => menus::energia_menu(quick_toggles::estado().energia),
+        Act::Luz => menus::luz_menu(quick_toggles::estado().luz.unwrap_or(false)),
+        Act::Vpn => menus::vpn_menu(&quick_toggles::estado().vpns),
         _ => menus::Menu::default(),
     }
 }
@@ -1691,7 +1691,7 @@ fn give_back_focus(bar: HWND, fg: HWND) {
 /// Right edge (screen px) of an action's button, plus a margin.
 fn anchor_right(hwnd: HWND, a: Act, extra: f32) -> i32 {
     let r = GFX.with(|g| g.borrow().as_ref().and_then(|g| g.hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r)));
-    let x0 = pantallas::de_ventana(hwnd).rc.left;
+    let x0 = displays::de_ventana(hwnd).rc.left;
     r.map(|r| x0 + ((r.right + extra) * scale_of(hwnd)) as i32).unwrap_or(x0)
 }
 
@@ -1724,12 +1724,12 @@ fn click(hwnd: HWND, a: Act) {
         Act::Bluetooth => { close_others(a); popup::toggle(popup::Kind::Bluetooth, anchor_right(hwnd, a, 60.0)); }
         Act::Weather => { close_others(a); popup::toggle(popup::Kind::Weather, anchor_right(hwnd, a, 24.0)); }
         // Click on the stopwatch island: a lap
-        Act::TimerOpen if live::timer_left().is_none() && relojes::crono().is_some() => relojes::crono_vuelta(),
+        Act::TimerOpen if live::timer_left().is_none() && timers::crono().is_some() => timers::crono_vuelta(),
         // Click on the timer island: its tab on the card
         Act::TimerOpen if card::click_opens() => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)),
         Act::Clock | Act::TimerOpen => {
             close_others(Act::Clock);
-            popup::toggle(popup::Kind::Calendar, pantallas::barra().rc.right);
+            popup::toggle(popup::Kind::Calendar, displays::barra().rc.right);
         }
         _ if a.is_menu() => open_menu(hwnd, a),
         _ => run(a),
@@ -2116,7 +2116,7 @@ fn paint(hwnd: HWND) {
             let sub_fill = p.vgrad(sy, sb, ic(0.09), ic(0.045));
             let sub_edge = p.vgrad(sy, sb, ic(0.16), ic(0.05));
             // Island light edge: its brightness, that of the chosen glass
-            let kb = cristal::actual().borde();
+            let kb = glass_theme::actual().borde();
             let isl_edge = p.vgrad(py, pb, rgba(1.0, 1.0, 1.0, (0.14 * kb).min(1.0)), rgba(1.0, 1.0, 1.0, 0.03 * kb));
 
             // ---- Animation clock: one step per frame, with clamped dt (no jump after being idle)
@@ -2147,7 +2147,7 @@ fn paint(hwnd: HWND) {
             rt.SetTransform(&base);
             // The bar on a screen not being used, dimmed (as in macOS)
             {
-                let to = if hwnd != bar_hwnd() && !pantallas::otras().is_empty() { pantallas::ATENUAR[pantallas::atenuar()].1 } else { 1.0 };
+                let to = if hwnd != bar_hwnd() && !displays::otras().is_empty() { displays::ATENUAR[displays::atenuar()].1 } else { 1.0 };
                 let d = to - g.dim_k;
                 if d.abs() > 0.004 { g.dim_k += d * (1.0 - (-dt / 0.2).exp()); animating = true; } else { g.dim_k = to; }
             }
@@ -2237,10 +2237,10 @@ fn paint(hwnd: HWND) {
             if let Some(hh) = hud { g.last_hud = Some(hh); }
             let timer = live::timer_left();
             // The stopwatch takes the timer's place when there's none
-            let crono = if timer.is_none() { relojes::crono() } else { None };
+            let crono = if timer.is_none() { timers::crono() } else { None };
             let call = live::CALL.lock().unwrap().clone();
             let dl = live::DL.lock().unwrap().clone();
-            let act = actividad::actual();
+            let act = activity::actual();
             // The timer (and the call) repaint every second while running
             if (timer.is_some() || crono.is_some() || call.is_some()) != g.count_on {
                 g.count_on = timer.is_some() || crono.is_some() || call.is_some();
@@ -2316,7 +2316,7 @@ fn paint(hwnd: HWND) {
             // With synced lyrics on, the current line takes the artist's place
             let artist = media.as_ref().and_then(|m| {
                 let (pos, dur) = media_secs(m.playing)?;
-                letras::linea(&m.title, &m.artist, pos, dur).map(|l| trunc(&l, 40))
+                lyrics::linea(&m.title, &m.artist, pos, dur).map(|l| trunc(&l, 40))
             }).unwrap_or(artist);
             // If it doesn't fit, title and artist are cut with «…» to the remaining width (artist yields first)
             let (title, artist) = {
@@ -2336,7 +2336,7 @@ fn paint(hwnd: HWND) {
             let media_compact = if timer.is_some() || crono.is_some() { 4.0 + 22.0 + 12.0 + count_w + 13.0 } else { 4.0 + 22.0 + 12.0 + 22.0 + 13.0 };
             let timer_compact = 12.0 + 16.0 + 10.0 + count_w + 14.0;
             let pomo = live::POMO.load(Ordering::Relaxed);
-            let timer_lbl: String = match pomo { 1 => i18n::t("Concentración").into(), 2 => i18n::t("Descanso").into(), _ if crono.is_some() => i18n::t("Cronómetro").into(), _ => relojes::etiqueta() };
+            let timer_lbl: String = match pomo { 1 => i18n::t("Concentración").into(), 2 => i18n::t("Descanso").into(), _ if crono.is_some() => i18n::t("Cronómetro").into(), _ => timers::etiqueta() };
             let timer_lbl = timer_lbl.as_str();
             let pomo_dots = if pomo != 0 { 4.0 * 7.0 + 6.0 } else { 0.0 };
             let timer_full = timer_compact + p.width(&g.f.small, timer_lbl) + 8.0 + pomo_dots + 30.0;
@@ -2471,7 +2471,7 @@ fn paint(hwnd: HWND) {
             rt.PushAxisAlignedClip(&rect(ix + 1.0, py, ix + iw - 1.0, pb), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             let animating_cell = std::cell::Cell::new(false);
             // (the Codex logo for the island notice, created earlier: inside the island it's only read)
-            if !g.logos.contains_key(&asistentes::Ia::Codex) { let l = asistentes::logo(&g.factory, asistentes::Ia::Codex); g.logos.insert(asistentes::Ia::Codex, l); }
+            if !g.logos.contains_key(&assistants::Ia::Codex) { let l = assistants::logo(&g.factory, assistants::Ia::Codex); g.logos.insert(assistants::Ia::Codex, l); }
             let draw_mode = |m: Mode, a: f32, live: bool, hits: &mut Vec<(D2D_RECT_F, Act)>, eq_rect: &mut Option<D2D_RECT_F>| {
                 if a <= 0.01 { return; }
                 popup::push_alpha(&rt, a);
@@ -2759,7 +2759,7 @@ fn paint(hwnd: HWND) {
                             let k = 15.0 / 125.0;
                             let m0 = Matrix3x2 { M11: pop * k, M12: 0.0, M21: 0.0, M22: pop * k, M31: icx * (1.0 - pop) + base.M31 + pop * (icx - 63.5 * k), M32: icy * (1.0 - pop) + base.M32 + pop * (icy - 62.5 * k) };
                             rt.SetTransform(&m0);
-                            if let Some(ps) = g.logos.get(&asistentes::Ia::Codex) { draw_logo(&rt, ps, &white); }
+                            if let Some(ps) = g.logos.get(&assistants::Ia::Codex) { draw_logo(&rt, ps, &white); }
                         } else if matches!(hh, live::Hud::Claude(_)) {
                             if let Some(geo) = &g.claude_geo {
                                 let k = 15.0 / 125.0;
@@ -2920,8 +2920,8 @@ fn paint(hwnd: HWND) {
             }
             let usage_txt = g.usage.map(|_| format!("{}%", g.usage_disp.round() as i32));
             // AI assistants show only while they're open
-            let ia_of = |i: It| match i { It::Claude => Some(asistentes::Ia::Claude), It::Codex => Some(asistentes::Ia::Codex), It::Gemini => Some(asistentes::Ia::Gemini), It::OpenCode => Some(asistentes::Ia::OpenCode), _ => None };
-            let ia_txt = |ia: asistentes::Ia| -> Option<String> { if ia == asistentes::Ia::Claude { usage_txt.clone().filter(|_| asistentes::opciones().claude_uso) } else { asistentes::texto(ia) } };
+            let ia_of = |i: It| match i { It::Claude => Some(assistants::Ia::Claude), It::Codex => Some(assistants::Ia::Codex), It::Gemini => Some(assistants::Ia::Gemini), It::OpenCode => Some(assistants::Ia::OpenCode), _ => None };
+            let ia_txt = |ia: assistants::Ia| -> Option<String> { if ia == assistants::Ia::Claude { usage_txt.clone().filter(|_| assistants::opciones().claude_uso) } else { assistants::texto(ia) } };
             // Bar scripts: their titles (empty if none)
             let stit = scripts::titulos();
             // Network speed and CPU (None if neither is on the bar)
@@ -2937,8 +2937,8 @@ fn paint(hwnd: HWND) {
             }) } else { None };
             let bt_bat = bt.filter(|b| b.1).and_then(|_| bluetooth::bateria()).map(|b| format!("{b}%"));
             let ci_run = if lay.shown(It::Ci) { ci::ULTIMA.lock().unwrap().clone() } else { None };
-            let rap = if lay.shown(It::Energia) || lay.shown(It::Luz) || lay.shown(It::Vpn) { rapidos::estado() } else { rapidos::Estado::default() };
-            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), It::Energia => rap.energia.is_some(), It::Luz => rap.luz.is_some(), It::Vpn => !rap.vpns.is_empty(), It::Suena => suena.is_some(), It::Ci => ci_run.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
+            let rap = if lay.shown(It::Energia) || lay.shown(It::Luz) || lay.shown(It::Vpn) { quick_toggles::estado() } else { quick_toggles::Estado::default() };
+            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), It::Energia => rap.energia.is_some(), It::Luz => rap.luz.is_some(), It::Vpn => !rap.vpns.is_empty(), It::Suena => suena.is_some(), It::Ci => ci_run.is_some(), _ => ia_of(i).is_none_or(assistants::abierto) };
             let app = g.app_name.clone();
             // Active window title, in grey after the name (optional)
             let titulo = if baritems::titulo() { titulo_activo(&app) } else { None };
@@ -2974,7 +2974,7 @@ fn paint(hwnd: HWND) {
                         }
                         // Fades in opening its slot; the text (usage, tokens) too
                         It::Claude | It::Codex | It::Gemini | It::OpenCode => {
-                            let ia = ia_of(i).unwrap_or(asistentes::Ia::Claude);
+                            let ia = ia_of(i).unwrap_or(assistants::Ia::Claude);
                             let ki = appear(ia_claves(ia).0, animating);
                             match ia_txt(ia) {
                                 Some(t) => { let kt = appear(ia_claves(ia).1, animating); (s, (34.0 + (p.width_num(&g.f.bold, &t) + 1.0) * kt) * ki, 0.0, ki) }
@@ -3215,8 +3215,8 @@ fn paint(hwnd: HWND) {
                         rt.PopAxisAlignedClip();
                         hit_r = rx + 31.0 + tw * kt + 4.0;
                     }
-                    if ia != asistentes::Ia::Claude {
-                        if !g.logos.contains_key(&ia) { let l = asistentes::logo(&g.factory, ia); g.logos.insert(ia, l); }
+                    if ia != assistants::Ia::Claude {
+                        if !g.logos.contains_key(&ia) { let l = assistants::logo(&g.factory, ia); g.logos.insert(ia, l); }
                         let size = ICON_PX - 0.5;
                         let kk = size / 125.0;
                         let tx = p.snap(rx + 17.0 - 63.5 * kk);
@@ -3495,7 +3495,7 @@ fn refresh_foreground() {
     // No window of the bar itself (menus, control center) counts as the active app
     if fg.0.is_null() || sys::window_pid(fg) == std::process::id() { return; }
     LAST_FG.store(fg.0 as isize, Ordering::Relaxed);
-    altarrastre::redondear(fg);
+    alt_drag::redondear(fg);
     GFX.with(|g| {
         if let Some(g) = g.borrow_mut().as_mut() {
             if let Some(n) = app_name_of(fg) {
@@ -3627,9 +3627,9 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
                 }
-                if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); pantallas::invalidar(); otras_barras(); dock::revisar_pantalla(); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
+                if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); displays::invalidar(); otras_barras(); dock::revisar_pantalla(); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
                 if wp.0 == TIMER_GUARD { guard(hwnd); check_maxed(hwnd); return LRESULT(0); }
-                if wp.0 == ocultar::TIMER { ocultar::tic(hwnd, (BAR_H * scale_of(hwnd)).round() as i32); return LRESULT(0); }
+                if wp.0 == autohide::TIMER { autohide::tic(hwnd, (BAR_H * scale_of(hwnd)).round() as i32); return LRESULT(0); }
                 if wp.0 == TIMER_COUNT {
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
@@ -3698,19 +3698,19 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_FACETEST => {
                 match wp.0 { 7 => settings::open(), 20 => click(hwnd, Act::Bluetooth), 23 => click(hwnd, Act::Wifi), 24 => click(hwnd, Act::Logo), 21 | 22 => bluetooth::test_hud(wp.0 == 21),
                     // Multi-screen test: activates the test bar (30) or the primary one (31)
-                    30 => if let Some(o) = pantallas::otras().first() { activar(HWND(o.0 as *mut _), true) },
+                    30 => if let Some(o) = displays::otras().first() { activar(HWND(o.0 as *mut _), true) },
                     31 => activar(barra_principal(), true),
-                    32 => if let Some(o) = pantallas::otras().first() { let oh = HWND(o.0 as *mut _); activar(oh, true); con_gfx(oh, || click(oh, Act::Clock)); },
-                    33 => for (h, _) in pantallas::otras() { destruir_otra(HWND(h as *mut _)); },
+                    32 => if let Some(o) = displays::otras().first() { let oh = HWND(o.0 as *mut _); activar(oh, true); con_gfx(oh, || click(oh, Act::Clock)); },
+                    33 => for (h, _) in displays::otras() { destruir_otra(HWND(h as *mut _)); },
                     w => faces::set(w == 1) }
                 LRESULT(0)
             }
             faces::WM_FACE => { if wp.0 == 2 { faces::on_dblclick(lp); } else { faces::on_face_msg(wp); } LRESULT(0) }
-            WM_COPYDATA if actividad::recibir(lp) => LRESULT(1),
-            automatizar::WM_AUTO => { automatizar::hacer_cola(); LRESULT(0) }
-            esquinas::WM_ESQUINA => { esquinas::hacer(wp.0); LRESULT(0) }
+            WM_COPYDATA if activity::recibir(lp) => LRESULT(1),
+            automations::WM_AUTO => { automations::hacer_cola(); LRESULT(0) }
+            hot_corners::WM_ESQUINA => { hot_corners::hacer(wp.0); LRESULT(0) }
             WM_HOTKEY if wp.0 as i32 == faces::HOTKEY_ID => { faces::toggle(); LRESULT(0) }
-            WM_HOTKEY if wp.0 as i32 >= atajos::ID0 => { atajos::pulsado(wp.0 as i32); LRESULT(0) }
+            WM_HOTKEY if wp.0 as i32 >= shortcuts::ID0 => { shortcuts::pulsado(wp.0 as i32); LRESULT(0) }
             WM_CARDTEST => { match wp.0 { 1 => card::open(card::Origin::Click), 2 => card::test_hover(Some(lp.0 as u8)), 3 => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)), 4 => card::test_switch(card::Tab::Media), 5 => card::test_switch(card::Tab::Timer), 6 => card::open_tab(card::Origin::Click, Some(card::Tab::Shelf)), 7 => card::drop_hover(lp.0 == 1), 8 => card::open_tab(card::Origin::Click, Some(card::Tab::Glance)), 9 => card::open_tab(card::Origin::Click, Some(card::Tab::Call)), 10 => card::test_switch(card::Tab::Audio), _ => card::close(card::Why::Toggle) } LRESULT(0) }
             WM_MEDIA => {
                 card::media_changed();
@@ -3753,14 +3753,14 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 let _ = ScreenToClient(hwnd, &mut pt);
                 let lpc = LPARAM(((pt.y as u16 as isize) << 16) | pt.x as u16 as isize);
                 let x = pt.x as f32 / scale_of(hwnd);
-                let w = pantallas::de_ventana(hwnd).ancho() as f32 / scale_of(hwnd);
+                let w = displays::de_ventana(hwnd).ancho() as f32 / scale_of(hwnd);
                 let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
                 let pasos = if d > 0 { 1 } else { -1 } * (d.abs() / 120).max(1);
                 // Desktops: one switch per gesture (touchpads send many small steps)
                 let salto = |dir: i32| {
                     static ULT: Mutex<Option<Instant>> = Mutex::new(None);
                     let mut u = ULT.lock().unwrap();
-                    if u.is_none_or(|t| t.elapsed() > Duration::from_millis(450)) { *u = Some(Instant::now()); mision::escritorio(-dir); }
+                    if u.is_none_or(|t| t.elapsed() > Duration::from_millis(450)) { *u = Some(Instant::now()); mission::escritorio(-dir); }
                 };
                 if hit_at(lpc, hwnd) == Some(Act::Escritorios) { salto(pasos.signum()); }
                 else if (x - w / 2.0).abs() < 280.0 { live::nudge_volume(pasos); }
@@ -3838,7 +3838,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     if let Some((pct, ac)) = battery() {
                         let changed = GFX.with(|g| g.borrow_mut().as_mut().map(|g| { let c = g.last_ac.is_some_and(|l| l != ac); g.last_ac = Some(ac); c }).unwrap_or(false));
                         if changed { live::show(live::Hud::Power(pct, ac), 2600); }
-                        bateria::vigilar(pct, ac);
+                        battery::vigilar(pct, ac);
                     }
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
@@ -3853,7 +3853,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     let new = u?.0;
                     [90.0f32, 75.0, 50.0].into_iter().find(|t| old > 0.0 && old < *t && new >= *t).map(|_| new)
                 }));
-                let o = asistentes::opciones();
+                let o = assistants::opciones();
                 if let Some(p) = crossed.filter(|_| o.avisos && o.claude_uso) { live::show(live::Hud::Claude(p.round() as u8), 3500); }
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
@@ -3909,9 +3909,9 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 if msg == WM_SETTINGCHANGE && wp.0 == 0x14 /* SPI_SETDESKWALLPAPER */ { profiles::fondo_cambiado(); }
                 // Displays connected or disconnected: the bar returns to its own (or the primary)
-                pantallas::invalidar();
+                displays::invalidar();
                 if msg == WM_DISPLAYCHANGE { otras_barras(); }
-                let otra = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize != pantallas::de_ventana(hwnd).hm;
+                let otra = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize != displays::de_ventana(hwnd).hm;
                 if msg == WM_DISPLAYCHANGE { dock::revisar_pantalla(); }
                 if otra { reserve(hwnd); } else if reserved_ok(hwnd) { position_appbar(hwnd); fix_maximized(hwnd); } else { reserve(hwnd); }
                 // Displays and DPI take time to settle: repeat once Windows is done (not on WM_SETTINGCHANGE:
@@ -3959,7 +3959,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DESTROY => {
-                for (h, _) in pantallas::otras() { destruir_otra(HWND(h as *mut _)); }
+                for (h, _) in displays::otras() { destruir_otra(HWND(h as *mut _)); }
                 if bar_bottom() { windows_taskbar(true); }
                 dock::stop();
                 let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..Default::default() };
@@ -4041,7 +4041,7 @@ fn usage_thread() {
         loop {
             let mut wait = 60;
             // Without Claude's % on the bar nothing is read (walking its accessibility tree is costly)
-            if !baritems::layout().shown(baritems::Item::Claude) || !asistentes::opciones().claude_uso {
+            if !baritems::layout().shown(baritems::Item::Claude) || !assistants::opciones().claude_uso {
                 std::thread::sleep(Duration::from_secs(15));
                 continue;
             }
@@ -4095,23 +4095,23 @@ fn restart_storm() -> bool {
     }).count() >= 3
 }
 
-/// What to show at startup given where this exe is and what's installed (see `instalar::decidir`). Returns
+/// What to show at startup given where this exe is and what's installed (see `install::decidir`). Returns
 /// whether to keep starting the bar here. `forzar`: `--instalar` (the Settings button).
 fn bienvenida_al_arrancar(forzar: bool) -> bool {
-    use instalar::Pantalla as P;
+    use install::Pantalla as P;
     // Portable: stays where it is, without offering to install
     if sys::portatil().is_some() && !forzar { return true; }
-    let v = match instalar::decidir(&instalar::entrada(forzar)) {
+    let v = match install::decidir(&install::entrada(forzar)) {
         P::Nada => return true,
         P::AbrirInstalada { cerrar } => {
-            if cerrar { instalar::cerrar_instancias(); }
-            instalar::lanzar(&instalar::rutas().exe, cerrar);
+            if cerrar { install::cerrar_instancias(); }
+            install::lanzar(&install::rutas().exe, cerrar);
             return false;
         }
-        P::Bienvenida => bienvenida::Vista::Bienvenida,
-        P::Mover => bienvenida::Vista::Mover,
-        P::Actualizar { de } => bienvenida::Vista::Actualizar { de },
-        P::MasVieja { instalada } => bienvenida::Vista::MasVieja { instalada },
+        P::Bienvenida => welcome::Vista::Bienvenida,
+        P::Mover => welcome::Vista::Mover,
+        P::Actualizar { de } => welcome::Vista::Actualizar { de },
+        P::MasVieja { instalada } => welcome::Vista::MasVieja { instalada },
     };
     // One window at a time (two quick double clicks)
     let _candado = unsafe {
@@ -4119,12 +4119,12 @@ fn bienvenida_al_arrancar(forzar: bool) -> bool {
         if GetLastError() == ERROR_ALREADY_EXISTS { return false; }
         m
     };
-    bienvenida::mostrar(v) == bienvenida::Salida::Seguir
+    welcome::mostrar(v) == welcome::Salida::Seguir
 }
 
 fn main() {
     // `glassbar activity --title … --progress …`: tells the running Glassbar and exits
-    { let args: Vec<String> = std::env::args().collect(); if actividad::es_orden(&args) { std::process::exit(actividad::cli(&args)); } }
+    { let args: Vec<String> = std::env::args().collect(); if activity::es_orden(&args) { std::process::exit(activity::cli(&args)); } }
     if std::env::args().any(|a| a == "--statusline") { statusline_mode(); return; }
     // Eyedropper test: `glassbar --picker` opens it and prints the picked color (nothing if cancelled).
     // Theme gallery «Instalar» link (glassbar://tema?…): asks, applies it and reopens the bar
@@ -4151,8 +4151,8 @@ fn main() {
     if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
     // And for the Launchpad (see launchpad.rs)
     if let Ok(dir) = std::env::var("MACBAR_LAUNCHPADSHOT") { std::process::exit(launchpad::shot(&dir)); }
-    // And the minimize-to-Dock effect, frame by frame with a demo window (see dock/genio.rs)
-    if let Ok(dir) = std::env::var("MACBAR_GENIESHOT") { std::process::exit(dock::genio::shot::run(&dir)); }
+    // And the minimize-to-Dock effect, frame by frame with a demo window (see dock/minimize_fx.rs)
+    if let Ok(dir) = std::env::var("MACBAR_GENIESHOT") { std::process::exit(dock::minimize_fx::shot::run(&dir)); }
     // And for the own Alt+Tab, with fake windows (see dock/alttab.rs): installs no hook
     if let Ok(dir) = std::env::var("MACBAR_ALTTABSHOT") { std::process::exit(dock::alttab::shot(&dir)); }
     // And for the bar panels and the control center (see panelshot.rs)
@@ -4165,32 +4165,32 @@ fn main() {
     }
     // Read-only Bluetooth diagnostics: which radio and devices Windows sees (changes nothing)
     if let Ok(path) = std::env::var("MACBAR_BTLIST") { std::process::exit(bluetooth::dump(&path)); }
-    // ---- per-user install (see instalar.rs and bienvenida.rs), before anything bar-related
-    if std::env::args().any(|a| a == "--comprobar-instalacion") { instalar::comprobar_instalacion(); return; }
+    // ---- per-user install (see install.rs and welcome.rs), before anything bar-related
+    if std::env::args().any(|a| a == "--comprobar-instalacion") { install::comprobar_instalacion(); return; }
     // Install test mode: settings live inside its folder too (before reading anything)
-    if let Some(r) = instalar::raiz_prueba() { unsafe { std::env::set_var("APPDATA", r.join("AppData")); } }
+    if let Some(r) = install::raiz_prueba() { unsafe { std::env::set_var("APPDATA", r.join("AppData")); } }
     // Offscreen renders of the installer window and of the annotated capture over a sample image
-    // (see bienvenida.rs and anotar/shot.rs)
+    // (see welcome.rs and anotar/shot.rs)
     if let Ok(dir) = std::env::var("MACBAR_ANNOTATESHOT") {
-        let code = anotar::shot::run(&dir);
+        let code = annotate::shot::run(&dir);
         unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
         std::process::exit(code);
     }
     if let Ok(dir) = std::env::var("MACBAR_WELCOMESHOT") {
-        let code = bienvenida::shot::run(&dir);
+        let code = welcome::shot::run(&dir);
         unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
         std::process::exit(code);
     }
     {
         let arg = |a: &str| std::env::args().any(|x| x == a);
         if arg("--desinstalar") {
-            if arg("--silencioso") { std::process::exit(instalar::desinstalar_silencioso()); }
-            bienvenida::mostrar(bienvenida::Vista::Desinstalar);
-            instalar::al_salir();
+            if arg("--silencioso") { std::process::exit(install::desinstalar_silencioso()); }
+            welcome::mostrar(welcome::Vista::Desinstalar);
+            install::al_salir();
             return;
         }
-        if arg("--instalar") && arg("--silencioso") { std::process::exit(instalar::instalar_silencioso()); }
-        if arg("--instancia-prueba") && instalar::raiz_prueba().is_some() { instalar::instancia_prueba(); return; }
+        if arg("--instalar") && arg("--silencioso") { std::process::exit(install::instalar_silencioso()); }
+        if arg("--instancia-prueba") && install::raiz_prueba().is_some() { install::instancia_prueba(); return; }
         // Out of place: welcome, move, update… (not after a crash or restart, nor in MACBAR_INSTANCIA
         // test instances)
         let relanzada = arg("--tras-fallo") || arg("--reinicio");
@@ -4225,10 +4225,10 @@ fn main() {
     }
     if let Ok(q) = std::env::var("MACBAR_SEARCHTEST") { search::selftest(&q); return; }
     if std::env::var("MACBAR_MISIONTEST").is_ok() || std::env::var("MACBAR_GALERIATEST").is_ok() { unsafe { let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } }
-    if std::env::var("MACBAR_MISIONTEST").is_ok() { mision::prueba(); return; }
-    if let Ok(p) = std::env::var("MACBAR_GALERIATEST") { galeria::prueba(&p); return; }
+    if std::env::var("MACBAR_MISIONTEST").is_ok() { mission::prueba(); return; }
+    if let Ok(p) = std::env::var("MACBAR_GALERIATEST") { gallery::prueba(&p); return; }
     if std::env::var("MACBAR_PHONETEST").is_ok() { phone::selftest(); return; }
-    if let Ok(t) = std::env::var("MACBAR_AVISOSTEST") { avisos_win::prueba_lectura(&t); return; }
+    if let Ok(t) = std::env::var("MACBAR_AVISOSTEST") { win_notifications::prueba_lectura(&t); return; }
     if let Some(pid) = std::env::var("MACBAR_SALIDATEST").ok().and_then(|v| v.parse().ok()) { audioout::prueba_salida(pid); return; }
     unsafe {
         // Single instance (MACBAR_INSTANCIA=name: a separate one, to measure a copy on its own Win32
@@ -4266,15 +4266,15 @@ fn main() {
         sys::migrate_legacy_data_now();
         sys::migrate_legacy_autostart();
         // Leftovers from an update (the old exe set aside)
-        instalar::limpiar_restos();
+        install::limpiar_restos();
         // Check for updates (installed copy only; at most once a day)
-        actualizar::empezar();
-        diagnostico::novedades_al_arrancar();
-        eventos::empezar();
-        avisos_win::empezar();
+        updater::empezar();
+        diagnostics::novedades_al_arrancar();
+        events::empezar();
+        win_notifications::empezar();
         scripts::empezar();
-        automatizar::empezar();
-        relojes::empezar();
+        automations::empezar();
+        timers::empezar();
         if ci::repo().is_some() { ci::empezar(); }
         // Demo: some earlier notices in the card history
         if sys::demo() {
@@ -4286,11 +4286,11 @@ fn main() {
         }
         // Tests: «crono» starts it; «pasta» sets a named timer and another one queued
         match std::env::var("MACBAR_RELOJTEST").as_deref() {
-            Ok("crono") => relojes::crono_empezar(),
-            Ok("pasta") => { relojes::temporizador("Pasta", 600); relojes::temporizador("Horno", 1500); }
+            Ok("crono") => timers::crono_empezar(),
+            Ok("pasta") => { timers::temporizador("Pasta", 600); timers::temporizador("Horno", 1500); }
             _ => {}
         }
-        if !sys::demo() { instalar::asegurar_protocolo(); }
+        if !sys::demo() { install::asegurar_protocolo(); }
         // If it dies some other way (not a panic), Windows reopens it (after running at least a minute)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 
@@ -4308,7 +4308,7 @@ fn main() {
         };
         RegisterClassW(&wc);
 
-        let hwnd = crear_ventana_barra(hinst.into(), class, pantallas::principal().rc);
+        let hwnd = crear_ventana_barra(hinst.into(), class, displays::principal().rc);
         BAR_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
         BAR_MAIN.store(hwnd.0 as isize, Ordering::Relaxed);
         EN_GFX.set(hwnd.0 as isize);
@@ -4330,7 +4330,7 @@ fn main() {
         dnd::register(hwnd, false);
         // Double desktop: saved face, Win+Alt+W shortcut and desktop double click
         faces::start(hwnd);
-        atajos::registrar();
+        shortcuts::registrar();
         // Own Alt+Tab: only if enabled (off by default; off means no keyboard hook)
         dock::alttab::start();
         // Shaking the mouse while dragging files: a basket appears by the cursor
@@ -4348,12 +4348,12 @@ fn main() {
         std::thread::spawn(weather_thread);
         std::thread::spawn(usage_thread);
         // Which AI assistants are open (Claude, Codex, Gemini, OpenCode) and their data
-        asistentes::empezar();
+        assistants::empezar();
         // Real tray icons, island notices and network status
         trayhost::start();
         live::start();
         // Auto brightness following the sun (sleeps when off)
-        brillo::start();
+        brightness::start();
         // Bluetooth radio and devices (bar icon, its panel and connect notices)
         bluetooth::start();
         // Panels created ahead of time (hidden): they open without waiting
@@ -4373,10 +4373,10 @@ fn main() {
         bar_ink_thread();
         hang_watch();
         search_extra::clip_start();
-        esquinas::arrancar();
-        altarrastre::arrancar();
-        disenos::vigilar();
-        fragmentos::arrancar();
+        hot_corners::arrancar();
+        alt_drag::arrancar();
+        layouts::vigilar();
+        snippets::arrancar();
         if std::env::var_os("MACBAR_DLTEST").is_some() {
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(16000)); live::show(live::Hud::Power(80, true), 3000); });
         }
@@ -4523,7 +4523,7 @@ fn main() {
         // Clock, battery and language: a slow timer
         { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
         SetTimer(Some(hwnd), TIMER_GUARD, 2_000, None);
-        ocultar::arrancar(hwnd);
+        autohide::arrancar(hwnd);
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -4590,7 +4590,7 @@ mod tests {
 }
 
 /// Paints an assistant logo's pieces (with the transform already set).
-fn draw_logo(rt: &ID2D1RenderTarget, piezas: &[asistentes::Pieza], b: &ID2D1Brush) {
+fn draw_logo(rt: &ID2D1RenderTarget, piezas: &[assistants::Pieza], b: &ID2D1Brush) {
     for pz in piezas {
         if pz.alfa < 1.0 { popup::push_alpha(rt, pz.alfa); }
         unsafe {
@@ -4671,9 +4671,9 @@ const TIMER_ECO: usize = 15;
 /// The main bar (on its chosen screen; the one receiving Windows notifications).
 static BAR_MAIN: AtomicIsize = AtomicIsize::new(0);
 fn barra_principal() -> HWND { HWND(BAR_MAIN.load(Ordering::Relaxed) as *mut _) }
-fn es_otra_barra(h: HWND) -> bool { pantallas::otras().iter().any(|o| o.0 == h.0 as isize) }
+fn es_otra_barra(h: HWND) -> bool { displays::otras().iter().any(|o| o.0 == h.0 as isize) }
 fn todas_las_barras() -> Vec<HWND> {
-    std::iter::once(barra_principal()).chain(pantallas::otras().into_iter().map(|o| HWND(o.0 as *mut _))).filter(|h| !h.0.is_null()).collect()
+    std::iter::once(barra_principal()).chain(displays::otras().into_iter().map(|o| HWND(o.0 as *mut _))).filter(|h| !h.0.is_null()).collect()
 }
 
 thread_local! {
@@ -4738,7 +4738,7 @@ fn activar(hwnd: HWND, clic: bool) {
 
 /// The active window changed: the active bar becomes the one on its screen.
 fn seguir_foco(fg: HWND) {
-    if pantallas::otras().is_empty() || fg.0.is_null() || sys::window_pid(fg) == std::process::id() { return; }
+    if displays::otras().is_empty() || fg.0.is_null() || sys::window_pid(fg) == std::process::id() { return; }
     unsafe {
         // The desktop spans all screens: use the mouse's screen
         let hm = if sys::is_shell_window(fg) {
@@ -4746,7 +4746,7 @@ fn seguir_foco(fg: HWND) {
             let _ = GetCursorPos(&mut pt);
             MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
         } else { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) };
-        if let Some(b) = todas_las_barras().into_iter().find(|b| pantallas::de_ventana(*b).hm == hm.0 as isize) { activar(b, false); }
+        if let Some(b) = todas_las_barras().into_iter().find(|b| displays::de_ventana(*b).hm == hm.0 as isize) { activar(b, false); }
     }
 }
 
@@ -4754,7 +4754,7 @@ fn seguir_foco(fg: HWND) {
 fn eco(hwnd: HWND) {
     let h = hwnd.0 as isize;
     if SIN_ECO.with(|s| s.borrow_mut().remove(&h)) { return; }
-    if pantallas::otras().is_empty() { return; }
+    if displays::otras().is_empty() { return; }
     let now = Instant::now();
     if ULTIMO_ECO.get().is_some_and(|t| now - t < Duration::from_millis(60)) {
         unsafe { SetTimer(Some(barra_principal()), TIMER_ECO, 60, None); }
@@ -4778,24 +4778,24 @@ fn eco_atrasado() {
 }
 
 fn sin_eco(hwnd: HWND) {
-    if !pantallas::otras().is_empty() { SIN_ECO.with(|s| s.borrow_mut().insert(hwnd.0 as isize)); }
+    if !displays::otras().is_empty() { SIN_ECO.with(|s| s.borrow_mut().insert(hwnd.0 as isize)); }
 }
 
 /// Creates or removes bars so there's one per screen (or only the main one, if so chosen).
 pub fn otras_barras() {
-    let principal = pantallas::principal();
-    let quiero: Vec<pantallas::Pantalla> = if pantallas::en_todas() {
-        pantallas::todas().into_iter().filter(|p| p.nombre != principal.nombre).collect()
+    let principal = displays::principal();
+    let quiero: Vec<displays::Pantalla> = if displays::en_todas() {
+        displays::todas().into_iter().filter(|p| p.nombre != principal.nombre).collect()
     } else { Vec::new() };
-    for (h, n) in pantallas::otras() {
+    for (h, n) in displays::otras() {
         if !quiero.iter().any(|p| p.nombre == n) { destruir_otra(HWND(h as *mut _)); }
     }
     for p in quiero {
-        if !pantallas::otras().iter().any(|o| o.1 == p.nombre) { crear_otra(&p); }
+        if !displays::otras().iter().any(|o| o.1 == p.nombre) { crear_otra(&p); }
     }
 }
 
-fn crear_otra(p: &pantallas::Pantalla) {
+fn crear_otra(p: &displays::Pantalla) {
     use std::sync::Once;
     static CLASE: Once = Once::new();
     unsafe {
@@ -4807,7 +4807,7 @@ fn crear_otra(p: &pantallas::Pantalla) {
         });
         let hwnd = crear_ventana_barra(hinst.into(), class, p.rc);
         if hwnd.0.is_null() { return; }
-        pantallas::registrar(hwnd.0 as isize, &p.nombre);
+        displays::registrar(hwnd.0 as isize, &p.nombre);
         GFX_GUARDADOS.with(|o| o.borrow_mut().insert(hwnd.0 as isize, nuevo_gfx()));
         if !p.es_prueba() {
             let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: WM_APPBAR, ..Default::default() };
@@ -4815,7 +4815,7 @@ fn crear_otra(p: &pantallas::Pantalla) {
         }
         con_gfx(hwnd, || position_appbar(hwnd));
         SetTimer(Some(hwnd), TIMER_GUARD, 2_000, None);
-        ocultar::arrancar(hwnd);
+        autohide::arrancar(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
 }
@@ -4824,8 +4824,8 @@ fn destruir_otra(h: HWND) {
     // If it was the active one, the main bar becomes active again (its state to GFX)
     if bar_hwnd() == h { BAR_HWND.store(barra_principal().0 as isize, Ordering::Relaxed); }
     if EN_GFX.get() == h.0 as isize { cambiar_gfx(barra_principal().0 as isize, h.0 as isize); }
-    pantallas::olvidar(h.0 as isize);
-    ocultar::olvidar(h);
+    displays::olvidar(h.0 as isize);
+    autohide::olvidar(h);
     GFX_GUARDADOS.with(|o| o.borrow_mut().remove(&(h.0 as isize)));
     unsafe { let _ = DestroyWindow(h); }
     // The remaining one is no longer dimmed
@@ -4846,16 +4846,16 @@ fn guardia_otra(hwnd: HWND) {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
-    if !full && !FULLSCREEN.load(Ordering::Relaxed) && !pantallas::de_ventana(hwnd).es_prueba() && !reserved_ok(hwnd) { con_gfx(hwnd, || reserve(hwnd)); }
+    if !full && !FULLSCREEN.load(Ordering::Relaxed) && !displays::de_ventana(hwnd).es_prueba() && !reserved_ok(hwnd) { con_gfx(hwnd, || reserve(hwnd)); }
 }
 
 fn guardia_otras() {
-    for (h, _) in pantallas::otras() { guardia_otra(HWND(h as *mut _)); }
+    for (h, _) in displays::otras() { guardia_otra(HWND(h as *mut _)); }
 }
 
 /// The other bars, also topmost (after «Show desktop»).
 fn mantener_otras() {
-    for (h, _) in pantallas::otras() {
+    for (h, _) in displays::otras() {
         let h = HWND(h as *mut _);
         unsafe { if IsWindowVisible(h).as_bool() { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
     }
@@ -4875,7 +4875,7 @@ unsafe extern "system" fn wndproc_otra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     unsafe {
         match msg {
             WM_TIMER if wp.0 == TIMER_GUARD => { guardia_otra(hwnd); LRESULT(0) }
-            WM_TIMER if wp.0 == ocultar::TIMER => { ocultar::tic(hwnd, (BAR_H * scale_of(hwnd)).round() as i32); LRESULT(0) }
+            WM_TIMER if wp.0 == autohide::TIMER => { autohide::tic(hwnd, (BAR_H * scale_of(hwnd)).round() as i32); LRESULT(0) }
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 con_gfx(hwnd, || position_appbar(hwnd));
                 DefWindowProcW(hwnd, msg, wp, lp)

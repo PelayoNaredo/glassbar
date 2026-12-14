@@ -218,7 +218,7 @@ pub fn display_name() -> String {
 
 // ---- Start with Windows
 /// HKCU `Run` key: Windows' own or, in installer test mode, its own (see `instalar`).
-fn run_path() -> String { crate::instalar::clave_run() }
+fn run_path() -> String { crate::install::clave_run() }
 /// Startup entry name under HKCU\...\Run.
 const RUN_VALUE: &str = "glassbar";
 /// Entry left by the app when it was called macbar (points to `macbar.exe`). Read only to replace it.
@@ -248,7 +248,7 @@ fn run_value_delete(name: &str) {
 }
 
 /// Command stored in Run: the quoted exe.
-fn run_command_of(exe: &std::path::Path) -> String { crate::instalar::comillas(&exe.display().to_string()) }
+fn run_command_of(exe: &std::path::Path) -> String { crate::install::comillas(&exe.display().to_string()) }
 fn run_command() -> String { run_command_of(&std::env::current_exe().unwrap_or_default()) }
 
 pub fn set_autostart(on: bool) {

@@ -191,7 +191,7 @@ fn open() {
             then: Then::Nothing, hover: None, hover_chip: None, wallpaper: None, fonts, dw,
         }));
         // First frame (transparent, each thumbnail over its window) before showing
-        with(|mc| { if let Some(g) = &mc.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { mc.wallpaper = crate::fondo::under_rt(&rt, s, Some(h)).map(|b| b.0); } } paint(mc); });
+        with(|mc| { if let Some(g) = &mc.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { mc.wallpaper = crate::wallpaper::under_rt(&rt, s, Some(h)).map(|b| b.0); } } paint(mc); });
         let _ = ShowWindow(h, SW_SHOW);
         let _ = SetForegroundWindow(h);
         let _ = SetFocus(Some(h));

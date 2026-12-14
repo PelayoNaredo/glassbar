@@ -288,7 +288,7 @@ fn run_action(h: Hacer) {
                 .or_else(|| crate::profiles::NAMES.iter().position(|x| plain(x) == plain(&n) || plain(i18n::t(x)) == plain(&n)));
             if let Some(i) = i { crate::profiles::choose(i); }
         }
-        Hacer::PerfilWidgets(n) => { if let Some(i) = crate::desk::arrange::perfiles::find(&n) { crate::desk::arrange::perfiles::apply(i); } }
+        Hacer::PerfilWidgets(n) => { if let Some(i) = crate::desk::arrange::profiles::find(&n) { crate::desk::arrange::profiles::apply(i); } }
         Hacer::Cafeina(on, min) => { match on { None => live::caffeine_toggle(), Some(b) => live::caffeine_set(b, min) } }
         Hacer::Presentacion(b) => { if crate::profiles::presenting() != b { crate::profiles::toggle_present(); } }
         Hacer::Volumen(n) => crate::audioout::set_volume(n as f32 / 100.0),

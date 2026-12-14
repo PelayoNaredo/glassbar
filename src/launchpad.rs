@@ -554,7 +554,7 @@ pub fn abierto() -> bool { LP.with(|m| m.try_borrow().map(|g| g.is_some()).unwra
 pub fn alternar() { if abierto() { close(None); } else { open(); } }
 
 fn open() {
-    let pm = crate::pantallas::dock();
+    let pm = crate::displays::dock();
     let m = pm.rc;
     if m.right <= m.left || m.bottom <= m.top { return; }
     unsafe {
@@ -584,7 +584,7 @@ fn open() {
         refresh_data();
         request(px);
         with_lp(|lp| {
-            if let Some(g) = &lp.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { lp.wallpaper = crate::fondo::under_rt(&rt, s, Some(h)).map(|b| b.0); } }
+            if let Some(g) = &lp.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { lp.wallpaper = crate::wallpaper::under_rt(&rt, s, Some(h)).map(|b| b.0); } }
             paint(lp);
         });
         let _ = ShowWindow(h, SW_SHOW);
@@ -745,7 +745,7 @@ fn paint(lp: &mut Lp) {
             lp.gpu = desk::make_target_s(lp.hwnd, s);
             lp.backdrop = None;
             lp.bmps.clear();
-            if let Some(g) = &lp.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { lp.wallpaper = crate::fondo::under_rt(&rt, s, Some(lp.hwnd)).map(|b| b.0); } }
+            if let Some(g) = &lp.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { lp.wallpaper = crate::wallpaper::under_rt(&rt, s, Some(lp.hwnd)).map(|b| b.0); } }
         }
     }
 }
@@ -926,9 +926,9 @@ pub fn shot(dir: &str) -> i32 {
     let no_icon = apps.iter().filter(|a| a.2.is_none()).count();
     let keys: Vec<String> = apps.iter().map(|a| a.1.clone()).collect();
     // Wallpaper: the whole primary monitor, as if the window covered it
-    crate::fondo::set_shot_window(Some((mon, mon)));
-    let wall = crate::fondo::under_rt(&rt, S, None).map(|b| b.0);
-    crate::fondo::set_shot_window(None);
+    crate::wallpaper::set_shot_window(Some((mon, mon)));
+    let wall = crate::wallpaper::under_rt(&rt, S, None).map(|b| b.0);
+    crate::wallpaper::set_shot_window(None);
     let mut backdrops: HashMap<bool, Option<ID2D1Bitmap1>> = HashMap::new();
     struct Case { name: &'static str, light: bool, q: &'static str, k: f32, off: f32, sel: Option<usize>, hover: Option<usize> }
     let cases = [

@@ -37,21 +37,21 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     Stock(bool),
     /// Weekly Codex usage crossed 50, 75 or 90 %
     Codex(u8),
-    /// New Glassbar version available (`actualizar::nueva`)
+    /// New Glassbar version available (`updater::nueva`)
     Update,
     /// First launch of a new version: a click opens the release notes
     Novedades,
-    /// A `glassbar activity` finished (true) or failed; title in `actividad::FIN`
+    /// A `glassbar activity` finished (true) or failed; title in `activity::FIN`
     ActFin(bool),
-    /// Automation notice; text in `automatizar::AVISO`
+    /// Automation notice; text in `automations::AVISO`
     Auto,
-    /// Named timer, alarm or stopwatch lap (`relojes::AVISO`; 1 = stopwatch)
+    /// Named timer, alarm or stopwatch lap (`timers::AVISO`; 1 = stopwatch)
     Reloj(u8),
-    /// An AI assistant (`asistentes::Ia` as a number) finished (false) or asks for permission (true)
+    /// An AI assistant (`assistants::Ia` as a number) finished (false) or asks for permission (true)
     Agente(u8, bool),
-    /// Calendar event: starting now (true) or in 5 min, and whether it has a join link; in `eventos::AVISO`
+    /// Calendar event: starting now (true) or in 5 min, and whether it has a join link; in `events::AVISO`
     Evento(bool, bool),
-    /// Windows app notification (text in `avisos_win::AVISO`)
+    /// Windows app notification (text in `win_notifications::AVISO`)
     AvisoWin,
     /// An app starts recording or sharing the screen
     Graba,
@@ -59,7 +59,7 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     Print(bool),
     /// GitHub Actions run finished (true = success); text in `ci::NOTA`
     Ci(bool),
-    /// Translation done and copied (true; text in `traducir::NOTA`) or failed
+    /// Translation done and copied (true; text in `translate::NOTA`) or failed
     Traduce(bool),
     /// Short notice with a glyph and text (in `NOTA`), used by one-off actions
     Nota(&'static str) }
@@ -324,12 +324,12 @@ fn pomo_count_one() {
     let mut t = POMO_TODAY.lock().unwrap();
     if t.0 != d { *t = (d, 0); }
     t.1 += 1;
-    crate::relojes::pomo_anotar();
+    crate::timers::pomo_anotar();
 }
 
 fn timer_set(secs: u32) {
     *PAUSED.lock().unwrap() = None;
-    crate::relojes::NOMBRE.lock().unwrap().clear();
+    crate::timers::NOMBRE.lock().unwrap().clear();
     *LAST_DONE.lock().unwrap() = None;
     *TIMER.lock().unwrap() = Some((Instant::now() + Duration::from_secs(secs as u64), secs));
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); }
@@ -549,7 +549,7 @@ unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             }
             let m = wp.0 as u32;
             // Text snippets: real keys only (the expansion itself arrives injected)
-            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::fragmentos::tecla(k.vkCode, k.scanCode); }
+            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::snippets::tecla(k.vkCode, k.scanCode); }
             // Win+Alt+1…9: Dock app at that slot
             if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && (0x31..=0x39).contains(&k.vkCode)
                 && GetAsyncKeyState(VK_MENU.0 as i32) < 0 && (GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0)
@@ -601,10 +601,10 @@ fn brightness_thread() {
             if o.Get(w!("Brightness"), 0, &mut v, None, None).is_ok() {
                 // Our own auto-brightness steps aren't user adjustments: no island, no learning
                 if let Ok(b) = VariantToInt32(&v) {
-                    if !crate::brillo::es_propio() {
+                    if !crate::brightness::es_propio() {
                         let b = b as f32 / 100.0;
                         show(Hud::Bright(b), 1600);
-                        crate::brillo::aviso_externo(b);
+                        crate::brightness::aviso_externo(b);
                     }
                 }
             }

@@ -23,7 +23,7 @@ const MAX_TITLE: usize = 60;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Orden { Progreso { titulo: String, progreso: Option<f32> }, Fin { titulo: String, ok: bool }, Quitar,
-    /// An assistant (`asistentes::Ia` as a number) finished (false) or asks permission (true); source window.
+    /// An assistant (`assistants::Ia` as a number) finished (false) or asks permission (true); source window.
     Agente { ia: u8, permiso: bool, hwnd: isize },
     Temporizador { segs: u32, nombre: String }, Aviso(String), Perfil(usize) }
 
@@ -89,7 +89,7 @@ pub fn leer_agente(args: &[String]) -> Result<(u8, bool), String> {
 /// Window that launched the command: walk up parent processes to the first with a window
 /// (the terminal or the assistant's app).
 fn parent_window() -> isize {
-    let parents = crate::asistentes::padres();
+    let parents = crate::assistants::padres();
     let mut p = std::process::id();
     for _ in 0..12 {
         let Some(&pp) = parents.get(&p) else { break };
@@ -216,7 +216,7 @@ fn apply(o: Orden) {
             *AGENTE.lock().unwrap() = (ia, permiso, hwnd);
             crate::live::show(crate::live::Hud::Agente(ia, permiso), if permiso { 9000 } else { 5000 });
         }
-        Orden::Temporizador { segs, nombre } => crate::relojes::temporizador(&nombre, segs),
+        Orden::Temporizador { segs, nombre } => crate::timers::temporizador(&nombre, segs),
         Orden::Aviso(t) => crate::live::nota("\u{E7E7}", &t),
         Orden::Perfil(i) => crate::profiles::choose(i),
     }

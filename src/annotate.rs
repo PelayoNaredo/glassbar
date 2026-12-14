@@ -1,7 +1,7 @@
 //! Annotated capture: freeze the screen, pick an area, mark it up (arrows, boxes, text, pixelate, pen) and
 //! copy, save to `Pictures\Glassbar` or pin it on screen. Logic lives in `modelo`; `shot` renders offscreen.
 
-pub mod modelo;
+pub mod model;
 pub mod shot;
 
 use std::cell::RefCell;
@@ -26,7 +26,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::i18n::t;
 use crate::picker::Surface;
-use modelo::*;
+use model::*;
 
 /// An overlay is open (never two at once).
 static OPEN: AtomicBool = AtomicBool::new(false);
@@ -52,7 +52,7 @@ struct Done { action: Accion, px: Vec<u8>, w: i32, h: i32, x: i32, y: i32 }
 fn finish(h: Done) {
     match h.action {
         Accion::Copiar => {
-            crate::compartir::copiar(h.w, h.h, &h.px);
+            crate::share_shot::copiar(h.w, h.h, &h.px);
             crate::live::nota("\u{E8C8}", t("Captura copiada"));
         }
         Accion::Guardar => save(&h.px, h.w, h.h),
@@ -64,7 +64,7 @@ fn finish(h: Done) {
 /// Saves to `Pictures\Glassbar`; the island shows the thumbnail (click opens it).
 fn save(px: &[u8], w: i32, h: i32) {
     static VERSION: AtomicU64 = AtomicU64::new(1 << 40);
-    let path = crate::compartir::ruta_nueva().and_then(|r| crate::desk::shot::save_png(&r, w as u32, h as u32, px).map(|_| r));
+    let path = crate::share_shot::ruta_nueva().and_then(|r| crate::desk::shot::save_png(&r, w as u32, h as u32, px).map(|_| r));
     match path {
         Some(r) => {
             let thumb = crate::load_file_square(&r).map(Arc::new);
@@ -572,7 +572,7 @@ mod capa {
     /// Captures, shows the overlay and waits. Returns the user's choice with the composed image.
     pub(super) fn correr() -> Option<Done> {
         let (vx, vy, vw, vh) = crate::picker::virtual_screen();
-        let orig = crate::compartir::pantalla(vx, vy, vw, vh, |_| {})?;
+        let orig = crate::share_shot::pantalla(vx, vy, vw, vh, |_| {})?;
         let mut cur = POINT::default();
         unsafe { let _ = GetCursorPos(&mut cur); }
         let mut ed = Editor::new(vw, vh, monitors(vx, vy), scale_at(cur), paleta(acento()));
@@ -808,7 +808,7 @@ mod fijada {
                         (vk::ESC, _) => { let _ = DestroyWindow(hwnd); }
                         (vk::C, true) => {
                             if let Some((px, w, h)) = with(|f| (f.px.clone(), f.w, f.h)) {
-                                crate::compartir::copiar(w, h, &px);
+                                crate::share_shot::copiar(w, h, &px);
                                 crate::live::nota("\u{E8C8}", t("Captura copiada"));
                             }
                         }

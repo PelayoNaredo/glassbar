@@ -9,15 +9,15 @@ pub fn url_novedades() -> String { format!("https://github.com/PelayoNaredo/glas
 /// Always in English: it is for whoever reads the issue.
 pub fn texto() -> String {
     let b = |v: bool| if v { "on" } else { "off" };
-    let mut s = format!("Glassbar {} ({})\n", env!("CARGO_PKG_VERSION"), if crate::instalar::instalada() { "installed" } else { "portable" });
+    let mut s = format!("Glassbar {} ({})\n", env!("CARGO_PKG_VERSION"), if crate::install::instalada() { "installed" } else { "portable" });
     s += &format!("Windows: {}\n", windows_text());
-    let (screens, ib, id) = crate::pantallas::eleccion();
+    let (screens, ib, id) = crate::displays::eleccion();
     for (i, p) in screens.iter().enumerate() {
         s += &format!("Display {}: {}x{} at {},{} · {}%{}{}{}\n", i + 1, p.ancho(), p.rc.bottom - p.rc.top, p.rc.left, p.rc.top, scale(p),
             if p.principal { " · primary" } else { "" }, if i == ib { " · bar" } else { "" }, if i == id { " · dock" } else { "" });
     }
     let d = crate::dock::opts();
-    s += &format!("Bar: {} · solid {} · autohide {} · all displays {}\n", if crate::bar_bottom() { "bottom" } else { "top" }, b(crate::solid_bar()), b(crate::ocultar::activo()), b(crate::pantallas::en_todas()));
+    s += &format!("Bar: {} · solid {} · autohide {} · all displays {}\n", if crate::bar_bottom() { "bottom" } else { "top" }, b(crate::solid_bar()), b(crate::autohide::activo()), b(crate::displays::en_todas()));
     s += &format!("Dock: {} · {} · autohide {} · magnify {} · hide taskbar {}\n", b(d.on), match d.edge { crate::dock::model::Edge::Left => "left", crate::dock::model::Edge::Bottom => "bottom", crate::dock::model::Edge::Right => "right" }, b(d.autohide), b(d.magnify), b(d.hide_taskbar));
     s += &format!("Widgets: {} · language {} · reduced motion {}\n", b(crate::desk::enabled()), i18n::codigo(), b(crate::deskv3::reduced()));
     s += &format!("Alt+Tab: {}\n", b(crate::dock::alttab::activo()));
@@ -43,7 +43,7 @@ fn windows_text() -> String {
 }
 
 /// Display scale in percent (100 if unknown).
-fn scale(p: &crate::pantallas::Pantalla) -> u32 {
+fn scale(p: &crate::displays::Pantalla) -> u32 {
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     let (mut x, mut y) = (96u32, 96u32);
     if !p.es_prueba() { unsafe { let _ = GetDpiForMonitor(p.hmonitor(), MDT_EFFECTIVE_DPI, &mut x, &mut y); } }
@@ -74,7 +74,7 @@ pub fn novedades_al_arrancar() {
     let before = sys::config_value("version_vista");
     // New version: back up the old config (restorable via "import all settings").
     if let Some(v) = before.as_deref().filter(|v| *v != now) { crate::profiles::copia_al_actualizar(v); }
-    if !crate::instalar::instalada() {
+    if !crate::install::instalada() {
         if before.as_deref() != Some(now) { sys::set_config_value("version_vista", now); }
         return;
     }

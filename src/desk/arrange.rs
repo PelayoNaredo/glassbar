@@ -11,7 +11,7 @@ mod preview;
 /// Dropping a widget onto another: swap or minimal rearrangement (pure).
 mod swap;
 /// Widget profiles (full saved layouts).
-pub mod perfiles;
+pub mod profiles;
 pub use pack::{Anchor, Zone, Opts};
 pub(crate) use pack::{It, Mon, plan};
 
@@ -59,7 +59,7 @@ fn env_preview() -> bool { std::env::var("MACBAR_ARRANGE_PREVIEW").is_ok_and(|v|
 fn env_alt() -> usize { std::env::var("MACBAR_ARRANGE_ALT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0) }
 
 /// What can be undone: positions before an arrange or a drop, or the full layout before a profile.
-pub(crate) enum Undo { Moves(Vec<(Kind, i32, i32)>), Full(Vec<perfiles::Target>) }
+pub(crate) enum Undo { Moves(Vec<(Kind, i32, i32)>), Full(Vec<profiles::Target>) }
 
 thread_local! {
     /// State before the last arrange, until the next manual change.
@@ -81,7 +81,7 @@ pub fn undo() {
             }).collect());
             move_all(moves);
         }
-        Undo::Full(t) => perfiles::transition(&t, false),
+        Undo::Full(t) => profiles::transition(&t, false),
     }
     live::show(live::Hud::Arrange(2), 1600);
 }
@@ -351,7 +351,7 @@ unsafe extern "system" fn auto_fire(_: HWND, _: u32, id: usize, _: u32) {
     if env_test() { let _ = std::fs::write(std::env::temp_dir().join("glassbar_autofire.txt"), "1"); }
     if env_test() && START_TEST.swap(false, Ordering::Relaxed) {
         if std::env::var_os("MACBAR_DRAGTEST").is_some() { drag_test_start(); }
-        else if perfiles::env_spec().is_some() { perfiles::env_fire(); }
+        else if profiles::env_spec().is_some() { profiles::env_fire(); }
         else if env_preview() { preview::open(opts(), env_alt()); } else { run(true); }
         return;
     }

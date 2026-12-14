@@ -1,7 +1,7 @@
 //! Update check against GitHub releases: notifies once per version on the island and only downloads,
 //! verifies (size + SHA-256) and runs the installer when the user presses «Actualizar». Installed copy only.
 
-use crate::{i18n, instalar, sys};
+use crate::{i18n, install, sys};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -129,7 +129,7 @@ fn parse_release(json: &str, prereleases: bool) -> Option<Release> {
     let get = |k: &str| top.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     if get("draft") == Some("true") || (!prereleases && get("prerelease") == Some("true")) { return None; }
     let tag = get("tag_name")?;
-    instalar::version(tag)?;
+    install::version(tag)?;
     let assets = get("assets")?;
     for a in objetos(assets) {
         let f = campos(a);
@@ -150,7 +150,7 @@ fn parse_release(json: &str, prereleases: bool) -> Option<Release> {
 pub fn mas_nueva(other: &str, own: &str) -> bool {
     // Same number: the final release beats its beta (0.13.0 > 0.13.0-beta.2)
     let is_pre = |s: &str| s.trim().trim_start_matches(['v', 'V']).contains('-');
-    matches!((instalar::version(other), instalar::version(own)), (Some(a), Some(b)) if a > b || (a == b && is_pre(own) && !is_pre(other)))
+    matches!((install::version(other), install::version(own)), (Some(a), Some(b)) if a > b || (a == b && is_pre(own) && !is_pre(other)))
 }
 
 /// Hex SHA-256.
@@ -234,7 +234,7 @@ pub fn set_activo(on: bool) {
 }
 
 /// Can this copy self-update? (installed only; not a loose or freshly built exe)
-pub fn puede() -> bool { FAKED.load(Ordering::Relaxed) || (instalar::instalada() && !instalar::de_desarrollo(&instalar::exe_actual().to_string_lossy())) }
+pub fn puede() -> bool { FAKED.load(Ordering::Relaxed) || (install::instalada() && !install::de_desarrollo(&install::exe_actual().to_string_lossy())) }
 
 /// Offscreen render (`panelshot`): pretend this copy is installed and `v` was released.
 static FAKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

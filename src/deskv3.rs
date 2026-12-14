@@ -223,7 +223,7 @@ fn gfonts(ui: &Ui) -> Rc<GFonts> {
     }).clone())
 }
 
-// Refracting glass: the wallpaper behind (`fondo::under`) plus decor is drawn offscreen and bent with a
+// Refracting glass: the wallpaper behind (`wallpaper::under`) plus decor is drawn offscreen and bent with a
 // DisplacementMap only in the bevel; R and B bend slightly more/less than G for a thin chromatic fringe.
 
 /// Piece shape: circle (centre, radius) or rounded rect (x0, y0, x1, y1, radius).
@@ -435,7 +435,7 @@ impl Lens {
     fn update(&mut self, ui: &Ui, w: f32, h: f32, key: u64, behind: impl FnOnce(&Ui)) -> bool {
         use windows::core::Interface;
         if !self.prepare(ui, w, h) { return false; }
-        let wall = fondo::under(ui);
+        let wall = wallpaper::under(ui);
         let full = key.rotate_left(7) ^ wall.as_ref().map(|b| b.1).unwrap_or(0x5eed) ^ (ui.ink * 1000.0) as u64;
         if self.last == Some(full) { return true; }
         let Some(r) = &self.res else { return false };

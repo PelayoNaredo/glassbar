@@ -51,7 +51,7 @@ fn fetch(title: &str, artist: &str, dur: f32) -> Option<Vec<(f32, String)>> {
     let parse = |b: Vec<u8>| -> Option<Vec<(f32, String)>> {
         let j = String::from_utf8_lossy(&b);
         let i = j.find("\"syncedLyrics\":\"")?;
-        Some(lrc(&crate::traducir::cadena_json(&j[i + 16..]))).filter(|v| !v.is_empty())
+        Some(lrc(&crate::translate::cadena_json(&j[i + 16..]))).filter(|v| !v.is_empty())
     };
     let exact = if dur > 0.0 { format!("&duration={}", dur.round() as u32) } else { String::new() };
     crate::net::get(&format!("https://lrclib.net/api/get?track_name={t}&artist_name={a}{exact}")).and_then(parse)

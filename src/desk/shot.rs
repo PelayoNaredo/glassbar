@@ -34,7 +34,7 @@ pub fn run(dir: &str) -> i32 {
     INK_MODE.store(if ink > 0.5 { 1 } else { 2 }, Ordering::Relaxed);
     // Dark ink is meant for light wallpapers: use a plain light background unless FONDO=real
     let plain = match env("MACBAR_WIDGETSHOT_FONDO").as_str() { "real" => false, "claro" => true, _ => ink > 0.5 };
-    if plain { fondo::set_shot_plain(Some([222, 226, 232])); }
+    if plain { wallpaper::set_shot_plain(Some([222, 226, 232])); }
     let solo: Vec<String> = env("MACBAR_WIDGETSHOT_SOLO").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
     // Sizes and variants in memory only (never from or to widgets.ini)
     *SZ.lock().unwrap() = Some(HashMap::new());
@@ -147,7 +147,7 @@ pub(crate) fn device() -> Option<(ID2D1DeviceContext, ID2D1Device)> {
 }
 
 /// Primary monitor in pixels; the widget is placed top-right like the defaults.
-pub(crate) fn primary_monitor() -> fondo::R {
+pub(crate) fn primary_monitor() -> wallpaper::R {
     unsafe {
         let hm = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -183,7 +183,7 @@ pub(crate) fn read_back(dc: &ID2D1DeviceContext, src: &ID2D1Bitmap1, w: u32, h: 
 
 /// Paints one combination after running `t_end` seconds of animation and returns its pixels.
 #[allow(clippy::too_many_arguments)]
-fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, k: Kind, v: usize, s: Sz, px_s: f32, mon: fondo::R, fl: bool, ink: f32, t_end: f32, at: Option<RECT>) -> Option<Shot> {
+fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, k: Kind, v: usize, s: Sz, px_s: f32, mon: wallpaper::R, fl: bool, ink: f32, t_end: f32, at: Option<RECT>) -> Option<Shot> {
     // Photos arrive one at a time (the polaroid pile fills over seconds): give it longer
     let t_end = if k == Kind::Photos && t_end > 1.0 { t_end.max(9.0) } else { t_end };
     VARIANT.lock().unwrap().as_mut()?.insert(k.key(), v);
@@ -197,7 +197,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
     // Virtual window: the requested rect, or top-right of the monitor with the default margin
     let m = (28.0 * px_s) as i32;
     let win = match at { Some(r) => (r.left, r.top, pw as i32, ph as i32), None => ((mon.0 + mon.2 - m - pw as i32).max(mon.0), mon.1 + m + (40.0 * px_s) as i32, pw as i32, ph as i32) };
-    fondo::set_shot_window(Some((win, mon)));
+    wallpaper::set_shot_window(Some((win, mon)));
     let target = bitmap(dc, pw, ph, 96.0 * px_s, D2D1_BITMAP_OPTIONS_TARGET)?;
     let cache = RefCell::new(Caches::default());
     let lcache = RefCell::new(Caches::default());
@@ -228,7 +228,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
             rt.SetTransform(&popup::IDENTITY);
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
             // Real wallpaper under that spot
-            if let Some((b, _)) = fondo::under(&ui) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, dims.0, dims.1)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
+            if let Some((b, _)) = wallpaper::under(&ui) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, dims.0, dims.1)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
             if !fl { draw_card(&ui, [0.0, 0.0, dims.0, dims.1], ink); }
             rt.SetTransform(&fit_m);
             if let Some(l) = &layer {
@@ -239,14 +239,14 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
             }
             rt.SetTransform(&popup::IDENTITY);
             drop(ui);
-            if rt.EndDraw(None, None).is_err() { fondo::set_shot_window(None); return None; }
+            if rt.EndDraw(None, None).is_err() { wallpaper::set_shot_window(None); return None; }
             if t >= t_end { break; }
             t += DT;
             // Let wall-clock driven things (scrolling text, background loads) advance too
             let want = Duration::from_secs_f32(t * 0.5);
             if let Some(rest) = want.checked_sub(started.elapsed()) { std::thread::sleep(rest); }
         }
-        fondo::set_shot_window(None);
+        wallpaper::set_shot_window(None);
         dc.SetTarget(None);
         let px = read_back(dc, &target, pw, ph)?;
         Some(Shot { k, v, s, w: pw, h: ph, px })
@@ -323,7 +323,7 @@ fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, s
 
 /// `MACBAR_WIDGETSHOT_PILA`: a widget stack with each one in front, plus mid-slide from first to second.
 #[allow(clippy::too_many_arguments)]
-fn stack_shots(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, spec: &str, px_s: f32, mon: fondo::R, fl: bool, ink: f32) -> i32 {
+fn stack_shots(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, spec: &str, px_s: f32, mon: wallpaper::R, fl: bool, ink: f32) -> i32 {
     let s = std::env::var("MACBAR_WIDGETSHOT_PILA_TAM").ok().and_then(|v| Sz::from_key(&v)).unwrap_or(Sz::Grande);
     // Widgets supporting that size (first compatible variant), no duplicates
     let (mut kinds, mut vs) = (Vec::new(), Vec::new());
@@ -351,7 +351,7 @@ fn stack_shots(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFact
 /// Paints stack `kinds` (size `s`, variants `vs`) with `front` on top and its dots; with
 /// `change = Some((to, k))`, frozen mid-slide towards `to` (`k` in 0..1).
 #[allow(clippy::too_many_arguments)]
-fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, kinds: &[Kind], vs: &[usize], s: Sz, front: usize, change: Option<(usize, f32)>, px_s: f32, mon: fondo::R, fl: bool, ink: f32) -> Option<Shot> {
+fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, kinds: &[Kind], vs: &[usize], s: Sz, front: usize, change: Option<(usize, f32)>, px_s: f32, mon: wallpaper::R, fl: bool, ink: f32) -> Option<Shot> {
     for (k, v) in kinds.iter().zip(vs) {
         VARIANT.lock().unwrap().as_mut()?.insert(k.key(), *v);
         SZ.lock().unwrap().as_mut()?.insert(k.key(), s);
@@ -361,19 +361,19 @@ fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFac
     let (pw, ph) = ((dims.0 * px_s).round() as u32, (dims.1 * px_s).round() as u32);
     let m = (28.0 * px_s) as i32;
     let win = ((mon.0 + mon.2 - m - pw as i32).max(mon.0), mon.1 + m + (40.0 * px_s) as i32, pw as i32, ph as i32);
-    fondo::set_shot_window(Some((win, mon)));
+    wallpaper::set_shot_window(Some((win, mon)));
     let target = bitmap(dc, pw, ph, 96.0 * px_s, D2D1_BITMAP_OPTIONS_TARGET)?;
     // Visible ones: (index, vertical offset, opacity)
     let draw: Vec<(usize, f32, f32)> = match change {
         Some((to, k)) => {
             let dir = if to > front { 1.0 } else { -1.0 };
-            let (a, aa) = pila::slide(k, dir, dims.1, false);
-            let (b, ba) = pila::slide(k, dir, dims.1, true);
+            let (a, aa) = stack::slide(k, dir, dims.1, false);
+            let (b, ba) = stack::slide(k, dir, dims.1, true);
             vec![(front, a, aa), (to, b, ba)]
         }
         None => vec![(front, 0.0, 1.0)],
     };
-    let dot_pos = match change { Some((to, k)) => front as f32 + (to as f32 - front as f32) * pila::ease(k), None => front as f32 };
+    let dot_pos = match change { Some((to, k)) => front as f32 + (to as f32 - front as f32) * stack::ease(k), None => front as f32 };
     struct One { w: Box<dyn deskw::Widget>, layer: Option<ID2D1BitmapRenderTarget>, cache: RefCell<Caches>, lcache: RefCell<Caches>, ldims: (f32, f32), dy: f32, a: f32 }
     let mut ones: Vec<One> = draw.iter().map(|(i, dy, a)| {
         let k = kinds[*i];
@@ -411,7 +411,7 @@ fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFac
             {
                 let p = Painter { rt, dw, cache: &dcache, h: 100.0, s: px_s };
                 let ui = make_ui(p, rt, f, dims.0, px_s, HashMap::new(), None, fl, ink);
-                if let Some((b, _)) = fondo::under(&ui) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, dims.0, dims.1)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
+                if let Some((b, _)) = wallpaper::under(&ui) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, dims.0, dims.1)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
             }
             for o in ones.iter_mut() {
                 let p = Painter { rt, dw, cache: &o.cache, h: 100.0, s: px_s };
@@ -433,15 +433,15 @@ fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFac
             {
                 let p = Painter { rt, dw, cache: &dcache, h: 100.0, s: px_s };
                 let ui = make_ui(p, rt, f, dims.0, px_s, HashMap::new(), None, fl, ink);
-                pila::draw_dots(&ui, dims.0, dims.1, kinds.len(), dot_pos);
+                stack::draw_dots(&ui, dims.0, dims.1, kinds.len(), dot_pos);
             }
-            if rt.EndDraw(None, None).is_err() { fondo::set_shot_window(None); return None; }
+            if rt.EndDraw(None, None).is_err() { wallpaper::set_shot_window(None); return None; }
             if t >= T_END { break; }
             t += DT;
             let want = Duration::from_secs_f32(t * 0.5);
             if let Some(rest) = want.checked_sub(started.elapsed()) { std::thread::sleep(rest); }
         }
-        fondo::set_shot_window(None);
+        wallpaper::set_shot_window(None);
         dc.SetTarget(None);
         let px = read_back(dc, &target, pw, ph)?;
         Some(Shot { k: kinds[front], v: vs[front], s, w: pw, h: ph, px })
@@ -508,13 +508,13 @@ fn misaligned(rs: &[RECT]) -> usize {
 fn grid_shots(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, tag: &str, ink: f32) -> i32 {
     let fl = std::env::var("MACBAR_WIDGETSHOT_ESTILO").is_ok_and(|v| v.eq_ignore_ascii_case("flotante"));
     FLOAT.store(fl as i8, Ordering::Relaxed);
-    fondo::set_shot_plain(Some([44, 50, 60]));
+    wallpaper::set_shot_plain(Some([44, 50, 60]));
     let tag = if tag.trim().is_empty() { "x".to_string() } else { slug(tag) };
     let mut txt = String::new();
     for (pct, mw, mh) in GRID_SCALES {
         let dpi = pct as f32 / 100.0;
         let s = dpi * ZOOM;
-        let mon: fondo::R = (0, 0, mw, mh);
+        let mon: wallpaper::R = (0, 0, mw, mh);
         // Bar reserved at the top, taskbar at the bottom
         let wa = RECT { left: 0, top: (30.0 * dpi).round() as i32, right: mw, bottom: mh - (48.0 * dpi).round() as i32 };
         txt += &format!("== {pct} % (monitor {mw}×{mh}, área de trabajo x {}..{}, y {}..{})\n", wa.left, wa.right, wa.top, wa.bottom);
@@ -656,7 +656,7 @@ const DESK_LAYOUT: [(Kind, Sz, i32, i32); 7] = [
 #[allow(clippy::too_many_arguments)]
 fn desktop_shot(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, fl: bool, ink: f32) -> i32 {
     let (mw, mh) = DESK_MON;
-    let mon: fondo::R = (0, 0, mw, mh);
+    let mon: wallpaper::R = (0, 0, mw, mh);
     let s = DPI_SCALE * ZOOM;
     let bar = (30.0 * DPI_SCALE).round() as i32;
     // 10×4 grid centred below the bar strip
@@ -683,9 +683,9 @@ fn desktop_shot(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFac
         rt.SetTransform(&popup::IDENTITY);
         rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
         // Whole wallpaper, same crop each widget has underneath, so no seams show
-        fondo::set_shot_window(Some(((0, 0, mw, mh), mon)));
-        if let Some((b, _)) = fondo::under_rt(rt, 1.0, None) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, mw as f32, mh as f32)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None); }
-        fondo::set_shot_window(None);
+        wallpaper::set_shot_window(Some(((0, 0, mw, mh), mon)));
+        if let Some((b, _)) = wallpaper::under_rt(rt, 1.0, None) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, mw as f32, mh as f32)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None); }
+        wallpaper::set_shot_window(None);
         let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
         for (r, sh) in &shots {
             let Ok(bm) = rt.CreateBitmap(D2D_SIZE_U { width: sh.w, height: sh.h }, Some(sh.px.as_ptr() as _), sh.w * 4, &props) else { continue };

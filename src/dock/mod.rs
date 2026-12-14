@@ -10,7 +10,7 @@ mod paint;
 mod preview;
 mod frames;
 pub(crate) mod shot;
-pub(crate) mod genio;
+pub(crate) mod minimize_fx;
 /// Own Alt+Tab (off by default): uses the Dock's windows, icons, thumbnails and glass, but does not
 /// need the Dock to be on.
 pub(crate) mod alttab;
@@ -253,7 +253,7 @@ pub(crate) fn set(v: Set) {
         d.hwnd
     });
     let Some(h) = h else { return };
-    genio::sync_hook(o.minfx != MinFx::None);
+    minimize_fx::sync_hook(o.minfx != MinFx::None);
     cancel_preview();
     // Edge change: release the old edge's reservation (the new one is requested below) and forget what
     // was stored in the old window's coordinates
@@ -442,7 +442,7 @@ fn with<R>(f: impl FnOnce(&mut Dock) -> R) -> Option<R> {
 }
 
 /// The Dock's screen (the bar's, or the one chosen in Settings).
-fn primary() -> RECT { crate::pantallas::dock().rc }
+fn primary() -> RECT { crate::displays::dock().rc }
 
 /// Moves the Dock to its screen (closes and reopens it there).
 pub fn pantalla_cambiada() {
@@ -454,7 +454,7 @@ pub fn pantalla_cambiada() {
 pub fn revisar_pantalla() {
     let Some(h) = hwnd() else { return };
     let hm = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
-    if hm.0 as isize != crate::pantallas::dock().hm { pantalla_cambiada(); }
+    if hm.0 as isize != crate::displays::dock().hm { pantalla_cambiada(); }
 }
 
 /// Demo pins (apps every Windows 11 ships, nothing personal).
@@ -584,7 +584,7 @@ impl Dock {
         let slots: Vec<Slot> = self.cells(full).iter().map(|c| c.0).collect();
         let mon = primary();
         // (on a side, the limit is the work area height: the menu bar already took its share)
-        let len = if self.opts.edge.vertical() { let wa = crate::pantallas::dock().work(); if wa.bottom > wa.top { wa.bottom - wa.top } else { mon.bottom - mon.top } } else { mon.right - mon.left };
+        let len = if self.opts.edge.vertical() { let wa = crate::displays::dock().work(); if wa.bottom > wa.top { wa.bottom - wa.top } else { mon.bottom - mon.top } } else { mon.right - mon.left };
         model::fit_icon(self.opts.icon(), &slots, len as f32 / self.s() - 2.0 * SIDE)
     }
     fn mag_on(&self) -> bool { self.opts.magnify && !crate::deskv3::reduced() }
@@ -1206,7 +1206,7 @@ impl Dock {
         let more = self.ensure_icons(&rt);
         let (m, slab, placed, base) = self.layout();
         // What is behind (the real wallpaper), to refract at the glass edge
-        let wall = if self.covered { None } else { fondo::under_rt(&rt, s, Some(self.hwnd)) };
+        let wall = if self.covered { None } else { wallpaper::under_rt(&rt, s, Some(self.hwnd)) };
         let sc = self.scene(m, slab, &placed, base);
         let (w, h) = ((self.rect.right - self.rect.left) as f32 / s, (self.rect.bottom - self.rect.top) as f32 / s);
         let lk = self.light_k;
@@ -1605,12 +1605,12 @@ fn open() {
         SetTimer(Some(h), TIMER_REFRESH, 1000, None);
         if o.hides() { SetTimer(Some(h), TIMER_PEEK, 120, None); }
         if preview_test() { SetTimer(Some(h), TIMER_TEST, 700, None); }
-        if crate::pantallas::sigue() && crate::pantallas::todas().len() > 1 { SetTimer(Some(h), TIMER_FOLLOW, 150, None); }
+        if crate::displays::sigue() && crate::displays::todas().len() > 1 { SetTimer(Some(h), TIMER_FOLLOW, 150, None); }
         if drop_test_file().is_some() { SetTimer(Some(h), TIMER_TEST, 2500, None); }
         sync_visible();
         start_badges(h);
         // Minimize effect: the hook only with the chosen effect
-        genio::sync_hook(o.minfx != MinFx::None);
+        minimize_fx::sync_hook(o.minfx != MinFx::None);
     }
 }
 
@@ -1622,12 +1622,12 @@ pub(super) fn minimizing(hwnd: isize) {
         let r = match d.icon_rect_of(hwnd) { Some(r) => r, None => { d.refresh(); d.icon_rect_of(hwnd)? } };
         Some((r, d.opts.edge, d.opts.minfx, d.hwnd))
     }).flatten() else { return };
-    genio::start(hwnd, icon, edge, fx, owner);
+    minimize_fx::start(hwnd, icon, edge, fx, owner);
 }
 
 fn close() {
     DOCK_HWND.store(0, std::sync::atomic::Ordering::Relaxed);
-    genio::stop();
+    minimize_fx::stop();
     stop_badges();
     frames::sleep();
     // (the card belongs to the Dock: released before it)
@@ -1709,7 +1709,7 @@ fn place_appbar() {
         crate::appbar(ABM_SETPOS, &mut abd);
         match edge { Edge::Bottom => abd.rc.bottom, Edge::Left => abd.rc.left, Edge::Right => abd.rc.right }    } else {
         if reserved { crate::appbar(ABM_REMOVE, &mut abd); }
-        let wa = crate::pantallas::dock().work();
+        let wa = crate::displays::dock().work();
         let ok = wa.bottom > wa.top && wa.right > wa.left;
         match edge {
             Edge::Bottom => if ok { wa.bottom.min(mon.bottom) } else { mon.bottom },
@@ -1834,7 +1834,7 @@ fn frame(_h: HWND) {
     }
     let pv = preview::frame(dt);
     // The window minimizing toward its icon (scale or genie effect)
-    let gn = genio::frame(dt);
+    let gn = minimize_fx::frame(dt);
     // Fully hidden (autohide): window out
     if with(|d| d.opts.hides() && !d.show_to && d.shown.x <= 0.002).unwrap_or(false) { sync_visible(); }
     if !moving && !pv && !gn {
@@ -2010,9 +2010,9 @@ fn follow() -> Option<String> {
     let mut pt = POINT::default();
     unsafe { let _ = GetCursorPos(&mut pt); }
     let edge = match opts().edge { Edge::Left => 0, Edge::Bottom => 1, Edge::Right => 2 };
-    let current = crate::pantallas::dock().hm;
+    let current = crate::displays::dock().hm;
     let mut d = SINCE.lock().unwrap();
-    let Some(p) = crate::pantallas::todas().into_iter().find(|p| p.hm != current && crate::pantallas::al_borde(p.rc, pt.x, pt.y, edge)) else { *d = None; return None };
+    let Some(p) = crate::displays::todas().into_iter().find(|p| p.hm != current && crate::displays::al_borde(p.rc, pt.x, pt.y, edge)) else { *d = None; return None };
     match *d {
         Some((hm, t)) if hm == p.hm => { if t.elapsed() >= Duration::from_millis(350) { *d = None; return Some(p.nombre); } }
         _ => *d = Some((p.hm, Instant::now())),
@@ -2069,7 +2069,7 @@ fn tick() {
     if opts().hide_taskbar { taskbar::enforce(); }
     // The reservation can be lost (on sleep, Explorer restart…): request it again
     let lost = with(|d| d.reserved && {
-        let wa = crate::pantallas::dock().work();
+        let wa = crate::displays::dock().work();
         let band = ((Metrics::of(d.opts.icon()).h + 2.0 * MARGIN) * d.s()) as i32;
         match d.opts.edge {
             Edge::Bottom => wa.bottom > d.floor - band + 2,
@@ -2105,7 +2105,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         if before != after { let _ = InvalidateRect(Some(h), None, false); }
                     }
                     TIMER_PEEK => peek(),
-                    TIMER_FOLLOW => { if let Some(n) = follow() { let _ = KillTimer(Some(h), TIMER_FOLLOW); crate::pantallas::llevar_dock(&n); return LRESULT(0); } }
+                    TIMER_FOLLOW => { if let Some(n) = follow() { let _ = KillTimer(Some(h), TIMER_FOLLOW); crate::displays::llevar_dock(&n); return LRESULT(0); } }
                     TIMER_DROP => {
                         // The file is still over the same open app: its top window to front
                         let _ = KillTimer(Some(h), TIMER_DROP);

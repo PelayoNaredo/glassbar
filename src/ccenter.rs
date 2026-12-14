@@ -865,7 +865,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 let y0 = y;
                 slider(&mut y, "\u{E706}", i18n::t("Brillo"), b, Hit::Bright, &mut anim, &mut moving);
                 // Auto brightness "A" (like Android), top right of the card
-                let auto = crate::brillo::activo();
+                let auto = crate::brightness::activo();
                 let ka = ease_to(&mut anim, "aAuto", if auto { 1.0 } else { 0.0 }, 0.09, dt, &mut moving);
                 let hk = glow(&mut anim, Hit::AutoBright, &mut moving);
                 let (aw, ah) = (24.0, 15.0);
@@ -1062,7 +1062,7 @@ fn click(hit: Hit) {
                 for s in &a.vols { unsafe { let _ = s.SetMute(a.mute, std::ptr::null()); } }
             }
         }),
-        Hit::AutoBright => crate::brillo::alternar(),
+        Hit::AutoBright => crate::brightness::alternar(),
         Hit::Stats => {
             let hwnd = CC.with(|c| c.borrow_mut().as_mut().map(|c| { c.procs_open = !c.procs_open; if c.procs_open { c.procs.sample(); } c.hwnd }));
             // Recompute height (and window) like when brightness appears

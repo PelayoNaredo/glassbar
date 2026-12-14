@@ -852,7 +852,7 @@ fn render() -> bool {
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             // (radius, shadow and light rim from the chosen glass)
-            let cr = crate::cristal::actual();
+            let cr = crate::glass_theme::actual();
             let rad = (PILL_H / 2.0 + (RADIUS * cr.radio() - PILL_H / 2.0) * kh).min((sh.bottom - sh.top) / 2.0);
             popup::push_alpha(&rt, pill_a * fade);
             // Soft shadow (only once it's a card): several faint spreading layers
@@ -1916,7 +1916,7 @@ fn item_menu(hwnd: HWND, i: usize) {
         10 => fileops::halve(path),
         11 => fileops::hash(path),
         12 => fileops::shrink_video(path),
-        13 => crate::vistazo::rapida(&path),
+        13 => crate::quick_look::rapida(&path),
         n @ 100..=111 => { if let Some((_, s)) = fileops::custom_actions(&path).into_iter().nth(n - 100) { fileops::run_custom(s, path); } }
         _ => {}
     }

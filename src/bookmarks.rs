@@ -29,10 +29,10 @@ pub fn leer(json: &str) -> Vec<(String, String)> {
     let mut from = 0;
     while let Some(i) = json[from..].find("\"url\": \"").map(|i| i + from) {
         from = i + 8;
-        let url = crate::traducir::cadena_json(&json[from..]);
+        let url = crate::translate::cadena_json(&json[from..]);
         let obj = json[..i].rfind('{').unwrap_or(0);
         let Some(n) = json[obj..i].find("\"name\": \"").map(|k| obj + k + 9) else { continue };
-        let name = crate::traducir::cadena_json(&json[n..]);
+        let name = crate::translate::cadena_json(&json[n..]);
         if url.starts_with("http") { v.push((name, url)); }
     }
     v

@@ -24,7 +24,7 @@ const ID_PNEXT: u32 = 5;
 
 /// What is previewed: an arrangement or a widget profile (index in `perfiles`, count, name and the full
 /// layout it would leave).
-enum Mode { Arrange, Profile { k: usize, n: usize, name: String, targets: Vec<perfiles::Target> } }
+enum Mode { Arrange, Profile { k: usize, n: usize, name: String, targets: Vec<profiles::Target> } }
 
 /// An outline: kind, size, layout, pinned and state (0 = stays, 1 = appears, 2 = removed).
 #[derive(Clone, Copy)]
@@ -100,7 +100,7 @@ pub(crate) fn open_profile(k: usize) {
     let busy = DESKS.with(|d| d.borrow().iter().any(|w| w.drag.is_some_and(|d| d.2) || w.resize.is_some()));
     if busy { return; }
     let live: Vec<(HWND, Kind, RECT)> = DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none()).map(|w| (w.hwnd, w.kind, win_rect(w.hwnd))).collect());
-    let mut mons: Vec<Mon> = vec![perfiles::target_mon()];
+    let mut mons: Vec<Mon> = vec![profiles::target_mon()];
     for (_, _, r) in &live { let (_, m) = monitor_of(*r); if !mons.iter().any(|x| x.bounds == m.bounds) { mons.push(m); } }
     let items: Vec<It> = live.iter().map(|(_, k, r)| It { r: *r, sz: sz(*k), pin: pinned(*k) }).collect();
     let sc = Scene { live, mons, items };
@@ -147,8 +147,8 @@ fn build(sc: Scene, opts: Opts, mode: Mode, marks: Vec<Mark>) -> bool {
 /// Switches the preview to profile `k`: outlines slide from where they are shown (new ones appear in
 /// place and removed ones stay, faded, where they are).
 fn recompute_profile(k: usize) {
-    let Some((targets, ok, p)) = perfiles::targets(k) else { return };
-    let n = perfiles::list().len();
+    let Some((targets, ok, p)) = profiles::targets(k) else { return };
+    let n = profiles::list().len();
     let bar = PV.with(|pp| {
         let mut b = pp.borrow_mut();
         let pv = b.as_mut()?;
@@ -210,7 +210,7 @@ fn apply_now() {
         let _ = DestroyWindow(pv.bar);
     }
     if let Mode::Profile { targets, .. } = &pv.mode {
-        perfiles::transition(targets, true);
+        profiles::transition(targets, true);
         live::show(live::Hud::Arrange(if pv.ok { 5 } else { 1 }), if pv.ok { 5000 } else { 4000 });
         return;
     }

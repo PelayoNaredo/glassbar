@@ -51,8 +51,8 @@ pub fn set_repo(r: Option<&str>) {
 pub fn leer(json: &str) -> Option<Run> {
     let i = json.find("\"workflow_runs\"")?;
     let list = &json[i..];
-    let obj = crate::actualizar::objetos(&list[list.find('[')?..]).into_iter().next()?;
-    let c = crate::actualizar::campos(obj);
+    let obj = crate::updater::objetos(&list[list.find('[')?..]).into_iter().next()?;
+    let c = crate::updater::campos(obj);
     let v = |k: &str| c.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).filter(|v| v != "null").unwrap_or_default();
     Some(Run { id: v("id").parse().ok()?, name: v("name"), branch: v("head_branch"), status: v("status"), conclusion: v("conclusion"), url: v("html_url") })
 }

@@ -13,7 +13,7 @@ const M: f32 = 24.0;
 
 fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\panelshot.txt"), format!("{s}\n")); }
 /// The diagnostics text, as it would be copied.
-fn diag(dir: &str) { let _ = std::fs::write(format!("{dir}\\diagnostico.txt"), crate::diagnostico::texto()); }
+fn diag(dir: &str) { let _ = std::fs::write(format!("{dir}\\diagnostico.txt"), crate::diagnostics::texto()); }
 
 pub fn run(dir: &str) -> i32 {
     let _ = std::fs::create_dir_all(dir);
@@ -47,8 +47,8 @@ pub fn run(dir: &str) -> i32 {
             done.push(format!("{file} {}", if ok { "ok" } else { "FALLO" }));
         }
         // Settings sections. `MACBAR_PANELSHOT_ACTUALIZACION=<version>` fakes an available update in About.
-        crate::actualizar::fingir(std::env::var("MACBAR_PANELSHOT_ACTUALIZACION").ok().as_deref());
-        crate::pantallas::fingir_dos();
+        crate::updater::fingir(std::env::var("MACBAR_PANELSHOT_ACTUALIZACION").ok().as_deref());
+        crate::displays::fingir_dos();
         diag(&dir);
         for (name, sec) in settings::SHOT_SECS {
             let mut c = popup::shot_content(popup::Kind::Settings);
@@ -79,15 +79,15 @@ pub fn run(dir: &str) -> i32 {
 /// Paints a `pw`×`ph` DIP panel via `body` over its wallpaper spot with blurred glass and window shadow,
 /// and saves it to `file`.
 #[allow(clippy::too_many_arguments)]
-fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: fondo::R, pw: f32, ph: f32, light: bool, file: &str, mut body: impl FnMut(&ID2D1RenderTarget)) -> bool {
+fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: wallpaper::R, pw: f32, ph: f32, light: bool, file: &str, mut body: impl FnMut(&ID2D1RenderTarget)) -> bool {
     let (cw, ch) = (pw + 2.0 * M, ph + 2.0 * M);
     let (wpx, hpx) = ((cw * S).round() as u32, (ch * S).round() as u32);
-    let cr = crate::cristal::actual();
+    let cr = crate::glass_theme::actual();
     let (radius, blur_sd) = (cr.radio_panel(), cr.desenfoque().1);
     // Top right of the monitor, 8 DIP from the edge, below the bar (40 DIP + 6 gap)
     let x = mon.0 + mon.2 - ((8.0 + pw + M) * S).round() as i32;
     let y = mon.1 + ((46.0 - M) * S).round() as i32;
-    fondo::set_shot_window(Some(((x, y, wpx as i32, hpx as i32), mon)));
+    wallpaper::set_shot_window(Some(((x, y, wpx as i32, hpx as i32), mon)));
     let res = (|| unsafe {
         let target = bitmap(dc, wpx, hpx, 96.0 * S, D2D1_BITMAP_OPTIONS_TARGET)?;
         dc.SetTarget(&target);
@@ -106,7 +106,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: fondo::R, pw: f3
         rt.BeginDraw();
         rt.SetTransform(&popup::IDENTITY);
         rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
-        let wall = fondo::under_rt(rt, S, None).map(|w| w.0);
+        let wall = wallpaper::under_rt(rt, S, None).map(|w| w.0);
         if let Some(b) = &wall { rt.DrawBitmap(b, Some(&rect(0.0, 0.0, cw, ch)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
         // Popup shadow: soft, offset slightly down
         for i in 0..14 {
@@ -151,7 +151,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: fondo::R, pw: f3
         let px = read_back(dc, &target, wpx, hpx)?;
         save_png(file, wpx, hpx, &px)
     })();
-    fondo::set_shot_window(None);
+    wallpaper::set_shot_window(None);
     res.is_some()
 }
 
@@ -167,15 +167,15 @@ fn logos(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dir: &str) -> bool {
         rt.Clear(Some(&rgba(0.12, 0.13, 0.15, 1.0)));
         let fac: ID2D1Factory = rt.GetFactory().ok()?;
         let white: ID2D1Brush = rt.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.95), None).ok()?.cast().ok()?;
-        for (n, ia) in asistentes::Ia::ALL.into_iter().enumerate() {
+        for (n, ia) in assistants::Ia::ALL.into_iter().enumerate() {
             let x0 = n as f32 * 120.0;
             for (size, cy) in [(80.0f32, 55.0f32), (15.5, 130.0)] {
                 let k = size / 125.0;
                 rt.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x0 + 60.0 - 63.5 * k, M32: cy - 62.5 * k });
-                if ia == asistentes::Ia::Claude {
+                if ia == assistants::Ia::Claude {
                     if let Some(g) = claude_geometry(&fac) { rt.FillGeometry(&g, &white, None); }
                 } else {
-                    draw_logo(rt, &asistentes::logo(&fac, ia), &white);
+                    draw_logo(rt, &assistants::logo(&fac, ia), &white);
                 }
             }
         }

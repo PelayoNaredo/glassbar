@@ -27,7 +27,7 @@ fn watermark_rect(w: i32, h: i32, s: f32) -> RECT {
 }
 
 fn take() -> Option<String> {
-    let pm = crate::pantallas::barra();
+    let pm = crate::displays::barra();
     let (x0, y0, w, h) = (pm.rc.left, pm.rc.top, pm.rc.right - pm.rc.left, pm.rc.bottom - pm.rc.top);
     if w < 64 || h < 64 { return None; }
     let s = crate::scale_of(crate::bar_hwnd()).max(1.0);

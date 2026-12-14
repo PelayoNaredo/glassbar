@@ -61,7 +61,7 @@ pub fn fuera_px(f: f32, h: i32) -> i32 {
 
 /// Places the bar on its edge with its current hidden amount. `h` is its height in pixels.
 pub fn colocar(hwnd: HWND, h: i32, with_size: bool) {
-    let pm = crate::pantallas::de_ventana(hwnd);
+    let pm = crate::displays::de_ventana(hwnd);
     let off = fuera_px(visible(hwnd), h);
     let y = if crate::bar_bottom() { pm.rc.bottom - h + off } else { pm.rc.top - off };
     unsafe {
@@ -105,7 +105,7 @@ pub fn tic(hwnd: HWND, h: i32) {
     unsafe {
         if !activo() { let _ = KillTimer(Some(hwnd), TIMER); return; }
         if !IsWindowVisible(hwnd).as_bool() { return; }
-        let pm = crate::pantallas::de_ventana(hwnd);
+        let pm = crate::displays::de_ventana(hwnd);
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
         let now = Instant::now();

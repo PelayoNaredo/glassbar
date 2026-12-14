@@ -88,7 +88,7 @@ pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current
     let rows = rows(menu.items, &mut acts);
     // Bottom bar: the menu opens upwards from the bar's top edge.
     let bottom = crate::bar_bottom();
-    let y = if bottom { crate::pantallas::barra().rc.bottom - (crate::BAR_H * crate::scale_of(owner)) as i32 } else { y };
+    let y = if bottom { crate::displays::barra().rc.bottom - (crate::BAR_H * crate::scale_of(owner)) as i32 } else { y };
     let at = popmenu::Place { x, y, align: if right_align { Align::Right } else { Align::Left }, up: bottom, alt_y: None };
     match popmenu::run(rows, popmenu::Opts { owner, at, foreground: true, probe: Some(probe), current, count }) {
         Pick::Id(i) => match acts.get_mut(i).and_then(Option::take) { Some(a) => Outcome::Picked(a), None => Outcome::Closed },
@@ -304,11 +304,11 @@ pub fn battery_menu(pct: u8, charging: bool, secs: Option<u32>) -> Menu {
     m.info(if charging && pct >= 100 { t("Conectado, carga completa").to_string() } else if charging { t("Cargando").to_string() } else {
         match secs { Some(s) => { let mm = format!("{:02}", (s % 3600) / 60); tf("Quedan {} h {} min", &[&(s / 3600), &mm]) }, None => t("Con batería").to_string() }
     });
-    if let Some(s) = crate::bateria::salud() {
+    if let Some(s) = crate::battery::salud() {
         m.info(match s.ciclos { Some(c) => tf("Salud: {} % · {} ciclos", &[&s.pct(), &c]), None => tf("Salud: {} %", &[&s.pct()]) });
     }
     m.sep()
-        .check(t("Avisar al 80 % cargando"), crate::bateria::aviso_80(), A::Bar(crate::BAR_AVISO80))
+        .check(t("Avisar al 80 % cargando"), crate::battery::aviso_80(), A::Bar(crate::BAR_AVISO80))
         .item(t("Ahorro de batería…"), A::Open("ms-settings:batterysaver".into()))
         .item(t("Energía y suspensión…"), A::Open("ms-settings:powersleep".into()));
     m
@@ -317,7 +317,7 @@ pub fn battery_menu(pct: u8, charging: bool, secs: Option<u32>) -> Menu {
 /// The three Windows 11 power modes.
 pub fn energia_menu(current: Option<usize>) -> Menu {
     let mut m = Menu::default();
-    for (i, (n, _)) in crate::rapidos::MODOS.iter().enumerate() { m.check(t(n), current == Some(i), A::Bar(crate::BAR_ENERGIA0 + i as u32)); }
+    for (i, (n, _)) in crate::quick_toggles::MODOS.iter().enumerate() { m.check(t(n), current == Some(i), A::Bar(crate::BAR_ENERGIA0 + i as u32)); }
     m.sep().item(t("Energía y batería…"), A::Open("ms-settings:powersleep".into()));
     m
 }
@@ -377,7 +377,7 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
         if crate::desk::arrange::can_undo() { m.item(t("Deshacer orden"), A::Bar(crate::BAR_ARRANGE_UNDO)); }
         // Each widget profile opens its preview.
         let mut p = Menu::default();
-        for (i, (name, _)) in crate::desk::arrange::perfiles::names().into_iter().enumerate().take(100) { p.item(name, A::Bar(crate::BAR_WPROFILE0 + i as u32)); }
+        for (i, (name, _)) in crate::desk::arrange::profiles::names().into_iter().enumerate().take(100) { p.item(name, A::Bar(crate::BAR_WPROFILE0 + i as u32)); }
         p.sep().item(t("Guardar disposición actual como perfil…"), A::Bar(crate::BAR_WPROFILE_SAVE));
         m.sub(t("Perfiles de widgets"), p);
     }

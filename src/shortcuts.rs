@@ -195,7 +195,7 @@ pub fn pulsado(id: i32) {
         Que::Buscar => crate::search::toggle(),
         Que::Ajustes => crate::settings::open(),
         Que::Control => crate::ccenter::toggle(crate::bar_hwnd()),
-        Que::Mision => crate::mision::alternar(),
+        Que::Mision => crate::mission::alternar(),
         Que::Launchpad => crate::launchpad::alternar(),
         Que::Orden(c) => crate::bar_action(crate::bar_hwnd(), c),
         Que::Ventana(code) => { let h = unsafe { GetForegroundWindow() }; if placeable(h) { crate::search_extra::win_apply(code, h); } }

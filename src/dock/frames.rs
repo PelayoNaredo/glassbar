@@ -37,7 +37,7 @@ fn refresh_hz() -> f64 {
 /// DXGI output (monitor) the Dock is on.
 fn primary_output() -> Option<IDXGIOutput> {
     unsafe {
-        let want = crate::pantallas::dock().hmonitor();
+        let want = crate::displays::dock().hmonitor();
         let f: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
         let mut first = None;
         for a in 0.. {

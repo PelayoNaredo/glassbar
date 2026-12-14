@@ -101,7 +101,7 @@ pub fn run(dir: &str) -> i32 {
 struct Win { at: (f32, f32), rows: Vec<Row>, m: Metrics, sel: Option<usize>, open_row: Option<usize> }
 
 /// Draws a sample menu (and its submenu) over the wallpaper and returns its pixels.
-fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Case, light: bool, s: f32, mon: fondo::R) -> Option<(u32, u32, Vec<u8>)> {
+fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Case, light: bool, s: f32, mon: wallpaper::R) -> Option<(u32, u32, Vec<u8>)> {
     let rows = normalize(case.rows.clone());
     let m = res.measure(&rows);
     let sel = case.sel.as_deref().and_then(|l| find(&rows, l));
@@ -121,7 +121,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
     // Below the bar, toward the left of the monitor (where bar menus open)
     let x = mon.0 + (300.0 * s) as i32;
     let y = mon.1 + ((40.0 - M) * s) as i32;
-    fondo::set_shot_window(Some(((x, y, wpx as i32, hpx as i32), mon)));
+    wallpaper::set_shot_window(Some(((x, y, wpx as i32, hpx as i32), mon)));
     let out = (|| unsafe {
         let target = bitmap(dc, wpx, hpx, 96.0 * s, D2D1_BITMAP_OPTIONS_TARGET)?;
         dc.SetTarget(&target);
@@ -143,7 +143,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
         rt.BeginDraw();
         rt.SetTransform(&popup::IDENTITY);
         rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
-        let wall = fondo::under_rt(rt, s, None).map(|w| w.0);
+        let wall = wallpaper::under_rt(rt, s, None).map(|w| w.0);
         if let Some(b) = &wall { rt.DrawBitmap(b, Some(&rect(0.0, 0.0, cw, ch)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
         let fac: ID2D1Factory = rt.GetFactory().ok()?;
         for (w, bmp) in wins.iter().zip(&layers) {
@@ -188,7 +188,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
         let px = read_back(dc, &target, wpx, hpx)?;
         Some((wpx, hpx, px))
     })();
-    fondo::set_shot_window(None);
+    wallpaper::set_shot_window(None);
     out
 }
 

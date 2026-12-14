@@ -348,7 +348,7 @@ fn render() {
         let Ok(rt) = gpu.dc.cast::<ID2D1RenderTarget>() else { return (p.hwnd, false) };
         let (w, hh) = ((p.win.right - p.win.left) as f32 / s, (p.win.bottom - p.win.top) as f32 / s);
         let sc = scene(p);
-        let wall = if p.covered { None } else { fondo::under_rt(&rt, s, Some(p.hwnd)) };
+        let wall = if p.covered { None } else { wallpaper::under_rt(&rt, s, Some(p.hwnd)) };
         let mut ok = true;
         unsafe {
             rt.BeginDraw();
