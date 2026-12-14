@@ -34,7 +34,7 @@ pub fn installed_assistants() -> Vec<(&'static str, &'static str)> {
 pub fn query(q: &str) -> Option<String> {
     let l = q.trim();
     let low = l.to_lowercase();
-    ["preguntar ", "pregunta ", "ask ", "ia ", "ai "].iter().find_map(|p| low.starts_with(p).then(|| l[p.len()..].trim().to_string())).filter(|r| !r.is_empty())
+    ["preguntar ", "pregunta ", "ask ", "ia ", "ai "].iter().find_map(|p| low.starts_with(p).then(|| l.get(p.len()..)).flatten().map(|r| r.trim().to_string())).filter(|r| !r.is_empty())
 }
 
 /// PowerShell line that reads the question file and passes it to the assistant as one argument.

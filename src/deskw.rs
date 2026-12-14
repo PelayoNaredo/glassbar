@@ -386,6 +386,12 @@ fn iso_week(y: i32, m: u32, d: u32) -> u32 {
     if w > max { 1 } else { w as u32 }
 }
 
+/// First letter in uppercase, by characters (month names come from language files: "январь", "éneo").
+pub(crate) fn upper_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
 /// Year and month shifted `off` months from (y, m).
 fn month_add(y: i32, m: u32, off: i32) -> (i32, u32) {
     let mut y = y;
@@ -476,7 +482,7 @@ impl CalendarW {
         let (ty, tm) = (now.wYear as i32, now.wMonth as u32);
         let (y, m) = month_add(ty, tm, self.month_off);
         let mn = i18n::month((m - 1) as usize);
-        let title = format!("{}{} {}", mn[..1].to_uppercase(), &mn[1..], y);
+        let title = format!("{} {}", upper_first(mn), y);
         let f = if small { ui.f.lbl.clone() } else { ui.f.name.clone() };
         let white = ui.white.clone();
         self.r_title.draw(ui, &f, &title, x0, gy, 22.0, &white, false);
@@ -528,7 +534,7 @@ impl CalendarW {
         ui.text(&d.huge, &now.wDay.to_string(), x - 2.0, y + 14.0 + 6.0 * (1.0 - k), 50.0, &ui.white);
         ui.rt_pop();
         let mn = i18n::month((now.wMonth - 1) as usize);
-        ui.text(&ui.f.name, &format!("{}{} {}", mn[..1].to_uppercase(), &mn[1..], now.wYear), x, y + 66.0, 20.0, &ui.dim);
+        ui.text(&ui.f.name, &format!("{} {}", upper_first(mn), now.wYear), x, y + 66.0, 20.0, &ui.dim);
     }
 
     /// This week, Monday to Sunday: weekday, number (today in the accent circle) and, with `names`,
@@ -3034,4 +3040,15 @@ impl Widget for PhoneW {
     fn frame_ms(&self) -> u32 { 50 }
     fn smooth(&self) -> bool { self.moving }
     fn layouts(&self) -> bool { true }
+}
+
+#[cfg(test)]
+mod upper_tests {
+    #[test]
+    fn upper_first_by_chars() {
+        assert_eq!(super::upper_first("éneo"), "Éneo");
+        assert_eq!(super::upper_first("январь"), "Январь");
+        assert_eq!(super::upper_first("enero"), "Enero");
+        assert_eq!(super::upper_first(""), "");
+    }
 }

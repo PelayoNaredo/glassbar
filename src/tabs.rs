@@ -11,7 +11,7 @@ use windows::Win32::UI::Accessibility::*;
 pub fn query(q: &str) -> Option<String> {
     let l = q.trim();
     let low = l.to_lowercase();
-    ["ir a ", "go to ", "pestaña ", "pestana ", "tab "].iter().find_map(|p| low.starts_with(p).then(|| l[p.len()..].trim().to_string()))
+    ["ir a ", "go to ", "pestaña ", "pestana ", "tab "].iter().find_map(|p| low.starts_with(p).then(|| l.get(p.len()..)).flatten().map(|r| r.trim().to_string()))
 }
 
 const BROWSERS: [&str; 7] = ["chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "firefox.exe", "chromium.exe"];

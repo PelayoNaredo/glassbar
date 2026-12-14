@@ -59,7 +59,8 @@ fn tail(path: &str, n: usize) -> String {
 
 /// Removes the user name from paths ("C:\Users\ana\…" -> "C:\Users\…\…").
 fn scrub(l: &str) -> String {
-    let low = l.to_lowercase();
+    // ASCII lowercase keeps byte offsets (to_lowercase may change lengths: "İ")
+    let low = l.to_ascii_lowercase();
     let Some(i) = low.find("\\users\\") else { return l.to_string() };
     let start = i + "\\users\\".len();
     let end = l[start..].find('\\').map(|k| start + k).unwrap_or(l.len());
@@ -95,6 +96,7 @@ mod tests {
     fn diagnostics_omit_user_name() {
         assert_eq!(scrub(r"hilo main: fallo (C:\Users\ana\Desktop\macbar\src\desk.rs:226)"), r"hilo main: fallo (C:\Users\…\Desktop\macbar\src\desk.rs:226)");
         assert_eq!(scrub("interfaz parada 2.0 s"), "interfaz parada 2.0 s");
+        assert_eq!(scrub(r"İİ C:\Users\ana\x"), r"İİ C:\Users\…\x");
         assert!(whats_new_url().ends_with(concat!("/v", env!("CARGO_PKG_VERSION"))));
     }
 }
