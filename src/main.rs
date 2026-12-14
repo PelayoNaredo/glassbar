@@ -1287,39 +1287,13 @@ fn config_location() -> Option<(f64, f64)> {
     geocode(&val("ciudad")?)
 }
 
-/// Minimal HTTPS GET with WinHTTP (built into Windows, no dependencies).
+/// HTTPS GET for the weather: WinHTTP with timeouts and a 1 MB cap (see net.rs).
 fn http_get(url: String) -> Option<String> {
-    use windows::Win32::Networking::WinHttp::*;
-    let rest = url.strip_prefix("https://")?;
-    let (host, path) = rest.split_at(rest.find('/')?);
-    unsafe {
-        let s = WinHttpOpen(w!("glassbar/0.1"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
-        if s.is_null() { return None; }
-        let c = WinHttpConnect(s, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0);
-        let r = if c.is_null() { std::ptr::null_mut() } else {
-            WinHttpOpenRequest(c, w!("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE)
-        };
-        let mut out = Vec::new();
-        let ok = !r.is_null()
-            && WinHttpSendRequest(r, None, None, 0, 0, 0).is_ok()
-            && WinHttpReceiveResponse(r, std::ptr::null_mut()).is_ok();
-        if ok {
-            loop {
-                let mut avail = 0u32;
-                if WinHttpQueryDataAvailable(r, &mut avail).is_err() || avail == 0 { break; }
-                let mut buf = vec![0u8; avail as usize];
-                let mut read = 0u32;
-                if WinHttpReadData(r, buf.as_mut_ptr() as _, avail, &mut read).is_err() { break; }
-                out.extend_from_slice(&buf[..read as usize]);
-            }
-        }
-        for h in [r, c, s] { if !h.is_null() { let _ = WinHttpCloseHandle(h); } }
-        if ok { String::from_utf8(out).ok() } else { None }
-    }
+    net::fetch_ex(&url, 1 << 20).ok().and_then(|(b, _)| String::from_utf8(b).ok())
 }
 
 fn geocode(city: &str) -> Option<(f64, f64)> {
-    let q: String = city.chars().map(|c| if c == ' ' { '+' } else { c }).collect();
+    let q = net::encode(city.trim());
     let body = http_get(format!("https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&language=es"))?;
     let r = &body[body.find("\"results\":")?..];
     Some((json_num(r, "latitude")?, json_num(r, "longitude")?))
