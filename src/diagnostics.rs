@@ -21,7 +21,7 @@ pub fn text() -> String {
     s += &format!("Dock: {} · {} · autohide {} · magnify {} · hide taskbar {}\n", b(d.on), match d.edge { crate::dock::model::Edge::Left => "left", crate::dock::model::Edge::Bottom => "bottom", crate::dock::model::Edge::Right => "right" }, b(d.autohide), b(d.magnify), b(d.hide_taskbar));
     s += &format!("Widgets: {} · language {} · reduced motion {}\n", b(crate::desk::enabled()), i18n::code(), b(crate::deskv3::reduced()));
     s += &format!("Alt+Tab: {}\n", b(crate::dock::alttab::enabled()));
-    for (name, n) in [("crash.log", 3usize), ("graficos.log", 2), ("bloqueos.log", 2)] {
+    for (name, n) in [("crash.log", 3usize), ("graficos.log", 2), ("bloqueos.log", 2), ("errores.log", 2)] {
         let tail = tail(&(sys::config_dir() + "\\" + name), n);
         if !tail.is_empty() { s += &format!("{name}:\n{tail}"); }
     }

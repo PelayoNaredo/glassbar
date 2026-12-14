@@ -136,27 +136,38 @@ pub fn parse_alarm(q: &str) -> Option<Alarm> {
 fn alarms_file() -> String { sys::config_dir() + "\\alarmas.txt" }
 
 pub fn alarms() -> Vec<Alarm> {
-    std::fs::read_to_string(alarms_file()).unwrap_or_default().lines().filter_map(Alarm::from_line).collect()
+    sys::read_text(alarms_file()).unwrap_or_default().lines().filter_map(Alarm::from_line).collect()
+}
+
+/// Read-modify-write of the alarms (the ticker thread and the UI both write). An unreadable file is left alone.
+fn edit_alarms(f: impl FnOnce(&mut Vec<Alarm>) -> bool) {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v: Vec<Alarm> = match sys::read_text(alarms_file()) {
+        Ok(t) => t.lines().filter_map(Alarm::from_line).collect(),
+        Err(e) => { sys::log_error("alarmas.txt no se pudo leer (no se escribe)", &e); return; }
+    };
+    if f(&mut v) { save(&v); }
 }
 
 fn save(v: &[Alarm]) {
     let txt: String = v.iter().map(|a| a.line() + "\n").collect();
-    if v.is_empty() { let _ = std::fs::remove_file(alarms_file()); } else { let _ = std::fs::write(alarms_file(), txt); }
+    if v.is_empty() { let _ = std::fs::remove_file(alarms_file()); } else if let Err(e) = sys::write_atomic(alarms_file(), txt.as_bytes()) { sys::log_error("alarmas.txt no se pudo escribir", &e); }
 }
 
 pub fn add_alarm(a: Alarm) {
-    let mut v = alarms();
-    v.retain(|x| !(x.h == a.h && x.m == a.m));
     let txt = a.text();
-    v.push(a);
-    v.sort_by_key(|x| (x.h, x.m));
-    save(&v);
+    edit_alarms(|v| {
+        v.retain(|x| !(x.h == a.h && x.m == a.m));
+        v.push(a);
+        v.sort_by_key(|x| (x.h, x.m));
+        true
+    });
     notify(i18n::tf("Alarma: {}", &[&txt]), false, false);
 }
 
 pub fn remove_alarm(i: usize) {
-    let mut v = alarms();
-    if i < v.len() { v.remove(i); save(&v); }
+    edit_alarms(|v| { if i < v.len() { v.remove(i); true } else { false } });
 }
 
 // ---- Ticker
@@ -204,8 +215,8 @@ pub fn start() {
                 notify(format!("{n} · {:02}:{:02}", a.h, a.m), false, true);
             }
             if ringing.iter().any(|&i| v[i].days == 0) {
-                let kept: Vec<Alarm> = v.iter().enumerate().filter(|(i, a)| !(ringing.contains(i) && a.days == 0)).map(|(_, a)| a.clone()).collect();
-                save(&kept);
+                let once: Vec<Alarm> = ringing.iter().map(|&i| v[i].clone()).filter(|a| a.days == 0).collect();
+                edit_alarms(|cur| { let n = cur.len(); cur.retain(|a| !once.contains(a)); cur.len() != n });
             }
         }
     });

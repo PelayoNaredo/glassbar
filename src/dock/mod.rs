@@ -64,7 +64,7 @@ const BUMP_KICK: f32 = 3.9;
 static OPTS: Mutex<Option<Opts>> = Mutex::new(None);
 
 fn ini_path() -> String { sys::config_dir() + "\\dock.ini" }
-fn load() -> (Opts, Option<Vec<Target>>) { model::parse(&std::fs::read_to_string(ini_path()).unwrap_or_default()) }
+fn load() -> (Opts, Option<Vec<Target>>) { model::parse(&sys::read_text(ini_path()).unwrap_or_default()) }
 
 /// Dock options (those in dock.ini).
 pub(crate) fn opts() -> Opts { *OPTS.lock().unwrap().get_or_insert_with(|| load().0) }
@@ -104,11 +104,15 @@ pub(crate) fn prepare(on: bool, hide_taskbar: bool) {
 
 /// Saves the options and, if given, the pins (otherwise the existing ones stay).
 fn save(o: &Opts, pins: Option<&[Target]>) {
-    let keep = if pins.is_none() { load().1 } else { None };
+    let keep = match pins {
+        Some(_) => None,
+        None => match sys::read_text(ini_path()) {
+            Ok(t) => model::parse(&t).1,
+            Err(e) => { sys::log_error("dock.ini no se pudo leer (no se escribe)", &e); return; }
+        },
+    };
     let txt = model::write(o, pins.or(keep.as_deref()));
-    let _ = std::fs::create_dir_all(sys::config_dir());
-    let tmp = ini_path() + ".tmp";
-    if std::fs::write(&tmp, txt).is_ok() { let _ = std::fs::rename(&tmp, ini_path()); }
+    if let Err(e) = sys::write_atomic(ini_path(), txt.as_bytes()) { sys::log_error("dock.ini no se pudo escribir", &e); }
 }
 
 /// What Settings can change.

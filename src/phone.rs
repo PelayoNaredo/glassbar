@@ -183,12 +183,11 @@ pub fn pick_wallpaper() {
         let path = p.to_string().unwrap_or_default();
         CoTaskMemFree(Some(p.0 as _));
         if path.is_empty() || path.contains(['\n', '\r']) { return; }
-        let cfg = sys::config_path();
-        let old = std::fs::read_to_string(&cfg).unwrap_or_default();
-        let mut lines: Vec<String> = old.lines().filter(|l| !l.trim_start().starts_with("fondo_movil")).map(str::to_string).collect();
-        lines.push(format!("fondo_movil = {path}"));
-        let _ = std::fs::create_dir_all(sys::config_dir());
-        let _ = std::fs::write(&cfg, lines.join("\n") + "\n");
+        sys::edit_config_text(|old| {
+            let mut lines: Vec<String> = old.lines().filter(|l| !l.trim_start().starts_with("fondo_movil")).map(str::to_string).collect();
+            lines.push(format!("fondo_movil = {path}"));
+            Some(lines.join("\n") + "\n")
+        });
         PHONE_NOW.store(true, Ordering::Relaxed);
     });
 }

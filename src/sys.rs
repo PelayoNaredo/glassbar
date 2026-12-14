@@ -355,8 +355,71 @@ pub fn config_path() -> String { config_dir() + "\\config.ini" }
 
 pub fn config_value(k: &str) -> Option<String> {
     if demo() && k == "ciudad" { return Some("Madrid".into()); }
-    let txt = std::fs::read_to_string(config_path()).ok()?;
+    let txt = read_text(config_path()).ok()?;
     txt.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()))
+}
+
+/// Reads a text file for a read-modify-write: missing is empty, non-UTF-8 bytes are replaced (an ANSI file
+/// keeps its other lines). Any other error must stop the write, or it would wipe the file.
+pub fn read_text(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Replaces `path` whole or not at all: temp file in the same folder, flushed to disk, then renamed over it.
+pub fn write_atomic(path: impl AsRef<std::path::Path>, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let path = path.as_ref();
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!("{name}.{}-{n}.tmp", std::process::id()));
+    let r = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        // An antivirus or indexer may hold the target for a moment
+        let mut tries = 0;
+        loop {
+            match std::fs::rename(&tmp, path) {
+                Err(e) if tries < 3 && e.kind() == std::io::ErrorKind::PermissionDenied => { tries += 1; std::thread::sleep(std::time::Duration::from_millis(30)); }
+                r => return r,
+            }
+        }
+    })();
+    if r.is_err() { let _ = std::fs::remove_file(&tmp); }
+    r
+}
+
+/// Appends a timestamped line to errores.log (shown in the diagnostics).
+pub fn log_error(what: &str, e: &dyn std::fmt::Display) {
+    use std::io::Write;
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let line = format!("{}-{:02}-{:02} {:02}:{:02}:{:02} {what}: {e}\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    let _ = std::fs::create_dir_all(config_dir());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(config_dir() + "\\errores.log") { let _ = f.write_all(line.as_bytes()); }
+}
+
+/// Serializes every read-modify-write of config.ini (the updater and the UI write from different threads).
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Read-modify-write of config.ini under the lock; `f` returns the new text (None: leave it as is).
+pub fn edit_config_text(f: impl FnOnce(&str) -> Option<String>) {
+    let _g = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let p = config_path();
+    let old = match read_text(&p) {
+        Ok(t) => t,
+        Err(e) => { log_error("config.ini no se pudo leer (no se escribe)", &e); return; }
+    };
+    let Some(new) = f(&old) else { return };
+    if new == old { return; }
+    if let Err(e) = write_atomic(&p, new.as_bytes()) { log_error("config.ini no se pudo escribir", &e); }
 }
 
 /// config.ini section for each key (by prefix), so the file is readable by hand.
@@ -381,11 +444,22 @@ fn key_of(l: &str) -> Option<&str> {
 }
 
 /// Changes `k = v` in place, or appends it to the end of its section (creating it if missing).
-pub fn set_config_value(k: &str, v: &str) {
-    let p = config_path();
-    let old = std::fs::read_to_string(&p).unwrap_or_default();
-    let _ = std::fs::create_dir_all(config_dir());
-    let _ = std::fs::write(&p, with_value(&old, k, v));
+pub fn set_config_value(k: &str, v: &str) { set_config_values(&[(k, v)]); }
+
+/// Several `set_config_value` in a single write.
+pub fn set_config_values(kv: &[(&str, &str)]) {
+    edit_config_text(|old| Some(kv.iter().fold(old.to_string(), |t, (k, v)| with_value(&t, k, v))));
+}
+
+/// Sets (Some) or removes (None) several keys in a single write.
+pub fn update_config_values(kv: &[(&str, Option<&str>)]) {
+    edit_config_text(|old| Some(kv.iter().fold(old.to_string(), |t, (k, v)| match v { Some(v) => with_value(&t, k, v), None => without_value(&t, k) })));
+}
+
+fn without_value(old: &str, k: &str) -> String {
+    let lines: Vec<&str> = old.lines().filter(|l| l.trim().strip_prefix(k).is_none_or(|r| !r.trim_start().starts_with('='))).collect();
+    if lines.len() == old.lines().count() { return old.to_string(); }
+    lines.join("\n") + "\n"
 }
 
 fn with_value(old: &str, k: &str, v: &str) -> String {
@@ -420,10 +494,7 @@ fn with_value(old: &str, k: &str, v: &str) -> String {
 /// Reorders config.ini by section (when opening it to edit by hand). The user's loose comments stay
 /// on top in order; values don't change.
 pub fn sort_config() {
-    let p = config_path();
-    let Ok(old) = std::fs::read_to_string(&p) else { return };
-    let sorted_text = sorted(&old);
-    if sorted_text != old { let _ = std::fs::write(&p, sorted_text); }
+    edit_config_text(|old| (!old.is_empty()).then(|| sorted(old)));
 }
 
 fn sorted(old: &str) -> String {
@@ -456,10 +527,10 @@ fn sorted(old: &str) -> String {
 
 /// Removes `k` from config.ini (back to its default).
 pub fn remove_config_value(k: &str) {
-    let p = config_path();
-    let Ok(old) = std::fs::read_to_string(&p) else { return };
-    let lines: Vec<&str> = old.lines().filter(|l| l.trim().strip_prefix(k).is_none_or(|r| !r.trim_start().starts_with('='))).collect();
-    let _ = std::fs::write(&p, lines.join("\n") + "\n");
+    edit_config_text(|old| {
+        if old.is_empty() { return None; }
+        Some(without_value(old, k))
+    });
 }
 
 pub fn edit_config() {
@@ -584,6 +655,45 @@ mod tests {
         assert_eq!(autostart_plan(Some("\"C:\\Apps\\macbar.exe\""), None, cmd), (Some(cmd.to_string()), true));
         // Both: keep Glassbar's and remove the old one (so two bars don't start)
         assert_eq!(autostart_plan(Some("\"C:\\Apps\\macbar.exe\""), Some("\"D:\\glassbar.exe\""), cmd), (None, true));
+    }
+
+    #[test]
+    fn write_atomic_replaces_whole_and_leaves_no_temp() {
+        let d = tmp_appdata("atomica");
+        let p = d.join("sub").join("config.ini");
+        write_atomic(&p, b"a = 1\n").unwrap();
+        assert_eq!(read(&p), "a = 1\n");
+        write_atomic(&p, b"b = 2\n").unwrap();
+        assert_eq!(read(&p), "b = 2\n");
+        let left: Vec<_> = std::fs::read_dir(p.parent().unwrap()).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+        assert_eq!(left.len(), 1, "sin temporales: {left:?}");
+        // Concurrent writers never interleave: the file is always one of the full texts
+        let hs: Vec<_> = (0..8).map(|i| { let p = p.clone(); std::thread::spawn(move || write_atomic(&p, format!("k = {i}\n").repeat(500).as_bytes())) }).collect();
+        for h in hs { let _ = h.join().unwrap(); }
+        let t = read(&p);
+        let first = t.lines().next().unwrap().to_string();
+        assert!(t.lines().count() == 500 && t.lines().all(|l| l == first));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn read_text_missing_empty_and_ansi_lossy() {
+        let d = tmp_appdata("lectura");
+        assert_eq!(read_text(d.join("no.ini")).unwrap(), "");
+        std::fs::write(d.join("ansi.ini"), b"ciudad = Gij\xF3n\nacento = #3B82F5\n").unwrap();
+        let t = read_text(d.join("ansi.ini")).unwrap();
+        assert!(t.contains("acento = #3B82F5") && t.starts_with("ciudad = Gij"));
+        // A folder in place of the file is an error (not "empty"), so nothing gets overwritten
+        assert!(read_text(&d).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn several_values_in_one_pass() {
+        let old = "# ---- Tiempo\nciudad = Madrid\n";
+        let t = [("acento", Some("#EC4899")), ("ciudad", None), ("lat", Some("1"))].iter().fold(old.to_string(), |t, (k, v)| match v { Some(v) => with_value(&t, k, v), None => without_value(&t, k) });
+        assert!(t.contains("acento = #EC4899") && t.contains("lat = 1") && !t.contains("ciudad"));
+        assert_eq!(without_value("a = 1\n", "b"), "a = 1\n");
     }
 }
 
