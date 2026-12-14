@@ -280,10 +280,10 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                     let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|o| o.join());
                 }
                 std::thread::sleep(Duration::from_millis(400));
-                let mut s = SYS.lock().unwrap();
-                if wifi { s.wifi = radio_state(RadioKind::WiFi); } else { s.bt = radio_state(RadioKind::Bluetooth); }
-                drop(s);
-                if wifi { std::thread::sleep(Duration::from_millis(1500)); SYS.lock().unwrap().ssid = wifi_ssid(); }
+                // Query first (WinRT can block), lock only to store
+                let state = radio_state(kind);
+                { let mut s = SYS.lock().unwrap(); if wifi { s.wifi = state; } else { s.bt = state; } }
+                if wifi { std::thread::sleep(Duration::from_millis(1500)); let ssid = wifi_ssid(); SYS.lock().unwrap().ssid = ssid; }
             }
             Job::Bright(x) => {
                 // Only the last requested value: dragging sends many in a row
