@@ -1,23 +1,19 @@
-//! Reloj de fotogramas del Dock y de su vista previa: un solo latido, al ritmo del refresco de la
-//! pantalla. Mientras algo se mueve, un hilo espera al refresco del monitor principal (`WaitForVBlank`)
-//! y avisa a la ventana del Dock, que avanza todo (Dock y tarjeta) con el mismo paso y lo pinta en ese
-//! mismo hueco: nada de temporizadores de 15 ms que caen a destiempo del refresco. Quieto, el hilo duerme
-//! y no hay ni un fotograma. El paso de cada fotograma lo da `model::FrameClock` (múltiplos exactos del
-//! periodo, acotado tras una pausa o al volver del reposo).
+//! Frame clock for the Dock and its preview, paced by the display refresh (`WaitForVBlank`), not by
+//! 15 ms timers. Idle, the thread sleeps and no frames run; step sizes come from `model::FrameClock`.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput};
 
-/// Aviso a la ventana del Dock: toca un fotograma.
+/// Posted to the Dock window: time for a frame.
 pub(super) const WM_DOCK_FRAME: u32 = WM_USER + 64;
 
 static WANT: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
-/// Hay un aviso sin atender (no se encolan más: si la interfaz va lenta, se salta un refresco)
+/// A post is unhandled; no more are queued, so a slow UI skips a refresh.
 static PENDING: AtomicBool = AtomicBool::new(false);
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 static STARTED: AtomicBool = AtomicBool::new(false);
-/// Instante del último refresco (ns desde `epoch()`) y periodo entre fotogramas (ns)
+/// Last vblank (ns since `epoch()`) and frame period (ns).
 static VBLANK_NS: AtomicU64 = AtomicU64::new(0);
 static PERIOD_NS: AtomicU64 = AtomicU64::new(16_666_667);
 
@@ -26,7 +22,7 @@ fn epoch() -> Instant {
     *E.get_or_init(Instant::now)
 }
 
-/// Refresco del monitor principal (Hz), según DWM.
+/// Primary monitor refresh rate (Hz), per DWM.
 fn refresh_hz() -> f64 {
     unsafe {
         let mut ti = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
@@ -38,7 +34,7 @@ fn refresh_hz() -> f64 {
     60.0
 }
 
-/// La salida de DXGI (el monitor) donde está el Dock.
+/// DXGI output (monitor) the Dock is on.
 fn primary_output() -> Option<IDXGIOutput> {
     unsafe {
         let want = crate::pantallas::dock().hmonitor();
@@ -57,25 +53,25 @@ fn primary_output() -> Option<IDXGIOutput> {
     }
 }
 
-/// Que lleguen fotogramas (desde el próximo refresco).
+/// Start frames from the next refresh.
 pub(super) fn wake(h: HWND) {
     TARGET.store(h.0 as isize, Ordering::Relaxed);
     if !STARTED.swap(true, Ordering::SeqCst) { start(); }
     let (m, cv) = &WANT;
     let mut w = m.lock().unwrap();
-    // (al despertar, un aviso viejo que nadie atendió, del Dock de antes de cerrarlo, no lo bloquea)
+    // A stale unhandled post from a closed Dock must not block waking.
     if !*w { *w = true; PENDING.store(false, Ordering::Release); cv.notify_all(); }
 }
 
-/// Ya no hace falta ninguno (todo quieto): el hilo vuelve a dormir.
+/// Everything is still: the thread goes back to sleep.
 pub(super) fn sleep() { *WANT.0.lock().unwrap() = false; }
 
-/// Se atendió el aviso: instante (s, desde `epoch`) en el que se verá este fotograma y el periodo.
+/// Post handled: returns when this frame will be shown (s since `epoch`) and the period.
 pub(super) fn took() -> (f64, f64) {
     PENDING.store(false, Ordering::Release);
     let p = PERIOD_NS.load(Ordering::Relaxed) as f64 / 1e9;
     let v = VBLANK_NS.load(Ordering::Relaxed) as f64 / 1e9;
-    // (lo que se pinta ahora se compone en el refresco siguiente al que despertó al hilo)
+    // What is painted now is composed on the refresh after the one that woke the thread.
     let v = if v > 0.0 { v } else { epoch().elapsed().as_secs_f64() };
     (v + p, p)
 }
@@ -93,8 +89,8 @@ fn start() {
                 let (m, cv) = &WANT;
                 let mut w = m.lock().unwrap();
                 if !*w {
-                    // A dormir hasta que algo se mueva (y al despertar se mira otra vez el monitor: pudo
-                    // cambiar de refresco, de tarjeta o volver del reposo)
+                    // Sleep until something moves; on wake re-check the monitor (refresh rate, GPU or
+                    // resume from sleep may have changed).
                     while !*w { w = cv.wait(w).unwrap(); }
                     drop(w);
                     if checked.elapsed() > Duration::from_secs(2) { out = primary_output(); hz = refresh_hz(); every = model::frame_divisor(hz); checked = Instant::now(); }
@@ -102,7 +98,7 @@ fn start() {
                 }
             }
             PERIOD_NS.store((1e9 / hz * every as f64) as u64, Ordering::Relaxed);
-            // Esperar al refresco (con la pantalla apagada puede volver al momento: entonces, a ritmo de reloj)
+            // With the display off WaitForVBlank returns at once: fall back to a timed sleep.
             let t = Instant::now();
             let ok = out.as_ref().is_some_and(|o| unsafe { o.WaitForVBlank().is_ok() });
             if !ok || t.elapsed() < Duration::from_micros(500) {

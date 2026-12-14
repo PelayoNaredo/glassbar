@@ -1,55 +1,39 @@
-//! Imágenes del widget de noticias (ver `news.rs`): la foto de cada titular y el icono de cada medio.
+//! News widget images (see `news.rs`): each headline's photo and each outlet's icon, fetched on two
+//! threads with size/host limits, cached on disk (7 days, 40 MB) and in memory (32 MB, LRU).
 //!
-//! De dónde salen (comprobado con la red de verdad, test `red_imagenes` de `news.rs`):
-//! - **Google Noticias** no trae imágenes en su RSS, y sus enlaces (`news.google.com/rss/articles/…`) no
-//!   se pueden resolver a la noticia de verdad sin JavaScript: desde la UE redirigen al muro de
-//!   consentimiento de Google y la API interna que los decodifica pide firmas sacadas de la propia
-//!   página. No es fiable, así que sus titulares llevan el **icono del medio** (`<source url>`).
-//! - Los **feeds propios** suelen traer foto: `media:content` / `media:thumbnail` (la más ancha), un
-//!   `enclosure` de imagen o la primera `<img>` del texto (sin píxeles espía). Si no trae ninguna, se
-//!   mira la `og:image` / `twitter:image` de la noticia (algunas webs la tapan con un captcha: entonces
-//!   se queda sin foto).
-//! - El icono de un medio: su `apple-touch-icon.png`, si no el mejor `<link rel="…icon">` de su portada
-//!   y, si no, su `favicon.ico` (por debajo de 24 px no vale: se vería borroso).
-//!
-//! Todo va en dos hilos y con límites: solo http(s) a servidores de internet (`net::public_host`), tope
-//! de tamaño, solo tipos de imagen, decodificado con WIC y reducido a miniatura (tres tamaños, para que
-//! cada hueco use el que le toca sin dientes de sierra). Se guarda en `%APPDATA%\glassbar\noticias_img\`
-//! (7 días, 40 MB como mucho; lo que falló se recuerda un día para no insistir) y en memoria (32 MB; sale
-//! antes lo que lleva más tiempo sin usarse). El widget pide lo que va a enseñar y pinta lo que ya esté:
-//! nunca espera. En el modo demo no se toca la red ni el disco: las fotos son degradados con formas.
+//! Google News RSS has no images and its links can't be resolved without JavaScript (EU consent wall),
+//! so those headlines get the outlet icon. Demo mode never touches network or disk.
 
 use super::*;
 use std::collections::VecDeque;
 use std::sync::atomic::AtomicU64;
 use std::sync::Condvar;
 
-/// Lado mayor de la miniatura grande (la del titular destacado), en píxeles.
+/// Longest side of the big thumbnail (featured headline), in pixels.
 const BIG: u32 = 560;
-/// Lado del icono de un medio, en píxeles (como mucho).
+/// Max side of an outlet icon, in pixels.
 const ICON: u32 = 64;
-/// Topes de lo que se descarga (hay medios, como El Mundo, cuyas fotos del feed pasan de 4 MB).
+/// Download caps (some outlets, like El Mundo, put 4 MB+ photos in their feed).
 const MAX_IMG: usize = 8 << 20;
 const MAX_ICON: usize = 512 << 10;
 const MAX_HTML: usize = 1536 << 10;
-/// Caducidad y tope del disco; tope de la memoria.
 const KEEP_SECS: u64 = 7 * 86400;
 const FAIL_SECS: u64 = 86400;
 const DISK_CAP: u64 = 40 << 20;
 const MEM_CAP: usize = 32 << 20;
-/// Lo que falló no se vuelve a intentar hasta pasado este rato (en la misma sesión).
+/// Failures aren't retried until this long has passed (within the same session).
 const RETRY: Duration = Duration::from_secs(6 * 3600);
-/// Peticiones en cola como mucho (las más viejas se olvidan: ya no se ven).
+/// Max queued requests (oldest are dropped: no longer on screen).
 const QUEUE_MAX: usize = 80;
 
-/// Una miniatura en píxeles BGRA premultiplicados.
+/// A thumbnail in premultiplied BGRA pixels.
 pub(crate) struct Level { pub w: u32, pub h: u32, pub px: Vec<u8> }
 
-/// Una imagen en varios tamaños, de mayor a menor. `backdrop`: icono con transparencia y dibujo oscuro
-/// (un logotipo negro), que sobre el fondo oscuro del widget no se vería: va sobre una placa clara.
+/// An image in several sizes, largest first. `backdrop`: transparent icon with dark artwork that would
+/// vanish on the dark widget, so it goes on a light plate.
 pub(crate) struct Thumb { pub levels: Vec<Level>, pub backdrop: bool }
 
-/// ¿Necesita placa clara? Más de un 5 % de píxeles transparentes y lo dibujado, oscuro de media.
+/// Needs a light plate? Over 5 % transparent pixels and the artwork dark on average.
 pub(crate) fn needs_backdrop(l: &Level) -> bool {
     let n = (l.w * l.h) as usize;
     if n == 0 || l.px.len() < n * 4 { return false; }
@@ -58,7 +42,7 @@ pub(crate) fn needs_backdrop(l: &Level) -> bool {
         let a = p[3] as f32;
         if a < 200.0 { clear += 1; }
         if a > 128.0 {
-            // (premultiplicado: se divide por la opacidad)
+            // Premultiplied: divide by alpha.
             lum += (0.0722 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.2126 * p[2] as f32) / a;
             solid += 1;
         }
@@ -68,7 +52,7 @@ pub(crate) fn needs_backdrop(l: &Level) -> bool {
 
 impl Thumb {
     fn new(levels: Vec<Level>) -> Thumb { let backdrop = levels.first().is_some_and(needs_backdrop); Thumb { levels, backdrop } }
-    /// Índice del tamaño más pequeño que cubre `w`×`h` píxeles sin ampliar (o el mayor que haya).
+    /// Index of the smallest level covering `w`×`h` without upscaling (or the largest).
     pub fn pick(&self, w: f32, h: f32) -> usize {
         let mut best = 0;
         for (i, l) in self.levels.iter().enumerate() {
@@ -79,16 +63,16 @@ impl Thumb {
     fn bytes(&self) -> usize { self.levels.iter().map(|l| l.px.len()).sum() }
 }
 
-/// Qué imagen se quiere.
+/// Which image is wanted.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Want {
-    /// Foto que trae el feed (su URL)
+    /// Photo from the feed (its URL)
     Photo(String),
-    /// La `og:image` de la página de la noticia (su enlace)
+    /// The article page's `og:image` (its link)
     Page(String),
-    /// Icono de un medio (su servidor)
+    /// Outlet icon (its host)
     Icon(String),
-    /// Modo demo: foto o icono inventados (sin red)
+    /// Demo mode: fake photo or icon (no network)
     Demo(u32),
     DemoIcon(u32),
 }
@@ -113,17 +97,16 @@ struct Store { map: HashMap<Want, St>, queue: VecDeque<Want>, bytes: usize, page
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
 static WAKE: Condvar = Condvar::new();
-/// Sube cada vez que llega (o falla) una imagen: el widget sabe que hay algo nuevo que pintar.
+/// Bumped whenever an image arrives (or fails), so the widget knows to repaint.
 static VER: AtomicU64 = AtomicU64::new(0);
 static STARTED: std::sync::Once = std::sync::Once::new();
 
 pub(crate) fn ver() -> u64 { VER.load(Ordering::Relaxed) }
 
-/// Cómo va una imagen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Status { Ready, Loading, Missing }
 
-/// La imagen, si ya está; si no, se pide (una vez) y se devuelve None.
+/// The image if ready; otherwise it's requested (once) and None is returned.
 pub(crate) fn get(w: &Want) -> Option<Arc<Thumb>> {
     let mut g = STORE.lock().unwrap();
     let s = g.get_or_insert_with(Store::default);
@@ -144,7 +127,7 @@ pub(crate) fn get(w: &Want) -> Option<Arc<Thumb>> {
     None
 }
 
-/// Cómo va una imagen sin pedirla.
+/// Image status without requesting it.
 pub(crate) fn status(w: &Want) -> Status {
     let g = STORE.lock().unwrap();
     match g.as_ref().and_then(|s| s.map.get(w)) {
@@ -154,8 +137,8 @@ pub(crate) fn status(w: &Want) -> Status {
     }
 }
 
-/// ¿Se sabe ya que la noticia tiene `og:image`? (en memoria o en el disco de otra vez). Sirve para
-/// dejarle el hueco a la foto desde el principio y que el titular no se recoloque al llegar.
+/// Is the article already known to have an `og:image` (memory or disk)? Lets the layout reserve the
+/// photo slot up front so the headline doesn't jump when it arrives.
 pub(crate) fn page_known(link: &str) -> bool {
     let w = Want::Page(link.to_string());
     let mut g = STORE.lock().unwrap();
@@ -209,7 +192,7 @@ fn start() {
     });
 }
 
-/// Por encima del tope de memoria, fuera las que llevan más tiempo sin usarse (se vuelven a leer del disco).
+/// Over the memory cap, drop least recently used (they reload from disk).
 fn evict(s: &mut Store) {
     while s.bytes > MEM_CAP {
         let old = s.map.iter().filter_map(|(k, v)| match v { St::Ready(_, u) => Some((k.clone(), *u)), _ => None }).min_by_key(|x| x.1);
@@ -218,20 +201,17 @@ fn evict(s: &mut Store) {
     }
 }
 
-// ================================================================ trabajo de cada imagen
-/// Hace el trabajo: (imagen, si se guardó algo en el disco).
+/// Returns (image, whether something was written to disk).
 fn process(w: &Want) -> (Option<Thumb>, bool) {
     match w {
         Want::Demo(n) => return (Some(demo_photo(*n)), false),
         Want::DemoIcon(n) => return (Some(demo_icon(*n)), false),
-        // En el modo demo, nunca la red ni el disco
         _ if sys::demo() => return (None, false),
         _ => {}
     }
     let (ext, keep) = if w.is_icon() { ("ico1", KEEP_SECS * 2) } else { ("jpg", KEEP_SECS) };
     let file = file_of(w, ext);
     let none = file_of(w, "none");
-    // Del disco, si es reciente
     if fresh(&file, keep) {
         if let Some(t) = std::fs::read(&file).ok().and_then(|b| if w.is_icon() { icon_from_raw(&b) } else { decode(&b, false).map(levels) }) {
             return (Some(t), false);
@@ -255,7 +235,7 @@ fn process(w: &Want) -> (Option<Thumb>, bool) {
     }
 }
 
-/// Para las pruebas de red: la imagen recién bajada (sin disco ni memoria), con su tamaño.
+/// For network tests: freshly downloaded image size (no disk or memory cache).
 #[cfg(test)]
 pub(crate) fn fetch_only(w: &Want) -> Option<(u32, u32)> {
     match w {
@@ -266,12 +246,12 @@ pub(crate) fn fetch_only(w: &Want) -> Option<(u32, u32)> {
     }.map(|l| (l.w, l.h))
 }
 
-/// ¿Vale la URL para pedirla? (http o https, sin espacios y a un servidor de internet)
+/// URL is fetchable: http(s), no spaces, public internet host.
 pub(crate) fn fetchable(url: &str) -> bool {
     news::is_web_url(url) && net::split_url(url).is_some_and(|p| net::public_host(&p.1))
 }
 
-/// ¿Es de imagen el tipo de contenido? (vacío o binario genérico también: hay servidores que no lo dicen)
+/// Image content type? Empty or generic binary also pass: some servers don't say.
 pub(crate) fn image_type(ct: &str) -> bool {
     let ct = ct.split(';').next().unwrap_or("").trim();
     ct.is_empty() || ct.starts_with("image/") || ct == "application/octet-stream" || ct == "binary/octet-stream"
@@ -298,7 +278,7 @@ fn fetch_icon(host: &str) -> Option<Level> {
     let try_url = |u: &str| -> Option<Level> {
         if !fetchable(u) { return None; }
         let (b, ct) = net::fetch_public(u, MAX_ICON).ok()?;
-        // Una página «no encontrada» que contesta 200 no es un icono
+        // A "not found" page answering 200 isn't an icon.
         if ct.contains("html") || ct.starts_with("text/") || ct.contains("svg") { return None; }
         decode(&b, true)
     };
@@ -313,8 +293,7 @@ fn fetch_icon(host: &str) -> Option<Level> {
     try_url(&format!("{base}/favicon.ico"))
 }
 
-// ================================================================ HTML: og:image e iconos
-/// Cabecera de una página (lo de antes de `</head>`, o los primeros 400 KB).
+/// Page head (before `</head>`, or the first 400 KB).
 fn head_of(html: &str) -> &str {
     let lim = html.len().min(400 << 10);
     let mut cut = html[..floor_char(html, lim)].to_ascii_lowercase().find("</head>").unwrap_or(lim);
@@ -328,7 +307,7 @@ fn floor_char(s: &str, mut i: usize) -> usize {
     i
 }
 
-/// URL absoluta a partir de una relativa de la página `base` («//x», «/x», «x»). None si no es web.
+/// Absolute URL from one relative to page `base` ("//x", "/x", "x"). None if not web.
 pub(crate) fn resolve(href: &str, base: &str) -> Option<String> {
     let h = href.trim();
     if h.is_empty() || h.starts_with("data:") { return None; }
@@ -347,7 +326,7 @@ pub(crate) fn resolve(href: &str, base: &str) -> Option<String> {
     news::is_web_url(&out).then_some(out)
 }
 
-/// La imagen para compartir de una noticia: `og:image` (o su `secure_url`) o `twitter:image`.
+/// An article's share image: `og:image` (or its `secure_url`) or `twitter:image`.
 pub(crate) fn og_image(html: &str, base: &str) -> Option<String> {
     let head = head_of(html);
     let mut best: Option<(u8, String)> = None;
@@ -360,8 +339,8 @@ pub(crate) fn og_image(html: &str, base: &str) -> Option<String> {
     best.map(|b| b.1)
 }
 
-/// Iconos que anuncia una portada, del mejor al peor (los `apple-touch-icon`, de 180 px; los demás,
-/// por su `sizes`; los SVG no, WIC no los lee).
+/// Icons a homepage declares, best first (`apple-touch-icon` = 180 px, others by `sizes`; no SVG,
+/// WIC can't read it).
 pub(crate) fn icon_links(html: &str, base: &str) -> Vec<String> {
     let mut v: Vec<(i32, String)> = Vec::new();
     for tag in news::tags(head_of(html), "link") {
@@ -380,10 +359,8 @@ pub(crate) fn icon_links(html: &str, base: &str) -> Vec<String> {
     v.into_iter().map(|x| x.1).collect()
 }
 
-// ================================================================ WIC
-/// Decodifica una imagen. Fotos: recorte a una proporción razonable y como mucho `BIG` de lado; sin
-/// las que son demasiado pequeñas para ser fotos (píxeles espía, logotipos). Iconos: el fotograma más
-/// grande (un .ico trae varios), cuadrado, como mucho `ICON`.
+/// Decodes an image. Photos: cropped to a sane ratio, max `BIG`, too-small ones rejected (trackers,
+/// logos). Icons: largest .ico frame, square, max `ICON`.
 fn decode(bytes: &[u8], icon: bool) -> Option<Level> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -408,7 +385,7 @@ fn decode(bytes: &[u8], icon: bool) -> Option<Level> {
     }
 }
 
-/// Recorte (x, y, ancho, alto) y tamaño final de una imagen de `w`×`h`; None si no vale.
+/// Crop (x, y, width, height) and final size for a `w`×`h` image; None if unusable.
 pub(crate) fn plan_size(w: u32, h: u32, icon: bool) -> Option<((u32, u32, u32, u32), u32, u32)> {
     if icon {
         if w < 24 || h < 24 || w > 4096 || h > 4096 { return None; }
@@ -417,8 +394,7 @@ pub(crate) fn plan_size(w: u32, h: u32, icon: bool) -> Option<((u32, u32, u32, u
         return Some((((w - side) / 2, (h - side) / 2, side, side), t, t));
     }
     if w < 120 || h < 80 || w > 20_000 || h > 20_000 { return None; }
-    // Ni más apaisada que 2,2:1 ni más alta que 3:4 (las verticales se recortan algo por arriba: ahí
-    // suelen estar las caras)
+    // At most 2.2:1 wide and 3:4 tall; portrait crops favour the top, where faces usually are.
     let (mut cw, mut ch) = (w, h);
     if w as f32 > h as f32 * 2.2 { cw = (h as f32 * 2.2) as u32; }
     if (h as f32) > w as f32 / 0.75 { ch = (w as f32 / 0.75) as u32; }
@@ -442,7 +418,7 @@ fn scale(wic: &IWICImagingFactory, src: &IWICBitmapSource, crop: (u32, u32, u32,
     }
 }
 
-/// La grande y dos más pequeñas (la mitad y la cuarta parte), reducidas con calidad.
+/// The big one plus half and quarter sizes, high-quality downscaled.
 fn levels(big: Level) -> Thumb {
     let mut out = vec![];
     let halves: Vec<(u32, u32)> = [2u32, 4].iter().map(|d| (big.w / d, big.h / d)).filter(|(w, h)| *w >= 40 && *h >= 30).collect();
@@ -458,7 +434,7 @@ fn levels(big: Level) -> Thumb {
     Thumb::new(out)
 }
 
-/// Guarda la miniatura grande como JPEG (por un fichero temporal: nunca queda uno a medias).
+/// Saves the big thumbnail as JPEG via a temp file, so no half-written file remains.
 fn save_jpeg(path: &str, l: &Level) -> Option<()> {
     let tmp = format!("{path}.tmp");
     let r = unsafe {
@@ -494,7 +470,7 @@ fn save_jpeg(path: &str, l: &Level) -> Option<()> {
     None
 }
 
-/// Iconos en el disco: «MBI1», ancho, alto y los píxeles (son pequeños: 16 KB).
+/// On-disk icon: "MBI1", width, height, pixels (small: 16 KB).
 fn icon_to_raw(l: &Level) -> Vec<u8> {
     let mut v = b"MBI1".to_vec();
     v.extend_from_slice(&l.w.to_le_bytes());
@@ -509,10 +485,9 @@ fn icon_from_raw(b: &[u8]) -> Option<Thumb> {
     Some(Thumb::new(vec![Level { w, h, px: b[12..].to_vec() }]))
 }
 
-// ================================================================ disco
 fn dir() -> String { sys::config_dir() + "\\noticias_img" }
 
-/// FNV-1a de 64 bits (nombre de fichero estable para cada imagen).
+/// 64-bit FNV-1a (stable file name per image).
 pub(crate) fn hash(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
 }
@@ -530,8 +505,8 @@ fn write_atomic(path: &str, b: &[u8]) -> bool {
     false
 }
 
-/// Qué se borra del disco: lo caducado (o a medias) y, si aún se pasa del tope, lo más viejo.
-/// Entrada: (nombre, bytes, segundos de antigüedad). Salida: nombres a borrar.
+/// What to delete: expired or partial files, then oldest until under the cap.
+/// Input: (name, bytes, age in seconds). Output: names to delete.
 pub(crate) fn cleanup_plan(files: &[(String, u64, u64)], cap: u64) -> Vec<String> {
     let mut del = Vec::new();
     let mut keep: Vec<&(String, u64, u64)> = Vec::new();
@@ -560,12 +535,11 @@ fn cleanup() {
     for n in cleanup_plan(&files, DISK_CAP) { let _ = std::fs::remove_file(format!("{}\\{n}", dir())); }
 }
 
-// ================================================================ modo demo: imágenes inventadas
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t] }
 fn sstep(e0: f32, e1: f32, x: f32) -> f32 { let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 fn hash01(a: u32, b: u32) -> f32 { (hash(&format!("{a}:{b}")) % 10_000) as f32 / 10_000.0 }
 
-/// (cielo arriba, cielo abajo, sol, tres capas de colinas de atrás adelante, sol x, sol y, radio)
+/// (sky top, sky bottom, sun, three hill layers back to front, sun x, sun y, radius)
 type Pal = ([f32; 3], [f32; 3], [f32; 3], [[f32; 3]; 3], f32, f32, f32);
 const PALS: [Pal; 6] = [
     ([0.16, 0.20, 0.36], [0.95, 0.66, 0.50], [1.0, 0.88, 0.70], [[0.36, 0.30, 0.44], [0.22, 0.19, 0.31], [0.11, 0.10, 0.18]], 0.68, 0.60, 0.09),
@@ -576,8 +550,8 @@ const PALS: [Pal; 6] = [
     ([0.40, 0.38, 0.64], [0.88, 0.72, 0.80], [1.0, 0.91, 0.93], [[0.56, 0.46, 0.67], [0.40, 0.32, 0.53], [0.24, 0.20, 0.36]], 0.50, 0.56, 0.12),
 ];
 
-/// Un paisaje de `w`×`h` (cielo en degradado, sol con halo y tres capas de colinas; de noche, estrellas y
-/// edificios con ventanas encendidas).
+/// A `w`×`h` landscape (gradient sky, haloed sun, three hill layers; at night, stars and lit
+/// buildings).
 pub(crate) fn scene(n: u32, w: u32, h: u32) -> Vec<u8> {
     let (top, bot, sun, layers, sx, sy, sr) = PALS[(n % 6) as usize];
     let night = n % 6 == 3;
@@ -589,13 +563,11 @@ pub(crate) fn scene(n: u32, w: u32, h: u32) -> Vec<u8> {
         for x in 0..w {
             let u = (x as f32 + 0.5) / w as f32;
             let mut c = mix(top, bot, v.powf(0.9));
-            // Sol (o luna) con halo
             let d = (((u - sx) * ar).powi(2) + (v - sy).powi(2)).sqrt();
             let glow = (-(d / (sr * 3.2)).powi(2)).exp() * 0.32;
             c = mix(c, sun, glow);
             c = mix(c, sun, 1.0 - sstep(sr - 1.2 / h as f32, sr + 1.2 / h as f32, d));
             if night && v < 0.6 {
-                // Estrellas: pocas y finas
                 let (cx, cy) = ((u * 90.0) as u32, (v * 60.0) as u32);
                 if hash01(cx * 7 + n, cy) > 0.965 { c = mix(c, [1.0, 1.0, 1.0], 0.55 * (1.0 - v)); }
             }
@@ -608,7 +580,7 @@ pub(crate) fn scene(n: u32, w: u32, h: u32) -> Vec<u8> {
                 let mut cov = ((v - ridge) * h as f32 + 0.5).clamp(0.0, 1.0);
                 let mut col = mix(*lc, [lc[0] * 0.7, lc[1] * 0.7, lc[2] * 0.7], ((v - ridge) * 3.0).clamp(0.0, 1.0));
                 if night && k == 2 {
-                    // Edificios en la capa de delante
+                    // Buildings on the front layer
                     let bx = (u * 26.0) as u32;
                     let top_b = 0.52 + hash01(bx, n) * 0.22;
                     cov = if v > top_b { 1.0 } else { 0.0 };
@@ -636,8 +608,7 @@ fn demo_photo(n: u32) -> Thumb {
     Thumb::new(levels)
 }
 
-/// Icono inventado de un medio de ejemplo: color de fondo y una forma blanca (aro, círculo, cuadrado o
-/// triángulo), como un logotipo sencillo.
+/// Fake outlet icon: background colour and a white ring, circle, square or triangle.
 fn demo_icon(n: u32) -> Thumb {
     const BG: [[f32; 3]; 4] = [[0.66, 0.20, 0.22], [0.16, 0.27, 0.50], [0.13, 0.44, 0.42], [0.26, 0.26, 0.29]];
     let s = ICON;
@@ -648,7 +619,7 @@ fn demo_icon(n: u32) -> Thumb {
         for x in 0..s {
             let (u, v) = ((x as f32 + 0.5) / s as f32 - 0.5, (y as f32 + 0.5) / s as f32 - 0.5);
             let r = (u * u + v * v).sqrt();
-            // Distancia con signo a la forma (negativa dentro)
+            // Signed distance to the shape (negative inside)
             let d = match n % 4 {
                 0 => (r - 0.24).abs() - 0.075,
                 1 => r - 0.25,
@@ -672,27 +643,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tamanos_y_recortes() {
-        // Foto apaisada normal: entera, a 560 de ancho
+    fn sizes_and_crops() {
+        // Normal landscape: whole, 560 wide
         assert_eq!(plan_size(1920, 1080, false), Some(((0, 0, 1920, 1080), 560, 315)));
-        // Panorámica: se recorta a 2,2:1 por el centro
+        // Panorama: centre-cropped to 2.2:1
         let ((x, y, w, h), tw, th) = plan_size(4000, 1000, false).unwrap();
         assert_eq!((x, y, w, h), (900, 0, 2200, 1000));
         assert_eq!((tw, th), (560, 255));
-        // Vertical: a 3:4, algo más por arriba que por abajo
+        // Portrait: 3:4, biased to the top
         let ((x, y, w, h), _, _) = plan_size(600, 1200, false).unwrap();
         assert_eq!((x, w, h), (0, 600, 800));
         assert_eq!(y, 120);
-        // Pequeña: no se amplía
+        // Small: not upscaled
         assert_eq!(plan_size(300, 200, false).map(|p| (p.1, p.2)), Some((300, 200)));
-        // Píxel espía, logotipo minúsculo o un disparate: fuera
+        // Tracking pixel, tiny logo or nonsense: rejected
         for (w, h) in [(1, 1), (100, 60), (88, 31), (30_000, 900)] { assert_eq!(plan_size(w, h, false), None, "{w}x{h}"); }
-        // Iconos: cuadrados, como mucho 64; por debajo de 24 no
+        // Icons: square, max 64, none under 24
         assert_eq!(plan_size(180, 180, true), Some(((0, 0, 180, 180), 64, 64)));
         assert_eq!(plan_size(32, 32, true), Some(((0, 0, 32, 32), 32, 32)));
         assert_eq!(plan_size(200, 100, true), Some(((50, 0, 100, 100), 64, 64)));
         assert_eq!(plan_size(16, 16, true), None);
-        // Elegir tamaño: el más pequeño que cubre sin ampliar
+        // Picking a level: smallest that covers without upscaling
         let t = Thumb::new(vec![Level { w: 560, h: 315, px: vec![] }, Level { w: 280, h: 157, px: vec![] }, Level { w: 140, h: 78, px: vec![] }]);
         assert_eq!(t.pick(72.0, 72.0), 2, "72×72 lo cubre la de 140×78");
         assert_eq!(t.pick(100.0, 100.0), 1, "100×100 ya necesita la de 280×157");
@@ -701,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn urls_que_se_piden() {
+    fn fetchable_urls() {
         assert!(fetchable("https://imagenes.20minutos.es/files/a.jpg"));
         assert!(fetchable("http://e00-elmundo.uecdn.es/a.jpg"));
         for bad in ["ftp://x.es/a.jpg", "javascript:alert(1)", "file:///C:/a.jpg", "https://192.168.1.1/a.jpg", "http://localhost/a.png", "https://x.es/a b.jpg", "https://user@x.es/a.jpg", "data:image/png;base64,AAA"] {
@@ -718,7 +689,7 @@ mod tests {
     }
 
     #[test]
-    fn og_image_e_iconos() {
+    fn og_image_and_icons() {
         let html = r#"<html><head><meta name="twitter:image" content="https://x.es/tw.jpg"><META PROPERTY="og:image" CONTENT="/og.jpg"/><link rel="stylesheet" href="a.css">
 <link rel="icon" type="image/png" sizes="32x32" Href="/fav32.png"><link rel="icon" sizes="96x96" href="/fav96.png"><link rel="apple-touch-icon-precomposed" sizes="180x180" href="https://x.es/touch.png">
 <link rel="mask-icon" href="/m.svg"><link rel="icon" type="image/svg+xml" href="/i.svg"><link rel="shortcut icon" href="/favicon.ico"></head><body><meta property="og:image" content="https://x.es/cuerpo.jpg"></body></html>"#;
@@ -730,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn limpieza_del_disco() {
+    fn disk_cleanup() {
         let d = 86400;
         let files = vec![
             ("a.jpg".to_string(), 100, 2 * d), ("b.jpg".into(), 100, 8 * d), ("c.none".into(), 0, 2 * d), ("d.none".into(), 0, 60),
@@ -739,11 +710,11 @@ mod tests {
         let mut del = cleanup_plan(&files, 10_000);
         del.sort();
         assert_eq!(del, vec!["b.jpg", "c.none", "f.jpg.tmp"], "caducados y a medias; los iconos duran el doble");
-        // Con tope: después, las más viejas hasta caber
+        // With a cap: then the oldest until it fits
         let mut del = cleanup_plan(&files, 500);
         del.sort();
         assert_eq!(del, vec!["a.jpg", "b.jpg", "c.none", "e.ico1", "f.jpg.tmp", "g.jpg"]);
-        // Iconos en el disco: ida y vuelta, y lo corrupto no vale
+        // On-disk icons: roundtrip, corrupt data rejected
         let l = Level { w: 2, h: 2, px: (0..16).collect() };
         let raw = icon_to_raw(&l);
         assert_eq!(icon_from_raw(&raw).unwrap().levels[0].px, l.px);
@@ -753,8 +724,8 @@ mod tests {
     }
 
     #[test]
-    fn demo_sin_red() {
-        // Paisajes del tamaño pedido, opacos y distintos entre sí
+    fn demo_without_network() {
+        // Landscapes of the requested size, opaque and distinct
         let a = scene(0, 64, 40);
         let b = scene(3, 64, 40);
         assert_eq!(a.len(), 64 * 40 * 4);
@@ -768,12 +739,12 @@ mod tests {
     }
 
     #[test]
-    fn placa_para_logotipos_oscuros() {
+    fn plate_for_dark_logos() {
         let px = |a: u8, v: u8| -> Vec<u8> { (0..16).flat_map(|i| if i < 8 { [0, 0, 0, 0] } else { [v, v, v, a] }).collect() };
-        // Mitad transparente y lo dibujado negro: placa clara; blanco: sin placa (ya se ve sobre lo oscuro)
+        // Half transparent with black artwork: plate; white artwork: none
         assert!(needs_backdrop(&Level { w: 4, h: 4, px: px(255, 0) }));
         assert!(!needs_backdrop(&Level { w: 4, h: 4, px: px(255, 255) }));
-        // Opaco del todo: sin placa
+        // Fully opaque: no plate
         assert!(!needs_backdrop(&Level { w: 2, h: 2, px: vec![10, 10, 10, 255].repeat(4) }));
     }
 }

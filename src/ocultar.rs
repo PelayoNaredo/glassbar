@@ -1,6 +1,5 @@
-//! Ocultar la barra automáticamente: sin hueco reservado (las ventanas usan toda la pantalla), la
-//! barra se desliza fuera y vuelve al dejar el ratón un momento en su borde, o mientras haya algo
-//! suyo abierto (un panel, un menú, la tarjeta o un aviso en la isla).
+//! Bar auto-hide: no reserved space; the bar slides out and returns when the mouse rests on its edge,
+//! or while something of its own is open (panel, menu, card or an island notice).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,16 +9,16 @@ use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::sys;
 
-/// Temporizador de cada barra mientras la opción está puesta.
+/// Per-bar timer while the option is on.
 pub const TIMER: usize = 17;
-/// Cada cuánto se mira el ratón en reposo y cada cuánto se mueve la barra al deslizarse (ms).
-const LENTO: u32 = 80;
-const RAPIDO: u32 = 15;
-/// Lo que tarda en salir o esconderse (s), lo que hay que dejar el ratón en el borde para que salga
-/// (para no sacarla al ir a las pestañas de una ventana maximizada) y lo que aguanta al irse (s).
-const DURA: f32 = 0.20;
-const ESPERA_SALIR: f32 = 0.18;
-const ESPERA_IRSE: f32 = 0.60;
+/// Idle mouse polling and slide step intervals (ms).
+const SLOW: u32 = 80;
+const FAST: u32 = 15;
+/// Slide duration (s); edge dwell before showing, so reaching for a maximized window's tabs doesn't
+/// pop it (s); and linger after the mouse leaves (s).
+const DURATION: f32 = 0.20;
+const SHOW_DELAY: f32 = 0.18;
+const HIDE_DELAY: f32 = 0.60;
 
 static ON: AtomicU8 = AtomicU8::new(2);
 
@@ -35,74 +34,73 @@ pub fn set(on: bool) {
     sys::set_config_value("barra_ocultar", if on { "si" } else { "no" });
 }
 
-struct Est {
-    /// 1 = a la vista, 0 = escondida del todo
+struct State {
+    /// 1 = shown, 0 = fully hidden.
     f: f32,
-    /// Desde cuándo está el ratón en el borde (escondida) o fuera de la barra (a la vista)
-    borde: Option<Instant>,
-    fuera: Option<Instant>,
-    ult: Instant,
-    rapido: bool,
+    /// Since when the mouse has been on the edge (hidden) or off the bar (shown).
+    edge: Option<Instant>,
+    away: Option<Instant>,
+    last: Instant,
+    fast: bool,
 }
 
-thread_local! { static EST: RefCell<HashMap<isize, Est>> = RefCell::new(HashMap::new()); }
+thread_local! { static STATE: RefCell<HashMap<isize, State>> = RefCell::new(HashMap::new()); }
 
-/// Cuánto asoma la barra de `hwnd` (1 si la opción está quitada).
+/// How much of the bar shows (1 if the option is off).
 pub fn visible(hwnd: HWND) -> f32 {
     if !activo() { return 1.0; }
-    EST.with(|e| e.borrow().get(&(hwnd.0 as isize)).map(|e| e.f).unwrap_or(1.0))
+    STATE.with(|e| e.borrow().get(&(hwnd.0 as isize)).map(|e| e.f).unwrap_or(1.0))
 }
 
-/// Píxeles que la barra (de alto `h`) lleva fuera de la pantalla.
+/// Pixels of a bar of height `h` that are off screen.
 pub fn fuera_px(f: f32, h: i32) -> i32 {
     let k = f.clamp(0.0, 1.0);
-    let suave = k * k * (3.0 - 2.0 * k);
-    ((1.0 - suave) * h as f32).round() as i32
+    let smooth = k * k * (3.0 - 2.0 * k);
+    ((1.0 - smooth) * h as f32).round() as i32
 }
 
-/// Pone la barra en su borde, con lo que lleve escondido. `h` es su alto en píxeles.
-pub fn colocar(hwnd: HWND, h: i32, con_tamano: bool) {
+/// Places the bar on its edge with its current hidden amount. `h` is its height in pixels.
+pub fn colocar(hwnd: HWND, h: i32, with_size: bool) {
     let pm = crate::pantallas::de_ventana(hwnd);
     let off = fuera_px(visible(hwnd), h);
     let y = if crate::bar_bottom() { pm.rc.bottom - h + off } else { pm.rc.top - off };
     unsafe {
-        if con_tamano { let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pm.rc.left, y, pm.ancho(), h, SWP_NOACTIVATE); }
+        if with_size { let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pm.rc.left, y, pm.ancho(), h, SWP_NOACTIVATE); }
         else { let _ = SetWindowPos(hwnd, None, pm.rc.left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
     }
 }
 
-/// Pone o quita el temporizador de una barra según la opción.
+/// Starts or stops a bar's timer according to the option.
 pub fn arrancar(hwnd: HWND) {
     unsafe {
         if activo() {
-            let ahora = Instant::now();
-            EST.with(|e| { e.borrow_mut().insert(hwnd.0 as isize, Est { f: 1.0, borde: None, fuera: Some(ahora), ult: ahora, rapido: false }); });
-            SetTimer(Some(hwnd), TIMER, LENTO, None);
+            let now = Instant::now();
+            STATE.with(|e| { e.borrow_mut().insert(hwnd.0 as isize, State { f: 1.0, edge: None, away: Some(now), last: now, fast: false }); });
+            SetTimer(Some(hwnd), TIMER, SLOW, None);
         } else {
             let _ = KillTimer(Some(hwnd), TIMER);
-            EST.with(|e| { e.borrow_mut().remove(&(hwnd.0 as isize)); });
+            STATE.with(|e| { e.borrow_mut().remove(&(hwnd.0 as isize)); });
         }
     }
 }
 
-/// Una barra que se cierra (se desconectó su pantalla).
-pub fn olvidar(hwnd: HWND) { EST.with(|e| { e.borrow_mut().remove(&(hwnd.0 as isize)); }); }
+/// A bar closing (its display was disconnected).
+pub fn olvidar(hwnd: HWND) { STATE.with(|e| { e.borrow_mut().remove(&(hwnd.0 as isize)); }); }
 
-/// ¿Hay algo de la barra abierto que no debe quedarse sin ella?
-fn ocupada() -> bool {
+/// Is something of the bar's open that must not lose it?
+fn busy() -> bool {
     crate::popup::open_kind().is_some() || crate::card::is_open() || crate::popmenu::running() || crate::live::current().is_some()
 }
 
-/// ¿Debe estar a la vista? `p` es el ratón; `f`, cuánto asoma ahora.
+/// Should the bar be shown? `p` is the mouse; `f`, how much it shows now.
 pub fn raton_la_pide(p: (i32, i32), rc: (i32, i32, i32, i32), h: i32, bottom: bool, f: f32) -> bool {
     let (l, t, r, b) = rc;
     if p.0 < l || p.0 >= r || p.1 < t || p.1 >= b { return false; }
-    // Escondida: solo la fila del borde. A la vista: toda la barra y un poco más
-    let alcance = if f > 0.0 { fuera_px(1.0 - f, h).max(1) + 6 } else { 2 };
-    if bottom { p.1 >= b - alcance } else { p.1 < t + alcance }
+    // Hidden: only the edge row. Shown: the whole bar plus a margin.
+    let reach = if f > 0.0 { fuera_px(1.0 - f, h).max(1) + 6 } else { 2 };
+    if bottom { p.1 >= b - reach } else { p.1 < t + reach }
 }
 
-/// Tic del temporizador de `hwnd`: decide y mueve.
 pub fn tic(hwnd: HWND, h: i32) {
     unsafe {
         if !activo() { let _ = KillTimer(Some(hwnd), TIMER); return; }
@@ -110,35 +108,35 @@ pub fn tic(hwnd: HWND, h: i32) {
         let pm = crate::pantallas::de_ventana(hwnd);
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
-        let ahora = Instant::now();
-        let ocupada = ocupada();
-        let reducido = crate::deskv3::reduced();
-        let cambio = EST.with(|e| {
+        let now = Instant::now();
+        let busy = busy();
+        let reduced = crate::deskv3::reduced();
+        let change = STATE.with(|e| {
             let mut e = e.borrow_mut();
-            let est = e.entry(hwnd.0 as isize).or_insert(Est { f: 1.0, borde: None, fuera: Some(ahora), ult: ahora, rapido: false });
-            let dt = crate::card::paso(ahora.duration_since(est.ult).as_secs_f32().min(0.1));
-            est.ult = ahora;
-            let pide = raton_la_pide((p.x, p.y), (pm.rc.left, pm.rc.top, pm.rc.right, pm.rc.bottom), h, crate::bar_bottom(), est.f);
-            let quiere = if ocupada { est.borde = None; est.fuera = None; true }
-                else if pide {
-                    est.fuera = None;
-                    // Ya asomando no hay que esperar; escondida del todo, un momento en el borde
-                    est.f > 0.0 || est.borde.get_or_insert(ahora).elapsed().as_secs_f32() >= ESPERA_SALIR
+            let st = e.entry(hwnd.0 as isize).or_insert(State { f: 1.0, edge: None, away: Some(now), last: now, fast: false });
+            let dt = crate::card::paso(now.duration_since(st.last).as_secs_f32().min(0.1));
+            st.last = now;
+            let asks = raton_la_pide((p.x, p.y), (pm.rc.left, pm.rc.top, pm.rc.right, pm.rc.bottom), h, crate::bar_bottom(), st.f);
+            let wants = if busy { st.edge = None; st.away = None; true }
+                else if asks {
+                    st.away = None;
+                    // Already peeking: no wait. Fully hidden: dwell on the edge first.
+                    st.f > 0.0 || st.edge.get_or_insert(now).elapsed().as_secs_f32() >= SHOW_DELAY
                 } else {
-                    est.borde = None;
-                    est.f > 0.0 && est.fuera.get_or_insert(ahora).elapsed().as_secs_f32() < ESPERA_IRSE
+                    st.edge = None;
+                    st.f > 0.0 && st.away.get_or_insert(now).elapsed().as_secs_f32() < HIDE_DELAY
                 };
-            let meta = if quiere { 1.0 } else { 0.0 };
-            let antes = est.f;
-            if reducido { est.f = meta; } else if est.f < meta { est.f = (est.f + dt / DURA).min(1.0); } else if est.f > meta { est.f = (est.f - dt / DURA).max(0.0); }
-            let moviendo = est.f != meta;
-            let rapido = moviendo || (pide && est.f == 0.0);
-            let cambia_ritmo = rapido != est.rapido;
-            est.rapido = rapido;
-            (est.f != antes, cambia_ritmo.then_some(rapido))
+            let target = if wants { 1.0 } else { 0.0 };
+            let before = st.f;
+            if reduced { st.f = target; } else if st.f < target { st.f = (st.f + dt / DURATION).min(1.0); } else if st.f > target { st.f = (st.f - dt / DURATION).max(0.0); }
+            let moving = st.f != target;
+            let fast = moving || (asks && st.f == 0.0);
+            let pace_changed = fast != st.fast;
+            st.fast = fast;
+            (st.f != before, pace_changed.then_some(fast))
         });
-        if let Some(rapido) = cambio.1 { SetTimer(Some(hwnd), TIMER, if rapido { RAPIDO } else { LENTO }, None); }
-        if cambio.0 { colocar(hwnd, h, false); }
+        if let Some(fast) = change.1 { SetTimer(Some(hwnd), TIMER, if fast { FAST } else { SLOW }, None); }
+        if change.0 { colocar(hwnd, h, false); }
     }
 }
 
@@ -147,20 +145,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn la_barra_escondida_solo_sale_desde_el_borde_de_su_pantalla() {
+    fn hidden_bar_only_shows_from_its_own_display_edge() {
         let rc = (0, 0, 1920, 1080);
-        // Escondida arriba: la fila del borde sí, un poco más abajo no
         assert!(raton_la_pide((500, 0), rc, 60, false, 0.0));
         assert!(!raton_la_pide((500, 8), rc, 60, false, 0.0));
-        // A la vista: toda la barra y un margen
         assert!(raton_la_pide((500, 62), rc, 60, false, 1.0));
         assert!(!raton_la_pide((500, 80), rc, 60, false, 1.0));
-        // Abajo, y nunca desde otra pantalla
         assert!(raton_la_pide((500, 1079), rc, 60, true, 0.0));
         assert!(!raton_la_pide((500, 1000), rc, 60, true, 0.0));
         assert!(!raton_la_pide((2000, 0), rc, 60, false, 0.0));
         assert!(!raton_la_pide((500, -1), rc, 60, false, 1.0));
-        // Escondida del todo queda entera fuera; a la vista, nada
         assert_eq!(fuera_px(0.0, 60), 60);
         assert_eq!(fuera_px(1.0, 60), 0);
     }

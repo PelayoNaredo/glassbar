@@ -1,19 +1,5 @@
-//! Widget de noticias: titulares de temas de Google Noticias y de feeds RSS/Atom propios. Se configura en
-//! la ventana de Configuración (sección Noticias), que lo guarda en widgets.ini:
-//! - `noticias_temas = portada,economia,…` y `noticias_region = ES` (país e idioma de Google Noticias)
-//! - `noticias_fuentes = url1|url2` (feeds propios) y `noticias_nombres = url Nombre|…` (su nombre)
-//! - `noticias_silenciar = palabra, otra` y `noticias_ocultar = Medio|Otro` (filtros)
-//! - `noticias_pasar = 0|8|11|20` (segundos por página; 0 = no pasa sola), `noticias_meta = 1|0` (fuente
-//!   y hora) y `noticias_por_pagina = 2|3|4` (4 = «Todos»: los que caben en el tamaño del widget, ver `news_grid`)
-//! - `noticias_imagenes = 1|0`: fotos de los titulares e iconos de los medios (ver `news_img.rs`, que
-//!   explica de dónde salen y por qué los titulares de Google Noticias llevan solo el icono)
-//!
-//! Un hilo los pide cada 15 min mientras el widget se ve y los guarda en `%APPDATA%\glassbar\noticias_cache.txt`,
-//! para arrancar con datos aunque no haya red. Los filtros se aplican al enseñarlos (cambiarlos no pide
-//! nada a la red). Los titulares pasan por páginas con un deslizamiento suave; un clic abre la noticia y
-//! la deja atenuada como leída (`noticias_leidas.txt`). El mismo titular de varios medios sale una vez,
-//! con «+N». Si alguno trae foto, el widget pasa a su diseño con imágenes (`rich_grid`): miniaturas junto
-//! a los titulares y, en Grande, Columna y Extragrande, uno destacado con la foto grande.
+//! News widget: headlines from Google News topics and custom RSS/Atom feeds (configured in Settings,
+//! stored in widgets.ini `noticias_*` keys), refreshed every 15 min while visible and cached on disk.
 
 use super::*;
 use desk::{DFonts, Kind};
@@ -32,26 +18,25 @@ const K_TURN: &str = "noticias_pasar";
 const K_META: &str = "noticias_meta";
 const K_PER_PAGE: &str = "noticias_por_pagina";
 const K_IMAGES: &str = "noticias_imagenes";
-/// Cada cuánto se piden (s) y, si falló, cada cuánto se reintenta.
+/// Fetch interval (s) and, after a failure, retry interval.
 const REFRESH: i64 = 15 * 60;
 const RETRY: i64 = 2 * 60;
-/// Titulares que se guardan (los más recientes de todas las fuentes; los filtros quitan de aquí).
+/// Headlines kept (newest across all sources; filters remove from these).
 const KEEP: usize = 40;
-/// Titulares que se enseñan como mucho (ya filtrados).
+/// Max headlines shown (already filtered).
 const SHOW: usize = 16;
-/// Feeds propios como mucho.
+/// Max custom feeds.
 pub(crate) const MAX_FEEDS: usize = 8;
 
 const PAD: f32 = 20.0;
 const LIST_TOP: f32 = 54.0;
-/// «Todos» en «Titulares por página» (los que quepan en el tamaño, `news_grid`); 2 y 3 ponen menos.
+/// "All" in "Headlines per page" (as many as fit the size, `news_grid`); 2 and 3 show fewer.
 pub(crate) const ROWS_MAX: usize = 4;
-/// Segundos por página que se ofrecen (0 = no pasa sola).
+/// Seconds-per-page choices (0 = no auto-advance).
 pub(crate) const TURN_OPTS: [u32; 4] = [0, 8, 11, 20];
 const SLIDE_S: f32 = 0.6;
 
-// ================================================================ configuración
-/// Temas de Google Noticias: (clave en widgets.ini, rótulo, tema de la URL; None = portada).
+/// Google News topics: (widgets.ini key, label, URL topic; None = front page).
 pub(crate) const TOPICS: [(&str, &str, Option<&str>); 9] = [
     ("portada", "Portada", None),
     ("nacional", "Nacional", Some("NATION")),
@@ -64,7 +49,7 @@ pub(crate) const TOPICS: [(&str, &str, Option<&str>); 9] = [
     ("entretenimiento", "Entretenimiento", Some("ENTERTAINMENT")),
 ];
 
-/// País e idioma: (código, nombre, hl, gl, ceid) de Google Noticias.
+/// Country and language: (code, name, hl, gl, ceid) for Google News.
 pub(crate) const REGIONS: [(&str, &str, &str, &str, &str); 6] = [
     ("ES", "España", "es", "ES", "ES:es"),
     ("MX", "México", "es-419", "MX", "MX:es-419"),
@@ -74,7 +59,7 @@ pub(crate) const REGIONS: [(&str, &str, &str, &str, &str); 6] = [
     ("GB", "Reino Unido", "en-GB", "GB", "GB:en"),
 ];
 
-/// URL del RSS de un tema (None = portada) para un país.
+/// RSS URL of a topic (None = front page) for a country.
 pub(crate) fn topic_url(topic: Option<&str>, region: &str) -> String {
     let r = REGIONS.iter().find(|r| r.0 == region).unwrap_or(&REGIONS[0]);
     let q = format!("hl={}&gl={}&ceid={}", r.2, r.3, r.4);
@@ -84,37 +69,37 @@ pub(crate) fn topic_url(topic: Option<&str>, region: &str) -> String {
     }
 }
 
-/// Lo que se elige en Configuración → Noticias.
+/// What is chosen in Settings > News.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Cfg {
-    /// Claves de `TOPICS` marcadas, en el orden de `TOPICS`.
+    /// Checked `TOPICS` keys, in `TOPICS` order.
     pub topics: Vec<String>,
     pub region: String,
-    /// Feeds propios y el nombre de cada uno (si se sabe).
+    /// Custom feeds and each one's name (if known).
     pub feeds: Vec<String>,
     pub names: Vec<(String, String)>,
     pub mute: Vec<String>,
     pub hide: Vec<String>,
-    /// Segundos por página (0 = no pasa sola).
+    /// Seconds per page (0 = no auto-advance).
     pub turn: u32,
     pub meta: bool,
     pub per_page: usize,
-    /// Fotos de los titulares e iconos de los medios
+    /// Headline photos and outlet icons
     pub images: bool,
 }
 
 impl Default for Cfg { fn default() -> Self { cfg_from(|_| None) } }
 
-/// ¿Es una dirección web (lo único que se pide)?
-/// Solo direcciones http(s) sin espacios, caracteres de control ni «|» (separador en widgets.ini).
+/// Is it a web address (the only thing fetched)? Only http(s) with no spaces, control chars or "|"
+/// (the widgets.ini separator).
 pub(crate) fn is_web_url(s: &str) -> bool {
     (s.starts_with("https://") || s.starts_with("http://"))
         && !s.chars().any(|c| c.is_control() || c.is_whitespace() || c == '|')
         && net::split_url(s).is_some()
 }
 
-/// Configuración a partir de widgets.ini. Quien venía de antes (solo `noticias_fuentes`, que por defecto
-/// era la portada de Google Noticias) conserva lo que veía.
+/// Config from widgets.ini. Older setups (only `noticias_fuentes`, defaulting to the Google News front
+/// page) keep what they showed.
 pub(crate) fn cfg_from(get: impl Fn(&str) -> Option<String>) -> Cfg {
     let list = |k: &str, sep: char| -> Vec<String> {
         let mut v: Vec<String> = Vec::new();
@@ -128,7 +113,7 @@ pub(crate) fn cfg_from(get: impl Fn(&str) -> Option<String>) -> Cfg {
     let topics: Vec<String> = match get(K_TOPICS) {
         Some(t) => { let t: Vec<&str> = t.split(',').map(str::trim).collect(); TOPICS.iter().filter(|x| t.contains(&x.0)).map(|x| x.0.to_string()).collect() }
         None => {
-            // Antes, la portada de España iba como una fuente más (o era lo de por defecto)
+            // Previously Spain's front page was just another source (or the default)
             let had = feeds.iter().any(|u| u == DEFAULT_FEED) || get(KEY).is_none();
             feeds.retain(|u| u != DEFAULT_FEED);
             if had { vec!["portada".into()] } else { Vec::new() }
@@ -150,7 +135,7 @@ pub(crate) fn cfg_from(get: impl Fn(&str) -> Option<String>) -> Cfg {
     }
 }
 
-/// Pares clave/valor que se guardan en widgets.ini.
+/// Key/value pairs saved to widgets.ini.
 pub(crate) fn cfg_pairs(c: &Cfg) -> Vec<(&'static str, String)> {
     let clean = |s: &str, bad: &[char]| s.replace(bad, " ").trim().to_string();
     let names: Vec<String> = c.names.iter().filter(|n| c.feeds.contains(&n.0)).map(|(u, n)| format!("{u} {}", clean(n, &['|', '\n', '\r']))).collect();
@@ -169,20 +154,20 @@ pub(crate) fn cfg_pairs(c: &Cfg) -> Vec<(&'static str, String)> {
 }
 
 impl Cfg {
-    /// Feeds que se piden: los temas marcados (en su país) y los propios. Sin ninguno, la portada.
+    /// Feeds to fetch: checked topics (for their country) and custom ones. With none, the front page.
     pub fn urls(&self) -> Vec<String> {
         let mut v: Vec<String> = TOPICS.iter().filter(|t| self.topics.iter().any(|k| k == t.0)).map(|t| topic_url(t.2, &self.region)).collect();
         v.extend(self.feeds.iter().cloned());
         if v.is_empty() { v.push(topic_url(None, &self.region)); }
         v
     }
-    /// ¿Se enseña este titular? (ni palabras silenciadas en el título ni medios ocultos)
+    /// Is this headline shown? (no muted words in the title, no hidden outlets)
     pub fn allows(&self, it: &Item) -> bool {
         !self.mute.iter().any(|m| matches_term(&it.title, m)) && !self.hide.iter().any(|m| matches_term(&it.source, m))
     }
 }
 
-/// Texto para comparar: minúsculas y sin tildes ni diéresis («Económía» → «economia»).
+/// Text for comparison: lowercase without accents or diaeresis ("Económía" -> "economia").
 pub(crate) fn fold(s: &str) -> String {
     s.chars().flat_map(char::to_lowercase).map(|c| match c {
         'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a', 'é' | 'è' | 'ê' | 'ë' => 'e', 'í' | 'ì' | 'î' | 'ï' => 'i',
@@ -190,8 +175,8 @@ pub(crate) fn fold(s: &str) -> String {
     }).collect()
 }
 
-/// ¿Sale `term` en `text` empezando palabra? («rey» silencia «Rey» y «reyes», no «Monterrey»), sin
-/// distinguir mayúsculas ni tildes. Vale también para frases («copa del rey»).
+/// Does `term` appear in `text` at a word start? ("rey" mutes "Rey" and "reyes", not "Monterrey"),
+/// case- and accent-insensitive. Works for phrases too ("copa del rey").
 pub(crate) fn matches_term(text: &str, term: &str) -> bool {
     let (t, w) = (fold(text), fold(term.trim()));
     if w.is_empty() { return false; }
@@ -207,11 +192,11 @@ pub(crate) fn matches_term(text: &str, term: &str) -> bool {
 static CFG: Mutex<Option<Cfg>> = Mutex::new(None);
 static CFG_VER: AtomicU64 = AtomicU64::new(1);
 
-/// Configuración vigente (leída de widgets.ini la primera vez).
+/// Current config (read from widgets.ini the first time).
 pub(crate) fn cfg() -> Cfg { CFG.lock().unwrap().get_or_insert_with(|| cfg_from(desk::ini_value)).clone() }
 pub(crate) fn cfg_ver() -> u64 { CFG_VER.load(Ordering::Relaxed) }
 
-/// Guarda la configuración y la aplica al momento.
+/// Saves the config and applies it immediately.
 pub(crate) fn set_cfg(c: Cfg) {
     for (k, v) in cfg_pairs(&c) { desk::set_ini_value(k, &v); }
     *CFG.lock().unwrap() = Some(c);
@@ -225,7 +210,7 @@ fn reload_cfg() {
     if g.as_ref() != Some(&n) { *g = Some(n); CFG_VER.fetch_add(1, Ordering::Relaxed); }
 }
 
-/// Medios de los titulares que hay ahora (para ofrecer ocultarlos), sin repetir.
+/// Outlets of the current headlines (to offer hiding them), deduplicated.
 pub(crate) fn current_sources() -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for it in SHARED.lock().unwrap().items.iter() {
@@ -234,8 +219,8 @@ pub(crate) fn current_sources() -> Vec<String> {
     v
 }
 
-/// Comprueba un feed: (titulares, nombre, URL del feed). Si es una página web que anuncia su feed
-/// (`<link rel="alternate" type="application/rss+xml">`), se usa ese. El error, en una frase.
+/// Checks a feed: (headlines, name, feed URL). A web page announcing its feed (`<link rel="alternate"`
+/// `type="application/rss+xml">`) uses that one. The error, as one sentence.
 pub(crate) fn check_feed(url: &str) -> Result<(usize, String, String), String> {
     if sys::demo() { return Ok((12, "Feed de ejemplo".into(), url.to_string())); }
     let url = url.trim();
@@ -254,7 +239,7 @@ pub(crate) fn check_feed(url: &str) -> Result<(usize, String, String), String> {
     Err(if lower.contains("<rss") || lower.contains("<feed") { i18n::t("El feed no tiene titulares") } else { i18n::t("No es un feed RSS ni Atom") }.into())
 }
 
-/// Feed que anuncia una página HTML (absoluto o relativo a su servidor).
+/// Feed announced by an HTML page (absolute or relative to its host).
 pub(crate) fn discover_feed(html: &str, base: &str) -> Option<String> {
     let mut rest = html;
     while let Some((at, _)) = find_open(rest, "link") {
@@ -277,7 +262,7 @@ pub(crate) fn discover_feed(html: &str, base: &str) -> Option<String> {
     None
 }
 
-/// Nombre del feed (el título del canal).
+/// Feed name (the channel title).
 pub(crate) fn feed_title(xml: &str) -> String {
     let atom = find_open(xml, "feed").is_some() && find_open(xml, "item").is_none();
     let first = if atom { find_open(xml, "entry") } else { find_open(xml, "item") }.map(|p| p.0).unwrap_or(xml.len());
@@ -287,41 +272,40 @@ pub(crate) fn feed_title(xml: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct Item {
     pub title: String, pub source: String, pub link: String, pub ts: i64,
-    /// Foto que trae el feed (URL; vacía si no trae)
+    /// Photo the feed provides (URL; empty if none)
     pub img: String,
-    /// Servidor del medio (para su icono): el `<source url>` de Google Noticias o el del enlace
+    /// Outlet host (for its icon): Google News `<source url>` or the link's own
     pub site: String,
-    /// Otros medios que dan el mismo titular
+    /// Other outlets carrying the same headline
     pub also: Vec<String>,
 }
 
 impl Item {
-    /// Imagen del titular que se pide: la del feed o, en los feeds propios, la de la página de la noticia.
+    /// Headline image to request: the feed's or, for custom feeds, the article page's.
     pub fn photo(&self) -> Option<news_img::Want> {
         if let Some(n) = self.img.strip_prefix("demo:") { return n.parse().ok().map(news_img::Want::Demo); }
         if !self.img.is_empty() { return Some(news_img::Want::Photo(self.img.clone())); }
         if self.link.starts_with("https://") && !self.link.starts_with("https://news.google.com/") { return Some(news_img::Want::Page(self.link.clone())); }
         None
     }
-    /// ¿Se sabe ya que tiene foto? (la del feed, o la de su página si ya se miró otra vez)
+    /// Is it already known to have a photo? (from the feed, or its page if checked before)
     pub fn has_photo(&self) -> bool {
         match self.photo() { Some(news_img::Want::Page(l)) => news_img::page_known(&l), Some(_) => true, None => false }
     }
-    /// Icono del medio.
+    /// Outlet icon.
     pub fn icon(&self) -> Option<news_img::Want> {
         if let Some(n) = self.site.strip_prefix("demo:") { return n.parse().ok().map(news_img::Want::DemoIcon); }
         (!self.site.is_empty()).then(|| news_img::Want::Icon(self.site.clone()))
     }
 }
 
-/// Servidor de una URL web («https://www.abc.es/x» → «www.abc.es»).
+/// Host of a web URL ("https://www.abc.es/x" -> "www.abc.es").
 pub(crate) fn host_of(url: &str) -> Option<String> {
     is_web_url(url).then(|| net::split_url(url).map(|p| p.1.to_ascii_lowercase())).flatten()
 }
 
-/// Foto de un titular según su bloque del feed (URL, o vacía si no trae): `media:content` (la más
-/// ancha) o `media:thumbnail`, un `enclosure` de imagen (también el de Atom) o la primera `<img>` de
-/// su texto que no sea un píxel espía.
+/// Headline photo from its feed block (URL or empty): `media:content` (widest) or `media:thumbnail`,
+/// an image `enclosure` (Atom's too) or the first non-tracker `<img>` in its text.
 pub(crate) fn item_image(b: &str) -> String {
     let fix = |u: &str| -> Option<String> {
         let u = u.trim();
@@ -329,7 +313,7 @@ pub(crate) fn item_image(b: &str) -> String {
         is_web_url(&u).then_some(u)
     };
     let width = |t: &str| attr(t, "width").and_then(|w| w.trim().parse::<u32>().ok());
-    // media:content de imagen (sin ancho cuenta como grande) y media:thumbnail
+    // Image media:content (no width counts as large) and media:thumbnail
     for (name, def) in [("media:content", 2000u32), ("media:thumbnail", 0)] {
         let mut best: Option<(u32, String)> = None;
         for t in tags(b, name) {
@@ -350,7 +334,7 @@ pub(crate) fn item_image(b: &str) -> String {
             if let Some(u) = attr(t, "href").and_then(|u| fix(&u)) { return u; }
         }
     }
-    // La primera <img> de la descripción o del contenido (escapada o en CDATA)
+    // First <img> in description or content (escaped or in CDATA)
     for name in ["description", "content:encoded", "content", "summary"] {
         let Some((_, Some(inner))) = element(b, name) else { continue };
         let inner = inner.trim();
@@ -364,15 +348,15 @@ pub(crate) fn item_image(b: &str) -> String {
     String::new()
 }
 
-/// ¿Es un píxel espía o un contador (no una foto)?
+/// Is it a tracking pixel or counter (not a photo)?
 pub(crate) fn is_tracker(u: &str) -> bool {
     let l = u.to_ascii_lowercase();
     let path = l.split(['?', '#']).next().unwrap_or("");
     path.ends_with(".gif") || ["feedburner", "imrworldwide", "doubleclick", "pixel", "tracking", "/stats", "stats.", "beacon", "/b/ss/", "count.", "analytics"].iter().any(|k| l.contains(k))
 }
 
-/// Nombre corto del medio: sin el lema que algunos feeds ponen en el título del canal («EL PAÍS: el
-/// periódico global» → «EL PAÍS», «EFE - Agencia de noticias» → «EFE»). Los cortos se quedan como están.
+/// Short outlet name, without the tagline some feeds put in the channel title ("EL PAÍS: el periódico
+/// global" -> "EL PAÍS", "EFE - Agencia de noticias" -> "EFE"). Short ones stay as they are.
 pub(crate) fn short_source(s: &str) -> String {
     let s = s.trim();
     if s.chars().count() <= 18 { return s.to_string(); }
@@ -382,7 +366,7 @@ pub(crate) fn short_source(s: &str) -> String {
     s.to_string()
 }
 
-/// Título limpio: Google Noticias corta algunos con «, ...» o « ...» al final; queda «…».
+/// Clean title: Google News cuts some with ", ..." or " ..." at the end; becomes "…".
 pub(crate) fn clean_title(t: &str) -> String {
     let t = t.trim();
     for suf in [", ...", " ...", "...", ", …", " …"] {
@@ -391,11 +375,11 @@ pub(crate) fn clean_title(t: &str) -> String {
     t.to_string()
 }
 
-// ================================================================ utilidades comunes (también de la bolsa)
+// Shared helpers (also used by stocks)
 pub(crate) fn now() -> i64 { deskdata::now_unix() as i64 }
 
 
-/// «ahora», «hace 12 min», «hace 3 h», «ayer», «hace 4 días».
+/// "ahora", "hace 12 min", "hace 3 h", "ayer", "hace 4 días".
 pub(crate) fn fmt_ago(secs: i64) -> String {
     let d = secs.max(0);
     match d {
@@ -407,7 +391,7 @@ pub(crate) fn fmt_ago(secs: i64) -> String {
     }
 }
 
-/// Desfase de la hora local respecto a UTC en segundos (el de ahora, con el horario de verano que toque).
+/// Local time offset from UTC in seconds (current one, with whatever DST applies).
 pub(crate) fn local_offset() -> i64 {
     use windows::Win32::System::SystemInformation::GetSystemTime;
     unsafe {
@@ -417,10 +401,8 @@ pub(crate) fn local_offset() -> i64 {
     }
 }
 
-/// Cuándo se publicó, para enseñarlo: «ahora», «hace 12 min», «hace 3 h» (en las últimas 24 h); luego
-/// por días de calendario (en hora local, `off`): «ayer», «hace 3 días» y, pasada una semana, la fecha
-/// («12 nov»). Lo que llega del futuro (un feed con la zona mal puesta) hasta 15 min es «ahora»; más
-/// allá no se sabe, y no se dice nada.
+/// When published, for display: relative within 24 h, then by local calendar day (`off`): "ayer",
+/// "hace 3 días", and after a week the date. Up to 15 min in the future is "ahora"; beyond, nothing.
 pub(crate) fn fmt_when(now: i64, ts: i64, off: i64) -> String {
     if ts <= 0 { return String::new(); }
     let d = now - ts;
@@ -434,13 +416,13 @@ pub(crate) fn fmt_when(now: i64, ts: i64, off: i64) -> String {
     i18n::day_month_short(dm, m as usize - 1)
 }
 
-/// Forma corta para sitios estrechos: «hace 4 min» → «4 min» («4 min ago» → «4 min»).
+/// Short form for narrow spots: "hace 4 min" -> "4 min" ("4 min ago" -> "4 min").
 pub(crate) fn short_when(s: &str) -> String {
     let s = s.strip_prefix("hace ").unwrap_or(s);
     s.strip_suffix(" ago").unwrap_or(s).to_string()
 }
 
-/// Texto recortado con «…» para que quepa en `maxw`.
+/// Text truncated with "…" to fit `maxw`.
 pub(crate) fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     if ui.p.width(f, s) <= maxw { return s.to_string(); }
     let mut cs: Vec<char> = s.chars().collect();
@@ -452,7 +434,7 @@ pub(crate) fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String 
     "…".into()
 }
 
-/// Avance suave hacia `target`. true mientras se mueve.
+/// Smooth approach towards `target`. true while moving.
 pub(crate) fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
     if (target - *x).abs() < 0.002 { *x = target; return false; }
     *x += (target - *x) * (1.0 - (-dt / tau).exp());
@@ -461,18 +443,18 @@ pub(crate) fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
 
 pub(crate) fn ez(t: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((t - delay) / dur).clamp(0.0, 1.0)) }
 
-/// Más páginas que esto y los puntos pasan a «n / total».
+/// Above this many pages the dots become "n / total".
 const MAX_DOTS: usize = 7;
 
-/// Puntos de página (el de ahora es una píldora que se desliza). Zonas `10 + i`.
+/// Page dots (current one is a sliding pill). Hit zones `10 + i`.
 pub(crate) fn page_dots(ui: &mut Ui, n: usize, dot: f32, cx: f32, cy: f32) { page_dots_on(ui, n, dot, cx, cy, false); }
 
-/// Como `page_dots`; con `light`, en blanco (sobre una foto, sea cual sea la tinta).
+/// Like `page_dots`; with `light`, white (over a photo, regardless of ink).
 pub(crate) fn page_dots_on(ui: &mut Ui, n: usize, dot: f32, cx: f32, cy: f32, light: bool) {
     if n < 2 { return; }
     let wa = |ui: &Ui, a: f32| if light { ui.brush(rgba(1.0, 1.0, 1.0, a)) } else { ui.wa(a) };
-    // Muchas páginas (Noticias en Pequeño llegaba a 12 puntos): «3 / 12»; pulsar a la izquierda o a la
-    // derecha del número pasa a la anterior o a la siguiente
+    // Many pages (News in Small reached 12 dots): "3 / 12"; clicking left or right of the number goes
+    // to the previous or next page
     if n > MAX_DOTS {
         let cur = (dot.round() as usize).min(n - 1);
         let s = format!("{} / {}", cur + 1, n);
@@ -497,14 +479,13 @@ pub(crate) fn page_dots_on(ui: &mut Ui, n: usize, dot: f32, cx: f32, cy: f32, li
     }
 }
 
-// ================================================================ fechas
-/// Segundos desde 1970 de una fecha y hora en UTC.
+/// Seconds since 1970 of a UTC date and time.
 fn unix_of(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> Option<i64> {
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 { return None; }
     Some(deskw3::days_from_civil(y, mo, d) * 86400 + (h * 3600 + mi * 60 + s) as i64)
 }
 
-/// Desfase de zona («+0100», «-05:00», «GMT», «Z», «EST»…) en segundos.
+/// Zone offset ("+0100", "-05:00", "GMT", "Z", "EST"…) in seconds.
 fn zone_secs(z: &str) -> Option<i64> {
     let z = z.trim();
     match z.to_ascii_uppercase().as_str() {
@@ -523,7 +504,7 @@ fn zone_secs(z: &str) -> Option<i64> {
     Some(sign * (h * 3600 + m * 60))
 }
 
-/// Fecha de RSS (RFC 822): «Sun, 22 Nov 2026 04:00:06 GMT», «22 Nov 26 10:00 +0100».
+/// RSS date (RFC 822): "Sun, 22 Nov 2026 04:00:06 GMT", "22 Nov 26 10:00 +0100".
 pub(crate) fn parse_rfc822(s: &str) -> Option<i64> {
     let s = s.trim();
     let s = s.split_once(',').map(|(_, r)| r).unwrap_or(s);
@@ -542,7 +523,7 @@ pub(crate) fn parse_rfc822(s: &str) -> Option<i64> {
     Some(unix_of(y, mo, d, h, mi, sec)? - off)
 }
 
-/// Fecha de Atom (ISO 8601): «2026-11-22T10:00:00Z», «2026-11-22T10:00:00.5+01:00».
+/// Atom date (ISO 8601): "2026-11-22T10:00:00Z", "2026-11-22T10:00:00.5+01:00".
 pub(crate) fn parse_iso8601(s: &str) -> Option<i64> {
     let s = s.trim();
     if s.len() < 19 || !s.is_char_boundary(19) { return None; }
@@ -555,16 +536,16 @@ pub(crate) fn parse_iso8601(s: &str) -> Option<i64> {
     Some(unix_of(n(0, 4)? as i32, n(5, 7)?, n(8, 10)?, n(11, 13)?, n(14, 16)?, n(17, 19)?)? - off)
 }
 
-// ================================================================ XML mínimo (lo justo para RSS y Atom)
-/// Entidades de XML y HTML más comunes (`&amp;`, `&#39;`, `&#x27;`, `&nbsp;`…).
+// Minimal XML (just enough for RSS and Atom)
+/// Most common XML and HTML entities (`&amp;`, `&#39;`, `&#x27;`, `&nbsp;`…).
 pub(crate) fn unescape(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('&') {
         o.push_str(&rest[..i]);
         rest = &rest[i..];
-        // Las entidades son cortas: el «;» se busca en los primeros 12 bytes, cortando en un límite de
-        // carácter (el texto viene de fuera: «&ñ…» o un emoji no pueden partir un carácter por la mitad)
+        // Entities are short: look for ";" within 12 bytes, cut on a char boundary (external text: "&ñ…"
+        // or an emoji must never be split mid-character)
         let mut lim = rest.len().min(12);
         while !rest.is_char_boundary(lim) { lim -= 1; }
         let end = rest[..lim].find(';');
@@ -587,7 +568,7 @@ pub(crate) fn unescape(s: &str) -> String {
     o
 }
 
-/// Quita etiquetas (`<b>…</b>`) y junta los espacios.
+/// Strips tags (`<b>…</b>`) and collapses whitespace.
 fn strip_tags(s: &str) -> String {
     let mut o = String::new();
     let mut inside = false;
@@ -597,7 +578,7 @@ fn strip_tags(s: &str) -> String {
     o.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Posición de `<name` como etiqueta completa (no `<namefoo`).
+/// Position of `<name` as a whole tag (not `<namefoo`).
 fn find_open(s: &str, name: &str) -> Option<(usize, usize)> {
     let pat = format!("<{name}");
     let mut from = 0;
@@ -612,10 +593,10 @@ fn find_open(s: &str, name: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// Atributo de la etiqueta `tag` (texto entre `<` y `>`). El nombre, sin distinguir mayúsculas
-/// («Href», «CONTENT»: hay portadas así).
+/// Attribute of tag `tag` (text between `<` and `>`). Name is case-insensitive ("Href", "CONTENT":
+/// some homepages do that).
 pub(crate) fn attr(tag: &str, name: &str) -> Option<String> {
-    // (pasar a minúsculas solo letras ASCII no cambia las posiciones de los bytes)
+    // (ASCII-only lowercasing doesn't shift byte positions)
     let low = tag.to_ascii_lowercase();
     let name = name.to_ascii_lowercase();
     for q in ['"', '\''] {
@@ -623,7 +604,7 @@ pub(crate) fn attr(tag: &str, name: &str) -> Option<String> {
         let mut from = 0;
         while let Some(i) = low[from..].find(&pat) {
             let at = from + i;
-            // Que sea el atributo entero (no `xhref=`)
+            // Must be the whole attribute (not `xhref=`)
             if at == 0 || tag[..at].ends_with(char::is_whitespace) {
                 let v = &tag[at + pat.len()..];
                 return Some(unescape(&v[..v.find(q)?]));
@@ -634,7 +615,7 @@ pub(crate) fn attr(tag: &str, name: &str) -> Option<String> {
     None
 }
 
-/// Etiquetas `<name …>` de `s` (el texto de cada una, de `<` a `>`), sin distinguir mayúsculas.
+/// `<name …>` tags in `s` (each one's text from `<` to `>`), case-insensitive.
 pub(crate) fn tags<'a>(s: &'a str, name: &str) -> Vec<&'a str> {
     let low = s.to_ascii_lowercase();
     let pat = format!("<{}", name.to_ascii_lowercase());
@@ -652,7 +633,7 @@ pub(crate) fn tags<'a>(s: &'a str, name: &str) -> Vec<&'a str> {
     v
 }
 
-/// Etiqueta `name` dentro de `s`: (atributos, contenido o None si se cierra sola).
+/// Tag `name` inside `s`: (attributes, content or None if self-closing).
 fn element<'a>(s: &'a str, name: &str) -> Option<(&'a str, Option<&'a str>)> {
     let (at, after) = find_open(s, name)?;
     let gt = after + s[after..].find('>')?;
@@ -663,7 +644,7 @@ fn element<'a>(s: &'a str, name: &str) -> Option<(&'a str, Option<&'a str>)> {
     Some((tag, Some(&s[gt + 1..end])))
 }
 
-/// Texto de un elemento: CDATA, entidades y etiquetas fuera, espacios juntados.
+/// Element text: CDATA, entities and tags removed, whitespace collapsed.
 fn text_of(s: &str, name: &str) -> Option<String> {
     let (_, inner) = element(s, name)?;
     let inner = inner?.trim();
@@ -672,7 +653,7 @@ fn text_of(s: &str, name: &str) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-/// Bloques `<item>…</item>` (RSS) o `<entry>…</entry>` (Atom).
+/// `<item>…</item>` (RSS) or `<entry>…</entry>` (Atom) blocks.
 fn blocks<'a>(s: &'a str, name: &str) -> Vec<&'a str> {
     let mut v = Vec::new();
     let close = format!("</{name}>");
@@ -685,7 +666,7 @@ fn blocks<'a>(s: &'a str, name: &str) -> Vec<&'a str> {
     v
 }
 
-/// Bytes del feed → texto (UTF-8 o, si el feed lo declara, Latin-1 / Windows-1252).
+/// Feed bytes -> text (UTF-8 or, if declared, Latin-1 / Windows-1252).
 pub(crate) fn decode_text(b: &[u8]) -> String {
     let b = b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b);
     if let Ok(s) = std::str::from_utf8(b) { return s.to_string(); }
@@ -694,17 +675,17 @@ pub(crate) fn decode_text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// Titulares de un feed RSS 2.0 o Atom, en el orden del feed.
+/// Headlines of an RSS 2.0 or Atom feed, in feed order.
 pub(crate) fn parse_feed(xml: &str) -> Vec<Item> {
     let atom = find_open(xml, "feed").is_some() && find_open(xml, "item").is_none();
     let first = if atom { find_open(xml, "entry") } else { find_open(xml, "item") }.map(|p| p.0).unwrap_or(xml.len());
-    // Nombre de la fuente: el título del canal (lo que hay antes del primer titular)
+    // Source name: the channel title (what comes before the first item)
     let channel = text_of(&xml[..first], "title").unwrap_or_default();
     let mut out = Vec::new();
     for b in blocks(xml, if atom { "entry" } else { "item" }) {
         let Some(mut title) = text_of(b, "title") else { continue };
         let link = if atom {
-            // Atom: <link href="…"/>, mejor el «alternate» (o el que no dice rel)
+            // Atom: <link href="…"/>, preferring "alternate" (or the one without rel)
             let mut best = None;
             let mut rest = b;
             while let Some((at, _)) = find_open(rest, "link") {
@@ -722,7 +703,7 @@ pub(crate) fn parse_feed(xml: &str) -> Vec<Item> {
             text_of(b, "link").or_else(|| text_of(b, "guid").filter(|g| g.starts_with("http"))).unwrap_or_default()
         };
         let source = text_of(b, "source").unwrap_or_else(|| channel.clone());
-        // Google News pone la fuente al final del título («… - ABC»)
+        // Google News puts the source at the end of the title ("… - ABC")
         if !source.is_empty() {
             if let Some(t) = title.strip_suffix(&format!(" - {source}")) { title = t.trim_end().to_string(); }
         }
@@ -733,7 +714,7 @@ pub(crate) fn parse_feed(xml: &str) -> Vec<Item> {
             parse_rfc822(&v).or_else(|| parse_iso8601(&v))
         }).unwrap_or(0);
         let link = link.trim().to_string();
-        // El medio: el de <source url> (Google Noticias) o el del propio enlace
+        // Outlet: Google News <source url> or the link's own host
         let site = tags(b, "source").first().and_then(|t| attr(t, "url")).and_then(|u| host_of(&u))
             .or_else(|| host_of(&link).filter(|h| h != "news.google.com")).unwrap_or_default();
         out.push(Item { title, source, link, ts, img: item_image(b), site, also: Vec::new() });
@@ -741,7 +722,7 @@ pub(crate) fn parse_feed(xml: &str) -> Vec<Item> {
     out
 }
 
-/// Palabras con peso de un titular (sin tildes, de 4 letras o más) para comparar historias.
+/// Weighty words of a headline (accent-free, 4+ letters) for comparing stories.
 fn story_words(t: &str) -> Vec<String> {
     let mut v: Vec<String> = fold(t).split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 4).map(str::to_string).collect();
     v.sort();
@@ -749,7 +730,7 @@ fn story_words(t: &str) -> Vec<String> {
     v
 }
 
-/// ¿Cuentan lo mismo? Iguales sin tildes ni signos, o con casi todas las palabras con peso en común.
+/// Same story? Equal ignoring accents and punctuation, or nearly all weighty words shared.
 pub(crate) fn same_story(a: &str, b: &str) -> bool {
     let (wa, wb) = (story_words(a), story_words(b));
     if wa.len() < 4 || wb.len() < 4 {
@@ -761,8 +742,8 @@ pub(crate) fn same_story(a: &str, b: &str) -> bool {
     common * 10 >= union * 7
 }
 
-/// Junta los titulares de varias fuentes, los más recientes primero. El mismo titular de varios medios
-/// sale una vez (con los demás medios en `also`, y la foto del que la tenga).
+/// Merges headlines from several sources, newest first. The same headline from several outlets appears
+/// once (others in `also`, with the photo of whichever has one).
 pub(crate) fn merge(lists: Vec<Vec<Item>>, keep: usize) -> Vec<Item> {
     let mut all: Vec<Item> = Vec::new();
     for l in lists {
@@ -777,22 +758,21 @@ pub(crate) fn merge(lists: Vec<Vec<Item>>, keep: usize) -> Vec<Item> {
             }
         }
     }
-    // Los que no traen fecha, al final (en el orden en que llegaron)
+    // Undated ones last (in arrival order)
     all.sort_by_key(|i| if i.ts > 0 { -i.ts } else { i64::MAX });
     all.truncate(keep);
     all
 }
 
-/// Abre la Configuración en la sección de las noticias (clic derecho en la cabecera del widget).
+/// Opens Settings at the News section (right click on the widget header).
 pub(crate) fn edit_sources() { settings::open_at_news(); }
 
-// ================================================================ caché en disco
 fn cache_path() -> String { sys::config_dir() + "\\noticias_cache.txt" }
 
 fn clean(s: &str) -> String { s.replace(['\t', '\r', '\n'], " ") }
 
-/// Formato: «v2\t<pedido>\t<fuentes>» y una línea por titular «ts\tfuente\ttítulo\tenlace\tfoto\tmedio\totros
-/// medios (separados por |)». Las de v1 (sin los tres últimos) también se leen.
+/// Format: "v2\t<request>\t<sources>" plus one line per headline "ts\tsource\ttitle\tlink\tphoto\toutlet\tother
+/// outlets (|-separated)". v1 lines (without the last three) are also read.
 pub(crate) fn cache_to_text(fetched: i64, srcs: &str, items: &[Item]) -> String {
     let mut s = format!("v2\t{fetched}\t{}\n", clean(srcs));
     for i in items {
@@ -822,16 +802,15 @@ pub(crate) fn cache_from_text(s: &str) -> Option<(i64, String, Vec<Item>)> {
     Some((fetched, srcs, items))
 }
 
-// ================================================================ leídas
-/// Noticias abiertas (enlace → cuándo), para enseñarlas atenuadas. En `noticias_leidas.txt`; se olvidan a
-/// las dos semanas y se guardan 400 como mucho. En el modo demo, solo en memoria.
+/// Opened articles (link -> when), shown dimmed. In `noticias_leidas.txt`; forgotten after two weeks,
+/// 400 kept at most. In demo mode, memory only.
 static READ: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
 const READ_KEEP: i64 = 14 * 86400;
 const READ_MAX: usize = 400;
 
 fn read_path() -> String { sys::config_dir() + "\\noticias_leidas.txt" }
 
-/// Lista de leídas desde el texto del fichero (quita las viejas).
+/// Read list from the file text (drops old entries).
 pub(crate) fn read_from_text(s: &str, now: i64) -> HashMap<String, i64> {
     s.lines().filter_map(|l| { let (t, u) = l.split_once('\t')?; Some((u.to_string(), t.parse::<i64>().ok()?)) })
         .filter(|(u, t)| now - t < READ_KEEP && is_web_url(u)).collect()
@@ -860,15 +839,14 @@ pub(crate) fn mark_read(link: &str) {
     }
 }
 
-// ================================================================ hilo de datos
 struct Shared { items: Vec<Item>, fetched: i64, offline: bool, ver: u64 }
 static SHARED: Mutex<Shared> = Mutex::new(Shared { items: Vec::new(), fetched: 0, offline: false, ver: 0 });
-/// Última vez que el widget se pintó o latió (el hilo solo trabaja si se ve).
+/// Last time the widget painted or ticked (the thread only works while visible).
 static SEEN: AtomicI64 = AtomicI64::new(0);
 static FORCE: AtomicBool = AtomicBool::new(false);
 static STARTED: std::sync::Once = std::sync::Once::new();
 
-/// Titulares de muestra para el modo demo (inventados, sin red).
+/// Sample headlines for demo mode (made up, no network).
 fn demo_items(now: i64) -> Vec<Item> {
     let l: [(&str, &str, i64); 12] = [
         ("Diario de Ejemplo", "La ciudad estrena un carril bici de 12 kilómetros que une el centro con el campus", 4),
@@ -884,8 +862,8 @@ fn demo_items(now: i64) -> Vec<Item> {
         ("Noticias de Muestra", "Un museo de ejemplo digitaliza 20.000 piezas de su colección", 260),
         ("Gaceta Ficticia", "Ejemplo: el tren de cercanías suma frecuencias en hora punta desde el lunes", 320),
     ];
-    // Fotos inventadas (paisajes) en casi todos; tres sin foto para ver cómo queda sin ella. El icono, por medio.
-    // (MACBAR_WIDGETSHOT_SIN_FOTOS=1: ninguno con foto, como los de Google Noticias, que solo llevan el icono)
+    // Fake photos (landscapes) on most; three without to see how that looks. Icon per outlet.
+    // (MACBAR_WIDGETSHOT_SIN_FOTOS=1: no photos at all, like Google News, which only has icons)
     let none = std::env::var_os("MACBAR_WIDGETSHOT_SIN_FOTOS").is_some();
     const NO_PHOTO: [usize; 3] = [3, 7, 11];
     let src_n = |s: &str| ["Diario de Ejemplo", "Crónica Demo", "Noticias de Muestra", "Gaceta Ficticia"].iter().position(|x| *x == s).unwrap_or(0);
@@ -897,20 +875,20 @@ fn demo_items(now: i64) -> Vec<Item> {
     }).collect()
 }
 
-/// Arranca los datos (caché o demo) sin esperar a que se pinte el widget: Configuración enseña los
-/// nombres y medios que ya se conocen.
+/// Starts the data (cache or demo) without waiting for a paint: Settings shows the names and
+/// outlets already known.
 pub(crate) fn warm() { ensure_started(); }
 
 fn ensure_started() {
     STARTED.call_once(|| {
         if sys::demo() {
             let mut sh = SHARED.lock().unwrap();
-            // Render de estados vacíos: sin red
+            // Empty-state render: no network
             if desk::shot_empty() { sh.offline = true; sh.ver += 1; return; }
             sh.items = demo_items(now());
             sh.fetched = now() - 3 * 60;
             sh.ver += 1;
-            // Una ya leída (se ve atenuada)
+            // One already read (shown dimmed)
             with_read(|m| { m.insert("https://example.com/2".into(), now()); });
             return;
         }
@@ -922,7 +900,7 @@ fn ensure_started() {
             sh.items = items;
             sh.fetched = f;
             sh.ver += 1;
-            // Recientes: no hace falta pedirlos nada más arrancar
+            // Fresh: no need to fetch right at startup
             last_try = f;
             last_srcs = srcs;
         }
@@ -931,7 +909,7 @@ fn ensure_started() {
             let mut last_srcs = last_srcs;
             let mut n = 0u32;
             loop {
-                // Cada 10 s se mira si widgets.ini cambió a mano (lo de Configuración llega al momento)
+                // Every 10 s check whether widgets.ini changed by hand (Settings changes arrive instantly)
                 if n % 10 == 0 { reload_cfg(); }
                 n = n.wrapping_add(1);
                 let t = now();
@@ -963,56 +941,53 @@ fn ensure_started() {
     });
 }
 
-// ================================================================ widget
-/// Titulares a la vista en cada tamaño, en (columnas, filas). Las líneas de cada titular salen del alto
-/// que le toca (entre 1 y 4). El ajuste «Titulares por página» puede poner menos (`NewsW::grid`).
+/// Headlines visible per size as (columns, rows). Each headline's lines (1 to 4) come from its height.
+/// "Headlines per page" may show fewer (`NewsW::grid`).
 pub(crate) fn news_grid(s: desk::Sz) -> (usize, usize) {
     use desk::Sz::*;
     match s { Pequeno => (1, 1), Mediano => (2, 1), Banda => (3, 1), Alto => (1, 3), Grande => (1, 4), Columna => (1, 7), Extragrande => (2, 4) }
 }
 
-/// Diseño con imágenes (si algún titular trae foto): titulares por página y si uno va destacado con la
-/// foto grande y el titular encima. Pequeño lleva la foto de fondo; Mediano y Banda, a la izquierda de
-/// cada titular; Alto, encima; los grandes, un destacado y una lista con miniaturas a la derecha.
+/// Photo layout (if any headline has a photo): per page and whether one is featured with a large photo.
+/// Small: photo background; Medium/Strip: left of each; Tall: above; large sizes: featured + thumbnails.
 pub(crate) fn rich_grid(s: desk::Sz) -> (usize, bool) {
     use desk::Sz::*;
     match s { Pequeno => (1, false), Mediano => (1, false), Banda => (2, false), Alto => (2, false), Grande => (3, true), Columna => (5, true), Extragrande => (5, true) }
 }
 
-/// Dónde va la foto de un titular de la lista: ninguna, a la derecha (lado), a la izquierda (ancho,
-/// alto) o encima (alto).
+/// Where a list headline's photo goes: none, right (side), left (width, height) or above (height).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Pic { None, Right(f32), Left(f32, f32), Top(f32) }
 
-/// Hueco de un titular en una página.
+/// Slot of a headline on a page.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Slot {
-    /// En la lista: x y ancho de su columna, arriba, alto del bloque, líneas del título y foto
+    /// In the list: column x and width, top, block height, title lines and photo
     Row { x: f32, w: f32, y: f32, h: f32, lines: usize, pic: Pic },
-    /// Destacado: la foto grande con el titular encima, sobre un degradado oscuro
+    /// Featured: large photo with the headline on top, over a dark gradient
     Hero { r: D2D_RECT_F, lines: usize },
-    /// Pequeño: la foto de fondo de todo el widget y el titular abajo
+    /// Small: photo as the whole widget background, headline at the bottom
     Back,
 }
 
-/// Una página: cada titular en su hueco y las rayas finas que los separan (horizontales o verticales).
+/// A page: each headline in its slot and the thin separators (horizontal or vertical).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Plan { pub slots: Vec<(usize, Slot)>, pub seps: Vec<D2D_RECT_F> }
 
-/// Alto del bloque de un titular de la lista (fuente y hora, líneas y foto).
+/// Block height of a list headline (source and time, lines and photo).
 fn block_h(meta: f32, lines: usize, pic: Pic) -> f32 {
     let text = meta + lines as f32 * LINE_H;
     match pic { Pic::None => text + 10.0, Pic::Right(s) => text.max(s) + 10.0, Pic::Left(_, ph) => text.max(ph) + 10.0, Pic::Top(ph) => ph + 8.0 + text + 10.0 }
 }
 
-/// Reparte la página: `idx` son los titulares que tocan, `photo(i)` si el titular `i` tiene foto, `meta`
-/// el alto de la fuente y la hora. Sin `rich`, la rejilla de siempre (`cols`×`rows`).
+/// Lays out the page: `idx` are its headlines, `photo(i)` whether headline `i` has a photo, `meta` the
+/// source/time height. Without `rich`, the classic grid (`cols`×`rows`).
 pub(crate) fn plan_page(sz: desk::Sz, w: f32, h: f32, idx: &[usize], photo: &dyn Fn(usize) -> bool, meta: f32, rich: bool, grid: (usize, usize)) -> Plan {
     let mut slots: Vec<(usize, Slot)> = Vec::new();
     let mut seps: Vec<D2D_RECT_F> = Vec::new();
     let bottom = h - 26.0;
     let lines_for = |hh: f32, max: usize| (((hh - meta - 4.0) / LINE_H).floor() as usize).clamp(1, max);
-    // Una columna de titulares de `y0` a `y1`, cada uno con la foto que diga `pic`
+    // A column of headlines from `y0` to `y1`, each with the photo `pic` says
     let column = |slots: &mut Vec<(usize, Slot)>, seps: &mut Vec<D2D_RECT_F>, items: &[usize], x: f32, cw: f32, y0: f32, y1: f32, pic: &dyn Fn(usize) -> Pic| {
         let k = items.len().max(1);
         let sh = (y1 - y0) / k as f32;
@@ -1027,7 +1002,7 @@ pub(crate) fn plan_page(sz: desk::Sz, w: f32, h: f32, idx: &[usize], photo: &dyn
         }
     };
     if !rich {
-        // La rejilla de siempre
+        // The classic grid
         let (cols, rows) = grid;
         let gap = 2.0 * PAD;
         let cw = (w - 2.0 * PAD - gap * (cols - 1) as f32) / cols as f32;
@@ -1066,7 +1041,7 @@ pub(crate) fn plan_page(sz: desk::Sz, w: f32, h: f32, idx: &[usize], photo: &dyn
         }
         Alto => column(&mut slots, &mut seps, idx, PAD, full, LIST_TOP, bottom, &|i| if photo(i) { Pic::Top(66.0) } else { Pic::None }),
         Grande | Columna | Extragrande => {
-            // El destacado: el primero de la página que tenga foto
+            // Featured: the first headline on the page with a photo
             let hero = idx.iter().copied().find(|&i| photo(i));
             let rest: Vec<usize> = idx.iter().copied().filter(|&i| Some(i) != hero).collect();
             let thumb = |s: f32| move |i: usize| if photo(i) { Pic::Right(s) } else { Pic::None };
@@ -1096,30 +1071,30 @@ pub(crate) fn plan_page(sz: desk::Sz, w: f32, h: f32, idx: &[usize], photo: &dyn
     Plan { slots, seps }
 }
 
-/// Páginas que se muestran con `n` titulares de `per` en `per`: solo las completas (al menos una).
+/// Pages shown for `n` headlines `per` at a time: only full ones (at least one).
 fn pages_for(n: usize, per: usize) -> usize { (n / per.max(1)).max(1) }
 
 pub struct NewsW {
     ver: u64, items: Vec<Item>, fetched: i64, offline: bool,
     page: usize,
-    /// Página que se va (y cuándo empezó el paso)
+    /// Outgoing page (and when the transition started)
     prev: Option<(usize, Instant)>,
     turned: Instant,
-    /// Titulares ya partidos en líneas (se mide una vez por titular, ancho, líneas y letra)
+    /// Headlines already wrapped (measured once per headline, width, lines and font)
     wraps: HashMap<String, Vec<String>>,
     dot: f32, hovering: bool, moving: bool, minute: i64,
     cfg: Cfg, cfg_ver: u64,
-    /// Si cada titular tiene foto (sabida) y si se usa el diseño con imágenes
+    /// Whether each headline has a (known) photo and whether the photo layout is used
     photos: Vec<bool>, rich: bool,
-    /// Imágenes ya subidas a Direct2D: (imagen, tamaño) → (mapa de bits, ancho, alto, último uso)
+    /// Images already uploaded to Direct2D: (image, size) -> (bitmap, width, height, last use)
     bmps: HashMap<(news_img::Want, usize), (ID2D1Bitmap, u32, u32, Instant)>,
-    /// Cuándo se vio cada imagen por primera vez (entra con un fundido)
+    /// When each image was first seen (fades in)
     shown: HashMap<news_img::Want, Instant>,
-    /// Lienzo en el que se crearon los mapas de bits (si cambia, no valen)
+    /// Render target the bitmaps were created on (invalid if it changes)
     rt_id: usize,
     img_ver: u64,
     fading: bool,
-    /// Desfase de la hora local (para «ayer» y las fechas)
+    /// Local time offset (for "ayer" and dates)
     off: i64,
 }
 
@@ -1135,7 +1110,7 @@ impl Default for NewsW {
     }
 }
 
-/// Imagen en un rectángulo redondeado, recortada para llenarlo sin deformarse (como `object-fit: cover`).
+/// Image in a rounded rect, cropped to fill without distortion (like `object-fit: cover`).
 fn cover(ui: &Ui, bmp: &ID2D1Bitmap, bw: u32, bh: u32, r: D2D_RECT_F, rad: f32, a: f32) {
     if a <= 0.01 { return; }
     let (rw, rh) = (r.right - r.left, r.bottom - r.top);
@@ -1149,20 +1124,17 @@ fn cover(ui: &Ui, bmp: &ID2D1Bitmap, bw: u32, bh: u32, r: D2D_RECT_F, rad: f32, 
     }
 }
 
-/// Parte un titular en hasta `n` líneas que quepan en `maxw`.
+/// Wraps a headline into up to `n` lines fitting `maxw`.
 fn wrap_n(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32, n: usize) -> Vec<String> {
     wrap_words(s, maxw, n, |t| ui.p.width(f, t))
 }
 
-/// Palabras que no deben quedarse sueltas al final de una línea cortada («de…», «y…», «the…»).
+/// Words that must not dangle at the end of a truncated line ("de…", "y…", "the…").
 const WEAK: [&str; 30] = ["de", "del", "la", "las", "el", "los", "y", "e", "o", "u", "a", "al", "en", "con", "por", "para", "un", "una", "que", "su", "sus", "se", "no",
     "the", "of", "and", "to", "in", "for", "on"];
 
-/// Parte `s` en hasta `n` líneas de ancho `maxw` (medidas con `width`), sin partir palabras:
-/// - una conjunción o preposición de una letra («y», «a», «o») no se queda al final de línea: baja a la
-///   siguiente (como en tipografía cuidada);
-/// - si no cabe todo, la última línea acaba en palabra entera con «…», sin dejar colgando un «de» ni
-///   una coma; solo una palabra más larga que la línea entera se corta por dentro.
+/// Wraps `s` into up to `n` lines of `maxw` (measured with `width`) without splitting words; one-letter
+/// conjunctions move to the next line, and overflow ends in a whole word plus "…" (no dangling "de").
 pub(crate) fn wrap_words(s: &str, maxw: f32, n: usize, width: impl Fn(&str) -> f32) -> Vec<String> {
     let words: Vec<&str> = s.split_whitespace().collect();
     let mut out: Vec<String> = Vec::new();
@@ -1181,9 +1153,9 @@ pub(crate) fn wrap_words(s: &str, maxw: f32, n: usize, width: impl Fn(&str) -> f
             l = cand;
             i += 1;
         }
-        // Una palabra más larga que la línea: se corta con «…» y se sigue
+        // A word longer than the line: cut with "…" and continue
         if l.is_empty() { l = cut_word(words[i]); i += 1; }
-        // «y», «a», «o» al final de una línea que no es la última: a la siguiente
+        // "y", "a", "o" at the end of a non-final line: move to the next
         else if i < words.len() && i - start >= 2 && words[i - 1].chars().count() == 1 && words[i - 1].chars().all(char::is_alphabetic) {
             i -= 1;
             l = words[start..i].join(" ");
@@ -1193,7 +1165,7 @@ pub(crate) fn wrap_words(s: &str, maxw: f32, n: usize, width: impl Fn(&str) -> f
     if i < words.len() {
         let rest = words[i..].join(" ");
         if width(&rest) <= maxw { out.push(rest); return out; }
-        // No cabe: palabras enteras y «…»
+        // Doesn't fit: whole words and "…"
         let mut k = words.len();
         let last = loop {
             k -= 1;
@@ -1209,7 +1181,7 @@ pub(crate) fn wrap_words(s: &str, maxw: f32, n: usize, width: impl Fn(&str) -> f
 }
 
 impl NewsW {
-    /// Recoge lo que trajo el hilo. true si cambió.
+    /// Collects what the thread brought. true if changed.
     fn sync(&mut self) -> bool {
         let cv = cfg_ver();
         let cfg_changed = cv != self.cfg_ver;
@@ -1217,7 +1189,7 @@ impl NewsW {
         let sh = SHARED.lock().unwrap();
         if sh.ver == self.ver && !cfg_changed { return false; }
         self.ver = sh.ver;
-        // Los filtros se aplican aquí: cambiarlos no pide nada a la red
+        // Filters apply here: changing them fetches nothing
         let items: Vec<Item> = sh.items.iter().filter(|i| self.cfg.allows(i)).take(SHOW).cloned().collect();
         let fetched = sh.fetched;
         let offline = sh.offline;
@@ -1227,8 +1199,8 @@ impl NewsW {
         self.fetched = fetched;
         self.offline = offline;
         if changed { self.wraps.clear(); self.page = 0; self.prev = None; self.dot = 0.0; }
-        // Se piden ya todas las imágenes (en segundo plano): al pasar de página están listas, y las de
-        // las páginas de las noticias (`og:image`), que no se sabe si existen hasta mirarlas, también
+        // Request all images now (in background) so they're ready on page turn, including article pages'
+        // `og:image`, unknown until checked
         if changed && self.cfg.images {
             for it in &self.items {
                 if let Some(w) = it.photo() { let _ = news_img::get(&w); }
@@ -1238,8 +1210,8 @@ impl NewsW {
         self.refresh_photos();
         true
     }
-    /// Qué titulares tienen foto (una que no se pudo cargar ya no cuenta: el titular se queda sin hueco)
-    /// y si toca el diseño con imágenes. true si cambió.
+    /// Which headlines have a photo (one that failed to load no longer counts) and whether the photo
+    /// layout applies. true if changed.
     fn refresh_photos(&mut self) -> bool {
         let photos: Vec<bool> = self.items.iter().map(|it| {
             self.cfg.images && it.has_photo() && it.photo().is_some_and(|w| news_img::status(&w) != news_img::Status::Missing)
@@ -1253,8 +1225,8 @@ impl NewsW {
         if self.page >= self.pages() { self.page = 0; self.prev = None; }
         true
     }
-    /// (columnas, filas) de cada página del diseño sin imágenes: las del tamaño, o menos si así se eligió
-    /// en Configuración (`per_page` = 4 es «todos los que quepan»).
+    /// (columns, rows) per page without photos: the size's, or fewer if chosen in Settings (`per_page` = 4
+    /// means "as many as fit").
     fn grid(&self) -> (usize, usize) {
         let (c, r) = news_grid(desk::sz(Kind::News));
         let pp = self.cfg.per_page;
@@ -1267,8 +1239,8 @@ impl NewsW {
             if self.cfg.per_page >= ROWS_MAX { n } else { n.min(self.cfg.per_page).max(1) }
         } else { let (c, r) = self.grid(); c * r }
     }
-    /// Solo páginas completas: la última a medias (p. ej. 10 titulares de 3 en 3) salía con un único
-    /// titular, que en los tamaños grandes era el destacado solo — una página que era solo una imagen.
+    /// Full pages only: a half-filled last page (e.g. 10 headlines 3 at a time) showed a single headline,
+    /// which in large sizes was a lone featured image.
     fn pages(&self) -> usize { pages_for(self.items.len(), self.per_page()) }
     fn turn(&mut self, to: usize) {
         let to = to % self.pages();
@@ -1286,12 +1258,12 @@ impl NewsW {
         plan_page(l.sz, l.w, l.h, &idx, &|i| self.photos.get(i).copied().unwrap_or(false), meta, self.rich, self.grid())
     }
 
-    /// La imagen `w` como mapa de bits del tamaño que mejor cubre `rw`×`rh` (DIP), si ya está; y lo que
-    /// lleva de fundido de entrada (0..1). Si no está, se pide.
+    /// Image `w` as a bitmap of the size best covering `rw`×`rh` (DIP), if ready, plus its fade-in (0..1).
+    /// Requested if missing.
     fn image(&mut self, ui: &Ui, w: &news_img::Want, rw: f32, rh: f32) -> Option<(ID2D1Bitmap, u32, u32, f32)> {
         self.image_ex(ui, w, rw, rh).map(|x| (x.0, x.1, x.2, x.3))
     }
-    /// Como `image`, y si el icono necesita placa clara (`Thumb::backdrop`).
+    /// Like `image`, plus whether the icon needs a light plate (`Thumb::backdrop`).
     fn image_ex(&mut self, ui: &Ui, w: &news_img::Want, rw: f32, rh: f32) -> Option<(ID2D1Bitmap, u32, u32, f32, bool)> {
         let t = news_img::get(w)?;
         let back = t.backdrop;
@@ -1311,7 +1283,7 @@ impl NewsW {
         Some((e.0.clone(), e.1, e.2, fade, back))
     }
 
-    /// Foto de un titular en `r` (redondeada `rad`), con fundido al llegar; mientras llega, un hueco tenue.
+    /// Headline photo in `r` (radius `rad`), fading in on arrival; a faint placeholder meanwhile.
     fn photo(&mut self, ui: &Ui, it: &Item, r: D2D_RECT_F, rad: f32, read: bool) {
         let Some(w) = it.photo() else { return };
         let a = if read { 0.55 } else { 1.0 };
@@ -1321,7 +1293,7 @@ impl NewsW {
         if let Some((b, bw, bh, f)) = got { cover(ui, &b, bw, bh, r, rad, a * f); }
     }
 
-    /// Titular partido en líneas (medido una vez).
+    /// Headline wrapped into lines (measured once).
     fn wrapped(&mut self, ui: &Ui, f: &IDWriteTextFormat, tag: u8, s: &str, maxw: f32, n: usize) -> Vec<String> {
         let k = format!("{tag}\u{1}{}\u{1}{n}\u{1}{s}", maxw.round() as i32);
         if let Some(v) = self.wraps.get(&k) { return v.clone(); }
@@ -1330,9 +1302,8 @@ impl NewsW {
         v
     }
 
-    /// Fuente (con el icono del medio y «+N» si otros medios dan lo mismo) y cuándo, en [x0, x1] a la
-    /// altura `y`; un puntito del acento si es de la última media hora. `light` = sobre una foto (en
-    /// blanco, sea cual sea la tinta). Devuelve dónde empieza el título.
+    /// Source (outlet icon, "+N" if others carry it) and time in [x0, x1] at `y`; an accent dot if from the
+    /// last half hour. `light` = over a photo (white). Returns where the title starts.
     fn meta_line(&mut self, ui: &mut Ui, it: &Item, x0: f32, x1: f32, y: f32, light: bool) -> f32 {
         if !self.cfg.meta { return y + 8.0; }
         let (dim, faint) = if light { (ui.brush(rgba(1.0, 1.0, 1.0, 0.82)), ui.brush(rgba(1.0, 1.0, 1.0, 0.55))) } else { (ui.dim.clone(), ui.faint.clone()) };
@@ -1344,14 +1315,14 @@ impl NewsW {
             unsafe { ui.rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: x0 + 2.5, Y: y + 7.5 }, radiusX: 2.5, radiusY: 2.5 }, &ui.brush(profiles::accent(1.0))); }
             sx += 9.0;
         }
-        // Icono del medio (mientras llega, su hueco tenue; si no tiene, nada)
+        // Outlet icon (faint placeholder while loading; nothing if none)
         if self.cfg.images {
             if let Some(w) = it.icon() {
                 let r = rect(sx, y + 0.5, sx + 14.0, y + 14.5);
                 match self.image_ex(ui, &w, 14.0, 14.0) {
                     Some((b, bw, bh, f, back)) => {
                         if f < 1.0 { unsafe { ui.rt.FillRoundedRectangle(&rrect(r, 3.5), &ui.wa(0.10 * (1.0 - f))); } }
-                        // Logotipo oscuro con fondo transparente: sobre una placa clara (si no, no se ve)
+                        // Dark logo on transparent background: on a light plate (otherwise invisible)
                         if back {
                             unsafe { ui.rt.FillRoundedRectangle(&rrect(r, 3.5), &ui.brush(rgba(1.0, 1.0, 1.0, 0.94 * f))); }
                             cover(ui, &b, bw, bh, rect(r.left + 1.5, r.top + 1.5, r.right - 1.5, r.bottom - 1.5), 2.0, f);
@@ -1367,7 +1338,7 @@ impl NewsW {
             }
         }
         let mut more = if it.also.is_empty() { String::new() } else { format!(" +{}", it.also.len()) };
-        // En lo estrecho, antes que dejar el medio en «Diari…»: fuera el «+N» y la hora, corta («4 min»)
+        // When narrow, rather than "Diari…": drop "+N" and shorten the time ("4 min")
         let room = |ui: &Ui, when: &str, more: &str| x1 - sx - if when.is_empty() { 0.0 } else { ui.p.width(&ui.f.sub, when) + 12.0 } - if more.is_empty() { 0.0 } else { ui.p.width(&ui.f.small, more) };
         if room(ui, &when, &more) < ui.p.width(&ui.f.small, &it.source).min(80.0) { more.clear(); }
         if room(ui, &when, &more) < ui.p.width(&ui.f.small, &it.source).min(80.0) { when = short_when(&when); }
@@ -1380,7 +1351,7 @@ impl NewsW {
         y + 18.0
     }
 
-    /// Un titular de la lista (y su foto, si la lleva).
+    /// A list headline (and its photo, if any).
     fn row(&mut self, ui: &mut Ui, i: usize, x0: f32, cw: f32, y: f32, bh: f32, lines: usize, pic: Pic, a: f32, live: bool) {
         let Some(it) = self.items.get(i).cloned() else { return };
         let id = 100 + i as u32;
@@ -1407,7 +1378,7 @@ impl NewsW {
         unsafe { ui.rt.PopLayer(); }
     }
 
-    /// Titular destacado: la foto grande y, abajo, sobre un degradado oscuro, la fuente y el titular en blanco.
+    /// Featured headline: large photo with source and headline in white over a dark gradient at the bottom.
     fn hero(&mut self, ui: &mut Ui, d: &DFonts, i: usize, r: D2D_RECT_F, lines: usize, a: f32, live: bool) {
         let Some(it) = self.items.get(i).cloned() else { return };
         let id = 100 + i as u32;
@@ -1434,8 +1405,8 @@ impl NewsW {
         unsafe { ui.rt.PopLayer(); }
     }
 
-    /// Pequeño con foto: la foto de fondo de todo el widget, con un velo oscuro arriba (para «Noticias»)
-    /// y abajo (para el titular).
+    /// Small with photo: the photo as the whole widget background, with a dark veil on top (for the
+    /// "Noticias" header) and at the bottom (for the headline).
     fn back_image(&mut self, ui: &mut Ui, i: usize, w: f32, h: f32, a: f32) {
         let Some(it) = self.items.get(i).cloned() else { return };
         if a < 0.01 { return; }
@@ -1450,7 +1421,7 @@ impl NewsW {
         }
     }
 
-    /// Pequeño con foto: el titular abajo (en blanco), que se desliza al pasar de página.
+    /// Small with photo: the headline at the bottom (white), sliding on page turn.
     fn back_text(&mut self, ui: &mut Ui, i: usize, w: f32, h: f32, dy: f32, a: f32, live: bool) {
         let Some(it) = self.items.get(i).cloned() else { return };
         let id = 100 + i as u32;
@@ -1468,7 +1439,7 @@ impl NewsW {
         unsafe { ui.rt.PopLayer(); }
     }
 
-    /// Pinta un hueco de la página (desplazado `dy`, con opacidad `a`).
+    /// Paints a page slot (offset `dy`, opacity `a`).
     fn slot(&mut self, ui: &mut Ui, d: &DFonts, l: desk::Lay, i: usize, s: Slot, dy: f32, a: f32, live: bool) {
         match s {
             Slot::Row { x, w, y, h, lines, pic } => self.row(ui, i, x, w, y + dy, h, lines, pic, a, live),
@@ -1478,7 +1449,7 @@ impl NewsW {
     }
 }
 
-/// Alto de la fuente y la hora, y de cada línea del título.
+/// Source/time height and title line height.
 const META_H: f32 = 18.0;
 const LINE_H: f32 = 18.0;
 
@@ -1488,7 +1459,7 @@ impl Widget for NewsW {
         let (w, h) = (l.w, l.h);
         SEEN.store(now(), Ordering::Relaxed);
         self.sync();
-        // Los mapas de bits son del lienzo en que se crearon
+        // Bitmaps belong to the render target they were created on
         let rid = windows::core::Interface::as_raw(ui.rt) as usize;
         if rid != self.rt_id { self.rt_id = rid; self.bmps.clear(); }
         self.fading = false;
@@ -1510,13 +1481,13 @@ impl Widget for NewsW {
         let per = self.per_page();
         let bottom = h - 26.0;
         let cur = self.plan(l, self.page);
-        // Paso de página: los titulares viejos suben y se apagan; los nuevos llegan desde abajo, en cascada
+        // Page turn: old headlines rise and fade; new ones arrive from below, cascading
         let e = self.prev.map(|(_, at)| at.elapsed().as_secs_f32() / SLIDE_S);
         if e.is_some_and(|e| e >= 1.0 + 0.06 * per as f32) { self.prev = None; }
         let old = match (self.prev, e) { (Some((p, _)), Some(_)) => Some(self.plan(l, p)), _ => None };
         let stag = |e: f32, r: usize| popup::ease_out((e - 0.06 * r as f32).clamp(0.0, 1.0));
         let k_new = |s: usize| match e { Some(e) => stag(e * 0.95 - 0.12, s), None => ez(t, 0.08 + 0.07 * s as f32, 0.5) };
-        // Pequeño con foto: el fondo se funde de una foto a otra (y la cabecera va en blanco encima)
+        // Small with photo: the background crossfades (header in white on top)
         let mut back = false;
         if let (Some(o), Some(e)) = (&old, e) {
             for (s, (i, sl)) in o.slots.clone().into_iter().enumerate() { if sl == Slot::Back { self.back_image(ui, i, w, h, 1.0 - stag(e * 1.1, s)); } }
@@ -1542,11 +1513,11 @@ impl Widget for NewsW {
             moving = true;
         }
         for (s, (i, sl)) in cur.slots.iter().copied().enumerate() {
-            // Al aparecer el widget, también en cascada
+            // On widget appear, cascading too
             let k = k_new(s);
             self.slot(ui, d, l, i, sl, 18.0 * (1.0 - k), k, k > 0.5);
         }
-        // Rayas finas entre titulares (y entre columnas)
+        // Thin separators between headlines (and columns)
         let ka = k_new(0);
         let px = 1.0 / ui.s;
         for r in &cur.seps {
@@ -1557,7 +1528,7 @@ impl Widget for NewsW {
         moving |= approach(&mut self.dot, self.page as f32, dt, 0.09);
         page_dots_on(ui, self.pages(), self.dot, w / 2.0, h - 16.0, back);
         self.moving = moving || t < 1.2;
-        // Fuera los mapas de bits que no se usan desde hace un rato
+        // Drop bitmaps unused for a while
         self.bmps.retain(|_, v| v.3.elapsed() < Duration::from_secs(45));
         if self.shown.len() > 200 { self.shown.clear(); }
     }
@@ -1565,13 +1536,13 @@ impl Widget for NewsW {
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
         let id = id?;
         if right {
-            // Clic derecho en la cabecera: cambiar las fuentes (en lo demás, el menú de siempre)
+            // Right click on the header: change sources (elsewhere, the usual menu)
             return (id == 1).then(|| Box::new(edit_sources) as Box<dyn FnOnce()>);
         }
         match id {
             i if i >= 100 => {
                 let link = self.items.get((i - 100) as usize)?.link.clone();
-                // Solo enlaces web (lo que trae el feed no se ejecuta como programa)
+                // Web links only (feed content is never run as a program)
                 if link.starts_with("https://") || link.starts_with("http://") {
                     mark_read(&link);
                     return Some(Box::new(move || sys::open(&link)));
@@ -1592,13 +1563,13 @@ impl Widget for NewsW {
     fn tick(&mut self) -> bool {
         SEEN.store(now(), Ordering::Relaxed);
         let mut r = self.sync();
-        // Llegó (o falló) alguna imagen
+        // Some image arrived (or failed)
         let iv = news_img::ver();
         if iv != self.img_ver { self.img_ver = iv; self.refresh_photos(); r = true; }
-        // Pasa de página sola (no mientras el ratón está encima de un titular)
+        // Auto page turn (not while hovering a headline)
         if self.hovering { self.turned = Instant::now(); }
         if self.cfg.turn > 0 && self.pages() > 1 && self.turned.elapsed().as_secs_f32() >= self.cfg.turn as f32 { self.turn(self.page + 1); r = true; }
-        // «hace N min» al día
+        // Keep "hace N min" current
         let m = now() / 60;
         if m != self.minute { self.minute = m; self.off = local_offset(); r = true; }
         r
@@ -1613,7 +1584,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sin_pagina_final_a_medias() {
+    fn no_half_filled_last_page() {
         assert_eq!(pages_for(10, 3), 3);
         assert_eq!(pages_for(9, 3), 3);
         assert_eq!(pages_for(2, 3), 1);
@@ -1629,8 +1600,8 @@ mod tests {
 </channel></rss>"#;
 
     #[test]
-    fn titulares_por_tamano() {
-        // Cada tamaño enseña al menos uno y una página nunca pide más de los que se guardan para enseñar
+    fn headlines_per_size() {
+        // Every size shows at least one and a page never asks for more than are kept for display
         for s in desk::Sz::ALL { let (c, r) = news_grid(s); assert!(c * r >= 1 && c * r <= SHOW, "{s:?}"); }
         assert_eq!(news_grid(desk::Sz::Pequeno), (1, 1));
         assert_eq!(news_grid(desk::Sz::Columna), (1, 7));
@@ -1638,7 +1609,7 @@ mod tests {
     }
 
     #[test]
-    fn rss_de_google_news() {
+    fn google_news_rss() {
         let v = parse_feed(RSS);
         assert_eq!(v.len(), 3, "el de título vacío se descarta");
         assert_eq!(v[0].title, "Encuestas en Madrid: resultados de PSOE, PP y Vox");
@@ -1670,7 +1641,7 @@ mod tests {
     }
 
     #[test]
-    fn fechas() {
+    fn dates() {
         assert_eq!(parse_rfc822("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
         assert_eq!(parse_rfc822("Sun, 22 Nov 2026 16:47:27 GMT"), Some(1795366047));
         assert_eq!(parse_rfc822("22 Nov 26 17:47 +0100"), Some(1795366020));
@@ -1682,7 +1653,7 @@ mod tests {
         assert_eq!(parse_iso8601("2026-11-22T17:47:27+01:00"), Some(1795366047));
         assert_eq!(parse_iso8601("2026-11-22 16:47:27"), Some(1795366047));
         assert_eq!(parse_iso8601("2026-11-22"), None);
-        // Texto ajeno con caracteres de varios bytes: None, nunca un pánico
+        // External text with multibyte chars: None, never a panic
         assert_eq!(parse_iso8601("2026-ñ1-22T16:47:27Z"), None);
         assert_eq!(parse_iso8601("😀😀😀😀😀😀😀😀"), None);
         assert_eq!(parse_rfc822("Sun, 22 Nov 2026 16:47:27 +ñ1😀"), None);
@@ -1690,11 +1661,11 @@ mod tests {
     }
 
     #[test]
-    fn entidades_y_texto() {
+    fn entities_and_text() {
         assert_eq!(unescape("a &amp; b &lt;c&gt; &quot;d&quot; &#241; &#xF1; &nbsp;fin"), "a & b <c> \"d\" ñ ñ  fin");
         assert_eq!(unescape("suelto & sin cerrar &amp"), "suelto & sin cerrar &amp");
         assert_eq!(unescape("&desconocida; ok"), "&desconocida; ok");
-        // Caracteres de varios bytes justo detrás de «&» (el corte de 12 bytes no debe partir ninguno)
+        // Multibyte chars right after "&" (the 12-byte cut must not split any)
         assert_eq!(unescape("&ñññññññññ fin"), "&ñññññññññ fin");
         assert_eq!(unescape("a&ñ;b"), "a&ñ;b");
         assert_eq!(unescape("&é&ó&ü&"), "&é&ó&ü&");
@@ -1703,7 +1674,7 @@ mod tests {
             let s = format!("{pre}&ab😀😀😀ñ");
             assert_eq!(unescape(&s), s);
         }
-        // Un titular entero con todo eso pasa por el parser sin problema
+        // A whole headline with all of that goes through the parser fine
         let v = parse_feed("<rss><channel><title>Canal 📰</title><item><title>Señal &ñ 😀 &amp; más…</title><link>https://a.es/ñ</link></item></channel></rss>");
         assert_eq!(v[0].title, "Señal &ñ 😀 & más…");
         assert_eq!(v[0].source, "Canal 📰");
@@ -1712,14 +1683,14 @@ mod tests {
     }
 
     #[test]
-    fn mezcla_y_fuentes() {
+    fn merge_and_sources() {
         let it = |t: &str, ts: i64| Item { title: t.into(), source: "x".into(), ts, ..Default::default() };
         let m = merge(vec![vec![it("A", 10), it("B", 0), it("C", 30)], vec![it("a", 50), it("D", 20)]], 3);
         assert_eq!(m.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(), ["A", "C", "D"], "«a» es la misma que «A» (y se queda con la hora más reciente)");
     }
 
     #[test]
-    fn duplicados_de_varios_medios() {
+    fn duplicates_across_outlets() {
         assert!(same_story("El Gobierno aprueba la reforma de las pensiones en el Consejo de Ministros", "El Gobierno aprueba en el Consejo de Ministros la reforma de las pensiones"));
         assert!(same_story("Última hora: Tom & Jerry", "ÚLTIMA HORA — tom & jerry"), "cortos: iguales sin tildes ni signos");
         assert!(!same_story("El Gobierno aprueba la reforma de las pensiones", "La oposición rechaza la reforma de la vivienda"));
@@ -1735,25 +1706,25 @@ mod tests {
     }
 
     #[test]
-    fn imagenes_del_feed() {
-        // media:content: la más ancha; sin ancho cuenta como grande; si dice que es vídeo, no
+    fn feed_images() {
+        // media:content: widest; no width counts as large; if it says video, no
         let b = r#"<item><media:content url="https://x.es/v.mp4" medium="video"/><media:content url="https://x.es/p.jpg" width="300"/><media:content url="https://x.es/g.jpg" width="1200" type="image/jpeg"/><media:thumbnail url="https://x.es/t.jpg" width="150"/></item>"#;
         assert_eq!(item_image(b), "https://x.es/g.jpg");
         assert_eq!(item_image(r#"<item><media:thumbnail width="240" url="https://ichef.bbci.co.uk/a.jpg"/><media:thumbnail width="96" url="https://ichef.bbci.co.uk/b.jpg"/></item>"#), "https://ichef.bbci.co.uk/a.jpg");
-        // 20minutos: enclosure de imagen; El Mundo: media:content antes que el píxel espía de la descripción
+        // 20minutos: image enclosure; El Mundo: media:content before the description's tracking pixel
         assert_eq!(item_image(r#"<item><enclosure type="audio/mpeg" url="https://x.es/a.mp3"/><enclosure type="image/webp" length="5" url="https://imagenes.20minutos.es/a.jpeg"/></item>"#), "https://imagenes.20minutos.es/a.jpeg");
         let em = r#"<item><description>&lt;img src="http://secure-uk.imrworldwide.com/cgi-bin/m?cid=x&amp;cg=y" alt=""/&gt;</description><media:content url="https://e00-elmundo.uecdn.es/a.jpg" medium="image" width="1541"/></item>"#;
         assert_eq!(item_image(em), "https://e00-elmundo.uecdn.es/a.jpg");
-        // Xataka: <img> en la descripción (escapada, con atributos codificados); antes, los píxeles y gifs fuera
+        // Xataka: <img> in the description (escaped, encoded attributes); pixels and gifs excluded first
         let xa = r#"<item><description><![CDATA[<p><img src="https://feeds.feedburner.com/~r/x/~4/abc" width="1" height="1"><img src="//i.blogs.es/3e08ce/4516.jpg/1024_2000.jpeg" alt="En&#x20;2017"></p>]]></description></item>"#;
         assert_eq!(item_image(xa), "https://i.blogs.es/3e08ce/4516.jpg/1024_2000.jpeg");
         assert_eq!(item_image(r#"<item><description>&lt;IMG SRC="https://x.es/a.gif"&gt; &lt;img src="https://x.es/b.png"&gt;</description></item>"#), "https://x.es/b.png");
         // Atom: <link rel="enclosure" type="image/…">
         assert_eq!(item_image(r#"<entry><link rel="enclosure" type="image/png" href="https://x.es/e.png"/></entry>"#), "https://x.es/e.png");
-        // Nada que valga: ni javascript:, ni data:, ni rutas sin servidor
+        // Nothing valid: no javascript:, no data:, no host-less paths
         assert_eq!(item_image(r#"<item><media:content url="javascript:alert(1)"/><description>&lt;img src="data:image/png;base64,AA"&gt;&lt;img src="/rel.jpg"&gt;</description></item>"#), "");
         assert!(is_tracker("https://stats.x.es/p.png") && is_tracker("https://x.es/1x1.gif?a=b") && !is_tracker("https://x.es/foto.jpg"));
-        // El feed entero: foto, medio (de <source url> en Google; del enlace en los demás) y título limpio
+        // Whole feed: photo, outlet (Google <source url>; link host elsewhere) and clean title
         let x = r#"<rss><channel><title>Canal</title>
 <item><title>Ganador del debate y últimas noticias de la campaña, ... - ABC</title><link>https://news.google.com/rss/articles/X?oc=5</link><source url="https://www.abc.es">ABC</source></item>
 <item><title>Con foto</title><link>https://www.20minutos.es/n/1</link><enclosure type="image/jpeg" url="https://imagenes.20minutos.es/1.jpg"/></item>
@@ -1761,7 +1732,7 @@ mod tests {
         let v = parse_feed(x);
         assert_eq!((v[0].title.as_str(), v[0].site.as_str(), v[0].img.as_str()), ("Ganador del debate y últimas noticias de la campaña…", "www.abc.es", ""));
         assert_eq!((v[1].site.as_str(), v[1].img.as_str()), ("www.20minutos.es", "https://imagenes.20minutos.es/1.jpg"));
-        // Qué imagen se pide: la del feed; sin ella, la página (no las de Google, que no se pueden abrir)
+        // Which image to request: the feed's; without one, the page (not Google's, which can't be opened)
         assert_eq!(v[0].photo(), None);
         assert_eq!(v[0].icon(), Some(news_img::Want::Icon("www.abc.es".into())));
         assert_eq!(v[1].photo(), Some(news_img::Want::Photo("https://imagenes.20minutos.es/1.jpg".into())));
@@ -1777,14 +1748,14 @@ mod tests {
         assert_eq!(clean_title("Sin cortar"), "Sin cortar");
     }
 
-    /// Red de verdad (manual): cuántos titulares consiguen imagen con las fuentes por defecto y con
-    /// feeds españoles que traen foto. `cargo test --release --offline -- --ignored red_imagenes --nocapture`
+    /// Real network (manual): how many headlines get an image with default sources and Spanish feeds with
+    /// photos. `cargo test --release --offline -- --ignored network_images --nocapture`
     #[test]
     #[ignore]
-    fn red_imagenes() {
+    fn network_images() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
         use news_img::{fetch_only, Want};
-        // Google Noticias (por defecto): sin fotos; el icono del medio
+        // Google News (default): no photos; outlet icon
         let g = parse_feed(&decode_text(&net::get(DEFAULT_FEED).expect("Google Noticias")));
         let g: Vec<Item> = g.into_iter().take(16).collect();
         let with_img = g.iter().filter(|i| !i.img.is_empty()).count();
@@ -1800,7 +1771,7 @@ mod tests {
         let with_icon = g.iter().filter(|i| ok_sites.contains(&i.site)).count();
         println!("Google Noticias: {} titulares · foto en el feed {} · icono del medio {} ({} %) · medios {}/{}",
             g.len(), with_img, with_icon, with_icon * 100 / g.len().max(1), ok_sites.len(), sites.len());
-        // Feeds propios con foto
+        // Custom feeds with photos
         for url in ["https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada", "https://www.20minutos.es/rss/", "https://www.xataka.com/feedburner.xml",
             "https://e00-elmundo.uecdn.es/elmundo/rss/portada.xml", "https://feeds.bbci.co.uk/news/rss.xml"] {
             let Some(b) = net::get(url) else { println!("{url}: sin respuesta"); continue };
@@ -1816,7 +1787,7 @@ mod tests {
                     _ => {}
                 }
             }
-            // La og:image de la página, aunque el feed traiga foto (para ver si ese camino funciona en esta web)
+            // Page og:image even if the feed has a photo (to see whether that path works on this site)
             if let Some(it) = v.first() { println!("  og:image de {}: {:?}", it.link, fetch_only(&Want::Page(it.link.clone()))); }
             let total = feed_ok + page_ok;
             println!("{url}: {} titulares · foto en el feed {feed} (bajan y se leen {feed_ok}) · og:image de la página {page_ok} · con foto {total} ({} %) · icono {:?}",
@@ -1825,28 +1796,28 @@ mod tests {
     }
 
     #[test]
-    fn titulares_bien_partidos() {
-        // Ancho = número de letras (para probar sin pantalla)
+    fn headlines_wrap_well() {
+        // Width = number of letters (to test without a screen)
         let w = |s: &str| s.chars().count() as f32;
         assert_eq!(wrap_words("uno dos tres cuatro", 9.0, 3, w), vec!["uno dos", "tres", "cuatro"]);
-        // Sin palabras partidas: la última acaba en palabra entera y «…», sin dejar un «de» colgando
+        // No split words: the last line ends in a whole word plus "…", no dangling "de"
         assert_eq!(wrap_words("La ciudad estrena un carril bici de doce kilómetros", 16.0, 2, w), vec!["La ciudad", "estrena…"], "«un…» no");
         let v = wrap_words("El festival de cine de muestra anuncia su programación", 22.0, 2, w);
         assert_eq!(v, vec!["El festival de cine de", "muestra anuncia…"], "«su…» no");
         assert!(v.iter().all(|l| w(l) <= 22.0));
-        // «y» no se queda al final de una línea: baja a la siguiente
+        // "y" doesn't stay at a line end: moves to the next
         assert_eq!(wrap_words("Pan, vino y queso fresco", 11.0, 3, w), vec!["Pan, vino", "y queso", "fresco"]);
-        // Sin coma ni dos puntos antes de «…»
+        // No comma or colon before "…"
         assert_eq!(wrap_words("Última hora: el tren llega tarde", 14.0, 1, w), vec!["Última hora…"]);
-        // Una palabra más larga que la línea sí se corta por dentro
+        // A word longer than the whole line is cut inside
         assert_eq!(wrap_words("Supercalifragilístico", 8.0, 1, w), vec!["Superca…"]);
         assert_eq!(wrap_words("", 10.0, 2, w), Vec::<String>::new());
     }
 
     #[test]
-    fn cuando_se_publico() {
+    fn when_published() {
         if i18n::en() { return; }
-        // 24 nov 2026 12:00 en Madrid (UTC+1)
+        // 24 Nov 2026 12:00 in Madrid (UTC+1)
         let off = 3600;
         let now = unix_of(2026, 11, 24, 11, 0, 0).unwrap();
         assert_eq!(fmt_when(now, now - 40, off), "ahora");
@@ -1854,7 +1825,7 @@ mod tests {
         assert_eq!(fmt_when(now, now + 3 * 3600, off), "", "del futuro: no se sabe");
         assert_eq!(fmt_when(now, now - 25 * 60, off), "hace 25 min");
         assert_eq!(fmt_when(now, now - 23 * 3600, off), "hace 23 h");
-        // Por días de calendario (en hora local): el 22 a las 23:30 es «hace 2 días», no «ayer»
+        // By local calendar day: the 22nd at 23:30 is "hace 2 días", not "ayer"
         assert_eq!(fmt_when(now, unix_of(2026, 11, 23, 8, 0, 0).unwrap(), off), "ayer");
         assert_eq!(fmt_when(now, unix_of(2026, 11, 22, 22, 30, 0).unwrap(), off), "hace 2 días");
         assert_eq!(fmt_when(now, unix_of(2026, 11, 22, 22, 30, 0).unwrap(), 0), "hace 2 días");
@@ -1864,7 +1835,7 @@ mod tests {
     }
 
     #[test]
-    fn leidas() {
+    fn read_articles() {
         let now = 1_000_000_000;
         let m = read_from_text(&format!("{}\thttps://a.es/1\n{}\thttps://a.es/viejo\nbasura\n{}\tjavascript:x\n", now - 60, now - 20 * 86400, now), now);
         assert_eq!(m.len(), 1);
@@ -1878,7 +1849,7 @@ mod tests {
     }
 
     #[test]
-    fn paginas_con_imagenes() {
+    fn pages_with_images() {
         use desk::Sz::*;
         let photo_all = |_: usize| true;
         let photo_none = |_: usize| false;
@@ -1892,7 +1863,7 @@ mod tests {
                 let n = if rich { per } else { news_grid(s).0 * news_grid(s).1 };
                 let idx: Vec<usize> = (0..n).collect();
                 let p = plan_page(s, w, h, &idx, ph, META_H, rich, news_grid(s));
-                // Cada titular, una vez; todo dentro del widget y por encima de los puntos de página
+                // Each headline once; all inside the widget and above the page dots
                 let mut seen: Vec<usize> = p.slots.iter().map(|x| x.0).collect();
                 seen.sort();
                 assert_eq!(seen, idx, "{s:?} rich={rich}");
@@ -1909,7 +1880,7 @@ mod tests {
                     assert!(r.left >= 0.0 && r.right <= w + 0.01 && r.top >= 0.0, "{s:?} {r:?}");
                     if !matches!(sl, Slot::Back) { assert!(r.bottom <= h - 20.0, "{s:?} rich={rich} {r:?} pisa los puntos"); }
                 }
-                // Los huecos de la lista no se pisan entre sí
+                // List slots don't overlap
                 let rs: Vec<D2D_RECT_F> = p.slots.iter().filter_map(|x| match x.1 { Slot::Row { x, w, y, h, .. } => Some(rect(x, y, x + w, y + h)), Slot::Hero { r, .. } => Some(r), _ => None }).collect();
                 for a in 0..rs.len() { for b in a + 1..rs.len() {
                     let (p, q) = (rs[a], rs[b]);
@@ -1917,12 +1888,12 @@ mod tests {
                 } }
             }
         }
-        // Grande: el destacado es el primero con foto; los demás, en la lista con miniatura a la derecha
+        // Large: featured is the first with a photo; the rest listed with a thumbnail on the right
         let p = plan_page(Grande, 360.0, 360.0, &[3, 4, 5], &|i| i != 3, META_H, true, (1, 4));
         assert!(matches!(p.slots[0], (4, Slot::Hero { .. })));
         assert!(matches!(p.slots[1], (3, Slot::Row { pic: Pic::None, lines: 2, .. })));
         assert!(matches!(p.slots[2], (5, Slot::Row { pic: Pic::Right(_), lines: 2, .. })));
-        // Pequeño con foto: de fondo; Mediano: a la izquierda
+        // Small with photo: background; Medium: on the left
         assert_eq!(plan_page(Pequeno, 170.0, 170.0, &[0], &photo_all, META_H, true, (1, 1)).slots, vec![(0, Slot::Back)]);
         assert!(matches!(plan_page(Mediano, 360.0, 170.0, &[0], &photo_all, META_H, true, (2, 1)).slots[0].1, Slot::Row { pic: Pic::Left(..), lines: 3, .. }));
     }
@@ -1932,21 +1903,21 @@ mod tests {
     }
 
     #[test]
-    fn configuracion_y_migracion() {
-        // Sin nada: la portada de España, como antes
+    fn config_and_migration() {
+        // Nothing: Spain's front page, as before
         let c = Cfg::default();
         assert_eq!(c.topics, vec!["portada"]);
         assert_eq!(c.urls(), vec![DEFAULT_FEED.to_string()]);
         assert_eq!((c.turn, c.meta, c.per_page, c.images), (11, true, 4, true));
-        // De v0.5: la portada iba como fuente; se pasa a tema y las otras siguen
+        // From v0.5: the front page was a source; it becomes a topic and the others remain
         let c = cfg_from(ini(vec![("noticias_fuentes", format!(" https://a.es/rss | nada | {DEFAULT_FEED}|javascript:alert(1)| http://b.es/feed "))]));
         assert_eq!(c.topics, vec!["portada"]);
         assert_eq!(c.feeds, vec!["https://a.es/rss", "http://b.es/feed"]);
-        // Fuentes propias sin la portada: solo esas
+        // Custom sources without the front page: only those
         let c = cfg_from(ini(vec![("noticias_fuentes", "https://a.es/rss".into())]));
         assert!(c.topics.is_empty());
         assert_eq!(c.urls(), vec!["https://a.es/rss".to_string()]);
-        // Ida y vuelta por widgets.ini
+        // Roundtrip through widgets.ini
         let c = Cfg {
             topics: vec!["economia".into(), "portada".into(), "inventado".into()], region: "MX".into(),
             feeds: vec!["https://a.es/rss".into()], names: vec![("https://a.es/rss".into(), "Diario | A".into()), ("https://ya-no.es".into(), "x".into())],
@@ -1961,22 +1932,22 @@ mod tests {
         assert_eq!(back.mute, c.mute);
         assert_eq!(back.hide, c.hide);
         assert_eq!((back.turn, back.meta, back.per_page, back.images), (0, false, 3, false));
-        // Valores raros: lo de por defecto
+        // Odd values: defaults
         let c = cfg_from(ini(vec![("noticias_temas", "".into()), ("noticias_region", "zz".into()), ("noticias_pasar", "9".into()), ("noticias_por_pagina", "40".into())]));
         assert!(c.topics.is_empty());
         assert_eq!((c.region.as_str(), c.turn, c.per_page), ("ES", 11, 4));
-        // Sin temas ni fuentes, la portada del país elegido
+        // No topics or sources: the chosen country's front page
         let c = cfg_from(ini(vec![("noticias_temas", "".into()), ("noticias_region", "us".into())]));
         assert_eq!(c.urls(), vec!["https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en".to_string()]);
     }
 
     #[test]
-    fn urls_de_los_temas() {
+    fn topic_urls() {
         assert_eq!(topic_url(None, "ES"), DEFAULT_FEED);
         assert_eq!(topic_url(Some("BUSINESS"), "ES"), "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=es&gl=ES&ceid=ES:es");
         assert_eq!(topic_url(Some("NATION"), "MX"), "https://news.google.com/rss/headlines/section/topic/NATION?hl=es-419&gl=MX&ceid=MX:es-419");
         assert_eq!(topic_url(Some("TECHNOLOGY"), "GB"), "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=en-GB&gl=GB&ceid=GB:en");
-        // Un país que no existe: España
+        // Unknown country: Spain
         assert_eq!(topic_url(Some("WORLD"), "??"), "https://news.google.com/rss/headlines/section/topic/WORLD?hl=es&gl=ES&ceid=ES:es");
         let c = Cfg { topics: vec!["portada".into(), "salud".into()], feeds: vec!["https://a.es/rss".into()], ..Cfg::default() };
         assert_eq!(c.urls(), vec![DEFAULT_FEED.to_string(), topic_url(Some("HEALTH"), "ES"), "https://a.es/rss".to_string()]);
@@ -1984,9 +1955,9 @@ mod tests {
     }
 
     #[test]
-    fn filtros() {
+    fn filters() {
         assert_eq!(fold("Económía ÑANDÚ Über"), "economia nandu uber");
-        // Sin distinguir mayúsculas ni tildes, y empezando palabra
+        // Case- and accent-insensitive, at word start
         assert!(matches_term("El FÚTBOL vuelve", "futbol"));
         assert!(matches_term("La final de la Copa del Rey", "copa del rey"));
         assert!(matches_term("Los Reyes Magos llegan", "rey"));
@@ -2005,7 +1976,7 @@ mod tests {
     }
 
     #[test]
-    fn descubrir_el_feed() {
+    fn feed_discovery() {
         let html = r#"<html><head><link rel="stylesheet" href="/a.css"><link rel="alternate" type="application/rss+xml" title="RSS" href="/feed/"></head></html>"#;
         assert_eq!(discover_feed(html, "https://blog.es/post/1").as_deref(), Some("https://blog.es/feed/"));
         let html = r#"<link rel='alternate' type='application/atom+xml' href='https://otro.es/atom.xml'/>"#;
@@ -2017,7 +1988,7 @@ mod tests {
     }
 
     #[test]
-    fn cache_de_ida_y_vuelta() {
+    fn cache_roundtrip() {
         let items = vec![
             Item { title: "Uno\tcon tab".into(), source: "ABC".into(), link: "https://a/1".into(), ts: 5, img: "https://a/f.jpg".into(), site: "www.abc.es".into(), also: vec!["El País".into(), "Raro|medio".into()] },
             Item { title: "Dos".into(), ..Default::default() },
@@ -2031,14 +2002,14 @@ mod tests {
         assert_eq!(back[0].also, vec!["El País", "Raro medio"]);
         assert_eq!(back[1], items[1]);
         assert!(cache_from_text("v0\t1\n").is_none());
-        // La de antes (v1, cuatro campos) sigue valiendo
+        // The old format (v1, four fields) still works
         let (_, _, old) = cache_from_text("v1\t7\tx\n5\tABC\tTítulo\thttps://a/1\n").unwrap();
         assert_eq!((old[0].title.as_str(), old[0].img.as_str(), old[0].also.len()), ("Título", "", 0));
     }
 
     #[test]
-    fn hace_cuanto() {
-        // (en español: los tests no cambian el idioma; `t` devuelve el texto de la tabla)
+    fn time_ago() {
+        // (in Spanish: tests don't change the language; `t` returns the table text)
         if i18n::en() { return; }
         assert_eq!(fmt_ago(-5), "ahora");
         assert_eq!(fmt_ago(59), "ahora");
@@ -2052,7 +2023,7 @@ mod tests {
 #[cfg(test)]
 mod tests_url_segura {
     #[test]
-    fn url_con_saltos_o_barra_no_vale() {
+    fn url_with_breaks_or_bar_rejected() {
         assert!(super::is_web_url("https://example.com/feed.xml"));
         assert!(!super::is_web_url("https://example.com/a\nbolsa_simbolos = X"));
         assert!(!super::is_web_url("https://example.com/a|b"));

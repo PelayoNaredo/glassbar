@@ -1,13 +1,8 @@
-//! Nota flotante (como Raycast Notes): una ventanita oscura siempre encima con un EDIT nativo.
+//! Floating note (like Raycast Notes): small dark topmost window with a native EDIT, excluded from
+//! screen capture. Text saved to `nota.txt`, position to `nota.ini`.
 //!
-//! No sale en capturas, grabaciones ni al compartir pantalla (`WDA_EXCLUDEFROMCAPTURE`). El texto se
-//! guarda en `%APPDATA%\glassbar\nota.txt` (UTF-8) poco después de dejar de escribir y al cerrar, y la
-//! posición en `%APPDATA%\glassbar\nota.ini`. Usa el bucle de mensajes de la app: nada bloquea.
-//!
-//! El EDIT mide siempre lo que mediría con la nota en su alto máximo; la ventana, más baja, lo
-//! recorta. Así el EDIT no se desplaza solo mientras la ventana crece detrás del texto, y al llegar
-//! al máximo se comporta como un EDIT normal (con su propio desplazamiento).
-//! Todo es autocontenido: no usa nada del resto de la barra.
+//! The EDIT is always sized for the note's max height and the shorter window clips it, so it doesn't
+//! self-scroll while the window grows behind the text.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -22,19 +17,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-// ---------------------------------------------------------------- medidas (DIP) y tiempos
-
+// Sizes in DIP.
 const WIDTH: f32 = 300.0;
 const HEADER: f32 = 30.0;
-/// Margen interior a los lados y abajo.
+/// Inner padding on the sides and bottom.
 const PAD: f32 = 12.0;
-/// Hueco entre la cabecera y el texto (la cabecera ya deja aire).
+/// Gap between header and text (the header already has air).
 const PAD_TOP: f32 = 2.0;
 const MIN_H: f32 = 120.0;
 const MAX_H: f32 = 420.0;
-/// Ancho de la zona de la × (a la derecha de la cabecera).
+/// Width of the × hit area (right end of the header).
 const CLOSE_W: f32 = 34.0;
-/// Primera vez: alto bajo la barra y separación del borde derecho.
+/// First open: offset below the bar and from the right edge.
 const FIRST_Y: f32 = 52.0;
 const FIRST_RIGHT: f32 = 12.0;
 
@@ -47,7 +41,7 @@ const TIMER_ANIM: usize = 1;
 const TIMER_SAVE: usize = 2;
 const ID_EDIT: usize = 100;
 
-// Mensajes del EDIT (se fijan aquí para no depender de dónde los ponga windows-rs)
+// EDIT messages, defined here so we don't depend on where windows-rs exports them.
 const EM_GETSEL: u32 = 0x00B0;
 const EM_SETSEL: u32 = 0x00B1;
 const EM_SCROLLCARET: u32 = 0x00B7;
@@ -63,7 +57,7 @@ const ES_MULTILINE: u32 = 0x0004;
 const ES_AUTOVSCROLL: u32 = 0x0040;
 const ES_WANTRETURN: u32 = 0x1000;
 
-/// Color en el orden de GDI (0x00BBGGRR).
+/// Colour in GDI order (0x00BBGGRR).
 const fn rgb(r: u8, g: u8, b: u8) -> COLORREF { COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16) }
 const BG: COLORREF = rgb(0x1C, 0x1C, 0x1E);
 const INK: COLORREF = rgb(0xF2, 0xF2, 0xF7);
@@ -71,15 +65,12 @@ const TITLE: COLORREF = rgb(0x8E, 0x8E, 0x93);
 const DIM: COLORREF = rgb(0x63, 0x63, 0x66);
 const BORDER: COLORREF = rgb(0x3A, 0x3A, 0x3C);
 
-// ---------------------------------------------------------------- API
-
-/// Abre la nota (o la cierra si ya está abierta). Se llama desde el hilo de la interfaz (STA, con
-/// bucle de mensajes propio de la app).
+/// Opens the note (or closes it if open). Called from the UI thread (STA with the app's message loop).
 pub fn toggle() {
     if is_open() { close(); return; }
     let h = st(|s| s.hwnd.get());
     if alive(h) {
-        // Se estaba fundiendo al cerrar: vuelve desde la opacidad de ahora
+        // It was fading out: fade back in from the current opacity.
         st(|s| s.fade.set(Some((Instant::now(), s.alpha.get(), false))));
         unsafe {
             SetTimer(Some(h), TIMER_ANIM, 15, None);
@@ -91,52 +82,48 @@ pub fn toggle() {
     open();
 }
 
-/// ¿Está abierta? (una nota que se está fundiendo al cerrar ya cuenta como cerrada).
+/// Is it open? A note fading out already counts as closed.
 pub fn is_open() -> bool {
     let (h, fade) = st(|s| (s.hwnd.get(), s.fade.get()));
     alive(h) && !matches!(fade, Some((_, _, true)))
 }
 
-// ---------------------------------------------------------------- funciones puras
-
-/// DIP → píxeles físicos.
 fn dip(v: f32, dpi: u32) -> i32 { (v * dpi as f32 / 96.0).round() as i32 }
 
-/// Parte fija de arriba (cabecera + hueco), en píxeles: ahí empieza el EDIT.
+/// Fixed top part (header + gap) in pixels: where the EDIT starts.
 fn text_top(dpi: u32) -> i32 { dip(HEADER + PAD_TOP, dpi) }
 
-/// Alto (fijo) del EDIT: el que tiene con la nota en su alto máximo.
+/// Fixed EDIT height: the one it has at the note's max height.
 fn edit_height(dpi: u32) -> i32 { dip(MAX_H, dpi) - text_top(dpi) - dip(PAD, dpi) }
 
-/// Alto de la ventana (píxeles físicos) para `lines` líneas de `line_px` píxeles: cabecera, márgenes y
-/// texto, entre 120 y 420 DIP.
+/// Window height (physical px) for `lines` lines of `line_px`: header, padding and text, clamped to
+/// 120..420 DIP.
 fn note_height(lines: i32, line_px: i32, dpi: u32) -> i32 {
     let want = text_top(dpi) + lines.max(1) * line_px.max(1) + dip(PAD, dpi);
     want.clamp(dip(MIN_H, dpi), dip(MAX_H, dpi))
 }
 
-/// Dónde va la nota la primera vez: arriba a la derecha del monitor principal, bajo la barra.
-/// `work` = área de trabajo y `mon` = monitor entero, (izq, arriba, der, abajo).
+/// First-open position: top right of the primary monitor, below the bar.
+/// `work` = work area, `mon` = whole monitor, as (left, top, right, bottom).
 fn first_position(w: i32, dpi: u32, work: (i32, i32, i32, i32), mon: (i32, i32, i32, i32)) -> (i32, i32) {
     (work.2 - w - dip(FIRST_RIGHT, dpi), mon.1 + dip(FIRST_Y, dpi))
 }
 
-/// Encaja la posición guardada: vale si la cabecera (`w` × `hdr`) queda entera de alto y bastante de
-/// ancho dentro de algún monitor (así siempre se puede agarrar); si no, la nota (`w` × `h`) va al
-/// centro del principal.
+/// Keeps the saved position if the header stays grabbable on some monitor (full height, enough
+/// width); otherwise centres the note on the primary.
 fn fit_position(pos: (i32, i32), w: i32, hdr: i32, h: i32, monitors: &[(i32, i32, i32, i32)], primary: (i32, i32, i32, i32)) -> (i32, i32) {
     let (x, y) = pos;
     let need = w.min(80);
     let ok = monitors.iter().any(|&(l, t, r, b)| {
-        let ancho = (x + w).min(r) - x.max(l);
-        ancho >= need && y >= t && y + hdr <= b
+        let width = (x + w).min(r) - x.max(l);
+        width >= need && y >= t && y + hdr <= b
     });
     if ok { return pos; }
     let (l, t, r, b) = primary;
     (l + (r - l - w) / 2, t + (b - t - h) / 2)
 }
 
-/// Lee `x = …` e `y = …` del ini de la posición.
+/// Reads `x = …` and `y = …` from the position ini.
 fn parse_pos(txt: &str) -> Option<(i32, i32)> {
     let (mut x, mut y) = (None, None);
     for line in txt.lines() {
@@ -147,16 +134,16 @@ fn parse_pos(txt: &str) -> Option<(i32, i32)> {
     Some((x?, y?))
 }
 
-/// Texto del fichero → EDIT (el EDIT quiere CRLF).
+/// File text -> EDIT (EDIT wants CRLF).
 fn to_edit(s: &str) -> String {
     s.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n")
 }
 
-/// Texto del EDIT → fichero (saltos de línea de toda la vida).
+/// EDIT text -> file (plain LF).
 fn from_edit(s: &str) -> String { s.replace("\r\n", "\n") }
 
-/// Comienzo de la palabra que hay antes de `caret` (para Ctrl+Retroceso): salta los espacios y luego
-/// la palabra; un salto de línea cuenta como palabra propia.
+/// Start of the word before `caret` (for Ctrl+Backspace): skips spaces, then the word; a line break
+/// counts as its own word.
 fn word_start(text: &[u16], caret: usize) -> usize {
     let caret = caret.min(text.len());
     let is_space = |c: u16| c == b' ' as u16 || c == b'\t' as u16;
@@ -164,7 +151,7 @@ fn word_start(text: &[u16], caret: usize) -> usize {
     let mut i = caret;
     while i > 0 && is_space(text[i - 1]) { i -= 1; }
     if i > 0 && is_nl(text[i - 1]) {
-        // Borra el salto entero (CRLF son dos caracteres)
+        // Delete the whole break (CRLF is two chars).
         i -= 1;
         if i > 0 && text[i] == b'\n' as u16 && text[i - 1] == b'\r' as u16 { i -= 1; }
         return i;
@@ -175,10 +162,8 @@ fn word_start(text: &[u16], caret: usize) -> usize {
 
 fn ease_out(t: f32) -> f32 { let u = 1.0 - t.clamp(0.0, 1.0); 1.0 - u * u * u }
 
-// ---------------------------------------------------------------- estado (solo hilo de la interfaz)
-
-/// Todo en `Cell`: los procedimientos de ventana se reentran (SetWindowPos manda WM_SIZE, etc.) y así
-/// nunca hay un préstamo pendiente que pueda fallar.
+/// UI-thread state, all in `Cell`: window procs re-enter (SetWindowPos sends WM_SIZE, etc.), so a
+/// RefCell borrow could panic.
 #[derive(Default)]
 struct St {
     hwnd: Cell<HWND>,
@@ -191,18 +176,17 @@ struct St {
     line_px: Cell<i32>,
     bg: Cell<HBRUSH>,
     alpha: Cell<u8>,
-    /// Fundido en curso: (inicio, opacidad de partida, ¿de salida?).
+    /// Fade in progress: (start, start opacity, fading out?).
     fade: Cell<Option<(Instant, u8, bool)>>,
-    /// Cambio de alto en curso: (inicio, alto de partida, alto de destino).
+    /// Height animation in progress: (start, from, to).
     grow: Cell<Option<(Instant, i32, i32)>>,
-    /// Ratón encima de la × y botón pulsado sobre ella.
+    /// Mouse over the × / button pressed on it.
     hot: Cell<bool>,
     down: Cell<bool>,
-    /// Hay texto sin guardar.
     dirty: Cell<bool>,
-    /// Poniendo el texto inicial: los EN_CHANGE no cuentan.
+    /// Setting the initial text: EN_CHANGE is ignored.
     loading: Cell<bool>,
-    /// Se pudo excluir de la captura (se enseña el aviso en la cabecera).
+    /// Capture exclusion succeeded (the header shows a notice).
     hidden: Cell<bool>,
 }
 
@@ -214,14 +198,12 @@ fn alive(h: HWND) -> bool { !h.is_invalid() && unsafe { IsWindow(Some(h)).as_boo
 
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 
-// ---------------------------------------------------------------- ficheros
-
 fn data_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA")?;
     Some(PathBuf::from(crate::sys::config_dir()))
 }
 
-/// Escribe a un temporal y lo cambia por el bueno: un corte a medias no deja la nota vacía.
+/// Writes to a temp file and renames it, so an interrupted write never empties the note.
 fn write_atomic(name: &str, bytes: &[u8]) -> bool {
     let Some(dir) = data_dir() else { return false };
     if std::fs::create_dir_all(&dir).is_err() { return false; }
@@ -260,8 +242,6 @@ fn save_pos(hwnd: HWND) {
     let _ = write_atomic("nota.ini", format!("x = {}\ny = {}\n", rc.left, rc.top).as_bytes());
 }
 
-// ---------------------------------------------------------------- monitores y fuentes
-
 fn rect_tuple(r: RECT) -> (i32, i32, i32, i32) { (r.left, r.top, r.right, r.bottom) }
 
 unsafe extern "system" fn enum_monitor(hm: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> BOOL {
@@ -273,14 +253,14 @@ unsafe extern "system" fn enum_monitor(hm: HMONITOR, _: HDC, _: *mut RECT, lp: L
     BOOL(1)
 }
 
-/// Áreas de trabajo de todos los monitores.
+/// Work areas of all monitors.
 fn monitors() -> Vec<(i32, i32, i32, i32)> {
     let mut v: Vec<(i32, i32, i32, i32)> = Vec::new();
     unsafe { let _ = EnumDisplayMonitors(None, None, Some(enum_monitor), LPARAM(&mut v as *mut _ as isize)); }
     v
 }
 
-/// (área de trabajo, monitor entero, ppp) del monitor que contiene el punto (o el más cercano).
+/// (work area, whole monitor, dpi) of the monitor containing the point (or nearest).
 fn monitor_at(pt: POINT, flags: MONITOR_FROM_FLAGS) -> ((i32, i32, i32, i32), (i32, i32, i32, i32), u32) {
     unsafe {
         let hm = MonitorFromPoint(pt, flags);
@@ -296,7 +276,7 @@ fn monitor_at(pt: POINT, flags: MONITOR_FROM_FLAGS) -> ((i32, i32, i32, i32), (i
     }
 }
 
-/// Fuente GDI de `tenths` décimas de punto a estos ppp.
+/// GDI font of `tenths` tenths of a point at this dpi.
 fn make_font(face: &str, tenths: i32, weight: i32, dpi: u32) -> HFONT {
     let mut lf = LOGFONTW {
         lfHeight: -((tenths as i64 * dpi as i64 + 360) / 720) as i32,
@@ -309,7 +289,7 @@ fn make_font(face: &str, tenths: i32, weight: i32, dpi: u32) -> HFONT {
     unsafe { CreateFontIndirectW(&lf) }
 }
 
-/// Segoe Fluent Icons (Windows 11) si está; si no, Segoe MDL2 Assets (tiene los mismos glifos).
+/// Segoe Fluent Icons (Windows 11) if present, else Segoe MDL2 Assets (same glyphs).
 fn icon_face() -> &'static str {
     const FLUENT: &str = "Segoe Fluent Icons";
     unsafe {
@@ -337,14 +317,13 @@ fn delete_fonts(fonts: [HFONT; 4]) {
     }
 }
 
-/// Suelta las fuentes (al destruir la ventana).
 fn free_fonts() {
     let d = HFONT::default();
     delete_fonts(st(|s| [s.f_text.replace(d), s.f_title.replace(d), s.f_small.replace(d), s.f_icon.replace(d)]));
 }
 
-/// (Re)hace las fuentes para estos ppp, se las da al EDIT y mide el alto de línea. Las viejas se
-/// borran después: el EDIT nunca se queda con una fuente ya borrada.
+/// (Re)creates fonts for this dpi, hands them to the EDIT and measures line height. Old fonts are
+/// deleted afterwards so the EDIT never holds a deleted font.
 fn set_fonts(dpi: u32) {
     let icons = icon_face();
     let f_text = make_font("Segoe UI", 105, 400, dpi);
@@ -358,7 +337,7 @@ fn set_fonts(dpi: u32) {
     if alive(edit) {
         unsafe {
             SendMessageW(edit, WM_SETFONT, Some(WPARAM(f_text.0 as usize)), Some(LPARAM(1)));
-            // Sin márgenes propios: los 12 DIP los pone la colocación del EDIT
+            // No own margins: the 12 DIP come from the EDIT's placement.
             SendMessageW(edit, EM_SETMARGINS, Some(WPARAM(EC_LEFTMARGIN | EC_RIGHTMARGIN)), Some(LPARAM(0)));
             let dc = GetDC(Some(edit));
             if !dc.is_invalid() {
@@ -374,8 +353,6 @@ fn set_fonts(dpi: u32) {
     delete_fonts(old);
 }
 
-// ---------------------------------------------------------------- abrir y cerrar
-
 fn open() {
     unsafe {
         let Ok(hm) = GetModuleHandleW(None) else { return };
@@ -388,10 +365,10 @@ fn open() {
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default()
         };
-        // Si ya estaba registrada, falla sin más
+        // Fails harmlessly if already registered.
         RegisterClassW(&wc);
 
-        // Posición: la guardada (si sigue viéndose) o arriba a la derecha del principal
+        // Saved position (if still visible) or top right of the primary.
         let pr = crate::pantallas::barra().rc;
         let (pwork, pmon, pdpi) = monitor_at(POINT { x: pr.left + 1, y: pr.top + 1 }, MONITOR_DEFAULTTOPRIMARY);
         let saved = load_pos();
@@ -400,7 +377,7 @@ fn open() {
             Some(p) => fit_position(p, dip(WIDTH, dpi), dip(HEADER, dpi), dip(MIN_H, dpi), &monitors(), pwork),
             None => first_position(dip(WIDTH, dpi), dpi, pwork, pmon),
         };
-        // Los ppp que mandan son los del monitor donde acaba la cabecera
+        // The dpi that counts is the one of the monitor the header lands on.
         let d2 = monitor_at(POINT { x: x + dip(WIDTH, dpi) / 2, y: y + dip(HEADER, dpi) / 2 }, MONITOR_DEFAULTTONEAREST).2;
         if d2 != dpi {
             dpi = d2;
@@ -409,14 +386,14 @@ fn open() {
 
         let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, class, w!("Nota"), WS_POPUP | WS_CLIPCHILDREN,
             x, y, dip(WIDTH, dpi), dip(MIN_H, dpi), None, None, Some(hinst), None) else { return };
-        // Invisible hasta el fundido
+        // Invisible until the fade-in.
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         let round: i32 = 2; // DWMWCP_ROUND
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, 4);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &BORDER as *const _ as _, 4);
-        // MACBAR_NOTE_SHOW=1 la deja visible en capturas (solo para comprobarla a la vista)
+        // MACBAR_NOTE_SHOW=1 keeps it visible in captures (for visual checks).
         let hidden = std::env::var_os("MACBAR_NOTE_SHOW").is_none() && SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_ok();
 
         let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN);
@@ -446,10 +423,10 @@ fn open() {
         st(|s| s.loading.set(true));
         let _ = SetWindowTextW(edit, PCWSTR(txt.as_ptr()));
         st(|s| s.loading.set(false));
-        // Alto según el texto, de golpe (aún no se ve)
+        // Height for the text, instantly (not visible yet).
         let h = target_height();
         resize_height(hwnd, h);
-        // Cursor al final
+        // Caret at the end.
         let n = GetWindowTextLengthW(edit).max(0) as usize;
         SendMessageW(edit, EM_SETSEL, Some(WPARAM(n)), Some(LPARAM(n as isize)));
         SendMessageW(edit, EM_SCROLLCARET, None, None);
@@ -474,15 +451,13 @@ fn close() {
     }
 }
 
-// ---------------------------------------------------------------- colocación y animación
-
 fn client_size(hwnd: HWND) -> (i32, i32) {
     let mut rc = RECT::default();
     let _ = unsafe { GetClientRect(hwnd, &mut rc) };
     (rc.right - rc.left, rc.bottom - rc.top)
 }
 
-/// EDIT a 12 DIP de los lados, bajo la cabecera, con su alto fijo (el de la nota en el máximo).
+/// EDIT 12 DIP from the sides, below the header, with its fixed height.
 fn place_edit() {
     let (hwnd, edit, dpi) = st(|s| (s.hwnd.get(), s.edit.get(), s.dpi.get()));
     if !alive(edit) { return; }
@@ -491,7 +466,6 @@ fn place_edit() {
     unsafe { let _ = MoveWindow(edit, pad, text_top(dpi), (w - 2 * pad).max(1), edit_height(dpi), true); }
 }
 
-/// Alto que pide el texto de ahora.
 fn target_height() -> i32 {
     let (edit, dpi, line) = st(|s| (s.edit.get(), s.dpi.get(), s.line_px.get()));
     let lines = if alive(edit) { unsafe { SendMessageW(edit, EM_GETLINECOUNT, None, None).0 as i32 } } else { 1 };
@@ -505,7 +479,7 @@ fn resize_height(hwnd: HWND, h: i32) {
     unsafe { let _ = SetWindowPos(hwnd, None, 0, 0, rc.right - rc.left, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); }
 }
 
-/// Tras un cambio de texto: si el alto que toca es otro, se anima hacia él.
+/// After a text change: animate towards the new height if it differs.
 fn retarget() {
     let hwnd = st(|s| s.hwnd.get());
     if !alive(hwnd) { return; }
@@ -520,7 +494,7 @@ fn retarget() {
     unsafe { SetTimer(Some(hwnd), TIMER_ANIM, 15, None); }
 }
 
-/// Un paso de las animaciones (fundido y alto).
+/// One animation step (fade and height).
 fn tick(hwnd: HWND) {
     if let Some((t0, from, out)) = st(|s| s.fade.get()) {
         let dur = if out { FADE_OUT_MS } else { FADE_IN_MS };
@@ -544,8 +518,6 @@ fn tick(hwnd: HWND) {
     }
 }
 
-// ---------------------------------------------------------------- dibujo de la cabecera
-
 fn close_rect(w: i32, dpi: u32) -> RECT {
     RECT { left: w - dip(CLOSE_W, dpi), top: 0, right: w, bottom: dip(HEADER, dpi) }
 }
@@ -568,7 +540,7 @@ fn draw_text(dc: HDC, font: HFONT, color: COLORREF, s: &str, rc: &mut RECT, fmt:
     }
 }
 
-/// Pinta el fondo y la cabecera (título, aviso de captura y ×) con doble búfer.
+/// Paints background and header (title, capture notice, ×), double-buffered.
 fn paint(hwnd: HWND) {
     unsafe {
         let mut ps = PAINTSTRUCT::default();
@@ -595,12 +567,11 @@ fn paint(hwnd: HWND) {
         let mut r = RECT { left: pad, top: 0, right: w, bottom: hdr };
         draw_text(mem, f_title, TITLE, crate::i18n::t("Nota"), &mut r, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
 
-        // ×: más clara con el ratón encima
         let cr = close_rect(w, dpi);
         let mut rc = cr;
         draw_text(mem, f_icon, if hot { INK } else { TITLE }, "\u{E8BB}", &mut rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
 
-        // Aviso: ojo tachado + «oculta al compartir», pegado a la ×
+        // Notice: crossed-out eye + "hidden when sharing", next to the ×
         if hidden {
             let label = crate::i18n::t("oculta al compartir");
             let mut m = RECT { left: 0, top: 0, right: w, bottom: hdr };
@@ -629,11 +600,9 @@ fn invalidate_header(hwnd: HWND) {
     unsafe { let _ = InvalidateRect(Some(hwnd), Some(&r), false); }
 }
 
-// ---------------------------------------------------------------- procedimientos de ventana
-
 fn lo(v: usize) -> u32 { (v & 0xFFFF) as u32 }
 fn hi(v: usize) -> u32 { ((v >> 16) & 0xFFFF) as u32 }
-/// Coordenadas con signo de un LPARAM (los monitores a la izquierda dan negativas).
+/// Signed LPARAM coordinates (monitors to the left give negatives).
 fn point_of(lp: LPARAM) -> (i32, i32) { ((lp.0 & 0xFFFF) as u16 as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as u16 as i16 as i32) }
 
 unsafe extern "system" fn note_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -644,11 +613,11 @@ unsafe extern "system" fn note_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let mut p = POINT { x: sx, y: sy };
                 let _ = ScreenToClient(hwnd, &mut p);
                 let hdr = dip(HEADER, st(|s| s.dpi.get()));
-                // La cabecera arrastra la ventana, salvo la ×
+                // The header drags the window, except the ×.
                 if p.y >= 0 && p.y < hdr && !in_close(hwnd, p.x, p.y) { return LRESULT(HTCAPTION as isize); }
                 LRESULT(HTCLIENT as isize)
             }
-            // Doble clic en la cabecera: nada de maximizar
+            // Double-click on the header must not maximize.
             WM_NCLBUTTONDBLCLK => LRESULT(0),
             WM_ERASEBKGND => LRESULT(1),
             WM_PAINT => { paint(hwnd); LRESULT(0) }
@@ -661,7 +630,7 @@ unsafe extern "system" fn note_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             WM_COMMAND => {
                 if hi(wp.0) == EN_CHANGE && lo(wp.0) as usize == ID_EDIT && !st(|s| s.loading.get()) {
                     st(|s| s.dirty.set(true));
-                    // Se guarda cuando se deja de escribir un rato
+                    // Save once typing pauses.
                     SetTimer(Some(hwnd), TIMER_SAVE, SAVE_MS, None);
                     retarget();
                 }
@@ -694,7 +663,7 @@ unsafe extern "system" fn note_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     st(|s| s.down.set(true));
                     SetCapture(hwnd);
                 } else {
-                    // Clic en el margen: al texto
+                    // Click on the padding focuses the text.
                     let _ = SetFocus(Some(st(|s| s.edit.get())));
                 }
                 LRESULT(0)
@@ -725,7 +694,7 @@ unsafe extern "system" fn note_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
             }
-            // Si la sesión se cierra con la nota abierta, que no se pierda lo último
+            // Session ending with the note open: don't lose the last edits.
             WM_ENDSESSION => { if wp.0 != 0 { save_text(); save_pos(hwnd); } LRESULT(0) }
             WM_CLOSE => { close(); LRESULT(0) }
             WM_DESTROY => {
@@ -748,7 +717,7 @@ unsafe extern "system" fn note_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     }
 }
 
-/// Teclas que el EDIT nativo no trae: Ctrl+A, Ctrl+Retroceso y Esc (cierra la nota).
+/// Keys the native EDIT lacks: Ctrl+A, Ctrl+Backspace and Esc (closes the note).
 unsafe extern "system" fn edit_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
     unsafe {
         match msg {
@@ -776,7 +745,7 @@ unsafe extern "system" fn edit_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     return LRESULT(0);
                 }
             }
-            // Los caracteres que dejarían esas teclas (Esc, Ctrl+A, Ctrl+Retroceso) no se escriben
+            // Swallow the chars those keys would type (Esc, Ctrl+A, Ctrl+Backspace).
             WM_CHAR if matches!(wp.0, 0x1B | 0x01 | 0x7F) => return LRESULT(0),
             _ => {}
         }
@@ -789,33 +758,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn alto_minimo_con_poco_texto() {
-        // 96 ppp, líneas de 19 px: 1 línea → 32 + 19 + 12 = 63 < 120
+    fn min_height_with_little_text() {
+        // 96 dpi, 19 px lines: 1 line -> 32 + 19 + 12 = 63 < 120
         assert_eq!(note_height(0, 19, 96), 120);
         assert_eq!(note_height(1, 19, 96), 120);
         assert_eq!(note_height(4, 19, 96), 120);
     }
 
     #[test]
-    fn alto_crece_con_las_lineas() {
-        // 32 de arriba + n·19 + 12 de abajo
+    fn height_grows_with_lines() {
+        // 32 top + n·19 + 12 bottom
         assert_eq!(note_height(5, 19, 96), 32 + 5 * 19 + 12);
         assert_eq!(note_height(10, 19, 96), 32 + 10 * 19 + 12);
         assert!(note_height(11, 19, 96) > note_height(10, 19, 96));
     }
 
     #[test]
-    fn alto_se_para_en_el_maximo() {
+    fn height_stops_at_max() {
         assert_eq!(note_height(19, 19, 96), 32 + 19 * 19 + 12);
         assert_eq!(note_height(20, 19, 96), 420);
         assert_eq!(note_height(500, 19, 96), 420);
-        // A 150 % todo escala
+        // At 150 % everything scales
         assert_eq!(note_height(1, 28, 144), 180);
         assert_eq!(note_height(500, 28, 144), 630);
     }
 
     #[test]
-    fn edit_llega_justo_al_margen_de_abajo_en_el_maximo() {
+    fn edit_reaches_bottom_padding_at_max() {
         for dpi in [96, 120, 144, 168, 192] {
             assert_eq!(text_top(dpi) + edit_height(dpi) + dip(PAD, dpi), dip(MAX_H, dpi));
         }
@@ -824,38 +793,38 @@ mod tests {
     const MON: (i32, i32, i32, i32) = (0, 0, 1920, 1040);
 
     #[test]
-    fn primera_vez_arriba_a_la_derecha() {
+    fn first_open_top_right() {
         assert_eq!(first_position(300, 96, MON, (0, 0, 1920, 1080)), (1920 - 300 - 12, 52));
         assert_eq!(first_position(450, 144, (0, 0, 2880, 1560), (0, 0, 2880, 1620)), (2880 - 450 - 18, 78));
     }
 
     #[test]
-    fn posicion_guardada_visible_se_respeta() {
+    fn visible_saved_position_is_kept() {
         assert_eq!(fit_position((100, 200), 300, 30, 120, &[MON], MON), (100, 200));
-        // Medio fuera por la derecha, pero se puede agarrar
+        // Half off the right edge, but still grabbable
         assert_eq!(fit_position((1800, 200), 300, 30, 120, &[MON], MON), (1800, 200));
-        // Monitor secundario a la izquierda, con coordenadas negativas
-        let izq = (-1280, -200, 0, 824);
-        assert_eq!(fit_position((-900, -100), 300, 30, 120, &[MON, izq], MON), (-900, -100));
+        // Secondary monitor on the left, negative coordinates
+        let left = (-1280, -200, 0, 824);
+        assert_eq!(fit_position((-900, -100), 300, 30, 120, &[MON, left], MON), (-900, -100));
     }
 
     #[test]
-    fn posicion_perdida_se_centra_en_el_principal() {
-        let centro = ((1920 - 300) / 2, (1040 - 120) / 2);
-        // Monitor desenchufado
-        assert_eq!(fit_position((-900, -100), 300, 30, 120, &[MON], MON), centro);
-        // Cabecera por encima del borde de arriba (no se podría agarrar)
-        assert_eq!(fit_position((100, -10), 300, 30, 120, &[MON], MON), centro);
-        // Casi entera fuera por la derecha
-        assert_eq!(fit_position((1880, 200), 300, 30, 120, &[MON], MON), centro);
-        // Cabecera bajo el área de trabajo
-        assert_eq!(fit_position((100, 1030), 300, 30, 120, &[MON], MON), centro);
-        // Sin monitores (no debería pasar): al principal
-        assert_eq!(fit_position((100, 200), 300, 30, 120, &[], MON), centro);
+    fn lost_position_centres_on_primary() {
+        let centre = ((1920 - 300) / 2, (1040 - 120) / 2);
+        // Unplugged monitor
+        assert_eq!(fit_position((-900, -100), 300, 30, 120, &[MON], MON), centre);
+        // Header above the top edge (ungrabbable)
+        assert_eq!(fit_position((100, -10), 300, 30, 120, &[MON], MON), centre);
+        // Almost entirely off the right
+        assert_eq!(fit_position((1880, 200), 300, 30, 120, &[MON], MON), centre);
+        // Header below the work area
+        assert_eq!(fit_position((100, 1030), 300, 30, 120, &[MON], MON), centre);
+        // No monitors (shouldn't happen): primary
+        assert_eq!(fit_position((100, 200), 300, 30, 120, &[], MON), centre);
     }
 
     #[test]
-    fn ini_de_posicion() {
+    fn position_ini() {
         assert_eq!(parse_pos("x = 10\ny = -20\n"), Some((10, -20)));
         assert_eq!(parse_pos("y=5\r\nx=7"), Some((7, 5)));
         assert_eq!(parse_pos("x = 10\n"), None);
@@ -864,7 +833,7 @@ mod tests {
     }
 
     #[test]
-    fn saltos_de_linea_ida_y_vuelta() {
+    fn line_breaks_roundtrip() {
         assert_eq!(to_edit("a\nb\r\nc\rd"), "a\r\nb\r\nc\r\nd");
         assert_eq!(to_edit("\u{feff}hola"), "hola");
         assert_eq!(from_edit("a\r\nb\r\n"), "a\nb\n");
@@ -872,14 +841,14 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_retroceso_borra_la_palabra() {
+    fn ctrl_backspace_deletes_word() {
         let t: Vec<u16> = "hola mundo  ".encode_utf16().collect();
         assert_eq!(word_start(&t, t.len()), 5);
         assert_eq!(word_start(&t, 4), 0);
         assert_eq!(word_start(&t, 0), 0);
         let t: Vec<u16> = "uno\r\ndos".encode_utf16().collect();
         assert_eq!(word_start(&t, 8), 5);
-        // Justo tras el salto: se borra el CRLF entero
+        // Right after the break: the whole CRLF goes
         assert_eq!(word_start(&t, 5), 3);
         assert_eq!(word_start(&t, 99), 5);
     }

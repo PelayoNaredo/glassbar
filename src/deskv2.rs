@@ -1,5 +1,5 @@
-//! Segunda tanda de diseños alternativos de los widgets: vinilo, póster, polaroid, visualizador radial
-//! y cuenta atrás de paletas. Como los de `deskv`, cada uno es otro `Widget` con su tamaño (`desk::size`).
+//! Second batch of alternative widget designs: vinyl, poster, polaroid, radial visualizer and
+//! split-flap countdown. Like `deskv`, each is its own `Widget` with its size (`desk::size`).
 
 use super::*;
 use desk::{DFonts, Kind, Sz};
@@ -8,13 +8,12 @@ use popup::Ui;
 use std::f32::consts::TAU;
 use std::rc::Rc;
 
-// ---------------------------------------------------------------- utilidades comunes
 fn ez(t: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((t - delay) / dur).clamp(0.0, 1.0)) }
 fn ellipse(x: f32, y: f32, r: f32) -> D2D1_ELLIPSE { D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r } }
 fn v2(x: f32, y: f32) -> Vector2 { Vector2 { X: x, Y: y } }
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
-/// a · b (primero a, luego b) para transformaciones 2D de Direct2D.
+/// a · b (a first, then b) for Direct2D 2D transforms.
 fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     Matrix3x2 {
         M11: a.M11 * b.M11 + a.M12 * b.M21, M12: a.M11 * b.M12 + a.M12 * b.M22,
@@ -22,18 +21,18 @@ fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
         M31: a.M31 * b.M11 + a.M32 * b.M21 + b.M31, M32: a.M31 * b.M12 + a.M32 * b.M22 + b.M32,
     }
 }
-/// Giro `a` (radianes, en el sentido del reloj) y luego traslación a (x, y).
+/// Clockwise rotation by `a` radians, then translation to (x, y).
 fn rot(a: f32, x: f32, y: f32) -> Matrix3x2 { let (s, c) = a.sin_cos(); Matrix3x2 { M11: c, M12: s, M21: -s, M22: c, M31: x, M32: y } }
 fn cur_transform(ui: &Ui) -> Matrix3x2 { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m }
 
-/// Avance suave hacia `target`. true mientras se mueve.
+/// Smooth approach towards `target`. true while moving.
 fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
     if (target - *x).abs() < 0.002 { *x = target; return false; }
     *x += (target - *x) * (1.0 - (-dt / tau).exp());
     true
 }
 
-/// Texto recortado con «…» para que quepa en `maxw`.
+/// Text truncated with "…" to fit `maxw`.
 fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     if ui.p.width(f, s) <= maxw { return s.to_string(); }
     let mut cs: Vec<char> = s.chars().collect();
@@ -46,7 +45,7 @@ fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
 }
 
 thread_local! {
-    /// Trazo con extremos redondeados, uno por fábrica de Direct2D
+    /// Round-capped stroke, one per Direct2D factory
     static STROKES: RefCell<HashMap<usize, ID2D1StrokeStyle>> = RefCell::new(HashMap::new());
 }
 
@@ -62,7 +61,7 @@ fn round_stroke(rt: &ID2D1RenderTarget) -> Option<ID2D1StrokeStyle> {
     }
 }
 
-/// Carátula grande de lo que suena (vuelve a crearla si cambia la canción o el lienzo).
+/// Large now-playing artwork (recreated when the song or render target changes).
 fn load_art(slot: &mut Option<(u64, ID2D1Bitmap)>, rt: &ID2D1RenderTarget, ver: u64) -> bool {
     if slot.as_ref().map(|a| a.0) == Some(ver) { return false; }
     let new = ART_BIG.lock().unwrap().as_ref().filter(|a| a.0 == ver).and_then(|(v, px)| deskw::bitmap(rt, px, ART_BIG_PX).map(|b| (*v, b)));
@@ -71,7 +70,7 @@ fn load_art(slot: &mut Option<(u64, ID2D1Bitmap)>, rt: &ID2D1RenderTarget, ver: 
     true
 }
 
-/// La carátula recortada en círculo, girada `ang` radianes alrededor de su centro.
+/// The artwork clipped to a circle, rotated `ang` radians about its centre.
 fn art_circle(ui: &Ui, bmp: &ID2D1Bitmap, cx: f32, cy: f32, r: f32, ang: f32, alpha: f32) {
     let s = 2.0 * r / ART_BIG_PX as f32;
     let m = mul(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: -r, M32: -r }, &rot(ang, cx, cy));
@@ -81,11 +80,10 @@ fn art_circle(ui: &Ui, bmp: &ID2D1Bitmap, cx: f32, cy: f32, r: f32, ang: f32, al
     }
 }
 
-// ---------------------------------------------------------------- fuentes propias de estos diseños
 pub(crate) struct VFonts { day: IDWriteTextFormat, word: IDWriteTextFormat, spaced: IDWriteTextFormat, pub(crate) flip: IDWriteTextFormat, script: IDWriteTextFormat }
 thread_local! { static VF: std::cell::OnceCell<Rc<VFonts>> = const { std::cell::OnceCell::new() }; }
 
-/// Letra «a mano» para el pie de la polaroid: Segoe Print o Ink Free si están; si no, Segoe UI cursiva.
+/// Handwriting font for the polaroid caption: Segoe Print or Ink Free if present, else Segoe UI italic.
 fn script_format(dw: &IDWriteFactory, size: f32) -> IDWriteTextFormat {
     unsafe {
         let mut coll: Option<IDWriteFontCollection> = None;
@@ -107,7 +105,7 @@ fn script_format(dw: &IDWriteFactory, size: f32) -> IDWriteTextFormat {
     }
 }
 
-/// Fuentes de estos diseños: se crean una vez por hilo (el de los widgets) con la fábrica del lienzo.
+/// Fonts for these designs, created once per (widget) thread with the canvas factory.
 pub(crate) fn vfonts(ui: &Ui) -> Rc<VFonts> {
     VF.with(|c| c.get_or_init(|| {
         let dw = ui.p.dw;
@@ -121,7 +119,7 @@ pub(crate) fn vfonts(ui: &Ui) -> Rc<VFonts> {
     }).clone())
 }
 
-/// «LUNES» → «L U N E S» con espacios finos (mayúsculas espaciadas, como en un cartel).
+/// "LUNES" -> "L U N E S" with thin spaces (spaced capitals, poster style).
 fn spaced(s: &str) -> String {
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -131,28 +129,27 @@ fn spaced(s: &str) -> String {
     out
 }
 
-// ================================================================ Música: «Vinilo»
-/// 33 ⅓ revoluciones por minuto, en radianes por segundo.
+/// 33 ⅓ rpm in radians per second.
 const RPM33: f32 = 33.333 / 60.0 * TAU;
-/// Ángulo del brazo: en reposo (fuera del disco) y al empezar el disco (lo demás lo da el progreso).
+/// Tonearm angle: at rest (off the disc) and at the start of the record (progress adds the rest).
 const ARM_REST: f32 = 0.02;
 const ARM_PLAY: f32 = 0.36;
 const ARM_SWEEP: f32 = 0.11;
 
-/// Disco negro con surcos que gira mientras suena, con la carátula por etiqueta y un brazo que baja
-/// sobre él al reproducir; a la derecha, la canción, su progreso y los controles.
+/// Black grooved disc spinning while playing, artwork as label and a tonearm that drops onto it;
+/// song, progress and controls on the right.
 #[derive(Default)]
 pub struct VinylW { art: Option<(u64, ID2D1Bitmap)>, rt: crate::RtKey, art_at: Option<Instant>, ang: f32, spin: f32, arm: f32, playing: bool, key: String, title_at: Option<Instant>, moving: bool }
 
-/// Ángulo del brazo (0 = recto hacia abajo) para un avance `arm` (0 reposo … 1 sobre el disco) y el
-/// progreso de la canción: va entrando hacia la etiqueta a medida que avanza.
+/// Tonearm angle (0 = straight down) for `arm` (0 rest … 1 on the disc) and song progress: it moves
+/// towards the label as the song advances.
 fn arm_angle(arm: f32, progress: f32) -> f32 {
     let play = ARM_PLAY + ARM_SWEEP * progress.clamp(0.0, 1.0);
     ARM_REST + (play - ARM_REST) * smoothstep(0.0, 0.75, arm)
 }
 
 impl VinylW {
-    /// El brazo: base, contrapeso, tubo y cápsula. `lift`: cuánto se levanta (sombra más lejos).
+    /// The tonearm: base, counterweight, tube and cartridge. `lift`: how raised it is (shadow further).
     fn tonearm(ui: &Ui, px: f32, py: f32, len: f32, ang: f32, lift: f32) {
         let base = cur_transform(ui);
         let st = round_stroke(ui.rt);
@@ -160,13 +157,13 @@ impl VinylW {
         let dark = ui.brush(rgba(0.55, 0.55, 0.58, 1.0));
         let acc = crate::profiles::accent(1.0);
         unsafe {
-            // Sombra: se separa del disco al levantarse
+            // Shadow separates from the disc as it lifts
             let (ox, oy) = (1.5 + 3.0 * lift, 2.5 + 5.0 * lift);
             ui.rt.SetTransform(&mul(&rot(ang, px + ox, py + oy), &base));
             let sh = ui.brush(rgba(0.0, 0.0, 0.0, 0.32 - 0.12 * lift));
             ui.rt.DrawLine(v2(0.0, -20.0), v2(0.0, len - 8.0), &sh, 3.5, st.as_ref());
             ui.rt.FillRoundedRectangle(&rrect(rect(-5.5, len - 12.0, 5.5, len + 7.0), 2.0), &sh);
-            // El brazo, con la cápsula algo más grande al estar levantada (más cerca de quien mira)
+            // Cartridge slightly larger when raised (closer to the viewer)
             ui.rt.SetTransform(&mul(&rot(ang, px, py), &base));
             ui.rt.FillRoundedRectangle(&rrect(rect(-5.0, -27.0, 5.0, -11.0), 2.5), &dark);
             ui.rt.DrawLine(v2(0.0, -12.0), v2(0.0, len - 10.0), &metal, 2.6, st.as_ref());
@@ -176,7 +173,7 @@ impl VinylW {
             ui.rt.FillRoundedRectangle(&rrect(rect(-5.0, len - 12.0, 5.0, len - 8.0), 1.5), &ui.brush(rgba(acc.r, acc.g, acc.b, 1.0)));
             ui.rt.DrawLine(v2(5.0, len - 5.0), v2(9.5, len - 1.0), &metal, 1.6, st.as_ref());
             ui.rt.SetTransform(&base);
-            // Base del brazo (no gira)
+            // Arm base (doesn't rotate)
             ui.rt.FillEllipse(&ellipse(px + 1.0, py + 2.0, 11.5), &ui.brush(rgba(0.0, 0.0, 0.0, 0.3)));
             ui.rt.FillEllipse(&ellipse(px, py, 11.0), &ui.brush(rgba(0.19, 0.19, 0.21, 1.0)));
             ui.rt.DrawEllipse(&ellipse(px, py, 10.5), &ui.brush(rgba(1.0, 1.0, 1.0, 0.10)), 1.0, None);
@@ -184,12 +181,12 @@ impl VinylW {
         }
     }
 
-    /// El disco: cuerpo, surcos, brillo fijo (la luz no gira), etiqueta y eje.
+    /// The disc: body, grooves, fixed sheen (light doesn't spin), label and spindle.
     fn disc(&self, ui: &Ui, cx: f32, cy: f32, r: f32) {
         unsafe {
             ui.rt.FillEllipse(&ellipse(cx + 1.0, cy + 3.0, r + 1.0), &ui.brush(rgba(0.0, 0.0, 0.0, 0.35)));
             ui.rt.FillEllipse(&ellipse(cx, cy, r), &ui.brush(rgba(0.065, 0.065, 0.075, 1.0)));
-            // Surcos: anillos muy tenues, con dos separaciones entre temas algo más marcadas
+            // Grooves: very faint rings, with a couple of stronger track gaps
             let mut rr = r * 0.42;
             let mut i = 0;
             while rr < r - 3.0 {
@@ -200,7 +197,7 @@ impl VinylW {
             }
             for f in [0.63, 0.81] { ui.rt.DrawEllipse(&ellipse(cx, cy, r * f), &ui.brush(rgba(0.0, 0.0, 0.0, 0.8)), 1.4, None); }
             ui.rt.DrawEllipse(&ellipse(cx, cy, r - 0.5), &ui.brush(rgba(1.0, 1.0, 1.0, 0.10)), 1.0, None);
-            // Brillo: dos cuñas claras enfrentadas, quietas mientras el disco gira
+            // Sheen: two opposed light wedges that stay still while the disc spins
             if let Ok(fac) = ui.rt.GetFactory() {
                 let sheen = ui.brush(rgba(1.0, 1.0, 1.0, 0.05));
                 for a0 in [-1.05f32, 2.09] {
@@ -217,7 +214,7 @@ impl VinylW {
                     ui.rt.FillGeometry(&geo, &sheen, None);
                 }
             }
-            // Etiqueta: la carátula en círculo, que gira con el disco
+            // Label: circular artwork spinning with the disc
             let lr = r * 0.36;
             match &self.art {
                 Some((_, b)) => {
@@ -229,7 +226,7 @@ impl VinylW {
                 None => {
                     let acc = crate::profiles::accent(1.0);
                     ui.rt.FillEllipse(&ellipse(cx, cy, lr), &ui.brush(rgba(acc.r * 0.8, acc.g * 0.8, acc.b * 0.8, 1.0)));
-                    // Una marca en la etiqueta, para que se vea que gira
+                    // A mark on the label so the rotation is visible
                     let (s, c) = self.ang.sin_cos();
                     ui.rt.FillEllipse(&ellipse(cx + s * lr * 0.62, cy - c * lr * 0.62, 2.2), &ui.brush(rgba(1.0, 1.0, 1.0, 0.75)));
                 }
@@ -241,20 +238,20 @@ impl VinylW {
     }
 }
 
-/// Maqueta del tocadiscos para cada tamaño: el disco (centro y radio) y la columna de la canción
-/// (x0, ancho, arriba del título, alto del progreso y centro de los controles en x e y).
+/// Turntable layout per size: disc (centre, radius) and song column (x0, width, title top,
+/// progress y and controls centre x/y).
 struct VinylLay { cx: f32, cy: f32, r: f32, x0: f32, maxw: f32, ty: f32, py: f32, bcx: f32, bcy: f32, album: bool }
 
 fn vinyl_lay(l: desk::Lay) -> VinylLay {
     let (w, h) = (l.w, l.h);
     match l.sz {
-        // Disco arriba, algo a la izquierda (el brazo va a su derecha) y la canción debajo, a lo ancho
+        // Disc on top, slightly left (arm on its right), song below at full width
         Sz::Grande => { let r = 92.0; VinylLay { cx: w / 2.0 - 22.0, cy: 18.0 + r, r, x0: 20.0, maxw: w - 40.0, ty: 222.0, py: 278.0, bcx: w / 2.0, bcy: h - 32.0, album: false } }
-        // Disco grande a la izquierda; la canción con su disco y el progreso, y los controles debajo
+        // Large disc on the left; song, album and progress, controls below
         Sz::Extragrande => { let r = h / 2.0 - 20.0; VinylLay { cx: 20.0 + r, cy: h / 2.0, r, x0: 2.0 * r + 92.0, maxw: w - 24.0 - (2.0 * r + 92.0), ty: 92.0, py: 196.0, bcx: (2.0 * r + 92.0 + w - 24.0) / 2.0, bcy: 266.0, album: true } }
-        // Banda: la canción en medio y los controles a la derecha, a media altura
+        // Strip: song in the middle, controls on the right at mid height
         Sz::Banda => { let r = h / 2.0 - 12.0; VinylLay { cx: 12.0 + r, cy: h / 2.0, r, x0: 2.0 * r + 44.0, maxw: w - 230.0 - (2.0 * r + 44.0), ty: 30.0, py: 108.0, bcx: w - 112.0, bcy: h / 2.0, album: true } }
-        // Mediano (el de siempre)
+        // Medium (default)
         _ => { let r = h / 2.0 - 12.0; VinylLay { cx: 12.0 + r, cy: h / 2.0, r, x0: 2.0 * r + 44.0, maxw: w - 18.0 - (2.0 * r + 44.0), ty: 22.0, py: 88.0, bcx: (2.0 * r + 44.0 + w - 18.0) / 2.0, bcy: h - 30.0, album: false } }
     }
 }
@@ -269,7 +266,7 @@ impl Widget for VinylW {
         let m = MEDIA.lock().unwrap().clone();
         let playing = m.as_ref().is_some_and(|m| m.playing);
         self.playing = playing;
-        // Tras un rato quieto, el primer fotograma no da un salto
+        // After idling, the first frame doesn't jump
         let dt = dt.min(0.1);
         let target = if playing { 1.0 } else { 0.0 };
         let mut moving = approach(&mut self.spin, target, dt, 0.45);
@@ -286,10 +283,10 @@ impl Widget for VinylW {
         let secs = m.as_ref().and_then(|m| media_secs(m.playing));
         let prog = secs.map(|(p, e)| (p / e.max(1.0)).clamp(0.0, 1.0)).unwrap_or(0.0);
 
-        // ---- Disco y brazo: entran desde la izquierda con un giro
+        // Disc and arm slide in from the left with a spin
         let k = ez(t, 0.0, 0.7);
         let (r, cy) = (vl.r, vl.cy);
-        // El brazo crece con el disco (sus piezas no: base, contrapeso y cápsula son de tamaño real)
+        // The arm scales with the disc (base, counterweight and cartridge keep real size)
         let s = r / 73.0;
         let cx = vl.cx - 16.0 * (1.0 - k);
         let base = cur_transform(ui);
@@ -304,7 +301,7 @@ impl Widget for VinylW {
         unsafe { ui.rt.PopLayer(); ui.rt.SetTransform(&base); }
         ui.hit(rect(vl.cx - r - 10.0, cy - r - 10.0, vl.cx + r + 18.0 * s, cy + r + 10.0), 4);
 
-        // ---- Canción
+        // Song
         let (x0, maxw, ty) = (vl.x0, vl.maxw, vl.ty);
         let kt = ez(self.title_at.map(|a| a.elapsed().as_secs_f32()).unwrap_or(t).min(t), 0.12, 0.45);
         let ka = ez(self.title_at.map(|a| a.elapsed().as_secs_f32()).unwrap_or(t).min(t), 0.2, 0.45);
@@ -326,7 +323,7 @@ impl Widget for VinylW {
         }
         unsafe { ui.rt.PopLayer(); }
 
-        // ---- Progreso: línea fina con los tiempos debajo
+        // Progress: thin line with times below
         let kp = ez(t, 0.3, 0.6);
         popup::push_alpha(ui.rt, kp);
         let py = vl.py;
@@ -338,7 +335,7 @@ impl Widget for VinylW {
             ui.text(&ui.f.small, &live::mmss(p as u32), x0, py + 8.0, 16.0, &ui.dim);
             ui.text_r(&ui.f.small, &live::mmss(e as u32), x0 + maxw, py + 8.0, 16.0, &ui.dim);
         }
-        // ---- Controles: anterior, reproducir/pausa (en un círculo) y siguiente
+        // Controls: previous, play/pause (in a circle), next
         let _ = (w, h);
         let (mid, cyb) = (vl.bcx, vl.bcy);
         for (i, (g, id)) in [("\u{E892}", 1u32), (if m.playing { "\u{E769}" } else { "\u{E768}" }, 2), ("\u{E893}", 3)].into_iter().enumerate() {
@@ -367,7 +364,7 @@ impl Widget for VinylW {
             _ => None,
         }
     }
-    // A 30 fotogramas solo mientras suena o se mueve el brazo; parado no pinta
+    // 30 fps only while playing or the arm moves; idle doesn't paint
     fn animating(&self, t: f32) -> bool {
         t < 1.2 || self.playing || self.moving
             || self.art_at.is_some_and(|a| a.elapsed().as_secs_f32() < 0.6)
@@ -376,21 +373,20 @@ impl Widget for VinylW {
     fn frame_ms(&self) -> u32 { 33 }
 }
 
-// ================================================================ Calendario: «Póster»
-/// Sin fondo: el día de la semana en mayúsculas espaciadas, el número enorme y fino, y el mes debajo.
+/// No background: spaced-caps weekday, huge thin day number and the month below.
 #[derive(Default)]
 pub struct PosterW;
 
-/// Día del año (1 = 1 de enero) y días que tiene el año.
+/// Day of year (1 = Jan 1) and number of days in the year.
 fn day_of_year(y: i32, m: u32, d: u32) -> (i64, i64) {
     let d0 = deskw3::days_from_civil(y, 1, 1);
     (deskw3::days_from_civil(y, m, d) - d0 + 1, deskw3::days_from_civil(y + 1, 1, 1) - d0)
 }
 
-/// Semana ISO 8601 (la del jueves de la semana; la 1 es la que tiene el primer jueves del año).
+/// ISO 8601 week (the Thursday's week; week 1 holds the year's first Thursday).
 fn iso_week(y: i32, m: u32, d: u32) -> u32 {
     let days = deskw3::days_from_civil(y, m, d);
-    // 1970-01-01 fue jueves: lunes = 0 … domingo = 6
+    // 1970-01-01 was a Thursday: Monday = 0 … Sunday = 6
     let wd = (days + 3).rem_euclid(7);
     let thu = days - wd + 3;
     let (ty, _, _) = deskw3::civil_from_days(thu);
@@ -406,19 +402,19 @@ impl Widget for PosterW {
         let now = unsafe { GetLocalTime() };
         let acc = crate::profiles::accent(1.0);
         let x = 14.0;
-        // Arriba del número (su caja), según el tamaño; el número ocupa ~124 de alto
-        // (en el pequeño, el número baja lo justo para no pisar el día de la semana ni el mes)
+        // Top of the number box per size; the number is ~124 tall (in Small it drops just enough to clear
+        // the weekday and month)
         let (wy, ny) = match l.sz { Sz::Pequeno => (10.0, 18.0), Sz::Mediano => (54.0, 6.0), _ => (14.0, 30.0) };
         let wd = spaced(&i18n::weekday(now.wDayOfWeek as usize).to_uppercase());
         let day = now.wDay.to_string();
         let dw = ui.p.width(&f.day, &day);
-        // En el mediano, el día de la semana, el mes y el año van a la derecha del número
+        // In Medium, weekday, month and year sit right of the number
         let xr = if l.sz == Sz::Mediano { x + dw + 14.0 } else { x };
         let k0 = ez(t, 0.0, 0.5);
         popup::push_alpha(ui.rt, k0);
         ui.text(&f.spaced, &wd, xr + 2.0, wy, 18.0, &ui.brush(acc));
         unsafe { ui.rt.PopLayer(); }
-        // El número sube y aparece; el mes llega un poco después
+        // Number rises in; month follows slightly later
         let k1 = ez(t, 0.08, 0.8);
         popup::push_alpha(ui.rt, k1);
         ui.text(&f.day, &day, x - 4.0, ny + 14.0 * (1.0 - k1), 124.0, &ui.white);
@@ -430,7 +426,7 @@ impl Widget for PosterW {
         let mw = ui.p.width(&f.word, month);
         match l.sz {
             Sz::Pequeno => {
-                // El mes al pie; el año, si cabe
+                // Month at the bottom; year if it fits
                 let my = h - 35.0 + 6.0 * (1.0 - k2);
                 ui.text(&f.word, month, x + 1.0, my, 28.0, &ui.white);
                 if x + mw + 60.0 < w { ui.text(&f.word, &year, x + mw + 10.0, my, 28.0, &ui.dim); }
@@ -441,7 +437,7 @@ impl Widget for PosterW {
                 ui.text(&f.word, &year, xr + 1.0, my + 30.0, 28.0, &ui.dim);
             }
             Sz::Alto => {
-                // Mes y año uno encima del otro, y al pie la semana y el día del año
+                // Month and year stacked; week and day of year at the bottom
                 let my = 158.0 + 6.0 * (1.0 - k2);
                 ui.text(&f.word, &fit(ui, &f.word, month, w - 2.0 * x), x + 1.0, my, 28.0, &ui.white);
                 ui.text(&f.word, &year, x + 1.0, my + 30.0, 28.0, &ui.dim);
@@ -449,7 +445,7 @@ impl Widget for PosterW {
                 let wk = iso_week(now.wYear as i32, now.wMonth as u32, now.wDay as u32);
                 ui.text(&f.spaced, &spaced(&i18n::tf("SEMANA {}", &[&wk])), x + 2.0, h - 64.0, 18.0, &ui.dim);
                 ui.text(&f.spaced, &spaced(&i18n::tf("DÍA {} DE {}", &[&doy, &ndays])), x + 2.0, h - 42.0, 18.0, &ui.faint);
-                // El año que va pasando: una raya finísima con la punta en el acento
+                // Year progress: a hairline with an accent tip
                 let fr = doy as f32 / ndays as f32;
                 unsafe {
                     ui.rt.FillRectangle(&rect(x + 2.0, h - 18.0, w - x, h - 17.0), &ui.track);
@@ -458,11 +454,11 @@ impl Widget for PosterW {
                 }
             }
             _ => {
-                // Grande: mes y año en línea como siempre y, al pie, la semana de lunes a domingo
+                // Large: month and year inline and, at the bottom, the Monday-Sunday week
                 let my = 158.0 + 6.0 * (1.0 - k2);
                 ui.text(&f.word, month, x + 1.0, my, 28.0, &ui.white);
                 ui.text(&f.word, &year, x + mw + 10.0, my, 28.0, &ui.dim);
-                // Entre el mes y la semana, la semana del año y el día (sin esto quedaba un hueco)
+                // Week number and day between month and week row (otherwise a gap remained)
                 let (doy, ndays) = day_of_year(now.wYear as i32, now.wMonth as u32, now.wDay as u32);
                 let wk = iso_week(now.wYear as i32, now.wMonth as u32, now.wDay as u32);
                 ui.text(&f.spaced, &spaced(&format!("{} · {}", i18n::tf("SEMANA {}", &[&wk]), i18n::tf("DÍA {} DE {}", &[&doy, &ndays]))), x + 2.0, my + 44.0, 18.0, &ui.faint);
@@ -490,86 +486,84 @@ impl Widget for PosterW {
     fn animating(&self, t: f32) -> bool { t < 1.0 }
 }
 
-// ================================================================ Fotos: «Polaroid»
-/// Lo que tarda en caer y asentarse una foto nueva.
+/// Time for a new photo to drop and settle.
 const DROP_S: f32 = 1.1;
 const TILT: f32 = -3.0;
 
-/// Medidas de una polaroid: ancho, alto, marco y franja blanca de abajo (la del pie escrito a mano).
+/// Polaroid dimensions: width, height, border and bottom caption strip.
 #[derive(Clone, Copy)]
 struct Pc { w: f32, h: f32, b: f32, strip: f32 }
 
-/// Dónde va cada polaroid del montón (la más nueva primero): centro y giro en grados; y sus medidas.
+/// Where each polaroid in the stack goes (newest first): centre and tilt in degrees; plus sizes.
 fn polaroid_slots(l: desk::Lay) -> (Vec<(f32, f32, f32)>, Pc) {
     let (w, h) = (l.w, l.h);
     match l.sz {
-        // Una encima de otra, cada una con su giro
+        // Stacked vertically, each with its own tilt
         Sz::Alto => (vec![(w / 2.0 - 2.0, 262.0, TILT), (w / 2.0 + 3.0, 96.0, 4.0)], Pc { w: 140.0, h: 164.0, b: 8.0, strip: 30.0 }),
-        // Un montoncito: la nueva delante y dos de antes asomando detrás
+        // A small pile: new one in front, two older peeking behind
         Sz::Grande => (vec![(w / 2.0 + 16.0, h / 2.0 + 14.0, TILT), (w / 2.0 - 38.0, h / 2.0 - 10.0, 5.0), (w / 2.0 + 34.0, h / 2.0 - 28.0, -9.0)], Pc { w: 200.0, h: 236.0, b: 10.0, strip: 40.0 }),
         _ => (vec![(w / 2.0, h / 2.0 + 1.0, TILT)], Pc { w: 132.0, h: 154.0, b: 8.0, strip: 30.0 }),
     }
 }
 
-/// Pose de la polaroid que cae (`e` en segundos desde que llegó): (desplazamiento vertical, giro en
-/// grados, opacidad, escala). Cae desde arriba, se balancea un poco y acaba quieta en `TILT`.
+/// Pose of the falling polaroid (`e` = seconds since arrival): (dy, tilt degrees, opacity, scale).
+/// Drops from above, sways a little and settles at `TILT`.
 fn drop_pose(e: f32) -> (f32, f32, f32, f32) {
     if e >= DROP_S { return (0.0, TILT, 1.0, 1.0); }
     let e = e.max(0.0);
     let fall = popup::ease_out((e / 0.5).min(1.0));
     let dy = -42.0 * (1.0 - fall);
-    // Balanceo amortiguado alrededor de la inclinación final (llega con 0 al terminar)
+    // Damped sway around the final tilt (reaches 0 at the end)
     let sway = 5.0 * (-4.2 * e).exp() * (e * 11.0).cos() * (1.0 - smoothstep(DROP_S * 0.7, DROP_S, e));
     let alpha = (e / 0.22).min(1.0);
     let sc = 1.05 - 0.05 * fall;
     (dy, TILT + sway, alpha, sc)
 }
 
-/// «14 marzo 2025» / «March 14, 2025».
+/// "14 marzo 2025" / "March 14, 2025".
 fn fmt_photo_date(y: i32, m: u32, d: u32) -> String {
-    let mes = i18n::month(m.saturating_sub(1) as usize);
-    i18n::fecha(i18n::Patron::ConAnio, "", d, mes, y)
+    let month = i18n::month(m.saturating_sub(1) as usize);
+    i18n::fecha(i18n::Patron::ConAnio, "", d, month, y)
 }
 
-/// Minutos que la hora local va por delante de la UTC (redondeado al cuarto de hora).
+/// Minutes local time is ahead of UTC (rounded to the quarter hour).
 fn local_offset_min() -> i64 {
     let (l, u) = unsafe { (GetLocalTime(), windows::Win32::System::SystemInformation::GetSystemTime()) };
     let f = |t: &SYSTEMTIME| deskw3::days_from_civil(t.wYear as i32, t.wMonth as u32, t.wDay as u32) * 1440 + t.wHour as i64 * 60 + t.wMinute as i64;
     ((f(&l) - f(&u)) as f64 / 15.0).round() as i64 * 15
 }
 
-/// (año, mes, día) locales de un instante en segundos desde 1970.
+/// Local (year, month, day) of a Unix timestamp in seconds.
 fn local_ymd(unix_s: i64, offset_min: i64) -> (i32, u32, u32) { deskw3::civil_from_days((unix_s + offset_min * 60).div_euclid(86_400)) }
 
-/// Fecha de la foto (la de modificación del archivo), o vacía si no se puede leer.
-/// Fecha de la foto, larga («23 noviembre 2026») y corta («23 nov 2026», para las polaroids pequeñas).
+/// Photo date (file mtime), long ("23 noviembre 2026") and short ("23 nov 2026", small polaroids).
 fn photo_date(path: &str) -> (String, String) {
     let Some(s) = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) else { return (String::new(), String::new()) };
     let (y, m, d) = local_ymd(s.as_secs() as i64, local_offset_min());
-    let mes = i18n::month_short(m.saturating_sub(1) as usize);
-    (fmt_photo_date(y, m, d), i18n::fecha(i18n::Patron::ConAnio, "", d, mes, y))
+    let month = i18n::month_short(m.saturating_sub(1) as usize);
+    (fmt_photo_date(y, m, d), i18n::fecha(i18n::Patron::ConAnio, "", d, month, y))
 }
 
 struct Snap { ver: u64, bmp: ID2D1Bitmap, w: f32, h: f32, path: String, date: (String, String), at: Instant }
 
-/// Las fotos del montón (la más nueva al final) y si ya se pidió la siguiente.
+/// Stack photos (newest last) and whether the next one was already requested.
 #[derive(Default)]
 pub struct PolaroidW { snaps: Vec<Snap>, rt: crate::RtKey, asked: bool }
 
 impl PolaroidW {
-    /// Una polaroid centrada en (cx, cy) con su pose; `snap` = None la deja vacía (sin fotos).
+    /// A polaroid centred at (cx, cy) with its pose; `snap` = None draws it empty (no photos).
     #[allow(clippy::too_many_arguments, non_snake_case)]
     fn draw(ui: &mut Ui, snap: Option<&Snap>, cx: f32, cy: f32, ang: f32, alpha: f32, sc: f32, script: &IDWriteTextFormat, pc: Pc) {
         let base = cur_transform(ui);
         let m = mul(&Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: 0.0, M32: 0.0 }, &rot(ang.to_radians(), cx, cy));
         let (PC_W, PC_H, PC_B, PC_STRIP) = (pc.w, pc.h, pc.b, pc.strip);
         let (l, t, r, b) = (-PC_W / 2.0, -PC_H / 2.0, PC_W / 2.0, PC_H / 2.0);
-        // El texto sobre el papel blanco va sin el halo oscuro de los widgets flotantes
+        // Text on white paper skips the dark halo of floating widgets
         let halo = ui.shadow.take();
         unsafe {
             ui.rt.SetTransform(&mul(&m, &base));
             popup::push_alpha(ui.rt, alpha);
-            // Sombra suave: varias capas muy tenues que se abren hacia abajo
+            // Soft shadow: several faint layers spreading downwards
             for i in 0..7 {
                 let g = 1.0 + i as f32 * 1.7;
                 ui.rt.FillRoundedRectangle(&rrect(rect(l - g + 1.0, t - g + 5.0, r + g + 1.0, b + g + 5.0), 3.0 + g), &ui.brush(rgba(0.0, 0.0, 0.0, 0.045)));
@@ -580,14 +574,14 @@ impl PolaroidW {
             let (aw, ah) = (area.right - area.left, area.bottom - area.top);
             match snap {
                 Some(s) => {
-                    // Cubre el hueco de la foto (recortando lo que sobra, centrado)
+                    // Cover the photo slot (centre-crop the excess)
                     let k = (aw / s.w).max(ah / s.h);
                     let tm = Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: area.left - (s.w * k - aw) / 2.0, M32: area.top - (s.h * k - ah) / 2.0 };
                     let props = D2D1_BRUSH_PROPERTIES { opacity: 1.0, transform: tm };
                     if let Ok(br) = ui.rt.CreateBitmapBrush(&s.bmp, None, Some(&props)) { ui.rt.FillRectangle(&area, &br); }
                     ui.rt.DrawRectangle(&area, &ui.brush(rgba(0.0, 0.0, 0.0, 0.14)), 0.8, None);
                     if !s.date.0.is_empty() {
-                        // Si la larga no cabe, la corta (antes salía «23 noviembr…»)
+                        // Use the short date if the long one doesn't fit
                         let room = PC_W - 2.0 * PC_B - 8.0;
                         let txt = fit(ui, script, if ui.p.width(script, &s.date.0) <= room { &s.date.0 } else { &s.date.1 }, room);
                         ui.text_c(script, &txt, 0.0, b - PC_STRIP, PC_STRIP - 2.0, &ui.brush(rgba(0.20, 0.21, 0.26, 0.88)));
@@ -616,14 +610,14 @@ impl Widget for PolaroidW {
         let (slots, pc) = polaroid_slots(l);
         let n = slots.len();
         if self.rt.fresh(ui.rt) { self.snaps.clear(); }
-        // ¿Foto nueva? Cae encima del montón
+        // New photo? It drops onto the stack
         if let Some((ver, px, pw, ph, path)) = deskw2::photo_latest() {
             if self.snaps.last().is_none_or(|c| c.ver != ver) {
                 let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
                 if let Ok(bmp) = unsafe { ui.rt.CreateBitmap(D2D_SIZE_U { width: pw, height: ph }, Some(px.as_ptr() as _), pw * 4, &bp) } {
                     let date = photo_date(&path);
                     self.snaps.push(Snap { ver, bmp, w: pw as f32, h: ph as f32, path, date, at: Instant::now() });
-                    // Como mucho una más de las que caben (la que se apaga debajo mientras cae la nueva)
+                    // At most one more than fits (the one fading underneath while the new one drops)
                     while self.snaps.len() > n + 1 { self.snaps.remove(0); }
                     self.asked = false;
                 }
@@ -638,11 +632,11 @@ impl Widget for PolaroidW {
             return;
         };
         let e = newest.at.elapsed().as_secs_f32();
-        // Al caer una nueva, las de antes se corren un sitio en el montón (y la que sobra se apaga)
+        // When a new one drops, older ones shift one slot (the extra fades out)
         let slide = smoothstep(0.15, 0.75, e);
         let lerp3 = |a: (f32, f32, f32), b: (f32, f32, f32), k: f32| (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k);
         let m = self.snaps.len();
-        // De la más vieja a la más nueva (la nueva, encima)
+        // Oldest to newest (newest on top)
         for (i, s) in self.snaps.iter().enumerate() {
             let j = m - 1 - i;
             if j == 0 {
@@ -653,7 +647,7 @@ impl Widget for PolaroidW {
                 let (cx, cy, ang) = lerp3(slots[j - 1], slots[j], slide);
                 Self::draw(ui, Some(s), cx, cy, ang, 1.0, 1.0, &f.script, pc);
             } else {
-                // Sobra: se queda en su sitio y se apaga cuando la nueva ya ha caído
+                // Extra: stays in place and fades once the new one has landed
                 let a = 1.0 - smoothstep(DROP_S * 0.6, DROP_S, e);
                 let (cx, cy, ang) = slots[n - 1];
                 if a > 0.0 { Self::draw(ui, Some(s), cx, cy, ang, a, 1.0, &f.script, pc); }
@@ -668,8 +662,8 @@ impl Widget for PolaroidW {
         let p = self.snaps.last().map(|c| c.path.clone()).filter(|_| id.is_some())?;
         Some(Box::new(move || sys::open(&p)))
     }
-    // Quieta no pinta: cada segundo mira si hay foto nueva y pide la siguiente cuando toca (en los
-    // tamaños con montón, al principio se piden seguidas hasta llenarlo)
+    // Idle doesn't paint: every second check for a new photo and request the next when due (stacked
+    // sizes request back-to-back at first until full)
     fn tick(&mut self) -> bool {
         let ver = deskw2::photo_latest().map(|p| p.0);
         if ver.is_some() && ver != self.snaps.last().map(|c| c.ver) { return true; }
@@ -686,12 +680,11 @@ impl Widget for PolaroidW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-// ================================================================ Visualizador: «Radial»
 const RAYS: usize = 64;
 const INNER: f32 = 60.0;
 
-/// Nivel de la barra `i` (de 64) a partir de las bandas: media vuelta de graves a agudos y la otra
-/// media en espejo (los graves arriba, los agudos abajo), interpolando entre bandas.
+/// Level of ray `i` (of 64) from the bands: half a turn bass to treble, the other half mirrored
+/// (bass on top, treble at the bottom), interpolating between bands.
 fn ray_level(levels: &[f32; audioviz::BANDS], i: usize) -> f32 {
     let half = RAYS / 2;
     let j = if i < half { i } else { RAYS - 1 - i.min(RAYS - 1) };
@@ -702,7 +695,7 @@ fn ray_level(levels: &[f32; audioviz::BANDS], i: usize) -> f32 {
     (levels[a] * (1.0 - fr) + levels[b] * fr).clamp(0.0, 1.0)
 }
 
-/// Espectro de muestra para el modo demo cuando no suena nada de verdad.
+/// Sample spectrum for demo mode when nothing is really playing.
 fn demo_levels(t: f32) -> [f32; audioviz::BANDS] {
     let mut l = [0.0; audioviz::BANDS];
     for (i, v) in l.iter_mut().enumerate() {
@@ -712,7 +705,7 @@ fn demo_levels(t: f32) -> [f32; audioviz::BANDS] {
     l
 }
 
-/// 64 barras que salen de un círculo con la carátula dentro, del color de la carátula; todo gira despacio.
+/// 64 rays from a circle with the artwork inside, in the artwork colour; everything spins slowly.
 pub struct RadialW { levels: [f32; audioviz::BANDS], alive: f32, art: Option<(u64, ID2D1Bitmap)>, rt: crate::RtKey, art_at: Option<Instant> }
 
 impl Default for RadialW { fn default() -> Self { RadialW { levels: [0.0; audioviz::BANDS], alive: 0.0, art: None, rt: Default::default(), art_at: None } } }
@@ -737,7 +730,7 @@ impl Widget for RadialW {
         let on = energy / audioviz::BANDS as f32 > 0.02;
         self.alive += ((if on { 1.0 } else { 0.0 }) - self.alive) * (1.0 - (-dt / 0.3).exp());
         let tn = deskw2::tint();
-        // El círculo con la carátula y sus rayos: en el mediano, a la izquierda (la canción a su lado)
+        // Artwork circle and rays: on the left in Medium (song beside it)
         let side = w.min(h);
         let (cx, cy) = if l.sz == Sz::Mediano { (side / 2.0, h / 2.0) } else { (w / 2.0, h / 2.0) };
         let (inner, sw) = match l.sz { Sz::Grande => (INNER * 1.45, 4.0), Sz::Pequeno | Sz::Mediano => (INNER * 0.62, 2.4), _ => (INNER, 3.0) };
@@ -747,7 +740,7 @@ impl Widget for RadialW {
         let maxl = side / 2.0 - r0 - 6.0;
         let st = round_stroke(ui.rt);
         if l.sz == Sz::Mediano {
-            // La canción, en blanco y gris, con una raya del color de la carátula
+            // Song in white and grey, with a bar in the artwork colour
             let x0 = side + 6.0;
             let maxw = w - 20.0 - x0;
             let kt = ez(t, 0.15, 0.5);
@@ -763,13 +756,13 @@ impl Widget for RadialW {
             unsafe { ui.rt.PopLayer(); }
         }
         unsafe {
-            // Halo tenue del color de la carátula alrededor del círculo
+            // Faint halo in the artwork colour around the circle
             ui.rt.FillEllipse(&ellipse(cx, cy, inner + 2.0), &ui.brush(rgba(tn[0], tn[1], tn[2], 0.10 * ki)));
             for i in 0..RAYS {
                 let v = ray_level(&self.levels, i);
                 let a = i as f32 / RAYS as f32 * TAU + spin;
                 let (s, c) = a.sin_cos();
-                // En silencio quedan puntos que respiran despacio
+                // In silence, slowly breathing dots remain
                 let idle = 1.5 + 1.5 * (0.5 + 0.5 * (now * 1.6 + i as f32 * 0.4).sin());
                 let len = ((v * maxl).max(idle * (1.0 - self.alive) + 2.0 * self.alive)) * ki;
                 let b = ui.brush(rgba(tn[0], tn[1], tn[2], (0.5 + 0.5 * v) * ki));
@@ -802,17 +795,16 @@ impl Widget for RadialW {
     fn frame_ms(&self) -> u32 { if self.alive > 0.01 { 16 } else { 60 } }
 }
 
-// ================================================================ Cuenta atrás: «Paletas»
 const FLIP_S: f32 = 0.3;
 
-/// Días, horas y minutos que faltan desde (hoy, hh:mm) hasta el principio del día `date`.
+/// Days, hours and minutes left from (today, hh:mm) to the start of day `date`.
 fn remaining(date: i64, today: i64, hh: u16, mm: u16) -> (i64, i64, i64) {
     let total = (date - today) * 1440 - (hh as i64 * 60 + mm as i64);
     if total <= 0 { return (0, 0, 0); }
     (total / 1440, total % 1440 / 60, total % 60)
 }
 
-/// Una paleta: el número de ahora y, mientras gira, el anterior.
+/// One flap: current number and, while flipping, the previous one.
 #[derive(Default)]
 pub(crate) struct Flap { cur: String, prev: String, at: Option<Instant> }
 
@@ -824,7 +816,7 @@ impl Flap {
         self.at = Some(Instant::now() + Duration::from_secs_f32(delay));
         true
     }
-    /// Avance del giro (0..1; 1 = quieta).
+    /// Flip progress (0..1; 1 = still).
     pub(crate) fn k(&self) -> f32 {
         let Some(a) = self.at else { return 1.0 };
         let now = Instant::now();
@@ -837,7 +829,7 @@ impl Flap {
 pub struct FlipW { flaps: [Flap; 3], dates: Vec<(String, i64)>, checked: Option<Instant>, today: i64, sel: usize }
 
 impl FlipW {
-    /// Relee las fechas cada pocos segundos y pone los números. true si alguna paleta empieza a girar.
+    /// Rereads dates every few seconds and sets the numbers. true if any flap starts flipping.
     fn update(&mut self) -> bool {
         if self.checked.is_none_or(|c| c.elapsed().as_secs_f32() >= 3.0) {
             self.checked = Some(Instant::now());
@@ -848,15 +840,15 @@ impl FlipW {
         let n = unsafe { GetLocalTime() };
         let (dd, hh, mm) = remaining(date, self.today, n.wHour, n.wMinute);
         let mut changed = false;
-        // Si cambian varias a la vez, giran en cascada (de los minutos a los días)
+        // If several change at once they cascade (minutes to days)
         for (i, v) in [dd, hh, mm].into_iter().enumerate() { changed |= self.flaps[i].set(format!("{v:02}"), (2 - i) as f32 * 0.06); }
         changed
     }
     fn flipping(&self) -> bool { self.flaps.iter().any(|f| f.at.is_some() && f.k() < 1.0) }
 }
 
-/// Media paleta (la de arriba o la de abajo) con `text`, plegada en vertical hacia la línea del medio
-/// (`sy` = 1 abierta, 0 de canto) y oscurecida `shade`.
+/// Half a flap (top or bottom) with `text`, folded vertically towards the middle line
+/// (`sy` = 1 open, 0 edge-on) and darkened by `shade`.
 #[allow(clippy::too_many_arguments)]
 fn half(ui: &Ui, font: &IDWriteTextFormat, x: f32, y: f32, cw: f32, ch: f32, text: &str, top: bool, sy: f32, shade: f32) {
     if sy < 0.02 { return; }
@@ -875,13 +867,13 @@ fn half(ui: &Ui, font: &IDWriteTextFormat, x: f32, y: f32, cw: f32, ch: f32, tex
     }
 }
 
-/// Una tarjeta de paletas: quieta, o girando (la mitad de arriba del número viejo cae hasta la línea
-/// y luego la de abajo del nuevo se despliega desde ella).
+/// A split-flap card: still, or flipping (old number's top half falls to the line, then the new
+/// number's bottom half unfolds from it).
 pub(crate) fn flip_card(ui: &Ui, font: &IDWriteTextFormat, x: f32, y: f32, cw: f32, ch: f32, f: &Flap) {
     let k = f.k();
     unsafe {
         ui.rt.FillRoundedRectangle(&rrect(rect(x + 1.0, y + 3.0, x + cw + 1.0, y + ch + 4.0), 10.0), &ui.brush(rgba(0.0, 0.0, 0.0, 0.28)));
-        // Fondo entero debajo de las dos mitades: sin rendija en la línea del medio
+        // Full background under both halves: no gap at the middle line
         ui.rt.FillRoundedRectangle(&rrect(rect(x, y, x + cw, y + ch), 9.0), &ui.brush(rgba(0.12, 0.12, 0.135, 1.0)));
     }
     if k >= 1.0 || f.at.is_none() {
@@ -902,7 +894,7 @@ pub(crate) fn flip_card(ui: &Ui, font: &IDWriteTextFormat, x: f32, y: f32, cw: f
     let mid = y + ch / 2.0;
     unsafe {
         ui.rt.FillRectangle(&rect(x, mid - 0.8, x + cw, mid + 0.8), &ui.brush(rgba(0.0, 0.0, 0.0, 0.7)));
-        // Los dos «ejes» de la bisagra a los lados
+        // The two hinge pins at the sides
         for bx in [x + 2.5, x + cw - 2.5] { ui.rt.FillRoundedRectangle(&rrect(rect(bx - 1.5, mid - 4.0, bx + 1.5, mid + 4.0), 1.5), &ui.brush(rgba(0.0, 0.0, 0.0, 0.6))); }
     }
 }
@@ -923,7 +915,7 @@ impl Widget for FlipW {
         }
         self.sel %= self.dates.len();
         let (name, date) = self.dates[self.sel].clone();
-        // Las paletas ocupan siempre un bloque de 360 de ancho (en la banda, a la izquierda)
+        // Flaps always take a 360-wide block (on the left in the strip)
         let bw = desk::Sz::Mediano.dims().0;
         let x0 = 18.0;
         let k0 = ez(t, 0.0, 0.5);
@@ -935,7 +927,7 @@ impl Widget for FlipW {
         ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, &name, bw - 2.0 * x0 - rw - 12.0), x0 + 1.0, 14.0, 20.0, &ui.white);
         ui.text_r(&ui.f.sub, &right, bw - x0, 14.0, 20.0, &rb);
         unsafe { ui.rt.PopLayer(); }
-        // En la banda, las demás fechas a la derecha (pulsar una la pone en las paletas)
+        // In the strip, other dates on the right (clicking one shows it on the flaps)
         if l.sz == Sz::Banda {
             let xl = bw + 10.0;
             unsafe { ui.rt.FillRectangle(&rect(xl, 22.0, xl + 1.0 / ui.s.max(0.5), h - 22.0), &ui.card_edge); }
@@ -958,7 +950,7 @@ impl Widget for FlipW {
                 ui.hit(rect(x1 - 8.0, y - 4.0, x2 + 8.0, y + 30.0), id);
             }
         }
-        // Tres tarjetas en cascada
+        // Three cascading cards
         let (gap, ch, y0) = (9.0, 80.0, 46.0);
         let cw = ((bw - 2.0 * x0 - 2.0 * gap) / 3.0).floor();
         let labels = [i18n::t("días"), i18n::t("horas"), "min"];
@@ -981,8 +973,7 @@ impl Widget for FlipW {
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
         let id = id?;
-        // Clic derecho: editar las fechas; clic: la fecha siguiente (las paletas giran hasta ella) o,
-        // en la banda, la pulsada de la lista
+        // Right click: edit dates; click: next date (flaps flip to it) or, in the strip, the clicked one
         if right { return Some(Box::new(deskw3::countdown_edit)); }
         if id >= 10 { if ((id - 10) as usize) < self.dates.len() { self.sel = (id - 10) as usize; self.update(); } }
         else if self.dates.len() > 1 { self.sel = (self.sel + 1) % self.dates.len(); self.update(); }
@@ -999,47 +990,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tiempo_que_falta() {
-        let hoy = deskw3::days_from_civil(2026, 11, 22);
-        // A las 14:00, para dentro de 28 días: 27 días, 10 horas y 0 minutos
-        assert_eq!(remaining(hoy + 28, hoy, 14, 0), (27, 10, 0));
-        assert_eq!(remaining(hoy + 1, hoy, 23, 59), (0, 0, 1));
-        assert_eq!(remaining(hoy + 1, hoy, 0, 0), (1, 0, 0));
-        // Ya es el día (o pasó): todo a cero, nunca negativo
-        assert_eq!(remaining(hoy, hoy, 9, 30), (0, 0, 0));
-        assert_eq!(remaining(hoy - 3, hoy, 9, 30), (0, 0, 0));
+    fn time_remaining() {
+        let today = deskw3::days_from_civil(2026, 11, 22);
+        // At 14:00, 28 days ahead: 27 days, 10 hours, 0 minutes
+        assert_eq!(remaining(today + 28, today, 14, 0), (27, 10, 0));
+        assert_eq!(remaining(today + 1, today, 23, 59), (0, 0, 1));
+        assert_eq!(remaining(today + 1, today, 0, 0), (1, 0, 0));
+        // Already the day (or past): all zero, never negative
+        assert_eq!(remaining(today, today, 9, 30), (0, 0, 0));
+        assert_eq!(remaining(today - 3, today, 9, 30), (0, 0, 0));
     }
 
     #[test]
-    fn barras_del_visualizador_radial() {
+    fn radial_visualizer_rays() {
         let mut l = [0.0f32; audioviz::BANDS];
         for (i, v) in l.iter_mut().enumerate() { *v = i as f32 / (audioviz::BANDS - 1) as f32; }
-        // Espejo: cada barra vale lo mismo que su simétrica, de graves (arriba) a agudos (abajo)
+        // Mirrored: each ray equals its symmetric one, bass (top) to treble (bottom)
         for i in 0..RAYS / 2 { assert!((ray_level(&l, i) - ray_level(&l, RAYS - 1 - i)).abs() < 1e-6); }
         assert!(ray_level(&l, 0).abs() < 1e-6);
         assert!((ray_level(&l, RAYS / 2 - 1) - 1.0).abs() < 1e-6);
         for i in 1..RAYS / 2 { assert!(ray_level(&l, i) >= ray_level(&l, i - 1)); }
-        // Nunca se sale de las bandas, ni con niveles fuera de rango
+        // Never leaves the bands, even with out-of-range levels
         let big = [3.0f32; audioviz::BANDS];
         for i in 0..RAYS { assert!(ray_level(&big, i) <= 1.0); }
         for t in [0.0, 1.3, 77.7] { assert!(demo_levels(t).iter().all(|v| (0.0..=1.0).contains(v))); }
     }
 
     #[test]
-    fn caida_de_la_polaroid() {
-        // Al llegar está arriba y transparente; al acabar, quieta en su sitio y con su inclinación
+    fn polaroid_drop() {
+        // Starts above and transparent; ends still in place with its tilt
         let (dy, _, a, _) = drop_pose(0.0);
         assert!(dy < -30.0 && a == 0.0);
         assert_eq!(drop_pose(DROP_S), (0.0, TILT, 1.0, 1.0));
         assert_eq!(drop_pose(DROP_S + 5.0), (0.0, TILT, 1.0, 1.0));
-        // Sin saltos al terminar el balanceo
+        // No jump when the sway ends
         let (dy, ang, a, sc) = drop_pose(DROP_S - 0.001);
         assert!(dy.abs() < 0.01 && (ang - TILT).abs() < 0.05 && a == 1.0 && (sc - 1.0).abs() < 0.001);
     }
 
     #[test]
-    fn fecha_local_de_la_foto() {
-        // 2025-03-14 23:30 UTC es ya el 15 en Madrid (+60 min) y sigue siendo el 14 en Nueva York (−300)
+    fn photo_local_date() {
+        // 2025-03-14 23:30 UTC is already the 15th in Madrid (+60 min) but still the 14th in New York (-300)
         let s = (deskw3::days_from_civil(2025, 3, 14) * 86_400 + 23 * 3600 + 30 * 60) as i64;
         assert_eq!(local_ymd(s, 60), (2025, 3, 15));
         assert_eq!(local_ymd(s, -300), (2025, 3, 14));
@@ -1047,8 +1038,8 @@ mod tests {
     }
 
     #[test]
-    fn brazo_del_tocadiscos() {
-        // En reposo fuera del disco; sonando, entra hacia la etiqueta a medida que avanza la canción
+    fn tonearm_angle() {
+        // At rest off the disc; when playing, moves towards the label as the song advances
         assert_eq!(arm_angle(0.0, 0.5), ARM_REST);
         assert!((arm_angle(1.0, 0.0) - ARM_PLAY).abs() < 1e-6);
         assert!(arm_angle(1.0, 1.0) > arm_angle(1.0, 0.0));
@@ -1056,7 +1047,7 @@ mod tests {
     }
 
     #[test]
-    fn mayusculas_espaciadas() {
+    fn spaced_capitals() {
         assert_eq!(spaced("LUNES"), "L\u{2009}U\u{2009}N\u{2009}E\u{2009}S");
         assert_eq!(spaced(""), "");
         assert_eq!(spaced("Á"), "Á");
