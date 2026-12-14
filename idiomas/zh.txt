@@ -3046,3 +3046,5 @@
 "Guarda acento, estilo, cristal y tipografía" = "保存强调色、样式、玻璃和字体";
 # en: Screenshot copied
 "Captura copiada" = "截图已复制";
+# en: Results
+"Resultados" = "结果";

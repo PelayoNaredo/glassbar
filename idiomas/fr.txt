@@ -3046,3 +3046,5 @@
 "Guarda acento, estilo, cristal y tipografía" = "Enregistre l'accent, le style, le verre et la police";
 # en: Screenshot copied
 "Captura copiada" = "Capture copiée";
+# en: Results
+"Resultados" = "Résultats";

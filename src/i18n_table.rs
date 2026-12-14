@@ -1552,4 +1552,5 @@ pub static EN: &[(&str, &str)] = &[
     ("El aspecto de siempre", "The usual look"),
     ("Guarda acento, estilo, cristal y tipografía", "Saves accent, style, glass and font"),
     ("Captura copiada", "Screenshot copied"),
+    ("Resultados", "Results"),
 ];

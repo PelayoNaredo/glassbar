@@ -65,6 +65,20 @@ pub fn run(dir: &str) -> i32 {
             let ok = render(&dc, &rt, mon, pw, ph, light, &file, |prt| popup::shot_paint(prt, &dw, &cache, &f, c.as_mut(), S));
             done.push(format!("{file} {}", if ok { "ok" } else { "FALLO" }));
         }
+        // Settings search with results
+        {
+            let mut c = popup::shot_content(popup::Kind::Settings);
+            c.shown();
+            for ch in "reloj".chars() { c.chr(ch); }
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_millis(900) { c.tick(); std::thread::sleep(Duration::from_millis(80)); }
+            let (pw, ph) = c.size();
+            let cache = RefCell::new(Caches::default());
+            let file = format!("{dir}\\configuracion_busqueda_{theme}.png");
+            let _ = render(&dc, &rt, mon, pw, ph, light, &file, |prt| popup::shot_paint(prt, &dw, &cache, &f, c.as_mut(), S));
+            let ok = render(&dc, &rt, mon, pw, ph, light, &file, |prt| popup::shot_paint(prt, &dw, &cache, &f, c.as_mut(), S));
+            done.push(format!("{file} {}", if ok { "ok" } else { "FALLO" }));
+        }
         let (pw, ph) = ccenter::shot_prepare();
         let file = format!("{dir}\\centro_{theme}.png");
         let ok = render(&dc, &rt, mon, pw, ph, light, &file, |prt| ccenter::shot_draw(prt, S));

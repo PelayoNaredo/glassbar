@@ -3046,3 +3046,5 @@
 "Guarda acento, estilo, cristal y tipografía" = "Salva destaque, estilo, vidro e fonte";
 # en: Screenshot copied
 "Captura copiada" = "Captura copiada";
+# en: Results
+"Resultados" = "Resultados";

@@ -3046,3 +3046,5 @@
 "Guarda acento, estilo, cristal y tipografía" = "Speichert Akzent, Stil, Glas und Schrift";
 # en: Screenshot copied
 "Captura copiada" = "Bildschirmfoto kopiert";
+# en: Results
+"Resultados" = "Ergebnisse";

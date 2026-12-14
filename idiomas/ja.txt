@@ -3046,3 +3046,5 @@
 "Guarda acento, estilo, cristal y tipografía" = "アクセント、スタイル、ガラス、フォントを保存";
 # en: Screenshot copied
 "Captura copiada" = "スクリーンショットをコピーしました";
+# en: Results
+"Resultados" = "結果";

@@ -7,9 +7,11 @@ use popup::{Content, Re, Ui};
 /// Stocks and News sections (symbol search, topics, custom sources and filters).
 #[path = "settings_feeds.rs"]
 mod feeds;
+#[path = "settings_find.rs"]
+mod find;
 
 const W: f32 = 640.0;
-const H: f32 = 460.0;
+const H: f32 = 500.0;
 /// Width of the sections column.
 const SIDE: f32 = 176.0;
 /// Right pane edges.
@@ -31,6 +33,12 @@ const ID_SEC0: u32 = 1;
 const ID_ROW0: u32 = 10_000;
 /// Slot reserved in each row id for its selector animation (not clickable).
 const SUB_ANIM: u32 = 15;
+/// Search field, index chips (one per group) and search results.
+const ID_FIND: u32 = 100;
+const ID_TOC0: u32 = 200;
+const ID_HIT0: u32 = 400;
+/// Height of a search result.
+const HIT_H: f32 = 52.0;
 
 /// Double click on the desktop to switch faces (widgets or icons). Thin wrapper over
 /// `crate::faces::dblclick_on()` and `crate::faces::toggle_dblclick()`.
@@ -949,6 +957,22 @@ pub struct Settings {
     /// Widget profile name while typing: to save the current setup (`None`) or rename profile `Some(i)`.
     wp_edit: Option<Option<usize>>,
     wp_field: crate::textfield::TextField,
+    /// Search box; while it has text the right pane lists results instead of the section.
+    find: crate::textfield::TextField,
+    searching: bool,
+    hits: Vec<find::Hit>,
+    hits_for: Option<String>,
+    /// Result chosen with the arrows.
+    sel: usize,
+    /// Section scroll to return to when the search is cleared.
+    back_scroll: f32,
+    /// Pending scroll to a group or row (applied once the section has been laid out).
+    jump: Option<find::Jump>,
+    /// Row briefly highlighted after jumping to it.
+    flash: Option<(Sec, usize, Instant)>,
+    /// Layout of the live section: each group's and row's offset in the scrolling content.
+    group_y: Vec<f32>,
+    row_y: Vec<f32>,
 }
 
 /// "Save current layout as profile…" from a menu: opens Settings with the name ready.
@@ -1057,6 +1081,8 @@ impl Settings {
             scroll: 0.0, scroll_to: 0.0, max_scroll: 0.0, side_y: -1.0, opened: Instant::now(), last: Instant::now(), edit: None,
             feeds: feeds::Feeds::new(),
             wp_edit: None, wp_field: crate::textfield::TextField::new("Nombre del perfil", 40),
+            find: crate::textfield::TextField::new("Buscar", 60), searching: false, hits: Vec::new(), hits_for: None, sel: 0, back_scroll: 0.0,
+            jump: None, flash: None, group_y: Vec::new(), row_y: Vec::new(),
         }
     }
 
@@ -1098,6 +1124,88 @@ impl Settings {
         self.scroll_to = 0.0;
         self.edit = None;
         self.feeds.blur();
+    }
+
+    /// The query changed: enter or leave the results (keeping the section's scroll) and start at the top.
+    fn find_changed(&mut self) {
+        let on = !self.find.text().trim().is_empty();
+        if on != self.searching {
+            if on { self.back_scroll = self.scroll_to; } else { self.scroll = self.back_scroll; self.scroll_to = self.back_scroll; }
+            self.searching = on;
+        }
+        if on { self.scroll = 0.0; self.scroll_to = 0.0; self.sel = 0; }
+    }
+
+    fn find_clear(&mut self) {
+        self.find.set_text("");
+        self.find.blur();
+        self.find_changed();
+    }
+
+    /// Opens result `i`: its section, scrolled to the row or group.
+    fn open_hit(&mut self, i: usize) -> Re {
+        let Some(h) = self.hits.get(i).cloned() else { return Re::Stay };
+        self.find_clear();
+        if h.sec != self.sec { self.go(h.sec.index()); self.prev = None; }
+        self.jump = Some(h.to);
+        Re::Stay
+    }
+
+    /// Moves the chosen result and keeps it visible.
+    fn pick(&mut self, d: i32) {
+        let n = self.hits.len();
+        if n == 0 { return; }
+        self.sel = (self.sel as i32 + d).clamp(0, n as i32 - 1) as usize;
+        let y = self.sel as f32 * HIT_H;
+        let vis = H - TOP;
+        if y < self.scroll_to { self.scroll_to = y; }
+        if y + HIT_H > self.scroll_to + vis { self.scroll_to = y + HIT_H - vis + 8.0; }
+    }
+
+    /// Search results in the right pane.
+    fn results(&mut self, ui: &mut Ui) {
+        let rt = ui.rt;
+        let q = self.find.text();
+        if self.hits_for.as_deref() != Some(q.as_str()) {
+            self.hits = find::find(&q, &self.st, self.wp());
+            self.hits_for = Some(q);
+            self.sel = 0;
+        }
+        ui.text(&ui.f.val, i18n::t("Resultados"), X0 + 2.0, 16.0, 26.0, &ui.white);
+        unsafe { rt.PushAxisAlignedClip(&rect(SIDE + 1.0, TOP - 6.0, W, H), D2D1_ANTIALIAS_MODE_ALIASED); }
+        let n = self.hits.len();
+        if n == 0 { ui.text_c(&ui.f.lbl, i18n::t("Sin resultados"), (X0 + X1) / 2.0, TOP + 30.0, 20.0, &ui.dim); }
+        let y0 = TOP - self.scroll;
+        let px = 1.0 / ui.s;
+        if n > 0 { unsafe { rt.FillRoundedRectangle(&rrect(rect(X0, y0, X1, y0 + n as f32 * HIT_H), 10.0), &ui.wa(0.05)); } }
+        for i in 0..n {
+            let y = y0 + i as f32 * HIT_H;
+            if y + HIT_H < TOP - 6.0 || y > H { continue; }
+            let id = ID_HIT0 + i as u32;
+            if i > 0 { unsafe { rt.FillRectangle(&rect(X0 + IN, y, X1 - IN, y + px), &ui.card_edge); } }
+            let k = if i == self.sel { 1.0f32 } else { ui.heat(id) };
+            if k > 0.01 { unsafe { rt.FillRoundedRectangle(&rrect(rect(X0 + 4.0, y + 3.0, X1 - 4.0, y + HIT_H - 3.0), 8.0), &ui.wa(0.06 * k)); } }
+            let h = &self.hits[i];
+            let l = X0 + IN;
+            ui.glyph(&ui.f.icon, h.sec.glyph(), l, y, 20.0, HIT_H, &ui.dim);
+            let tw = X1 - IN - (l + 30.0);
+            if h.path.is_empty() {
+                ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, &h.title, tw), l + 30.0, y, HIT_H, &ui.white);
+            } else {
+                ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, &h.title, tw), l + 30.0, y + 8.0, 18.0, &ui.white);
+                ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &h.path, tw), l + 30.0, y + 27.0, 15.0, &ui.dim);
+            }
+            ui.hit(rect(X0, y.max(TOP - 6.0), X1, y + HIT_H), id);
+        }
+        self.max_scroll = (n as f32 * HIT_H + 16.0 - (H - TOP)).max(0.0);
+        self.scroll_to = self.scroll_to.clamp(0.0, self.max_scroll);
+        if self.max_scroll > 0.5 {
+            let vis = H - TOP;
+            let bh = (vis * vis / (vis + self.max_scroll)).max(30.0);
+            let by = TOP + (vis - bh) * (self.scroll / self.max_scroll).clamp(0.0, 1.0);
+            unsafe { rt.FillRoundedRectangle(&rrect(rect(W - 7.0, by + 2.0, W - 4.0, by + bh - 4.0), 1.5), &ui.wa(0.22)); }
+        }
+        unsafe { rt.PopAxisAlignedClip(); }
     }
 
     /// Runs the action. Those touching Windows go in `Re::Run`: the frame runs them outside the panel
@@ -1229,18 +1337,25 @@ impl Settings {
     /// Paints a section: fixed title and scrolling rows. `live` = the active one (registers zones).
     fn section(&mut self, ui: &mut Ui, sec: Sec, dy: f32, alpha: f32, scroll: f32, live: bool, dt: f32) {
         let rt = ui.rt;
+        let (chips, top) = find::toc(ui, sec, self.st.each.len(), self.wp());
         let mut base = Matrix3x2::default();
         unsafe { rt.GetTransform(&mut base); }
         // Clip of the scrolling content (with the transform minus the crossfade offset)
-        unsafe { rt.PushAxisAlignedClip(&rect(SIDE + 1.0, TOP - 6.0, W, H), D2D1_ANTIALIAS_MODE_ALIASED); }
+        unsafe { rt.PushAxisAlignedClip(&rect(SIDE + 1.0, top - 6.0, W, H), D2D1_ANTIALIAS_MODE_ALIASED); }
         let mut m = base;
         m.M32 += dy * base.M22;
         unsafe { rt.SetTransform(&m); }
         popup::push_alpha(rt, alpha);
 
         let si = sec.index();
-        let mut y = TOP - scroll;
+        let y0 = top - scroll;
+        let mut y = y0;
         let px = 1.0 / ui.s;
+        if live { self.group_y.clear(); self.row_y.clear(); }
+        let flash = match self.flash {
+            Some((s, r, t)) if live && s == sec && t.elapsed().as_secs_f32() < 1.6 => { self.moving = true; Some((r, 1.0 - t.elapsed().as_secs_f32() / 1.6)) }
+            _ => None,
+        };
         // About: header with the name
         if sec == Sec::About {
             let cx = (X0 + X1) / 2.0;
@@ -1254,6 +1369,7 @@ impl Settings {
         if let Some(page) = feeds::Page::of(sec) { y = self.feeds_page(ui, page, y, live, dt); }
         let mut ri = 0usize;
         for (cap, list) in groups(sec, self.st.each.len(), self.wp()) {
+            if live { self.group_y.push(y - y0); }
             if let Some(c) = cap {
                 ui.text(&ui.f.small, i18n::t(c), X0 + 4.0, y, 20.0, &ui.faint);
                 y += 22.0;
@@ -1277,6 +1393,10 @@ impl Settings {
                 // Soft highlight of the row under the mouse (any of its parts)
                 let heat = if live && en { (0..16).map(|s| ui.heat(id0 + s)).fold(0.0f32, f32::max) } else { 0.0 };
                 if heat > 0.01 { unsafe { rt.FillRoundedRectangle(&rrect(rect(X0 + 4.0, ry + 3.0, X1 - 4.0, ry + rh - 3.0), 8.0), &ui.wa(0.045 * heat)); } }
+                if live { self.row_y.push(ry - y0); }
+                if let Some((_, k)) = flash.filter(|f| f.0 == ri) {
+                    unsafe { rt.FillRoundedRectangle(&rrect(rect(X0 + 4.0, ry + 3.0, X1 - 4.0, ry + rh - 3.0), 8.0), &ui.wa(0.12 * k)); }
+                }
                 if !en { popup::push_alpha(rt, 0.4); }
                 let base_h = if desc.is_empty() { 40.0 } else { 52.0 };
                 let (l, r) = (X0 + IN, X1 - IN);
@@ -1288,9 +1408,9 @@ impl Settings {
                     ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &desc, tw), l, ry + 27.0, 15.0, &ui.dim);
                 }
                 let (cx, cy) = if stacked { (l, ry + base_h + 13.0) } else { (r - cw, ry + base_h / 2.0) };
-                let visible = ry + rh > TOP - 6.0 && ry < H;
+                let visible = ry + rh > top - 6.0 && ry < H;
                 let hits = live && en && visible;
-                if hits { ui.hit(rect(X0, ry.max(TOP - 6.0), X1, ry + rh), id0); }
+                if hits { ui.hit(rect(X0, ry.max(top - 6.0), X1, ry + rh), id0); }
                 self.ctl(ui, &ctl, cx, cy, cw, id0, hits, dt);
                 if !en { unsafe { rt.PopLayer(); } }
                 ry += rh;
@@ -1299,9 +1419,19 @@ impl Settings {
             y += gh + 16.0;
         }
         if live {
-            let content = y + scroll - TOP;
-            self.max_scroll = (content - (H - TOP)).max(0.0);
+            let content = y + scroll - top;
+            self.max_scroll = (content - (H - top)).max(0.0);
             self.scroll_to = self.scroll_to.clamp(0.0, self.max_scroll);
+            // A jump from the search: scroll so the group's caption (or the row, below its caption) is on top
+            if let Some(j) = self.jump.take() {
+                let p = match j {
+                    find::Jump::Top => 0.0,
+                    find::Jump::Group(g) => self.group_y.get(g).copied().unwrap_or(0.0),
+                    find::Jump::Row(r) => { self.flash = Some((sec, r, Instant::now())); self.row_y.get(r).map(|y| y - 30.0).unwrap_or(0.0) }
+                };
+                self.scroll_to = p.clamp(0.0, self.max_scroll);
+                self.moving = true;
+            }
         }
         unsafe {
             rt.PopLayer();
@@ -1309,9 +1439,9 @@ impl Settings {
         }
         // Thin scrollbar (only if it overflows)
         if live && self.max_scroll > 0.5 {
-            let vis = H - TOP;
+            let vis = H - top;
             let bh = (vis * vis / (vis + self.max_scroll)).max(30.0);
-            let by = TOP + (vis - bh) * (scroll / self.max_scroll).clamp(0.0, 1.0);
+            let by = top + (vis - bh) * (scroll / self.max_scroll).clamp(0.0, 1.0);
             unsafe { rt.FillRoundedRectangle(&rrect(rect(W - 7.0, by + 2.0, W - 4.0, by + bh - 4.0), 1.5), &ui.wa(0.22 * alpha)); }
         }
         unsafe { rt.PopAxisAlignedClip(); }
@@ -1319,6 +1449,18 @@ impl Settings {
         unsafe { rt.SetTransform(&m); }
         popup::push_alpha(rt, alpha);
         ui.text(&ui.f.val, sec.label(), X0 + 2.0, 16.0, 26.0, &ui.white);
+        // Index of subsections: the one being read is filled
+        let at = if !live { None }
+            else if self.max_scroll > 0.5 && scroll >= self.max_scroll - 2.0 { self.group_y.len().checked_sub(1) }
+            else { self.group_y.iter().rposition(|gy| *gy <= scroll + 8.0) };
+        for (r, gi, c) in &chips {
+            let id = ID_TOC0 + *gi as u32;
+            let on = at.is_some_and(|a| chips.iter().rev().find(|x| x.1 <= a).is_some_and(|x| x.1 == *gi));
+            let k = if live { ui.heat(id) } else { 0.0 };
+            unsafe { rt.FillRoundedRectangle(&rrect(*r, find::CHIP_H / 2.0), &ui.wa(if on { 0.16 } else { 0.06 + 0.05 * k })); }
+            ui.text_c(&ui.f.small, c, (r.left + r.right) / 2.0, r.top, find::CHIP_H, if on { &ui.white } else { &ui.dim });
+            if live { ui.hit(*r, id); }
+        }
         unsafe { rt.PopLayer(); rt.SetTransform(&base); }
     }
 
@@ -1525,6 +1667,10 @@ impl Content for Settings {
         self.feeds.reload();
         self.wp_edit = None;
         self.wp_field.blur();
+        self.find_clear();
+        self.hits_for = None;
+        self.jump = None;
+        self.flash = None;
         let p = PENDING.swap(usize::MAX, std::sync::atomic::Ordering::Relaxed);
         if p < SECS.len() { self.sec = SECS[p]; }
         if WP_NAME.swap(false, std::sync::atomic::Ordering::Relaxed) { self.sec = Sec::Desk; self.wp_start(None); }
@@ -1554,7 +1700,7 @@ impl Content for Settings {
         let rt = ui.rt;
         let dt = crate::card::step(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
-        if self.stale { self.st = read(); self.stale = false; }
+        if self.stale { self.st = read(); self.stale = false; self.hits_for = None; }
         self.feeds_pump();
         self.moving = false;
         let since = self.opened.elapsed().as_secs_f32();
@@ -1568,7 +1714,8 @@ impl Content for Settings {
             rt.FillRectangle(&rect(0.0, 0.0, SIDE, H), &ui.wa(0.035));
             rt.FillRectangle(&rect(SIDE, 0.0, SIDE + 1.0 / ui.s, H), &ui.card_edge);
         }
-        ui.text(&ui.f.val, i18n::t("Configuración"), 18.0, 16.0, 26.0, &ui.white);
+        let font = ui.f.lbl.clone();
+        self.find.paint(ui, rect(10.0, 12.0, SIDE - 10.0, 40.0), &font, Some("\u{E721}"), ID_FIND);
         let target = SIDE_Y0 + self.sec.index() as f32 * (ITEM_H + 2.0);
         if self.side_y < 0.0 { self.side_y = target; }
         self.side_y += (target - self.side_y) * (1.0 - (-dt / 0.06).exp());
@@ -1593,6 +1740,7 @@ impl Content for Settings {
         let b1 = popup::rise(rt, popup::stagger(since, 0.05, 0.3));
         let cur = self.sec;
         let scroll = self.scroll;
+        if self.searching { self.results(ui); popup::rise_end(rt, b1); return; }
         match self.prev {
             Some((ps, t0, dir, pscroll)) => {
                 let k = ease_out(t0.elapsed().as_secs_f32() / 0.24);
@@ -1611,7 +1759,17 @@ impl Content for Settings {
 
     fn click(&mut self, id: u32, _right: bool) -> Re {
         if self.feeds.swallow_click() { return Re::Stay; }
-        if (ID_SEC0..ID_SEC0 + SECS.len() as u32).contains(&id) { self.go((id - ID_SEC0) as usize); return Re::Stay; }
+        if id == ID_FIND { return Re::Stay; }
+        if (ID_SEC0..ID_SEC0 + SECS.len() as u32).contains(&id) {
+            if self.searching { self.find_clear(); }
+            self.go((id - ID_SEC0) as usize);
+            return Re::Stay;
+        }
+        if (ID_HIT0..ID_HIT0 + self.hits.len() as u32).contains(&id) && self.searching { return self.open_hit((id - ID_HIT0) as usize); }
+        if (ID_TOC0..ID_HIT0).contains(&id) {
+            if let Some(p) = self.group_y.get((id - ID_TOC0) as usize) { self.scroll_to = p.clamp(0.0, self.max_scroll); }
+            return Re::Stay;
+        }
         if (feeds::FID..feeds::END).contains(&id) { return self.feeds_click(id); }
         let Some((si, ri, sub)) = decode(id) else { return Re::Stay };
         if si != self.sec.index() { return Re::Stay; }
@@ -1638,6 +1796,34 @@ impl Content for Settings {
                 None => {}
             }
         }
+        // Ctrl+F: to the search box
+        let ctrl = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x11) < 0 };
+        if ctrl && vk == 0x46 {
+            self.edit = None;
+            self.feeds.blur();
+            self.find.focus();
+            self.find.select_all();
+            return Some(Re::Stay);
+        }
+        if self.searching {
+            match vk {
+                v if v == VK_UP.0 => { self.pick(-1); return Some(Re::Stay); }
+                v if v == VK_DOWN.0 => { self.pick(1); return Some(Re::Stay); }
+                v if v == VK_RETURN.0 && !self.find.focused() => return Some(self.open_hit(self.sel)),
+                v if v == VK_ESCAPE.0 && !self.find.focused() => { self.find_clear(); return Some(Re::Stay); }
+                _ => {}
+            }
+        }
+        if self.find.focused() {
+            match self.find.key(vk) {
+                Some(crate::textfield::Ev::Submit) => return Some(if self.searching { self.open_hit(self.sel) } else { Re::Stay }),
+                // Esc empties the box; a second Esc leaves it
+                Some(crate::textfield::Ev::Cancel) => { if self.find.is_empty() { self.find.blur(); } else { self.find.set_text(""); self.find_changed(); } return Some(Re::Stay); }
+                Some(crate::textfield::Ev::Changed) => { self.find_changed(); return Some(Re::Stay); }
+                Some(_) => return Some(Re::Stay),
+                None => {}
+            }
+        }
         if let Some(r) = self.feeds_key(vk) { return Some(r); }
         let i = self.sec.index();
         match vk {
@@ -1652,6 +1838,12 @@ impl Content for Settings {
     fn chr(&mut self, c: char) -> bool {
         if self.wp_edit.is_some() { self.wp_field.chr(c); return true; }
         if self.feeds.focused() { return self.feeds_chr(c); }
+        // Typing with no field focused starts a search
+        if self.edit.is_none() && (self.find.focused() || c.is_alphanumeric()) {
+            self.find.focus();
+            if self.find.chr(c) == crate::textfield::Ev::Changed { self.find_changed(); }
+            return true;
+        }
         let Some(e) = self.edit.as_mut() else { return false };
         match c {
             '\u{8}' => { e.pop(); }
@@ -1669,6 +1861,21 @@ impl Content for Settings {
     }
 
     fn mouse(&mut self, ev: popup::Mouse, x: f32, y: f32) -> bool {
+        match ev {
+            popup::Mouse::Down if self.find.contains(x, y) => {
+                let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) < 0 };
+                self.edit = None;
+                self.feeds.blur();
+                if self.wp_edit.is_some() { self.wp_edit = None; self.wp_field.blur(); }
+                self.find.focus();
+                self.find.mouse_down(x, y, shift);
+                return true;
+            }
+            popup::Mouse::Down => self.find.blur(),
+            popup::Mouse::Move if self.find.focused() => { if self.find.mouse_move(x) { return true; } }
+            popup::Mouse::Up => self.find.mouse_up(),
+            _ => {}
+        }
         if self.wp_edit.is_some() {
             match ev {
                 popup::Mouse::Down if self.wp_field.contains(x, y) => {
@@ -1684,8 +1891,12 @@ impl Content for Settings {
         }
         self.feeds_mouse(ev, x, y)
     }
-    fn wake_ms(&self) -> Option<u32> { if self.wp_edit.is_some() { self.wp_field.wake_ms() } else { self.feeds.wake_ms() } }
-    fn caret(&self) -> Option<(f32, f32, f32)> { if self.wp_edit.is_some() { self.wp_field.caret_point() } else { self.feeds.caret() } }
+    fn wake_ms(&self) -> Option<u32> {
+        if self.find.focused() { self.find.wake_ms() } else if self.wp_edit.is_some() { self.wp_field.wake_ms() } else { self.feeds.wake_ms() }
+    }
+    fn caret(&self) -> Option<(f32, f32, f32)> {
+        if self.find.focused() { self.find.caret_point() } else if self.wp_edit.is_some() { self.wp_field.caret_point() } else { self.feeds.caret() }
+    }
     fn data(&mut self) { self.feeds_data(); }
 }
 
