@@ -464,6 +464,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_PAINT => { paint(hwnd); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_TRAY_READY => { show_now(); LRESULT(0) }
+            WM_SHOWWINDOW if wp.0 == 0 => {
+                // Fade-out finished: drop the GPU target, icon bitmaps and caches
+                let _ = TR.try_with(|t| if let Ok(mut t) = t.try_borrow_mut() { if let Some(t) = t.as_mut() { t.target = None; t.bmps.clear(); t.cache.replace(Caches::default()); } });
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
             WM_TIMER => { if wp.0 == popup::TIMER_REVEAL { popup::step(hwnd); } LRESULT(0) }
             WM_ACTIVATE => { if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE { hide(); } LRESULT(0) }
             WM_KEYDOWN => { if wp.0 as u16 == VK_ESCAPE.0 { hide(); } LRESULT(0) }
