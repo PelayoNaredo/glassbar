@@ -1236,6 +1236,12 @@ type ScreenDays = std::collections::BTreeMap<i64, HashMap<String, u64>>;
 
 static SCREEN: Mutex<Option<ScreenDays>> = Mutex::new(None);
 static SCREEN_THREAD: std::sync::Once = std::sync::Once::new();
+/// Is a Screen Time widget placed? Without one the tracker sleeps blocked (set by the desktop).
+static SCREEN_ON: (Mutex<bool>, std::sync::Condvar) = (Mutex::new(true), std::sync::Condvar::new());
+pub(crate) fn set_screen_tracking(on: bool) {
+    let mut g = SCREEN_ON.0.lock().unwrap();
+    if *g != on { *g = on; SCREEN_ON.1.notify_all(); }
+}
 
 /// "2026-12-13<TAB>App<TAB>seconds" per line.
 fn parse_screen(s: &str) -> ScreenDays {
@@ -1290,8 +1296,20 @@ fn start_screen_tracker() {
         *SCREEN.lock().unwrap() = Some(parse_screen(&std::fs::read_to_string(screen_path()).unwrap_or_default()));
         let mut n = 0u32;
         let mut dirty = false;
+        let save = |dirty: &mut bool| {
+            if !*dirty { return; }
+            let s = SCREEN.lock().unwrap().as_ref().map(|m| fmt_screen(m, crate::deskw3::today()));
+            if let Some(s) = s { write_atomic(&screen_path(), &s); }
+            *dirty = false;
+        };
         loop {
             std::thread::sleep(Duration::from_secs(SCREEN_STEP));
+            if !*SCREEN_ON.0.lock().unwrap() {
+                save(&mut dirty);
+                let mut g = SCREEN_ON.0.lock().unwrap();
+                while !*g { g = SCREEN_ON.1.wait(g).unwrap(); }
+                continue;
+            }
             if let Some(app) = screen_sample() {
                 let today = crate::deskw3::today();
                 if let Some(m) = SCREEN.lock().unwrap().as_mut() { *m.entry(today).or_default().entry(app).or_default() += SCREEN_STEP; }
@@ -1299,11 +1317,7 @@ fn start_screen_tracker() {
             }
             n += 1;
             // To disk once a minute (if something changed)
-            if dirty && n % 12 == 0 {
-                let s = SCREEN.lock().unwrap().as_ref().map(|m| fmt_screen(m, crate::deskw3::today()));
-                if let Some(s) = s { write_atomic(&screen_path(), &s); }
-                dirty = false;
-            }
+            if n % 12 == 0 { save(&mut dirty); }
         }
     }); });
 }

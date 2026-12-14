@@ -292,8 +292,11 @@ fn any_live() -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.dying.is_none
 
 /// Tells the data threads which sources the placed widgets read.
 fn sync_data_needs() {
-    let kinds: Vec<Kind> = DESKS.with(|d| d.borrow().iter().map(|w| w.kind).collect());
+    let mut kinds: Vec<Kind> = DESKS.with(|d| d.borrow().iter().map(|w| w.kind).collect());
+    // Widgets parked in a shown stack keep their data fresh for when they rotate in
+    for p in stack::load() { if p.kinds.iter().any(|k| kinds.contains(k)) { kinds.extend(p.kinds); } }
     deskdata::set_needs(deskdata::needs_of(&kinds));
+    deskw4::set_screen_tracking(kinds.contains(&Kind::ScreenTime));
 }
 
 /// Removes a widget with its exit animation (closes itself when done).

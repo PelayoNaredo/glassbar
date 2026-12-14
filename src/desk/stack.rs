@@ -168,6 +168,7 @@ pub(crate) fn load() -> Vec<Stack> {
 fn store(v: Vec<Stack>) {
     set_ini_value("pilas", &format(&v));
     CACHE.with(|c| *c.borrow_mut() = Some(v));
+    sync_data_needs();
     // Repaint every widget's dots.
     let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().map(|w| w.hwnd).collect());
     for h in all { unsafe { let _ = InvalidateRect(Some(h), None, false); } }
