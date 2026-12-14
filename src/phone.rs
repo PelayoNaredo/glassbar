@@ -1,5 +1,5 @@
-//! Móvil de Enlace Móvil: si la app está en marcha y las notificaciones del móvil que Enlace Móvil pone
-//! en Windows (sus bases de datos van cifradas: lo único legible son esos avisos). Prueba: MACBAR_PHONETEST=1.
+//! Phone Link: whether the app is running and the phone notifications it posts to Windows (its own
+//! databases are encrypted; those toasts are all that's readable). Test: MACBAR_PHONETEST=1.
 
 use super::*;
 use std::sync::atomic::AtomicBool;
@@ -9,31 +9,31 @@ use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, U
 #[derive(Clone, Default, PartialEq)]
 pub struct PNotif { pub id: u32, pub title: String, pub body: String, pub when: u64, pub app: String }
 
-/// Foto o vídeo reciente del móvil: ruta, miniatura (THUMB × THUMB, BGRA) y si es vídeo.
+/// Recent phone photo or video: path, thumbnail (THUMB × THUMB, BGRA) and whether it's a video.
 #[derive(Clone)]
 pub struct PPhoto { pub path: String, pub thumb: Option<Arc<Vec<u8>>>, pub video: bool }
 pub const THUMB: u32 = 192;
 
-/// Fondo del móvil: proporción de pantalla de móvil (≈ 9:19).
+/// Phone wallpaper: phone screen aspect ratio (≈ 9:19).
 pub const WALL_W: u32 = 132;
 pub const WALL_H: u32 = 276;
 
-/// `battery`: carga y cuándo se vio (solo se puede leer con la ventana de Enlace Móvil abierta).
+/// `battery`: charge and when it was seen (only readable while the Phone Link window is open).
 #[derive(Clone, Default)]
 pub struct PhoneState { pub ready: bool, pub access: bool, pub running: bool, pub notifs: Vec<PNotif>, pub photos: Vec<PPhoto>,
     pub name: String, pub battery: Option<(u8, u64)>, pub wall: Option<Arc<Vec<u8>>>,
-    /// Contador del icono de Enlace Móvil (avisos sin leer), aunque los avisos no lleguen a Windows
+    /// Phone Link icon badge (unread count), even if the toasts never reach Windows
     pub unread: u32 }
 
 pub static PHONE: Mutex<PhoneState> = Mutex::new(PhoneState { ready: false, access: false, running: false, notifs: Vec::new(), photos: Vec::new(),
     name: String::new(), battery: None, wall: None, unread: 0 });
-/// Pedir una lectura ya (al quitar un aviso, al volver a la vista…).
+/// Request a read right away (after dismissing a notification, returning to the view…).
 pub static PHONE_NOW: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 const AUMID: &str = "Microsoft.YourPhone_8wekyb3d8bbwe";
 
-/// Arranca (una vez) el hilo que lee el estado cada pocos segundos mientras los widgets se ven.
+/// Starts (once) the thread that polls the state every few seconds while widgets are visible.
 pub fn start() {
     if STARTED.swap(true, Ordering::Relaxed) { return; }
     std::thread::spawn(|| {
@@ -42,7 +42,7 @@ pub fn start() {
         let mut thumbs: HashMap<String, Option<Arc<Vec<u8>>>> = HashMap::new();
         let mut photos: Vec<PPhoto> = Vec::new();
         let mut round = 0u32;
-        // Avisos ya vistos: solo los que llegan después del arranque salen en la isla
+        // Already seen: only notifications arriving after startup show on the island
         let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
         let mut battery: Option<(u8, u64)> = None;
         let mut wall: (String, Option<Arc<Vec<u8>>>) = (String::new(), None);
@@ -58,15 +58,15 @@ pub fn start() {
                 }
             }
             for n in &st.notifs { seen.insert(n.id); }
-            // La batería solo la enseña la ventana de Enlace Móvil: se lee si está abierta y se recuerda
+            // Only the Phone Link window shows the battery: read it when open and remember it
             if st.running && round % 3 == 0 { if let Some(b) = read_battery() { battery = Some((b, deskdata::now_unix())); } }
             st.battery = if sys::demo() { Some((72, deskdata::now_unix())) } else { battery };
-            // El fondo lo elige el usuario (Enlace Móvil no lo deja en ningún archivo legible)
+            // The user picks the wallpaper (Phone Link keeps it in no readable file)
             let wp = if sys::demo() { "demo".into() } else { sys::config_value("fondo_movil").unwrap_or_default() };
             if wp == "demo" && wall.1.is_none() { wall = (wp.clone(), Some(Arc::new(gradient(WALL_W, WALL_H, [0.55, 0.70, 0.95], [0.12, 0.16, 0.32])))); }
             else if wp != wall.0 { wall = (wp.clone(), wic.as_ref().and_then(|w| load_wall(w, &wp)).map(Arc::new)); }
             st.wall = wall.1.clone();
-            // Las fotos, cada minuto (listar es al momento; la miniatura puede traer el archivo del móvil)
+            // Photos every minute (listing is instant; the thumbnail may fetch the file from the phone)
             if sys::demo() {
                 if photos.is_empty() { photos = demo_photos(); }
             } else if round % 15 == 0 {
@@ -74,9 +74,8 @@ pub fn start() {
             }
             round += 1;
             st.photos = photos.clone();
-            // El widget lo recoge en su repintado de cada segundo
             *PHONE.lock().unwrap() = st;
-            // Cada 4 s; en pausa mientras no se ve el escritorio
+            // Every 4 s; paused while the desktop isn't visible
             for _ in 0..40 {
                 std::thread::sleep(Duration::from_millis(100));
                 if PHONE_NOW.swap(false, Ordering::Relaxed) { break; }
@@ -86,14 +85,14 @@ pub fn start() {
     });
 }
 
-/// Carpetas del móvil que Windows enseña en CrossDevice (Enlace Móvil → acceso a archivos).
+/// Phone folders Windows exposes under CrossDevice (Phone Link → file access).
 fn phone_roots() -> Vec<std::path::PathBuf> {
     let base = std::path::PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("CrossDevice");
     std::fs::read_dir(&base).map(|rd| rd.flatten().map(|e| e.path().join("storage")).filter(|p| p.is_dir()).collect()).unwrap_or_default()
 }
 
-/// Las 3 fotos o vídeos más recientes de la cámara, capturas e Imágenes del móvil. Solo se leen fechas
-/// (no se descarga nada); la miniatura la hace Windows, y se guarda para no volver a pedirla.
+/// The 3 newest camera, screenshot or Pictures items on the phone. Only dates are read (nothing is
+/// downloaded); Windows makes the thumbnail, which is cached.
 fn recent_photos(wic: &IWICImagingFactory, cache: &mut HashMap<String, Option<Arc<Vec<u8>>>>) -> Vec<PPhoto> {
     const IMG: [&str; 6] = ["jpg", "jpeg", "png", "heic", "webp", "gif"];
     const VID: [&str; 3] = ["mp4", "mov", "3gp"];
@@ -135,7 +134,7 @@ fn thumb_of(wic: &IWICImagingFactory, path: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Nombre que se le dio al móvil al vincularlo ("S24 Ultra de …"), del archivo de Enlace Móvil.
+/// Name given to the phone when pairing ("S24 Ultra de …"), from Phone Link's metadata file.
 fn device_name() -> String {
     let p = std::env::var("LOCALAPPDATA").unwrap_or_default() + "\\Packages\\Microsoft.YourPhone_8wekyb3d8bbwe\\LocalCache\\DeviceMetadataStorage.json";
     let Ok(txt) = std::fs::read_to_string(p) else { return String::new() };
@@ -146,7 +145,7 @@ fn device_name() -> String {
     rest.find('"').map(|b| rest[..b].to_string()).unwrap_or_default()
 }
 
-/// Imagen elegida como fondo, recortada al centro con forma de pantalla de móvil.
+/// Chosen wallpaper image, center-cropped to a phone screen shape.
 fn load_wall(wic: &IWICImagingFactory, path: &str) -> Option<Vec<u8>> {
     if path.is_empty() { return None; }
     unsafe {
@@ -168,7 +167,7 @@ fn load_wall(wic: &IWICImagingFactory, path: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Elegir el fondo del móvil (clic en el dibujo del móvil): se guarda en config.ini como `fondo_movil`.
+/// Pick the phone wallpaper (click on the phone drawing); saved in config.ini as `fondo_movil`.
 pub fn pick_wallpaper() {
     std::thread::spawn(|| unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -194,7 +193,7 @@ pub fn pick_wallpaper() {
     });
 }
 
-/// Batería del móvil leída de la ventana de Enlace Móvil (su cabecera dice "60 %"). Sin ventana, nada.
+/// Phone battery read from the Phone Link window (its header says "60 %"). None without the window.
 fn read_battery() -> Option<u8> {
     let pid = phone_pid()?;
     unsafe {
@@ -206,7 +205,7 @@ fn read_battery() -> Option<u8> {
             let Ok(w) = wins.GetElement(i) else { continue };
             let Ok(all) = w.FindAll(TreeScope_Descendants, &any) else { continue };
             for j in 0..all.Length().unwrap_or(0).min(600) {
-                // Lo dice en un grupo: "La batería está al 59 %" (o "Battery is at 59%")
+                // It's in a group: "La batería está al 59 %" (or "Battery is at 59%")
                 let n = all.GetElement(j).and_then(|e| e.CurrentName()).map(|b| b.to_string()).unwrap_or_default();
                 let l = n.to_lowercase();
                 if !(l.contains("bater") || l.contains("battery")) { continue; }
@@ -219,8 +218,8 @@ fn read_battery() -> Option<u8> {
     }
 }
 
-/// Avisos de la lista «Notificaciones» de la ventana de Enlace Móvil (si está abierta). Cada aviso trae app,
-/// título, texto y hora ("8:06").
+/// Notifications from the "Notifications" list in the Phone Link window (if open). Each has app,
+/// title, text and time ("8:06").
 fn read_window_notifs() -> Option<Vec<PNotif>> {
     let pid = phone_pid()?;
     unsafe {
@@ -247,7 +246,7 @@ fn read_window_notifs() -> Option<Vec<PNotif>> {
                 let body = text_of(&it, "NotificationDescriptionText");
                 if title.is_empty() && body.is_empty() { continue; }
                 let when = clock_to_unix(&text_of(&it, "HoverDateReceivedTextBlock"));
-                // Sin identificador propio: uno estable a partir del contenido
+                // No id of its own: derive a stable one from the content
                 let id = { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); (&app, &title, &body).hash(&mut h); h.finish() as u32 };
                 let (title, body) = if title.is_empty() { (body, String::new()) } else { (title, body) };
                 out.push(PNotif { id, title, body, when, app });
@@ -258,7 +257,7 @@ fn read_window_notifs() -> Option<Vec<PNotif>> {
     }
 }
 
-/// "8:06" (hoy) → hora unix; si no es una hora, ahora.
+/// "8:06" (today) → unix time; if it isn't a time, now.
 fn clock_to_unix(s: &str) -> u64 {
     let now = deskdata::now_unix();
     let p: Vec<u32> = s.split(':').filter_map(|x| x.trim().parse().ok()).collect();
@@ -266,12 +265,12 @@ fn clock_to_unix(s: &str) -> u64 {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     let secs_now = t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64;
     let mut d = secs_now - (p[0] as i64 * 3600 + p[1] as i64 * 60);
-    if d < 0 { d += 86_400; } // de ayer
+    if d < 0 { d += 86_400; } // yesterday
     now.saturating_sub(d as u64)
 }
 
-/// Lo último visto en la ventana de Enlace Móvil (se sigue enseñando al cerrarla, mientras su contador diga
-/// que hay avisos).
+/// Last seen in the Phone Link window (still shown after closing it while its badge says there
+/// are notifications).
 static WINDOW_CACHE: Mutex<Vec<PNotif>> = Mutex::new(Vec::new());
 
 fn running() -> bool { phone_pid().is_some() }
@@ -304,12 +303,12 @@ fn texts(n: &UserNotification) -> Vec<String> {
 
 fn read() -> PhoneState {
     let mut st = PhoneState { ready: true, running: running(), ..Default::default() };
-    // Los avisos se leen de la base de datos del centro de notificaciones de Windows (solo lectura):
-    // la API de "leer notificaciones" dice que sí a una app sin paquete y luego devuelve la lista vacía
+    // Notifications are read from Windows' notification center database (read-only): the listener
+    // API grants access to an unpackaged app and then returns an empty list
     match wpn_phone_notifs() {
         Some((v, badge)) => { st.access = true; st.notifs = v; st.unread = badge; }
         None => {
-            // Sin base de datos legible: la API, por si acaso (con paquete sí funciona)
+            // No readable database: try the API anyway (it works when packaged)
             let Ok(l) = UserNotificationListener::Current() else { return st };
             st.access = l.GetAccessStatus().ok() == Some(UserNotificationListenerAccessStatus::Allowed);
             if !st.access { return st; }
@@ -324,7 +323,7 @@ fn read() -> PhoneState {
             }
         }
     }
-    // Si a Windows no llegan (banners apagados), los de la ventana de Enlace Móvil
+    // If they don't reach Windows (banners off), use the Phone Link window ones
     if st.notifs.is_empty() && st.running {
         if let Some(v) = read_window_notifs() { *WINDOW_CACHE.lock().unwrap() = v; }
         if st.unread == 0 && st.access { WINDOW_CACHE.lock().unwrap().clear(); }
@@ -337,10 +336,10 @@ fn read() -> PhoneState {
     st
 }
 
-/// Avisos quitados desde el widget (Windows no deja a otra app borrarlos: se ocultan aquí).
+/// Notifications dismissed from the widget (Windows won't let another app remove them: hidden here).
 static HIDDEN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
-/// Nombre de la app del móvil a partir del identificador que le da Enlace Móvil
+/// Phone app name from the Phone Link identifier
 /// ("…!YourPhoneNotifications_com.whatsapp" → "WhatsApp").
 fn app_name(aumid: &str) -> String {
     if aumid.contains("!YourPhoneMessages") { return i18n::t("Mensajes").to_string(); }
@@ -355,13 +354,13 @@ fn app_name(aumid: &str) -> String {
         ("com.amazon.mshop.android.shopping", "Amazon"), ("com.netflix.mediaclient", "Netflix"), ("com.reddit.frontpage", "Reddit"),
     ];
     if let Some((_, n)) = known.iter().find(|(k, _)| *k == pkg) { return n.to_string(); }
-    // Si no se conoce, la última parte del paquete con mayúscula ("com.foo.bar" → "Bar")
+    // Unknown: last package segment, capitalized ("com.foo.bar" → "Bar")
     let last = pkg.rsplit('.').find(|s| !["android", "app", "apps", "mobile"].contains(s)).unwrap_or("");
     let mut c = last.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-// ---- Base de datos del centro de notificaciones (SQLite de Windows: winsqlite3.dll, sin dependencias)
+// ---- Notification center database (Windows' SQLite: winsqlite3.dll, no dependencies)
 type Open = unsafe extern "C" fn(*const u8, *mut *mut core::ffi::c_void, i32, *const u8) -> i32;
 type Prepare = unsafe extern "C" fn(*mut core::ffi::c_void, *const u8, i32, *mut *mut core::ffi::c_void, *mut *const u8) -> i32;
 type Step = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
@@ -385,7 +384,7 @@ fn wpn_phone_notifs() -> Option<(Vec<PNotif>, u32)> {
         let close: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
         let path = std::env::var("LOCALAPPDATA").ok()? + "\\Microsoft\\Windows\\Notifications\\wpndatabase.db\0";
         let mut db = std::ptr::null_mut();
-        // 1 = SQLITE_OPEN_READONLY: nunca se escribe en ella
+        // 1 = SQLITE_OPEN_READONLY: never written to
         if open(path.as_ptr(), &mut db, 1, std::ptr::null()) != 0 || db.is_null() { if !db.is_null() { close(db); } return None; }
         let sql = "SELECT n.Id, n.ArrivalTime, n.Payload, h.PrimaryId FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId \
                    WHERE h.PrimaryId LIKE 'Microsoft.YourPhone_8wekyb3d8bbwe!YourPhone%' AND n.Type = 'toast' ORDER BY n.ArrivalTime DESC LIMIT 20\0";
@@ -407,7 +406,7 @@ fn wpn_phone_notifs() -> Option<(Vec<PNotif>, u32)> {
             out.push(PNotif { id, title, body: t[1..].join(" · "), when, app: app_name(&aumid) });
         }
         finalize(stmt);
-        // El contador del icono de Enlace Móvil: <badge value="4"/>
+        // Phone Link icon badge: <badge value="4"/>
         let mut badge = 0u32;
         let sql2 = "SELECT n.Payload FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE h.PrimaryId LIKE 'Microsoft.YourPhone_8wekyb3d8bbwe!%' AND n.Type = 'badge' LIMIT 1\0";
         let mut st2 = std::ptr::null_mut();
@@ -426,7 +425,7 @@ fn wpn_phone_notifs() -> Option<(Vec<PNotif>, u32)> {
     }
 }
 
-/// Textos de un aviso (los `<text>` de su XML, sin la atribución), con las entidades ya resueltas.
+/// Toast texts (its XML `<text>` elements, minus attribution), with entities resolved.
 fn toast_texts(xml: &str) -> Vec<String> {
     let mut v = Vec::new();
     let mut rest = xml;
@@ -461,7 +460,7 @@ fn unescape(s: &str) -> String {
     }
     out
 }
-/// Imagen de degradado vertical con unas "colinas" (para el modo demo).
+/// Vertical gradient image with some "hills" (for demo mode).
 fn gradient(w: u32, h: u32, top: [f32; 3], bottom: [f32; 3]) -> Vec<u8> {
     let mut v = vec![0u8; (w * h * 4) as usize];
     for y in 0..h { for x in 0..w {
@@ -480,8 +479,8 @@ fn demo_photos() -> Vec<PPhoto> {
     vec![mk([0.98, 0.72, 0.45], [0.55, 0.25, 0.35], false), mk([0.45, 0.80, 0.75], [0.10, 0.30, 0.35], true), mk([0.70, 0.75, 0.95], [0.25, 0.25, 0.45], false)]
 }
 
-/// Render fuera de pantalla en inglés (`MACBAR_WIDGETSHOT` con `MACBAR_WIDGETSHOT_IDIOMA=en`): la demo
-/// también va en inglés (fuera de las capturas, la demo no cambia).
+/// English offscreen render (`MACBAR_WIDGETSHOT` with `MACBAR_WIDGETSHOT_IDIOMA=en`): the demo is
+/// in English too (outside screenshots the demo doesn't change).
 fn shot_en() -> bool { desk::shot() && i18n::en() }
 
 fn demo() -> PhoneState {
@@ -504,17 +503,17 @@ fn demo() -> PhoneState {
     ] }
 }
 
-/// Quita un aviso (de Windows y, con él, del widget).
+/// Dismisses a notification (from Windows and the widget).
 pub fn dismiss(id: u32) {
     std::thread::spawn(move || {
         if let Ok(l) = UserNotificationListener::Current() { let _ = l.RemoveNotification(id); }
-        // Por si Windows no deja quitarlo (app sin paquete): al menos desaparece del widget
+        // In case Windows refuses (unpackaged app): at least it disappears from the widget
         HIDDEN.lock().unwrap().push(id);
         PHONE_NOW.store(true, Ordering::Relaxed);
     });
 }
 
-/// Pide el permiso de leer notificaciones (Windows enseña su diálogo).
+/// Requests notification access (Windows shows its dialog).
 pub fn ask_access() {
     std::thread::spawn(|| {
         if let Ok(l) = UserNotificationListener::Current() {
@@ -530,7 +529,7 @@ pub fn selftest() {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let st = read();
     let mut s = format!("en marcha={} acceso={} avisos del móvil={}\n", st.running, st.access, st.notifs.len());
-    // Qué apps tienen avisos ahora (solo su identificador y cuántos, sin contenido)
+    // Which apps have notifications now (only their id and count, no content)
     if let Ok(l) = UserNotificationListener::Current() {
         if let Ok(v) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) {
             let mut by: HashMap<String, usize> = HashMap::new();
@@ -549,11 +548,11 @@ pub fn selftest() {
     let _ = std::fs::write(std::env::temp_dir().join("glassbar_phone.txt"), s);
 }
 
-// ---- Para `avisos_win`: los avisos de todas las apps
+// ---- For `avisos_win`: notifications from all apps
 pub(crate) fn textos_aviso(xml: &str) -> Vec<String> { toast_texts(xml) }
 pub(crate) fn desescapar_xml(s: &str) -> String { unescape(s) }
 
-/// Los últimos `n` avisos de cualquier app: (id, llegada en FILETIME, XML, AUMID). Solo lectura.
+/// Latest `n` notifications from any app: (id, FILETIME arrival, XML, AUMID). Read-only.
 pub(crate) fn avisos_recientes(n: u32) -> Option<Vec<(u32, i64, String, String)>> {
     unsafe {
         let lib = windows::Win32::System::LibraryLoader::LoadLibraryW(w!("winsqlite3.dll")).ok()?;
@@ -590,7 +589,7 @@ pub(crate) fn avisos_recientes(n: u32) -> Option<Vec<(u32, i64, String, String)>
     }
 }
 
-/// (tipo, cuántos) de la tabla de avisos: solo recuentos, para la autoprueba.
+/// (type, count) from the notifications table: counts only, for the self-test.
 pub(crate) fn avisos_tipos() -> Option<Vec<(String, i64)>> {
     unsafe {
         let lib = windows::Win32::System::LibraryLoader::LoadLibraryW(w!("winsqlite3.dll")).ok()?;

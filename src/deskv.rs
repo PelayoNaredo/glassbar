@@ -1,5 +1,5 @@
-//! Diseños alternativos de los widgets (se eligen por widget: clic derecho → Diseño, o Configuración).
-//! Cada uno es otro `Widget` con su propio tamaño (ver `desk::size`).
+//! Alternative widget designs (picked per widget: right click → Design, or Settings).
+//! Each is a separate `Widget` with its own size (see `desk::size`).
 
 use super::*;
 use desk::{DFonts, Kind, Sz};
@@ -8,7 +8,7 @@ use popup::Ui;
 
 fn ez(t: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((t - delay) / dur).clamp(0.0, 1.0)) }
 
-/// Colores del cielo (arriba, abajo) según el tiempo y si es de día, como el widget del Tiempo de iOS.
+/// Sky colors (top, bottom) for the weather code and day/night, like iOS Weather.
 fn sky(code: i32, day: bool) -> ([f32; 3], [f32; 3]) {
     let cloudy = matches!(code, 2 | 3 | 45 | 48);
     let wet = matches!(code, 51..=67 | 80..=82 | 95..=99);
@@ -28,12 +28,11 @@ fn card_grad(ui: &Ui, w: f32, h: f32, top: [f32; 3], bot: [f32; 3], a: f32) {
     unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(0.0, 0.0, w, h), 22.0), &g); }
 }
 
-// ---------------------------------------------------------------- Tiempo: «Cielo»
-/// Tarjeta con el degradado del cielo de ahora, temperatura grande, máx./mín. y las próximas horas.
+/// Weather "Sky": current sky gradient, big temperature, high/low and the next hours.
 #[derive(Default)]
 pub struct SkyW;
 
-/// Fila de `n` horas (hora, icono y temperatura) entre `x0` y `x1` desde `y`; entran en cascada.
+/// Row of `n` hours (time, icon, temp) between `x0` and `x1` at `y`; fades in as a cascade.
 #[allow(clippy::too_many_arguments)]
 fn sky_hours(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize, t: f32, white: &ID2D1Brush, soft: &ID2D1Brush) {
     let cw = (x1 - x0) / n as f32;
@@ -62,24 +61,24 @@ impl Widget for SkyW {
         card_grad(ui, w, h, top, bot, 1.0);
         let white = ui.brush(rgba(1.0, 1.0, 1.0, 0.98));
         let soft = ui.brush(rgba(1.0, 1.0, 1.0, 0.78));
-        // En el pequeño, la ciudad deja sitio al icono de la derecha
+        // In Small, the city leaves room for the icon on the right
         let city_w = if l.sz == Sz::Pequeno { w - 36.0 - 30.0 } else if l.sz == Sz::Banda { 200.0 } else { w - 36.0 - 40.0 };
         ui.text(&ui.f.name, &fit(ui, &ui.f.name, &city, city_w), 18.0, 14.0, 20.0, &white);
         let Some(cur) = cur else { ui.text(&ui.f.sub, i18n::t("Cargando el tiempo…"), 18.0, 44.0, 20.0, &soft); return; };
-        // La temperatura sube desde abajo al aparecer
+        // Temperature slides up on appear
         let k = ez(t, 0.05, 0.6);
         let temp = format!("{:.0}°", cur.temp);
         ui.text(&d.huge, &temp, 16.0, 36.0 + 8.0 * (1.0 - k), 50.0, &white);
         let desc = crate::weather_desc(cur.code);
         let mm = fc.as_ref().and_then(|f| f.days.first()).map(|d0| i18n::tf("Máx {}°  Mín {}°", &[&format!("{:.0}", d0.3), &format!("{:.0}", d0.2)]));
         match l.sz {
-            // Ciudad, temperatura con el icono, y abajo el cielo y la máx./mín.
+            // City, temperature with icon; sky and high/low at the bottom
             Sz::Pequeno => {
                 weather::draw_icon_anim(ui.rt, &ui.p, &ui.f.icon_l, w - 42.0, 12.0, 26.0, 26.0, cur.code, cur.is_day, &white, Some(t));
                 ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, desc, w - 36.0), 18.0, h - 56.0, 18.0, &white);
                 if let Some(mm) = &mm { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, mm, w - 36.0), 18.0, h - 36.0, 18.0, &soft); }
             }
-            // A la izquierda lo de ahora y, tras una raya finísima, doce horas en línea
+            // Current on the left; after a hairline, twelve hours in a row
             Sz::Banda => {
                 let tw = ui.p.width(&d.huge, &temp);
                 weather::draw_icon_anim(ui.rt, &ui.p, &ui.f.icon_l, 16.0 + tw + 12.0, 52.0, 26.0, 26.0, cur.code, cur.is_day, &white, Some(t));
@@ -91,12 +90,12 @@ impl Widget for SkyW {
                     None => ui.text_c(&ui.f.sub, i18n::t("Sin previsión por ahora"), (250.0 + w - 18.0) / 2.0, h / 2.0 - 9.0, 18.0, &soft),
                 }
             }
-            // Arriba como el mediano; debajo, seis horas y los próximos cinco días
+            // Top like Medium; below, six hours and the next five days
             _ => {
                 weather::draw_icon_anim(ui.rt, &ui.p, &ui.f.icon_l, w - 42.0, 12.0, 26.0, 26.0, cur.code, cur.is_day, &white, Some(t));
                 ui.text_r(&ui.f.sub, desc, w - 18.0, 42.0, 18.0, &white);
                 if let Some(mm) = &mm { ui.text_r(&ui.f.sub, mm, w - 18.0, 60.0, 18.0, &soft); }
-                // Sin previsión: se dice abajo (si no, media tarjeta vacía)
+                // No forecast: say so at the bottom (otherwise half the card is empty)
                 let Some(f) = &fc else { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, i18n::t("Sin previsión por ahora"), w - 36.0), 18.0, h - 40.0, 18.0, &soft); return };
                 if l.sz != Sz::Grande { sky_hours(ui, f, 18.0, w - 18.0, h - 66.0, 6, t, &white, &soft); return; }
                 sky_hours(ui, f, 18.0, w - 18.0, 96.0, 6, t, &white, &soft);
@@ -112,7 +111,7 @@ impl Widget for SkyW {
                     let name = if i == 0 { i18n::t("Hoy").to_string() } else { i18n::weekday_short(dd.0 as usize).to_string() };
                     ui.text(&ui.f.lbl, &name, 18.0, y, rh, &white);
                     weather::draw_icon(ui.rt, &ui.p, &ui.f.icon, 72.0, y + rh / 2.0 - 9.0, 18.0, 18.0, dd.1, true, &white);
-                    // Mínima, la franja del día dentro de la semana y la máxima
+                    // Low, the day's range within the week, and high
                     let (bx0, bx1) = (150.0, w - 66.0);
                     ui.text_r(&ui.f.sub, &format!("{:.0}°", dd.2), bx0 - 10.0, y, rh, &soft);
                     ui.text_r(&ui.f.lbl, &format!("{:.0}°", dd.3), w - 18.0, y, rh, &white);
@@ -132,8 +131,7 @@ impl Widget for SkyW {
     fn animating(&self, t: f32) -> bool { t < 1.2 }
 }
 
-// ---------------------------------------------------------------- Tiempo: «Mínimo»
-/// Solo la temperatura gigante en fino, una palabra y la ciudad; sin fondo.
+/// Weather "Minimal": just a huge thin temperature, a word and the city; no background.
 #[derive(Default)]
 pub struct MinWeatherW { r: deskw::Roll }
 
@@ -149,7 +147,7 @@ impl Widget for MinWeatherW {
         let temp = format!("{:.0}°", cur.temp);
         popup::push_alpha(ui.rt, k);
         let white = ui.white.clone();
-        // La temperatura fina siempre arriba a la izquierda, con la palabra y la ciudad debajo
+        // Thin temperature top-left, word and city below
         let y0 = (h - 146.0) / 2.0;
         self.r.draw(ui, &f, &temp, 8.0, y0 + 4.0 + 10.0 * (1.0 - k), 96.0, &white, false);
         let word = crate::weather_desc(cur.code).to_lowercase();
@@ -161,7 +159,7 @@ impl Widget for MinWeatherW {
         let fc = weather::FORECAST.lock().unwrap().clone();
         let Some(fc) = fc else { return };
         match l.sz {
-            // Las próximas horas, a la derecha y en columna: la hora en gris y los grados en blanco
+            // Next hours in a column on the right: time in gray, degrees in white
             Sz::Mediano => {
                 for (i, hr) in fc.hours.iter().skip(1).step_by(2).take(4).enumerate() {
                     let ki = ez(t, 0.2 + 0.06 * i as f32, 0.45);
@@ -172,7 +170,7 @@ impl Widget for MinWeatherW {
                     unsafe { ui.rt.PopLayer(); }
                 }
             }
-            // Los días que vienen, en línea: el día en gris, la máxima fina y la mínima apagada
+            // Upcoming days in a row: day in gray, thin high and dimmed low
             Sz::Banda => {
                 let days: Vec<_> = fc.days.iter().skip(1).take(6).collect();
                 if days.is_empty() { return; }
@@ -196,13 +194,12 @@ impl Widget for MinWeatherW {
     fn animating(&self, t: f32) -> bool { t < 1.0 || self.r.busy() }
 }
 
-// ---------------------------------------------------------------- Calendario: «Hoy»
-/// Cuadrado pequeño: el día de la semana en el color de acento y el número enorme (como el de iOS).
+/// Calendar "Today": small square with the weekday in accent color and a huge day number (like iOS).
 #[derive(Default)]
 pub struct TodayW;
 
-/// Próximas fechas de Cuenta atrás (nombre y cuándo) en filas de `rh` desde `y`, entre `x0` y `x1`.
-/// Con `two` el cuándo va debajo del nombre (columnas estrechas); si no, a la derecha.
+/// Upcoming Countdown dates (name, when) in rows of `rh` from `y`, between `x0` and `x1`.
+/// With `two`, "when" goes under the name (narrow columns); otherwise on the right.
 #[allow(clippy::too_many_arguments)]
 fn next_dates(ui: &Ui, x0: f32, x1: f32, y: f32, rh: f32, n: usize, two: bool, t: f32) {
     let today = deskw3::today();
@@ -233,7 +230,7 @@ fn next_dates(ui: &Ui, x0: f32, x1: f32, y: f32, rh: f32, n: usize, two: bool, t
     }
 }
 
-/// Parte un texto en dos líneas que quepan en `maxw` (la segunda, recortada con «…»).
+/// Splits text into two lines fitting `maxw` (the second truncated with "…").
 fn wrap2(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> (String, String) {
     if ui.p.width(f, s) <= maxw { return (s.to_string(), String::new()); }
     let words: Vec<&str> = s.split(' ').collect();
@@ -246,7 +243,7 @@ fn wrap2(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> (String, String)
     (fit(ui, f, &a, maxw), String::new())
 }
 
-/// Texto recortado con «…» para que quepa en `maxw`.
+/// Text truncated with "…" to fit `maxw`.
 fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     if ui.p.width(f, s) <= maxw { return s.to_string(); }
     let mut cs: Vec<char> = s.chars().collect();
@@ -265,31 +262,31 @@ impl Widget for TodayW {
         let now = unsafe { GetLocalTime() };
         let acc = crate::profiles::accent(1.0);
         let k = ez(t, 0.0, 0.6);
-        // El bloque de siempre (día de la semana, mes, número y progreso del día) en un cuadrado de 170
+        // The usual block (weekday, month, number, day progress) in a 170 square
         let (w, h) = (desk::CELL, desk::CELL);
         let wd = i18n::weekday(now.wDayOfWeek as usize).to_uppercase();
         ui.text(&ui.f.lbl, &wd, 18.0, 16.0, 18.0, &ui.brush(acc));
         let month = i18n::month(now.wMonth as usize + 11);
         ui.text(&ui.f.sub, &format!("{} {}", month, now.wYear), 18.0, 36.0, 16.0, &ui.dim);
-        // El número cae desde arriba con un pequeño rebote
+        // The number drops in with a small bounce
         let kb = crate::ease_back(ez(t, 0.1, 0.55));
         popup::push_alpha(ui.rt, k);
         ui.text(&deskv_fonts().day, &now.wDay.to_string(), 14.0, 58.0 - 16.0 * (1.0 - kb), 100.0, &ui.white);
         unsafe { ui.rt.PopLayer(); }
-        // Progreso del día: una línea fina abajo
+        // Day progress: a thin line at the bottom
         let frac = (now.wHour as f32 * 60.0 + now.wMinute as f32) / 1440.0;
         unsafe {
             ui.rt.FillRoundedRectangle(&rrect(rect(18.0, h - 18.0, w - 18.0, h - 15.0), 1.5), &ui.track);
             ui.rt.FillRoundedRectangle(&rrect(rect(18.0, h - 18.0, 18.0 + (w - 36.0) * frac * k, h - 15.0), 1.5), &ui.brush(acc));
         }
-        // Al lado (mediano) o debajo (alto), las próximas fechas de la cuenta atrás
+        // Upcoming countdown dates beside (Medium) or below (Tall)
         match l.sz {
             Sz::Mediano => {
                 unsafe { ui.rt.FillRectangle(&rect(w, 22.0, w + 1.0 / ui.s.max(0.5), l.h - 22.0), &ui.card_edge); }
-                // En dos líneas (nombre y cuándo): en una, los nombres se cortaban
+                // Two lines (name and when): on one line names got cut
                 next_dates(ui, w + 18.0, l.w - 18.0, 18.0, 40.0, 3, true, t);
             }
-            // Las que caben enteras (con su segunda línea) hasta el borde de abajo
+            // As many as fit whole (with their second line) down to the bottom edge
             Sz::Alto => next_dates(ui, 18.0, l.w - 18.0, h + 8.0, 44.0, ((l.h - 14.0 - h - 8.0) / 44.0).floor().max(1.0) as usize, true, t),
             _ => {}
         }
@@ -298,8 +295,7 @@ impl Widget for TodayW {
     fn animating(&self, t: f32) -> bool { t < 1.0 }
 }
 
-// ---------------------------------------------------------------- Sistema: «Anillos»
-/// Tres anillos (procesador, memoria y disco del sistema) con su número dentro, y la red debajo.
+/// System "Rings": CPU, memory and system disk rings with their value inside, network below.
 #[derive(Default)]
 pub struct RingsW { disp: [f32; 4] }
 
@@ -312,10 +308,10 @@ impl Widget for RingsW {
         let disk = deskdata::STORE.lock().unwrap().as_ref().and_then(|s| s.drives.first().map(|dv| 1.0 - dv.free as f32 / dv.total.max(1) as f32));
         let bat = deskw::pc_battery();
         let vals = [sys.as_ref().and_then(|s| s.cpu.last().copied()).unwrap_or(0.0) / 100.0, sys.as_ref().and_then(|s| s.ram.last().copied()).unwrap_or(0.0) / 100.0, disk.unwrap_or(0.0), bat.map(|b| b.0 as f32 / 100.0).unwrap_or(0.0)];
-        // Los anillos se llenan desde cero al aparecer y luego siguen al dato con suavidad
+        // Rings fill from zero on appear, then ease toward the value
         let kin = ez(t, 0.0, 0.9);
         for i in 0..4 { self.disp[i] += (vals[i] * kin - self.disp[i]) * (1.0 - (-dt / 0.25).exp()); }
-        // La batería, solo si el equipo la tiene (en gris claro: el color es de los otros tres)
+        // Battery only if the machine has one (light gray: color belongs to the other three)
         let cols = [[0.36, 0.62, 1.0], [0.75, 0.45, 1.0], [0.30, 0.85, 0.55], [0.86, 0.86, 0.90]];
         let names = [i18n::t("Procesador"), i18n::t("Memoria"), i18n::t("Disco"), i18n::t("Batería")];
         let draw = |ui: &Ui, i: usize, cx: f32, cy: f32, r: f32, sw: f32, v: f32| {
@@ -327,13 +323,13 @@ impl Widget for RingsW {
         let net = sys.as_ref().map(|s| (deskdata::fmt_rate(s.down.last().copied().unwrap_or(0.0)), deskdata::fmt_rate(s.up.last().copied().unwrap_or(0.0))));
         let n = if bat.is_some() { 4 } else { 3 };
         match l.sz {
-            // El procesador grande y, debajo, memoria y disco en una línea
+            // Big CPU ring; memory and disk on one line below
             Sz::Pequeno => {
                 draw(ui, 0, w / 2.0, 70.0, 46.0, 8.0, self.disp[0]);
                 let line = format!("RAM {:.0}%  ·  {} {:.0}%", self.disp[1] * 100.0, i18n::t("Disco"), self.disp[2] * 100.0);
                 ui.text_c(&ui.f.small, &line, w / 2.0, h - 26.0, 16.0, &ui.faint);
             }
-            // Los anillos en fila y, a la derecha tras una raya, la red en grande
+            // Rings in a row; after a divider on the right, big network rates
             Sz::Banda => {
                 let x1 = w - 190.0;
                 let cw = x1 / n as f32;
@@ -345,14 +341,14 @@ impl Widget for RingsW {
                     ui.text(&d.title, &format!("↑ {up}"), x1 + 24.0, 92.0, 24.0, &ui.dim);
                 }
             }
-            // Rejilla de dos por dos (la cuarta, la batería si la hay) y la red abajo
+            // 2×2 grid (fourth is battery if present), network at the bottom
             Sz::Grande => {
                 for i in 0..n {
                     let (cx, cy) = (w / 4.0 + (i % 2) as f32 * w / 2.0, 92.0 + (i / 2) as f32 * 150.0);
                     draw(ui, i, cx, cy, 50.0, 8.0, self.disp[i]);
                 }
                 if n == 3 {
-                    // Sin batería, la red ocupa la cuarta casilla
+                    // No battery: network takes the fourth slot
                     if let Some((down, up)) = &net {
                         let (cx, cy) = (3.0 * w / 4.0, 242.0);
                         ui.text_c(&ui.f.small, i18n::t("RED"), cx, cy - 44.0, 16.0, &ui.faint);
@@ -363,7 +359,7 @@ impl Widget for RingsW {
                     ui.text_c(&ui.f.sub, &format!("↓ {down}   ↑ {up}"), w / 2.0, h - 28.0, 18.0, &ui.dim);
                 }
             }
-            // Los tres de siempre y la red debajo
+            // The usual three with network below
             _ => {
                 let cw = w / 3.0;
                 for i in 0..3 { draw(ui, i, cw * i as f32 + cw / 2.0, 66.0, 40.0, 7.0, self.disp[i]); }
@@ -376,7 +372,7 @@ impl Widget for RingsW {
     fn frame_ms(&self) -> u32 { 50 }
 }
 
-/// Anillo de progreso (arco que se llena en el sentido del reloj desde arriba).
+/// Progress ring (arc filling clockwise from the top).
 #[allow(clippy::too_many_arguments)]
 fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, sw: f32, fr: f32, fg: D2D1_COLOR_F, bg: D2D1_COLOR_F) {
     unsafe {
@@ -399,8 +395,7 @@ fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, sw: f32, fr: f32, fg: D2D1_COLOR_F, b
     }
 }
 
-// ---------------------------------------------------------------- Música: «Carátula»
-/// La carátula llena el widget; abajo, un velo oscuro con el título, el artista y los controles.
+/// Music "Cover": artwork fills the widget; a dark veil at the bottom holds title, artist and controls.
 #[derive(Default)]
 pub struct CoverW { art: Option<(u64, ID2D1Bitmap)>, rt: crate::RtKey, art_at: Option<Instant> }
 
@@ -410,7 +405,7 @@ impl Widget for CoverW {
         let l = desk::lay(Kind::Music);
         let (w, h) = (l.w, l.h);
         if self.rt.fresh(ui.rt) { self.art = None; }
-        // En los altos la carátula es el cuadrado de arriba y debajo va la canción sobre un fondo oscuro
+        // Tall sizes: artwork is the top square, the song goes below on a dark background
         if l.is_tall() { return self.paint_tall(ui, d, t, w, h); }
         let Some(m) = MEDIA.lock().unwrap().clone() else {
             unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(0.0, 0.0, w, h), 22.0), &ui.wa(0.06)); }
@@ -425,7 +420,7 @@ impl Widget for CoverW {
         unsafe {
             match &self.art {
                 Some((_, b)) => {
-                    // Al cambiar de canción, la carátula nueva entra con un zoom suave
+                    // On track change the new artwork zooms in gently
                     let k = self.art_at.map(|a| popup::ease_out(a.elapsed().as_secs_f32() / 0.5)).unwrap_or(1.0);
                     let sc = 1.06 - 0.06 * k;
                     let side = w * sc;
@@ -434,14 +429,14 @@ impl Widget for CoverW {
                 }
                 None => ui.rt.FillRoundedRectangle(&rrect(rect(0.0, 0.0, w, h), 22.0), &ui.wa(0.08)),
             }
-            // Velo de abajo para que el texto se lea sobre cualquier carátula
+            // Bottom veil so text reads over any artwork
             let veil = ui.p.vgrad(h * 0.45, h, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.78));
             ui.rt.FillRoundedRectangle(&rrect(rect(0.0, 0.0, w, h), 22.0), &veil);
         }
         let white = ui.brush(rgba(1.0, 1.0, 1.0, 0.98));
         let soft = ui.brush(rgba(1.0, 1.0, 1.0, 0.72));
         if l.sz == Sz::Pequeno {
-            // Pequeño: la canción en dos líneas y solo reproducir/pausa, abajo a la derecha
+            // Small: two-line song and only play/pause, bottom right
             let tw = w - 18.0 - 52.0;
             ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, &m.title, tw), 14.0, h - 48.0, 18.0, &white);
             ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &m.artist, tw), 14.0, h - 30.0, 18.0, &soft);
@@ -467,7 +462,7 @@ impl Widget for CoverW {
     fn animating(&self, _t: f32) -> bool { self.art_at.is_some_and(|a| a.elapsed().as_secs_f32() < 0.6) }
 }
 
-/// Anterior, reproducir/pausa y siguiente, centrados en `cx`.
+/// Previous, play/pause and next, centered on `cx`.
 fn cover_controls(ui: &mut Ui, d: &DFonts, m: &crate::MediaInfo, cx: f32, y: f32, white: &ID2D1Brush) {
     for (i, (g, id)) in [("\u{E892}", 1u32), (if m.playing { "\u{E769}" } else { "\u{E768}" }, 2), ("\u{E893}", 3)].into_iter().enumerate() {
         let bx = cx + (i as f32 - 1.0) * 56.0;
@@ -477,8 +472,8 @@ fn cover_controls(ui: &mut Ui, d: &DFonts, m: &crate::MediaInfo, cx: f32, y: f32
 }
 
 impl CoverW {
-    /// Alto y Columna: la carátula llena el cuadrado de arriba y se funde con el fondo oscuro de abajo,
-    /// donde van la canción, su progreso y los controles.
+    /// Tall and Column: artwork fills the top square and fades into the dark bottom, which holds the
+    /// song, its progress and the controls.
     fn paint_tall(&mut self, ui: &mut Ui, d: &DFonts, t: f32, w: f32, h: f32) {
         let base = rgba(0.075, 0.075, 0.085, 1.0);
         unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(0.0, 0.0, w, h), 22.0), &ui.brush(base)); }
@@ -503,7 +498,7 @@ impl CoverW {
                 }
                 None => ui.rt.FillRoundedRectangle(&card, &ui.wa(0.08)),
             }
-            // La carátula se funde con el fondo de abajo
+            // Artwork fades into the background below
             let veil = ui.p.vgrad(w * 0.55, w, rgba(base.r, base.g, base.b, 0.0), base);
             ui.rt.FillRectangle(&rect(0.0, w * 0.55, w, w + 1.0), &veil);
             ui.rt.PopAxisAlignedClip();
@@ -522,7 +517,7 @@ impl CoverW {
             ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &m.album, tw), x, y, 18.0, &ui.faint);
             y += 24.0;
         }
-        // Progreso: línea fina con los tiempos debajo
+        // Progress: thin line with times below
         let secs = media_secs(m.playing);
         let prog = secs.map(|(p, e)| (p / e.max(1.0)).clamp(0.0, 1.0)).unwrap_or(0.0);
         let py = y + 10.0;
@@ -539,18 +534,17 @@ impl CoverW {
     }
 }
 
-// ---------------------------------------------------------------- fuentes propias de estos diseños
 pub struct VFonts { pub thin: IDWriteTextFormat, pub word: IDWriteTextFormat, pub day: IDWriteTextFormat }
 thread_local! { static VF: std::cell::OnceCell<VFonts> = const { std::cell::OnceCell::new() }; }
 
-/// Fuentes grandes (temperatura fina, número del día): se crean una vez por hilo.
+/// Large fonts (thin temperature, day number), created once per thread.
 fn deskv_fonts() -> &'static VFonts {
     VF.with(|c| {
         let f = c.get_or_init(|| {
             let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap() };
             VFonts { thin: make_format(&dw, FONT, 88.0, DWRITE_FONT_WEIGHT_EXTRA_LIGHT), word: make_format(&dw, FONT, 22.0, DWRITE_FONT_WEIGHT_LIGHT), day: make_format(&dw, FONT, 84.0, DWRITE_FONT_WEIGHT_SEMI_LIGHT) }
         });
-        // Vive lo mismo que el hilo de la interfaz (el de los widgets)
+        // Lives as long as the UI thread (the widgets' thread)
         unsafe { &*(f as *const VFonts) }
     })
 }

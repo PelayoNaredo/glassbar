@@ -1,23 +1,22 @@
-//! Widgets del escritorio: tarjetas grandes de cristal oscuro que viven justo encima del fondo de
-//! pantalla (por debajo de todas las ventanas). Se arrastran a cualquier sitio con imán a una rejilla
-//! y la posición se guarda en `%APPDATA%\glassbar\widgets.ini`. Solo se redibujan mientras se ven.
+//! Desktop widgets: large dark-glass cards just above the wallpaper, below every window. Dragged
+//! anywhere with grid snapping; positions saved in `%APPDATA%\glassbar\widgets.ini`.
 
 use super::*;
 use deskw::Widget;
 use popup::Ui;
 
-/// Render fuera de pantalla de los widgets para comprobarlos (`MACBAR_WIDGETSHOT`).
+/// Offscreen render of the widgets for checking them (`MACBAR_WIDGETSHOT`).
 pub mod shot;
-/// «Ordenar widgets»: rejilla sin solapes, anclaje, deshacer y orden automático.
+/// "Arrange widgets": non-overlapping grid, anchoring, undo and auto-arrange.
 pub mod arrange;
-/// Medidas de la rejilla en píxeles físicos (celda, hueco, paso y ventana de cada tamaño).
+/// Grid measurements in physical pixels (cell, gap, step and window per size).
 pub mod grid;
-/// Papelera flotante al arrastrar un widget (soltarlo encima lo quita).
+/// Floating trash shown while dragging a widget (drop on it to remove).
 mod trash;
-/// Pilas inteligentes: varios widgets del mismo tamaño en un hueco (rueda para pasar, rotación por hora).
+/// Smart stacks: several same-size widgets in one slot (wheel to flip, hourly rotation).
 pub mod pila;
 
-/// Imán sin rejilla (con «Ajustar a la rejilla al mover» apagado): la esquina cae en pasos de 8 DIP.
+/// Snap without the grid ("snap to grid while moving" off): the corner lands on 8-DIP steps.
 const SNAP: f32 = 8.0;
 const TIMER_SEC: usize = 1;
 const TIMER_FRAME: usize = 2;
@@ -26,15 +25,15 @@ const TIMER_FADE: usize = 3;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind { Calendar, Weather, Music, System, Storage, Projects, Phone, Visual, Photos, Clocks, Todo, Countdown, News, Stocks, Custom, Notes, Links, Habits, Batteries, Network, ScreenTime, GitHub }
 pub(crate) const ALL: [Kind; 22] = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone, Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Custom, Kind::Notes, Kind::Links, Kind::Habits, Kind::Batteries, Kind::Network, Kind::ScreenTime, Kind::GitHub];
-/// Widgets que llegaron después: empiezan quitados (no aparecen de golpe al actualizar).
+/// Widgets added later: they start removed so they don't pop up after an update.
 const NEW_OFF: [Kind; 15] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Custom, Kind::Notes, Kind::Links, Kind::Habits, Kind::Batteries, Kind::Network, Kind::ScreenTime, Kind::GitHub];
-/// Los de `NEW_OFF` que ya traía la marca `nuevos_v2` (quien la tenga ya decidió sobre ellos).
+/// The `NEW_OFF` ones that already existed with the `nuevos_v2` marker (those users already chose).
 const NEW_OFF_V2: [Kind; 2] = [Kind::Visual, Kind::Photos];
-/// Los que ya traía la marca `nuevos_v3`.
+/// The ones that existed with `nuevos_v3`.
 const NEW_OFF_V3: [Kind; 5] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown];
-/// Los que ya traía la marca `nuevos_v4`.
+/// The ones that existed with `nuevos_v4`.
 const NEW_OFF_V4: [Kind; 7] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks];
-/// Los que ya traía la marca `nuevos_v5` (los propios llegaron con ella).
+/// The ones that existed with `nuevos_v5` (Custom shipped with it).
 const NEW_OFF_V5: [Kind; 8] = [Kind::Visual, Kind::Photos, Kind::Clocks, Kind::Todo, Kind::Countdown, Kind::News, Kind::Stocks, Kind::Custom];
 
 impl Kind {
@@ -46,7 +45,7 @@ impl Kind {
     }
 }
 
-/// Estilo: flotantes (sin fondo ni borde, por defecto) o tarjetas de cristal oscuro.
+/// Style: floating (no background or border, the default) or dark-glass cards.
 static FLOAT: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 pub fn floating() -> bool {
     let v = FLOAT.load(Ordering::Relaxed);
@@ -56,7 +55,7 @@ pub fn floating() -> bool {
     f
 }
 
-/// Bordes y esquinas de la ventana según el estilo (flotantes: ni esquinas redondeadas ni borde de Windows).
+/// Window corners and border per style (floating: no rounded corners, no Windows border).
 fn apply_style(hwnd: HWND) {
     unsafe {
         let fl = floating();
@@ -67,7 +66,7 @@ fn apply_style(hwnd: HWND) {
     }
 }
 
-/// Cambia entre flotantes y tarjetas (clic derecho en un widget o ventana de Configuración).
+/// Switches between floating and cards (widget right-click or Settings window).
 pub fn toggle_style() {
     let fl = !floating();
     FLOAT.store(fl as i8, Ordering::Relaxed);
@@ -80,13 +79,13 @@ pub fn toggle_style() {
     for h in all { apply_style(h); unsafe { let _ = InvalidateRect(Some(h), None, false); } }
 }
 
-/// Todo un poco más pequeño que el diseño original (se dibuja en DIP y se escala entero).
+/// Everything a bit smaller than the original design (drawn in DIP and scaled as a whole).
 pub(crate) const ZOOM: f32 = 0.86;
 
-/// Escala de píxeles de un widget: la del monitor por el tamaño de los widgets.
+/// Widget pixel scale: monitor scale times widget size.
 fn scale(hwnd: HWND) -> f32 { scale_of(hwnd) * ZOOM }
 
-/// Tipos de letra propios de los widgets (más grandes que los de los paneles).
+/// Widget fonts (larger than the panel ones).
 pub struct DFonts {
     pub huge: IDWriteTextFormat,
     pub big: IDWriteTextFormat,
@@ -109,60 +108,60 @@ struct Dw {
     last_paint: Instant,
     born: Instant,
     w: Box<dyn Widget>,
-    /// Arrastre en curso: (cursor al empezar, esquina de la ventana al empezar, ya se movió)
+    /// Drag in progress: (cursor at start, window corner at start, has moved)
     drag: Option<(POINT, POINT, bool)>,
-    /// Botón derecho pulsado (para no confundirlo con un arrastre)
+    /// Right button held (so it isn't taken for a drag)
     rdown: bool,
-    /// Zona pulsada con el botón izquierdo y su hundimiento animado (0..1)
+    /// Zone pressed with the left button, and its animated press depth (0..1)
     pressed: Option<u32>,
     press: HashMap<u32, f32>,
-    /// Elevación mientras se arrastra (0..1): el contenido crece un pelín, como si se levantara
+    /// Lift while dragging (0..1): content grows slightly, as if picked up
     lift: f32,
-    /// Deslizamiento al soltar hasta su sitio en la rejilla: (desde, hasta, inicio)
+    /// Glide into its grid slot after drop: (from, to, start)
     glide: Option<(POINT, POINT, Instant)>,
-    /// Viaje con muelle a su sitio nuevo al ordenar (ver `arrange`): (desde, hasta, inicio en la cascada)
+    /// Spring travel to its new slot when arranging (see `arrange`): (from, to, cascade start)
     slide: Option<(POINT, POINT, Instant)>,
-    /// Quitándose: se encoge y se desvanece antes de cerrarse
+    /// Being removed: shrinks and fades before closing
     dying: Option<Instant>,
-    /// Capa fija (lienzo de la ventana con el que se creó, la imagen, si quedó bien) y sus cachés y zonas
+    /// Static layer (window canvas it was created with, the bitmap, whether it rendered ok), its caches and zones
     layer: Option<(Option<windows::core::IUnknown>, ID2D1BitmapRenderTarget, bool)>,
     lcache: RefCell<Caches>,
     layer_hits: Vec<(D2D_RECT_F, u32)>,
-    /// Ratón dentro del widget (DIP; negativo si está fuera)
+    /// Mouse inside the widget (DIP; negative when outside)
     mouse: (f32, f32),
-    /// Fondo claro detrás: texto oscuro. `ink` es la tinta animada (0..1) hacia ese objetivo.
+    /// Light background behind: dark text. `ink` animates (0..1) toward that target.
     light: bool,
     ink: f32,
     lum_n: u32,
-    /// Medidas reales de la ventana (DIP, las de su `Sz` al crearla) y con las que maqueta el widget
-    /// (iguales si es responsive; si no, sus medidas de siempre, que se escalan para caber)
+    /// Real window size (DIP, from its `Sz` at creation) and the size the widget lays out at
+    /// (equal if responsive; otherwise its legacy size, scaled to fit)
     dims: (f32, f32),
     ldims: (f32, f32),
-    /// Cambio de tamaño en curso (muelle del rectángulo viejo al nuevo)
+    /// Resize in progress (spring from old rect to new)
     morph: Option<Morph>,
-    /// Asa de la esquina: ratón encima y su brillo animado (0..1)
+    /// Corner grip: mouse over it and its animated glow (0..1)
     grip_on: bool,
     grip: f32,
-    /// Arrastre del asa en curso
+    /// Grip drag in progress
     resize: Option<Resize>,
-    /// Guía del imán a la rejilla mientras se arrastra (contorno fantasma del sitio donde caerá)
+    /// Snap guide while dragging (ghost outline of where it will land)
     guide: Option<HWND>,
-    /// Cambio de widget de una pila en curso (deslizamiento vertical, ver `pila`)
+    /// Stack swap in progress (vertical slide, see `pila`)
     swap: Option<pila::Swap>,
-    /// Rueda acumulada (los paneles táctiles mandan trocitos) para pasar la pila
+    /// Accumulated wheel (touchpads send small deltas) for flipping the stack
     wheel_acc: i32,
 }
 
-/// Arrastre del asa de redimensionar: esquina de la ventana, tamaño al que apunta el imán, ventana
-/// del contorno fantasma y si es de prueba (`MACBAR_SZ_GHOST`: sin ratón, se queda puesto).
+/// Resize-grip drag: window corner, snapped target size, ghost outline window, and whether it is a
+/// test (`MACBAR_SZ_GHOST`: no mouse, it stays up).
 #[derive(Clone, Copy)]
 struct Resize { origin: POINT, target: Sz, ghost: HWND, fake: bool }
 
-/// Lado de la zona del asa en la esquina inferior derecha (DIP).
+/// Side of the grip zone in the bottom-right corner (DIP).
 const GRIP: f32 = 22.0;
 const TIMER_RESIZE: usize = 5;
 
-/// Escala y desplazamiento que encajan la maqueta `l` (centrada, sin deformar) en las medidas `d`.
+/// Scale and offset that fit layout `l` (centred, undistorted) into size `d`.
 fn fit(d: (f32, f32), l: (f32, f32)) -> (f32, f32, f32) {
     let k = (d.0 / l.0).min(d.1 / l.1);
     if (k - 1.0).abs() < 1e-4 && (d.0 - l.0).abs() < 0.5 && (d.1 - l.1).abs() < 0.5 { return (1.0, 0.0, 0.0); }
@@ -170,7 +169,7 @@ fn fit(d: (f32, f32), l: (f32, f32)) -> (f32, f32, f32) {
 }
 
 impl Dw {
-    /// De DIP de la ventana a las de la maqueta del widget.
+    /// Window DIP to widget layout DIP.
     fn to_lay(&self, x: f32, y: f32) -> (f32, f32) {
         if x < 0.0 && y < 0.0 { return (x, y); }
         let (k, ox, oy) = fit(self.dims, self.ldims);
@@ -180,24 +179,24 @@ impl Dw {
 
 thread_local! {
     static DESKS: RefCell<Vec<Dw>> = const { RefCell::new(Vec::new()) };
-    /// Hundimiento de cada zona del widget que se está pintando (lo leen los widgets al dibujar botones)
+    /// Press depth of each zone of the widget being painted (read by widgets when drawing buttons)
     static PRESS_NOW: RefCell<HashMap<u32, f32>> = RefCell::new(HashMap::new());
-    /// Milisegundos hasta el próximo fotograma que pidió el último pintado
+    /// Milliseconds until the next frame requested by the last paint
     static FAST: std::cell::Cell<u32> = const { std::cell::Cell::new(33) };
     static ENDDRAW_MS: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
-    /// Punto del último clic dentro del widget (DIP), para lo que depende de dónde se pulsa
+    /// Point of the last click inside the widget (DIP), for things that depend on where it was pressed
     static CLICK_AT: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
-    /// Posición del ratón dentro del widget (DIP), para las sondas que lo siguen
+    /// Mouse position inside the widget (DIP), for probes that follow it
     static MOUSE_AT: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((-1.0, -1.0)) };
 }
 
-/// Dónde se hizo el último clic dentro del widget (DIP).
+/// Where the last click inside the widget happened (DIP).
 pub fn click_at() -> (f32, f32) { CLICK_AT.with(|c| c.get()) }
 
-/// Dónde está el ratón dentro del widget que se pinta (DIP; negativo si está fuera).
+/// Where the mouse is inside the widget being painted (DIP; negative when outside).
 pub fn mouse_at() -> (f32, f32) { MOUSE_AT.with(|c| c.get()) }
 
-/// Cuánto está hundida una zona del widget que se pinta (0 = suelta, 1 = pulsada del todo).
+/// How far a widget zone is pressed (0 = released, 1 = fully pressed).
 pub fn press(id: u32) -> f32 { PRESS_NOW.with(|p| p.borrow().get(&id).copied().unwrap_or(0.0)) }
 
 const TIMER_GLIDE: usize = 4;
@@ -206,17 +205,17 @@ const DIE_S: f32 = 0.24;
 
 fn ini_path() -> String { sys::config_dir() + "\\widgets.ini" }
 
-/// Render fuera de pantalla en curso (`MACBAR_WIDGETSHOT`, ver `shot.rs`): widgets.ini ni se lee (cada
-/// widget sale con lo de por defecto) ni, sobre todo, se escribe.
+/// Offscreen render in progress (`MACBAR_WIDGETSHOT`, see `shot.rs`): widgets.ini is neither read
+/// (defaults everywhere) nor, above all, written.
 static SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn shot() -> bool { SHOT.load(Ordering::Relaxed) }
-/// En el render fuera de pantalla, pasada de estados vacíos (`MACBAR_WIDGETSHOT_VACIO=1`): nada sonando,
-/// sin fechas, sin proyectos, sin previsión y sin red en Bolsa y Noticias.
+/// Offscreen render, empty-state pass (`MACBAR_WIDGETSHOT_VACIO=1`): nothing playing, no dates,
+/// no projects, no forecast, and no network in Stocks and News.
 pub fn shot_empty() -> bool { shot() && std::env::var_os("MACBAR_WIDGETSHOT_VACIO").is_some() }
-/// En el escritorio limpio (`MACBAR_WIDGETSHOT_ESCRITORIO`), la hora va fija a las 9:41.
+/// On the clean desktop shot (`MACBAR_WIDGETSHOT_ESCRITORIO`) the time is pinned to 9:41.
 static SHOT_941: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(crate) fn set_shot_941(on: bool) { SHOT_941.store(on, Ordering::Relaxed); }
-/// Hora local; en el escritorio limpio de las capturas, las 9:41 de hoy (no la del momento de hacerlas).
+/// Local time; on the clean desktop shot, 9:41 today.
 pub fn local_now() -> windows::Win32::Foundation::SYSTEMTIME {
     let mut t = unsafe { GetLocalTime() };
     if shot() && SHOT_941.load(Ordering::Relaxed) { t.wHour = 9; t.wMinute = 41; t.wSecond = 0; t.wMilliseconds = 0; }
@@ -225,11 +224,11 @@ pub fn local_now() -> windows::Win32::Foundation::SYSTEMTIME {
 
 fn ini() -> String { if shot() { return String::new(); } std::fs::read_to_string(ini_path()).unwrap_or_default() }
 
-/// Escribe widgets.ini (nunca durante el render fuera de pantalla).
+/// Writes widgets.ini (never during the offscreen render).
 fn ini_write(s: String) {
-    // (las pilas se vuelven a leer de lo escrito)
+    // (stacks are re-read from what was written)
     pila::forget_cache();
-    // (tampoco en la prueba visual del orden, `MACBAR_ARRANGE`)
+    // (nor in the arrange visual test, `MACBAR_ARRANGE`)
     if shot() || arrange::env_test() { return; }
     let _ = std::fs::create_dir_all(sys::config_dir());
     let _ = std::fs::write(ini_path(), s);
@@ -239,7 +238,7 @@ fn ini_get(txt: &str, k: &str) -> Option<String> {
     txt.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()))
 }
 
-/// Primer uso (asistente de la instalación): widgets puestos o no, antes de que arranque la barra.
+/// First run (setup wizard): widgets on or off, before the bar starts.
 pub fn preparar(on: bool) {
     let txt = ini();
     let mut out = format!("activados = {}\n", on as u8);
@@ -247,11 +246,11 @@ pub fn preparar(on: bool) {
     ini_write(out);
 }
 
-/// ¿Están activados? (por defecto sí)
+/// Enabled? (default yes)
 pub fn enabled() -> bool { ini_get(&ini(), "activados").map(|v| v != "0").unwrap_or(true) }
 
-/// Guarda el estado: activados, los que se quitaron y la posición de los que están puestos. Las
-/// posiciones de los que no están se conservan (vuelven a su sitio al ponerlos otra vez).
+/// Saves state: enabled, removed widgets and positions of placed ones. Positions of absent ones are
+/// kept so they return to the same place.
 fn save(enabled: bool) {
     let old = ini();
     let mut out = format!("activados = {}\n", if enabled { 1 } else { 0 });
@@ -260,19 +259,19 @@ fn save(enabled: bool) {
     out += &format!("ocultos = {}\n", hidden.join(","));
     out += &format!("estilo = {}\n", if floating() { "flotante" } else { "tarjeta" });
     for k in ALL {
-        // (el que se está yendo no cuenta: al cambiar de tamaño o de diseño conviven los dos)
+        // (one being retired doesn't count: during a resize or design change both coexist)
         let live = DESKS.with(|d| d.borrow().iter().find(|w| w.kind == k && w.dying.is_none()).map(|w| { let mut r = RECT::default(); unsafe { let _ = GetWindowRect(w.hwnd, &mut r); } (r.left, r.top) }));
         match live {
             Some((x, y)) => out += &format!("{} = {x},{y}\n", pos_key(k)),
             None => if let Some(v) = ini_get(&old, &pos_key(k)) { out += &format!("{} = {v}\n", pos_key(k)); },
         }
-        // El tamaño guardado (o el que le toca al venir de v0.5); nunca el forzado por MACBAR_SZ
+        // Stored size (or the one migrated from v0.5); never the one forced by MACBAR_SZ
         out += &format!("tam_{} = {}\n", k.key(), sz_stored(k).key());
     }
-    // La disposición de esta configuración de monitores (para volver a ella al reconectar, ver `arrange`)
+        // Layout for this monitor setup (to restore it on reconnect, see `arrange`)
     let screens = if enabled { arrange::screens_entry() } else { None };
     if let Some((k, v)) = &screens { out += &format!("{k} = {v}\n"); }
-    // El resto de claves (texto, fotos_carpeta, relojes, cuenta_atras, nuevos_v3…) se conservan tal cual
+    // Other keys (text, fotos_carpeta, relojes, cuenta_atras, nuevos_v3…) are kept as is
     let ours: Vec<String> = ["activados", "ocultos", "estilo"].iter().map(|s| s.to_string()).chain(ALL.iter().map(|k| pos_key(*k))).chain(ALL.iter().map(|k| format!("tam_{}", k.key()))).chain(screens.map(|s| s.0)).collect();
     for l in old.lines() {
         let key = l.split('=').next().unwrap_or("").trim();
@@ -285,28 +284,28 @@ fn save(enabled: bool) {
 
 fn is_hidden_in(txt: &str, k: Kind) -> bool { ini_get(txt, "ocultos").is_some_and(|v| v.split(',').any(|s| s.trim() == k.key())) }
 
-/// ¿Está puesto? (también si espera aparcado en una pila que se ve)
+/// Placed? (also when parked in a visible stack)
 fn shown(k: Kind) -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.kind == k && w.dying.is_none())) || pila::parked_shown(k) }
 
-/// ¿Queda algún widget puesto (sin contar los que se están yendo)?
+/// Any widget placed (not counting those being retired)?
 fn any_live() -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.dying.is_none())) }
 
-/// Quita un widget con su animación de salida (se cierra solo al terminar).
+/// Removes a widget with its exit animation (closes itself when done).
 fn retire(h: HWND) {
     with_dw(h, |w| { if w.dying.is_none() { w.dying = Some(Instant::now()); } });
     unsafe { SetTimer(Some(h), TIMER_FADE, 15, None); }
 }
 
-/// Cambia (o añade) `k = v` en widgets.ini (lo usa el importador de temas).
+/// Sets (or adds) `k = v` in widgets.ini (used by the theme importer).
 pub fn set_ini_value(k: &str, v: &str) {
     let mut out: Vec<String> = ini().lines().filter(|l| l.trim().strip_prefix(k).is_none_or(|r| !r.trim_start().starts_with('='))).map(str::to_string).collect();
-    // Un valor nunca puede partir la línea y colar otra clave
+    // A value must never split the line and smuggle in another key
     let v: String = v.chars().map(|c| if c == '\r' || c == '\n' || c.is_control() { ' ' } else { c }).collect();
     out.push(format!("{k} = {v}"));
     ini_write(out.join("\n") + "\n");
 }
 
-/// Cambia (o añade) varias claves de widgets.ini de una vez.
+/// Sets (or adds) several widgets.ini keys at once.
 pub(crate) fn set_ini_values(kv: &[(String, String)]) {
     let mut out: Vec<String> = ini().lines().filter(|l| { let key = l.split('=').next().unwrap_or("").trim(); !(l.contains('=') && kv.iter().any(|(k, _)| k == key)) }).map(str::to_string).collect();
     for (k, v) in kv {
@@ -316,24 +315,24 @@ pub(crate) fn set_ini_values(kv: &[(String, String)]) {
     ini_write(out.join("\n") + "\n");
 }
 
-/// Modo presentación: los widgets se esconden (sin quitarlos) y vuelven igual al salir.
+/// Presentation mode: widgets hide (without being removed) and come back as they were.
 pub fn set_hidden(hide: bool) {
-    // En la cara de iconos siguen escondidos
+    // Still hidden on the icons face
     let hide = hide || faces::AWAY.load(Ordering::Relaxed);
     let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().map(|w| w.hwnd).collect());
     for h in all { unsafe { let _ = ShowWindow(h, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE }); } }
     if !hide { restack(); }
 }
 
-/// Valor de widgets.ini.
+/// widgets.ini value.
 pub fn ini_value(k: &str) -> Option<String> { ini_get(&ini(), k).map(|v| v.to_string()) }
 
-/// La vista de los iconos del escritorio (a la que se le manda «mostrar u ocultar iconos»).
+/// Desktop icons view (the one sent "show or hide icons").
 pub fn shell_view() -> Option<HWND> {
     unsafe { FindWindowExW(Some(desktop_window()), None, w!("SHELLDLL_DefView"), None).ok().filter(|h| !h.0.is_null()) }
 }
 
-/// Vuelven a la vista para entrar con su animación (cara de widgets).
+/// Brought back into view to animate in (widgets face).
 pub fn show_all() {
     if crate::profiles::presenting() { return; }
     let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none()).map(|w| w.hwnd).collect());
@@ -341,18 +340,17 @@ pub fn show_all() {
     restack();
 }
 
-/// Cuántos widgets hay puestos.
+/// Number of placed widgets.
 pub fn count() -> usize { DESKS.with(|d| d.borrow().len()) }
 
-/// Esconde las ventanas de los widgets (cara de iconos, al acabar de apartarse).
+/// Hides the widget windows (icons face, once they finish moving away).
 pub fn hide_all() {
     let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().map(|w| w.hwnd).collect());
     for h in all { unsafe { let _ = ShowWindow(h, SW_HIDE); } }
 }
 
-/// Transición entre caras: la anima la composición de Windows (desplazamiento, escala y opacidad de cada
-/// widget), sin repintar nada: va al ritmo de la pantalla y sin gastar CPU. Cada widget se aparta hacia su
-/// lado de la pantalla, en cascada; al volver, al revés.
+/// Face transition animated by Windows composition (offset, scale, opacity per widget) with no
+/// repaint: runs at display rate with no CPU. Each widget slides toward its screen side, staggered.
 pub fn animate_all() {
     use windows::Win32::Graphics::DirectComposition::*;
     let away = faces::AWAY.load(Ordering::Relaxed);
@@ -368,8 +366,8 @@ pub fn animate_all() {
         let sh = sh.borrow();
         let Some(sh) = sh.as_ref() else { return };
         unsafe {
-            // Curva de `a` a `b` que empieza a los `delay` s y dura `dur` s: al irse acelera y frena
-            // (smoothstep), al volver frena al llegar (ease out)
+            // Curve from `a` to `b` starting at `delay` s lasting `dur` s: smoothstep when leaving,
+            // ease-out when returning
             let curve = |a: f32, b: f32, delay: f64| -> Option<IDCompositionAnimation> {
                 let an = sh.dcomp.CreateAnimation().ok()?;
                 let (d, t) = (b - a, faces::SLIDE_S);
@@ -382,10 +380,10 @@ pub fn animate_all() {
             for (i, (v, w, h, side, s)) in items.into_iter().enumerate() {
                 let delay = i as f64 * faces::STAGGER_S as f64;
                 let (from, to) = if away { (0.0, 1.0) } else { (1.0, 0.0) };
-                // Desplazamiento corto hacia su lado (la ventana recorta lo que se sale: poco y desvaneciéndose)
+                // Short shift toward its side (the window clips the overflow: small and fading)
                 let dx = side * 22.0 * s;
                 if let Some(an) = curve(dx * from, dx * to, delay) { let _ = v.SetOffsetX(&an); }
-                // Algo más pequeño (desde su centro) y desvanecido
+                // Slightly smaller (from its centre) and faded
                 if let Ok(st) = sh.dcomp.CreateScaleTransform() {
                     let _ = st.SetCenterX2(w / 2.0);
                     let _ = st.SetCenterY2(h / 2.0);
@@ -402,27 +400,27 @@ pub fn animate_all() {
     });
 }
 
-/// Para el menú: nombre de cada widget y si está puesto.
+/// For the menu: each widget's name and whether it is placed.
 pub fn menu_items() -> Vec<(&'static str, bool)> { ALL.iter().map(|k| (k.label(), shown(*k))).collect() }
 
-/// Enciende o apaga los widgets desde el menú de la barra.
+/// Turns widgets on or off from the bar menu.
 pub fn toggle() {
     if !any_live() {
         save(true);
         start();
     } else {
         save(false);
-        // Se van todos a la vez con su animación de salida
+        // All leave at once with their exit animation
         let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().map(|w| w.hwnd).collect());
         for h in all { retire(h); }
     }
 }
 
-/// ¿Está puesto el widget `i` de `ALL`?
+/// Is widget `i` of `ALL` placed?
 pub fn puesto(i: usize) -> bool { ALL.get(i).is_some_and(|k| shown(*k)) }
 
-/// Pone el widget `i` (si no estaba) con su centro en el punto de pantalla (x, y): lo soltado desde la
-/// galería. Cae en la rejilla y sin pisar a otro, como al moverlo a mano.
+/// Places widget `i` (if absent) centred on screen point (x, y): dropped from the gallery. Lands on
+/// the grid without overlapping others, like a manual move.
 pub fn soltar(i: usize, x: i32, y: i32) {
     let Some(&k) = ALL.get(i) else { return };
     if shown(k) { return; }
@@ -432,14 +430,14 @@ pub fn soltar(i: usize, x: i32, y: i32) {
     toggle_kind(i);
 }
 
-/// Pone o quita un widget concreto (menú de la barra o clic derecho en el widget).
+/// Places or removes one widget (bar menu or widget right-click).
 pub fn toggle_kind(i: usize) {
     let Some(&k) = ALL.get(i) else { return };
-    // En una pila: sale de ella (si era el de delante, entra el siguiente)
+    // In a stack: leaves it (if it was in front, the next one comes in)
     if pila::remove(k) { arrange::after_change(); return; }
     let txt = ini();
     if let Some(h) = DESKS.with(|d| d.borrow().iter().find(|w| w.kind == k).map(|w| w.hwnd)) {
-        // Se guarda su sitio antes de quitarlo, para que vuelva al mismo lugar
+        // Save its spot before removing so it returns to the same place
         save(true);
         let mut hidden: Vec<String> = ini_get(&txt, "ocultos").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
         hidden.push(k.key().to_string());
@@ -452,21 +450,20 @@ pub fn toggle_kind(i: usize) {
         ini_write(new + "\n");
         if !any_live() { save(true); start(); } else { place(k, 0); save(true); }
     }
-    // Ya no hay orden que deshacer; con «Ordenar solos», se reordena
+    // No arrangement left to undo; with auto-arrange on, it re-arranges
     arrange::after_change();
 }
 
-// ---------------------------------------------------------------- widgets por escritorio virtual
-// Con «Distintos en cada escritorio virtual», cada escritorio de Windows guarda qué widgets se quitaron
-// (`vd_<id> = …` en widgets.ini, igual que `ocultos`). Al cambiar de escritorio se guarda lo del que se deja y
-// se pone lo del nuevo. Los sitios son los mismos en todos: un widget vuelve siempre a su sitio.
+// ---- Per-virtual-desktop widgets
+// With "Different on each virtual desktop", each desktop stores its removed widgets (`vd_<id> = …`,
+// like `ocultos`). Positions are shared across desktops.
 
-/// ¿Distintos en cada escritorio virtual? (por defecto, los mismos en todos)
+/// Different on each virtual desktop? (default: same on all)
 pub fn per_desktop() -> bool { ini_get(&ini(), "por_escritorio").is_some_and(|v| v == "1") }
 
 pub fn set_per_desktop(on: bool) {
     set_ini_value("por_escritorio", if on { "1" } else { "0" });
-    // Lo de ahora es lo de este escritorio (y la base de los que aún no tengan lo suyo)
+    // The current set belongs to this desktop (and seeds desktops that have none yet)
     if on { if let Some(id) = crate::live::desktop_id() { vd_remember(&id); } }
 }
 
@@ -474,36 +471,36 @@ thread_local! { static VD_LAST: RefCell<Option<String>> = const { RefCell::new(N
 
 fn vd_key(id: &str) -> String { format!("vd_{id}") }
 
-/// Apunta lo que está quitado ahora como lo de ese escritorio (y que lo de ahora es de ese escritorio).
+/// Records the currently removed widgets as this desktop's set (and marks it as current).
 fn vd_remember(id: &str) {
     let hid = ini_get(&ini(), "ocultos").unwrap_or_default();
     set_ini_value(&vd_key(id), &hid);
     set_ini_value("vd_actual", id);
 }
 
-/// Cambió el escritorio virtual (o es la primera vez que se sabe cuál es).
+/// Virtual desktop changed (or first time it is known).
 pub fn virtual_desktop_changed() {
     let Some(new) = crate::live::desktop_id() else { return };
-    // Al arrancar no se sabe de cuál venía: el que se apuntó la última vez (lo quitado o puesto antes de
-    // cerrar es de ese, no de la lista vieja del escritorio en el que se abre ahora)
+    // At startup the previous one is unknown: use the last recorded one (changes made before closing
+    // belong to it, not to the desktop we open on now)
     let old = VD_LAST.with(|v| v.replace(Some(new.clone()))).or_else(|| ini_get(&ini(), "vd_actual"));
     if !per_desktop() || !enabled() { return; }
     if old.as_deref() == Some(new.as_str()) { vd_remember(&new); return; }
     if let Some(o) = &old { vd_remember(o); }
     match ini_get(&ini(), &vd_key(&new)) {
         Some(list) => { vd_apply(&list); set_ini_value("vd_actual", &new); }
-        // Un escritorio nuevo empieza con lo que había
+        // A new desktop starts with what was there
         None => vd_remember(&new),
     }
 }
 
-/// Deja puestos exactamente los que no están en `hidden` (lista de claves separadas por comas).
+/// Leaves placed exactly those not in `hidden` (comma-separated keys).
 fn vd_apply(hidden: &str) {
     let want: Vec<&str> = hidden.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-    // Antes, los sitios de los que están (para que vuelvan al mismo lugar)
+    // First save current spots so they return to the same place
     if any_live() { save(true); }
     set_ini_value("ocultos", &want.join(","));
-    // Sin ninguno puesto, el arranque de siempre ya pone los que tocan
+    // With none placed, the normal startup already places the right ones
     if !any_live() { start(); return; }
     for k in ALL {
         let live = DESKS.with(|d| d.borrow().iter().find(|w| w.kind == k && w.dying.is_none()).map(|w| w.hwnd));
@@ -516,7 +513,7 @@ fn vd_apply(hidden: &str) {
     save(true);
 }
 
-/// Ventana del escritorio (la que contiene los iconos): los widgets se colocan justo encima.
+/// Desktop window (the one holding the icons): widgets sit just above it.
 fn desktop_window() -> HWND {
     unsafe {
         let pm = FindWindowW(w!("Progman"), None).unwrap_or_default();
@@ -533,7 +530,7 @@ fn desktop_window() -> HWND {
 
 fn is_desk(h: HWND) -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.hwnd == h)) }
 
-/// Vuelve a ponerlos encima del fondo (tras "Mostrar escritorio" o si algo los movió).
+/// Puts them back above the wallpaper (after "Show desktop" or if something moved them).
 pub fn restack() {
     let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().map(|w| w.hwnd).collect());
     for h in all {
@@ -544,7 +541,7 @@ pub fn restack() {
     }
 }
 
-/// ¿Lo tapa del todo alguna ventana que esté por encima? (entonces no se pinta ni se anima)
+/// Fully covered by a window above it? (then it isn't painted or animated)
 fn covered_w(hwnd: HWND) -> bool {
     if FULLSCREEN.load(Ordering::Relaxed) { return true; }
     unsafe {
@@ -555,13 +552,13 @@ fn covered_w(hwnd: HWND) -> bool {
         while !h.0.is_null() && n < 600 {
             n += 1;
             let mut r = RECT::default();
-            // Primero lo barato (tamaño); preguntar a DWM si está oculta cuesta más
+            // Cheap size check first; asking DWM about cloaking costs more
             if GetWindowRect(h, &mut r).is_ok() && r.left <= me.left && r.top <= me.top && r.right >= me.right && r.bottom >= me.bottom
                 && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && h != bar_hwnd() {
                 let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
                 let st = GetWindowLongW(h, GWL_STYLE) as u32;
-                // Solo tapan ventanas de apps de verdad: las capas del sistema (superposiciones de
-                // NVIDIA, Click to Do, avisos…) son transparentes o herramientas sin marco
+                // Only real app windows count: system layers (NVIDIA overlays, Click to Do, toasts…)
+                // are transparent or frameless tool windows
                 let app = ex & WS_EX_TOOLWINDOW.0 == 0 && ex & WS_EX_NOACTIVATE.0 == 0 && !(ex & WS_EX_LAYERED.0 != 0 && ex & WS_EX_TRANSPARENT.0 != 0)
                     && (st & WS_CAPTION.0 == WS_CAPTION.0 || IsZoomed(h).as_bool());
                 if app {
@@ -576,14 +573,13 @@ fn covered_w(hwnd: HWND) -> bool {
     }
 }
 
-/// ¿Están todos tapados?
+/// Are all covered?
 pub fn covered() -> bool {
     let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().map(|w| w.hwnd).collect());
     all.iter().all(|h| covered_w(*h))
 }
 
-/// Hilos de datos y clases de ventana de los widgets (una vez; también al aplicar un perfil con los
-/// widgets apagados).
+/// Widget data threads and window classes (once; also when applying a profile with widgets off).
 fn ensure_ready() {
     deskdata::start();
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -600,10 +596,10 @@ fn ensure_ready() {
 pub fn start() {
     if !enabled() || any_live() { return; }
     ensure_ready();
-    // Primera vez con widgets nuevos: se apuntan como quitados (se ponen desde el menú o la configuración)
+    // First run with new widgets: they are recorded as removed (placed from the menu or Settings)
     if ini_get(&ini(), "nuevos_v6").is_none() {
         let txt = ini();
-        // Quien ya tenía la marca anterior decidió sobre los de entonces: solo se quitan los nuevos
+        // Users with the previous marker already chose about those: only the newer ones are removed
         let had_v2 = ini_get(&txt, "nuevos_v2").is_some();
         let had_v3 = ini_get(&txt, "nuevos_v3").is_some();
         let had_v4 = ini_get(&txt, "nuevos_v4").is_some();
@@ -621,7 +617,7 @@ pub fn start() {
         ini_write(new + "\nnuevos_v6 = 1\n");
     }
     let txt = ini();
-    // Prueba visual: MACBAR_WIDGETS=clave,clave enseña solo esos (por encima de todo, ver WM_WINDOWPOSCHANGING)
+    // Visual test: MACBAR_WIDGETS=key,key shows only those (on top of everything, see WM_WINDOWPOSCHANGING)
     let only = std::env::var("MACBAR_WIDGETS").ok();
     for (i, k) in ALL.iter().enumerate() {
         if let Some(o) = &only { if o.split(',').any(|x| x == k.key()) { place(*k, i); } continue; }
@@ -631,20 +627,19 @@ pub fn start() {
     arrange::env_start();
 }
 
-/// Crea un widget en su sitio guardado o, si nunca se movió, en el de por defecto (`default_spot`).
-/// Siempre con las medidas de la rejilla de su monitor y, con el imán encendido, encajado en ella: un
-/// sitio guardado con la geometría de antes (hueco de 16 DIP, pasos con decimales) pasa a la esquina de
-/// la rejilla más cercana, así se conserva la disposición. Nunca encima de otro ni fuera del área.
+/// Creates a widget at its saved spot or, if never moved, at `default_spot`. Always sized to its
+/// monitor's grid and, with snapping on, snapped to it (old geometry migrates to the nearest corner).
+/// Never on top of another nor outside the work area.
 fn place(k: Kind, order: usize) {
-    // Aparcado en una pila: sin ventana (entra al pasar la pila)
+    // Parked in a stack: no window (it enters when the stack flips)
     if pila::parked(k) { return; }
     let saved: Option<(i32, i32)> = ini_get(&ini(), &pos_key(k)).and_then(|v| { let (a, b) = v.split_once(',')?; Some((a.trim().parse().ok()?, b.trim().parse().ok()?)) });
     let (x, y) = saved.unwrap_or_else(|| {
         let s = scale_of(bar_hwnd()) * ZOOM;
-        // Un widget nuevo, en la pantalla de la barra
+        // A new widget goes on the bar's screen
         default_spot(crate::pantallas::barra().work(), s, k, sz)
     });
-    // Medidas con el DPI del monitor donde cae
+    // Size with the DPI of the monitor it lands on
     let (wa, ms) = monitor_at(x + 1, y + 1);
     set_px_scale(k, ms);
     let (wpx, hpx) = grid::size_px(sz(k), ms);
@@ -652,13 +647,9 @@ fn place(k: Kind, order: usize) {
     create(k, at.left, at.top, wpx, hpx, order);
 }
 
-/// Sitio por defecto (esquina, en píxeles) de un widget que nunca se movió, en el área de trabajo `wa` a
-/// la escala `s` (con el tamaño de cada uno según `sz_of`): arriba a la derecha, en grupos de derecha a
-/// izquierda (los iconos suelen estar a la izquierda): calendario y almacenamiento, música y tiempo,
-/// sistema y proyectos, y el móvil; cada grupo alineado a la derecha, uno debajo del otro. Los nuevos,
-/// en columnas desde la izquierda (fotos, visualizador, relojes, cuenta atrás, tareas, noticias y bolsa),
-/// empezando otra cuando no caben hasta abajo. Con el margen y el hueco de la rejilla: cada uno cae en
-/// ella (contada desde la derecha o desde la izquierda).
+/// Default corner (px) of a never-moved widget in work area `wa` at scale `s` (sizes from `sz_of`).
+/// Top-right groups from right to left (icons usually sit left); newer widgets in columns from the left,
+/// wrapping when they don't fit. Uses the grid margin and gap so each lands on the grid.
 pub(crate) fn default_spot(wa: RECT, s: f32, k: Kind, sz_of: impl Fn(Kind) -> Sz) -> (i32, i32) {
     const GROUPS: [&[Kind]; 4] = [&[Kind::Calendar, Kind::Storage], &[Kind::Music, Kind::Weather], &[Kind::System, Kind::Projects], &[Kind::Phone]];
     const LEFT: [Kind; 15] = [Kind::Photos, Kind::Visual, Kind::Clocks, Kind::Countdown, Kind::Todo, Kind::News, Kind::Stocks, Kind::Custom, Kind::Notes, Kind::Links, Kind::Habits, Kind::Batteries, Kind::Network, Kind::ScreenTime, Kind::GitHub];
@@ -687,9 +678,8 @@ pub(crate) fn default_spot(wa: RECT, s: f32, k: Kind, sz_of: impl Fn(Kind) -> Sz
     (wa.left + m, y0)
 }
 
-// ---------------------------------------------------------------- diseños de cada widget
-/// Diseños que tiene cada widget (el primero es el de siempre). Se elige por widget, desde su clic
-/// derecho o desde la Configuración, y se guarda en widgets.ini como `diseno_<clave> = n`.
+// ---- Per-widget designs
+/// Designs of each widget (the first is the classic). Chosen per widget, saved as `diseno_<key> = n`.
 pub fn variants(k: Kind) -> &'static [&'static str] {
     match k {
         Kind::Weather => &["Clásico", "Cielo", "Mínimo"],
@@ -708,7 +698,7 @@ pub fn variants(k: Kind) -> &'static [&'static str] {
 
 static VARIANT: Mutex<Option<HashMap<&'static str, usize>>> = Mutex::new(None);
 
-/// Diseño elegido para el widget (0 = el de siempre).
+/// Chosen design for the widget (0 = classic).
 pub fn variant(k: Kind) -> usize {
     let mut v = VARIANT.lock().unwrap();
     let m = v.get_or_insert_with(|| {
@@ -718,12 +708,12 @@ pub fn variant(k: Kind) -> usize {
     m.get(k.key()).copied().unwrap_or(0).min(variants(k).len().saturating_sub(1))
 }
 
-/// Cambia el diseño de un widget: el viejo se va con su animación y entra el nuevo en el mismo sitio.
+/// Changes a widget's design: the old one animates out and the new one enters in the same spot.
 pub fn set_variant(k: Kind, n: usize) {
     if n >= variants(k).len() || n == variant(k) { return; }
-    // Se guarda su sitio antes de quitarlo
+    // Save its spot before removing it
     if shown(k) { save(true); }
-    // Si el nuevo diseño no admite el tamaño de ahora, pasa al suyo más parecido
+    // If the new design doesn't support the current size, switch to its closest one
     let cur = sz(k);
     set_ini_value(&format!("diseno_{}", k.key()), &n.to_string());
     if let Some(m) = VARIANT.lock().unwrap().as_mut() { m.insert(k.key(), n); }
@@ -738,8 +728,8 @@ pub fn set_variant(k: Kind, n: usize) {
     }
 }
 
-/// Para la Configuración: diseños de cada widget (en el orden de `ALL`) que admiten su tamaño actual y
-/// la posición del elegido en esa lista. `set_variant_i` recibe esa misma posición.
+/// For Settings: each widget's designs (in `ALL` order) that support its current size, and the index of
+/// the chosen one in that list. `set_variant_i` takes that same index.
 pub fn variant_items() -> Vec<(Vec<&'static str>, usize)> {
     ALL.iter().map(|k| {
         let c = compatible_variants(*k, sz(*k));
@@ -750,75 +740,68 @@ pub fn set_variant_i(i: usize, n: usize) {
     if let Some(k) = ALL.get(i) { if let Some(v) = compatible_variants(*k, sz(*k)).get(n) { set_variant(*k, *v); } }
 }
 
-// ---------------------------------------------------------------- tamaños fijos
-/// Los siete tamaños fijos de los widgets, sobre una rejilla de celdas de 170 DIP con 20 de hueco.
-/// Se guardan en widgets.ini como `tam_<clave> = mediano`.
+// ---- Fixed sizes
+/// The seven fixed widget sizes, on a grid of 170-DIP cells with 20 gap. Saved as `tam_<key> = mediano`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Sz { Pequeno, Mediano, Banda, Alto, Grande, Columna, Extragrande }
 
 impl Sz {
     pub const ALL: [Sz; 7] = [Sz::Pequeno, Sz::Mediano, Sz::Banda, Sz::Alto, Sz::Grande, Sz::Columna, Sz::Extragrande];
-    /// Medidas en DIP (las de dibujo; la ventana las multiplica por el DPI de su monitor y por `ZOOM`).
+    /// Size in DIP (drawing units; the window multiplies by its monitor DPI and `ZOOM`).
     pub fn dims(self) -> (f32, f32) {
         let (c, r) = self.cells();
         (CELL * c as f32 + CELL_GAP * (c - 1) as f32, CELL * r as f32 + CELL_GAP * (r - 1) as f32)
     }
-    /// Celdas de la rejilla que ocupa (columnas, filas).
+    /// Grid cells it covers (columns, rows).
     pub fn cells(self) -> (u32, u32) {
         match self { Sz::Pequeno => (1, 1), Sz::Mediano => (2, 1), Sz::Banda => (4, 1), Sz::Alto => (1, 2), Sz::Grande => (2, 2), Sz::Columna => (2, 3), Sz::Extragrande => (4, 2) }
     }
-    /// Clave para widgets.ini.
+    /// widgets.ini key.
     pub fn key(self) -> &'static str {
         match self { Sz::Pequeno => "pequeno", Sz::Mediano => "mediano", Sz::Banda => "banda", Sz::Alto => "alto", Sz::Grande => "grande", Sz::Columna => "columna", Sz::Extragrande => "extragrande" }
     }
-    /// Nombre en español para la interfaz (pasa por `i18n::t` al enseñarlo).
+    /// Spanish UI name (goes through `i18n::t` when shown).
     pub fn name(self) -> &'static str {
         match self { Sz::Pequeno => "Pequeño", Sz::Mediano => "Mediano", Sz::Banda => "Banda", Sz::Alto => "Alto", Sz::Grande => "Grande", Sz::Columna => "Columna", Sz::Extragrande => "Extragrande" }
     }
-    /// Rótulo corto con las celdas («2×1»), para el selector de la Configuración.
+    /// Short label with the cells ("2×1"), for the Settings picker.
     pub fn short(self) -> &'static str {
         match self { Sz::Pequeno => "1×1", Sz::Mediano => "2×1", Sz::Banda => "4×1", Sz::Alto => "1×2", Sz::Grande => "2×2", Sz::Columna => "2×3", Sz::Extragrande => "4×2" }
     }
-    /// Desde la clave del ini (admite también «pequeño» con eñe y mayúsculas).
+    /// From the ini key (also accepts "pequeño" with ñ and uppercase).
     pub fn from_key(s: &str) -> Option<Sz> {
         let s = s.trim().to_lowercase().replace('ñ', "n");
         Sz::ALL.into_iter().find(|z| z.key() == s)
     }
 }
 
-/// Lado de una celda de la rejilla y hueco entre celdas (DIP).
+/// Grid cell side and gap between cells (DIP).
 pub const CELL: f32 = 170.0;
 pub const CELL_GAP: f32 = 20.0;
 
-/// Medidas con las que pinta un widget **responsive** (`Widget::layouts() == true`). Se piden con
-/// `desk::lay(Kind::X)` desde `paint`, `paint_live`, `click`… (hay un único widget de cada clase, así
-/// que el tamaño es de la clase). Reglas para maquetar (las mismas en todos los tamaños):
-/// - Margen interior `Lay::PAD` (20 DIP); la tipografía y los radios no cambian con el tamaño:
-///   se añaden o quitan bloques (ver la tabla §2 del plan), no se escala.
-/// - `match l.sz { … }` para decidir qué bloques caben; `is_wide`/`is_tall`/`cols`/`rows` para lo común.
-/// - `cell(c, r, nc, nr)` da el rectángulo de un trozo de la rejilla (útil para repartir bloques).
-/// - Los widgets aún no responsive siguen usando `size(Kind::X)` en sus ficheros, que allí es
-///   `layout_size` (sus medidas de siempre): `desk` los pinta escalados para caber en el tamaño real.
-#[allow(dead_code)] // API para los widgets responsive (F2-F5)
+/// Size a **responsive** widget (`Widget::layouts() == true`) paints at, via `desk::lay(Kind::X)`.
+/// One widget per kind, so size is per kind. Padding `Lay::PAD`; fonts and radii never scale: blocks are
+/// added or dropped per `sz`. Non-responsive widgets use `layout_size` and get scaled to fit.
+#[allow(dead_code)] // API for responsive widgets
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Lay { pub w: f32, pub h: f32, pub sz: Sz }
 
 #[allow(dead_code)]
 impl Lay {
-    /// Margen interior común.
+    /// Common inner padding.
     pub const PAD: f32 = 20.0;
-    /// Más del doble de ancho que de alto (Mediano, Banda, Extragrande).
+    /// At least twice as wide as tall (Mediano, Banda, Extragrande).
     pub fn is_wide(&self) -> bool { self.w >= 2.0 * self.h - 1.0 }
-    /// Más alto que ancho (Alto, Columna).
+    /// Taller than wide (Alto, Columna).
     pub fn is_tall(&self) -> bool { self.h > self.w + 1.0 }
-    /// Cuadrado (Pequeño, Grande).
+    /// Square (Pequeno, Grande).
     pub fn is_square(&self) -> bool { (self.w - self.h).abs() < 1.0 }
-    /// Columnas y filas de la rejilla que ocupa.
+    /// Grid columns and rows it covers.
     pub fn cols(&self) -> u32 { self.sz.cells().0 }
     pub fn rows(&self) -> u32 { self.sz.cells().1 }
-    /// Zona útil (sin el margen `PAD`).
+    /// Usable area (without `PAD`).
     pub fn inner(&self) -> D2D_RECT_F { rect(Self::PAD, Self::PAD, self.w - Self::PAD, self.h - Self::PAD) }
-    /// Rectángulo de `nc`×`nr` celdas empezando en la celda (c, r), alineado a la rejilla de 170/20.
+    /// Rect of `nc`×`nr` cells starting at cell (c, r), aligned to the 170/20 grid.
     pub fn cell(&self, c: u32, r: u32, nc: u32, nr: u32) -> D2D_RECT_F {
         let x = c as f32 * (CELL + CELL_GAP);
         let y = r as f32 * (CELL + CELL_GAP);
@@ -826,67 +809,65 @@ impl Lay {
     }
 }
 
-/// Tamaños que admite cada widget con cada diseño (en el orden de `Sz::ALL`). Los clásicos admiten
-/// todos (Móvil sin Banda ni Extragrande); cada diseño alternativo, solo los tamaños donde su idea
-/// tiene sentido (siempre incluido el más cercano a su tamaño de siempre, así nadie cambia al actualizar).
+/// Sizes each widget supports per design (in `Sz::ALL` order). Classic supports all (Phone: no Banda or
+/// Extragrande); alternates only where they make sense, always including the one nearest their old size.
 pub fn sizes(k: Kind, variant: usize) -> &'static [Sz] {
     use Sz::*;
     const ALL7: &[Sz] = &Sz::ALL;
     match (k, variant) {
-        (Kind::Weather, 1) => &[Pequeno, Mediano, Banda, Grande],          // Cielo
-        (Kind::Weather, 2) => &[Pequeno, Mediano, Banda],                  // Mínimo
-        (Kind::Calendar, 1) => &[Pequeno, Mediano, Alto],                  // Hoy
-        (Kind::Calendar, 2) => &[Pequeno, Mediano, Alto, Grande],          // Póster
-        (Kind::System, 1) => &[Pequeno, Mediano, Banda, Grande],           // Anillos
-        (Kind::System, 2) => &[Grande, Columna, Extragrande],              // Ficha
-        (Kind::Music, 1) => &[Pequeno, Alto, Grande, Columna],             // Carátula
-        (Kind::Music, 2) => &[Mediano, Banda, Grande, Extragrande],        // Vinilo
-        (Kind::Music, 3) => &[Banda, Grande, Extragrande],                 // Casete
+        (Kind::Weather, 1) => &[Pequeno, Mediano, Banda, Grande],          // Sky
+        (Kind::Weather, 2) => &[Pequeno, Mediano, Banda],                  // Minimal
+        (Kind::Calendar, 1) => &[Pequeno, Mediano, Alto],                  // Today
+        (Kind::Calendar, 2) => &[Pequeno, Mediano, Alto, Grande],          // Poster
+        (Kind::System, 1) => &[Pequeno, Mediano, Banda, Grande],           // Rings
+        (Kind::System, 2) => &[Grande, Columna, Extragrande],              // Sheet
+        (Kind::Music, 1) => &[Pequeno, Alto, Grande, Columna],             // Cover art
+        (Kind::Music, 2) => &[Mediano, Banda, Grande, Extragrande],        // Vinyl
+        (Kind::Music, 3) => &[Banda, Grande, Extragrande],                 // Cassette
         (Kind::Photos, 1) => &[Pequeno, Alto, Grande],                     // Polaroid
         (Kind::Visual, 1) => &[Pequeno, Mediano, Grande],                  // Radial
-        (Kind::Visual, 2) => &[Mediano, Banda, Grande, Extragrande],       // Cristal
-        (Kind::Visual, 3) => &[Pequeno, Alto, Grande],                     // Órbita
-        (Kind::Clocks, 1) => &[Pequeno, Grande],                           // Ojo
-        (Kind::Clocks, 2) => &[Pequeno, Grande],                           // Analógico
-        (Kind::Clocks, 3) => &[Mediano, Banda, Grande],                    // Paletas
-        (Kind::Notes, 1) => &[Pequeno, Mediano, Banda, Grande],            // Frase del día
-        (Kind::Storage, 1) => &[Mediano, Alto, Grande, Columna],           // Tubos
-        (Kind::Countdown, 1) => &[Mediano, Banda],                         // Paletas
+        (Kind::Visual, 2) => &[Mediano, Banda, Grande, Extragrande],       // Glass
+        (Kind::Visual, 3) => &[Pequeno, Alto, Grande],                     // Orbit
+        (Kind::Clocks, 1) => &[Pequeno, Grande],                           // Eye
+        (Kind::Clocks, 2) => &[Pequeno, Grande],                           // Analog
+        (Kind::Clocks, 3) => &[Mediano, Banda, Grande],                    // Flip
+        (Kind::Notes, 1) => &[Pequeno, Mediano, Banda, Grande],            // Quote of the day
+        (Kind::Storage, 1) => &[Mediano, Alto, Grande, Columna],           // Tubes
+        (Kind::Countdown, 1) => &[Mediano, Banda],                         // Flip
         (Kind::Phone, _) => &[Pequeno, Mediano, Alto, Grande, Columna],
         _ => ALL7,
     }
 }
 
-/// Todos los tamaños que admite un widget con alguno de sus diseños (los que ofrecen el menú, la
-/// Configuración y el asa; si el diseño actual no admite el elegido, se cambia de diseño).
+/// All sizes a widget supports with any design (offered by the menu, Settings and the grip; if the
+/// current design doesn't support the chosen one, the design changes).
 pub fn all_sizes(k: Kind) -> Vec<Sz> {
     Sz::ALL.into_iter().filter(|z| (0..variants(k).len()).any(|v| sizes(k, v).contains(z))).collect()
 }
 
-/// Diseños (índices de `variants`) que admiten el tamaño `s`.
+/// Designs (indices into `variants`) that support size `s`.
 fn compatible_variants(k: Kind, s: Sz) -> Vec<usize> { (0..variants(k).len()).filter(|v| sizes(k, *v).contains(&s)).collect() }
 
-/// Distancia entre dos medidas en área y proporción (logarítmica: 2× más grande pesa igual que 2× más pequeño).
+/// Log distance between two sizes in area and aspect (2× larger weighs the same as 2× smaller).
 fn dist_log(a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dw, dh) = ((a.0 / b.0).ln(), (a.1 / b.1).ln());
     dw * dw + dh * dh
 }
 
-/// El tamaño de la lista más parecido a unas medidas (migración desde v0.5 y cambios de diseño).
+/// Size in the list closest to the given dimensions (v0.5 migration and design changes).
 pub fn nearest(d: (f32, f32), of: &[Sz]) -> Sz {
     of.iter().copied().min_by(|a, b| dist_log(d, a.dims()).total_cmp(&dist_log(d, b.dims()))).unwrap_or(Sz::Grande)
 }
 
-/// El tamaño cuya esquina inferior derecha queda más cerca del cursor (asa de redimensionar: `d` son
-/// las medidas que marca el cursor desde la esquina superior izquierda).
+/// Size whose bottom-right corner is closest to the cursor (resize grip; `d` is the cursor offset
+/// from the top-left corner).
 pub fn nearest_corner(d: (f32, f32), of: &[Sz]) -> Sz {
     let e = |z: &Sz| { let (w, h) = z.dims(); (w - d.0).powi(2) + (h - d.1).powi(2) };
     of.iter().copied().min_by(|a, b| e(a).total_cmp(&e(b))).unwrap_or(Sz::Grande)
 }
 
-/// Prueba visual: `MACBAR_SZ=grande` fuerza ese tamaño en todos los widgets (los que no lo admiten
-/// usan el más parecido que sí), y `MACBAR_SZ=tiempo:grande,musica:mediano` uno por widget (se pueden
-/// mezclar: `grande,tiempo:pequeno`). No toca widgets.ini.
+/// Visual test: `MACBAR_SZ=grande` forces that size on all widgets (closest supported otherwise), and
+/// `MACBAR_SZ=tiempo:grande,musica:mediano` per widget (mixable). Doesn't touch widgets.ini.
 fn env_sz_in(spec: &str, key: &str) -> Option<Sz> {
     let mut all = None;
     for part in spec.split(',').map(str::trim).filter(|p| !p.is_empty()) {
@@ -899,7 +880,7 @@ fn env_sz_in(spec: &str, key: &str) -> Option<Sz> {
     all
 }
 
-/// Widgets a los que ya se les cambió el tamaño a mano en esta sesión: dejan de seguir `MACBAR_SZ`.
+/// Widgets resized by hand this session: they stop following `MACBAR_SZ`.
 static ENV_SZ_OFF: [std::sync::atomic::AtomicBool; ALL.len()] = [const { std::sync::atomic::AtomicBool::new(false) }; ALL.len()];
 
 fn env_sz(k: Kind) -> Option<Sz> {
@@ -908,10 +889,10 @@ fn env_sz(k: Kind) -> Option<Sz> {
     SPEC.get_or_init(|| std::env::var("MACBAR_SZ").ok()).as_deref().and_then(|s| env_sz_in(s, k.key()))
 }
 
-/// Tamaños guardados (`tam_<clave>`), leídos una vez de widgets.ini.
+/// Stored sizes (`tam_<key>`), read once from widgets.ini.
 static SZ: Mutex<Option<HashMap<&'static str, Sz>>> = Mutex::new(None);
 
-/// Tamaño guardado o, si no hay (quien viene de v0.5), el admitido más parecido a su tamaño de siempre.
+/// Stored size or, if none (coming from v0.5), the supported size closest to its legacy size.
 fn sz_stored(k: Kind) -> Sz {
     let saved = {
         let mut m = SZ.lock().unwrap();
@@ -921,51 +902,49 @@ fn sz_stored(k: Kind) -> Sz {
         });
         m.get(k.key()).copied()
     };
-    let adm = sizes(k, variant(k));
+    let allowed = sizes(k, variant(k));
     match saved {
-        Some(s) if adm.contains(&s) => s,
-        Some(s) => nearest(s.dims(), adm),
-        None => nearest(legacy_size(k, variant(k)), adm),
+        Some(s) if allowed.contains(&s) => s,
+        Some(s) => nearest(s.dims(), allowed),
+        None => nearest(legacy_size(k, variant(k)), allowed),
     }
 }
 
-/// Tamaño actual del widget (el forzado por `MACBAR_SZ` si lo hay; siempre uno que admite su diseño).
+/// Current widget size (forced by `MACBAR_SZ` if set; always one its design supports).
 pub fn sz(k: Kind) -> Sz {
     match env_sz(k) {
-        Some(s) => { let adm = sizes(k, variant(k)); if adm.contains(&s) { s } else { nearest(s.dims(), adm) } }
+        Some(s) => { let allowed = sizes(k, variant(k)); if allowed.contains(&s) { s } else { nearest(s.dims(), allowed) } }
         None => sz_stored(k),
     }
 }
 
-/// Medidas para maquetar un widget responsive (ver `Lay`).
+/// Layout size of a responsive widget (see `Lay`).
 #[allow(dead_code)]
 pub fn lay(k: Kind) -> Lay { let s = sz(k); let (w, h) = size(k); Lay { w, h, sz: s } }
 
-/// Escala de píxeles (DPI × `ZOOM`) de la ventana de cada widget, por `Kind as usize` (bits de un f32;
-/// 0 = sin ventana todavía).
+/// Pixel scale (DPI × `ZOOM`) of each widget's window, by `Kind as usize` (f32 bits; 0 = no window yet).
 static PX_SCALE: [std::sync::atomic::AtomicU32; ALL.len()] = [const { std::sync::atomic::AtomicU32::new(0) }; ALL.len()];
 
 fn set_px_scale(k: Kind, s: f32) { PX_SCALE[k as usize].store(s.to_bits(), Ordering::Relaxed); }
 
-/// Tamaño de la ventana de cada widget (DIP): el de su `Sz` en la rejilla de su monitor, es decir, sus
-/// píxeles enteros (`grid::size_px`) entre su escala; sin ventana, el nominal (`Sz::dims`).
+/// Window size of each widget (DIP): its `Sz` on its monitor's grid, i.e. whole pixels (`grid::size_px`)
+/// divided by its scale; without a window, the nominal `Sz::dims`.
 pub fn size(k: Kind) -> (f32, f32) {
     let s = f32::from_bits(PX_SCALE[k as usize].load(Ordering::Relaxed));
     if s > 0.0 { grid::dims_at(sz(k), s) } else { sz(k).dims() }
 }
 
-/// Widgets que ya maquetan con las medidas reales (`Widget::layouts`), por `Kind as usize`.
+/// Widgets that already lay out at the real size (`Widget::layouts`), by `Kind as usize`.
 static RESPONSIVE: [std::sync::atomic::AtomicBool; ALL.len()] = [const { std::sync::atomic::AtomicBool::new(false) }; ALL.len()];
 
-/// Medidas con las que maqueta el widget: las reales si es responsive y, si no, las de siempre (que
-/// `desk` escala para caber en el tamaño real). En los ficheros de widgets se importa como `size`.
+/// Size the widget lays out at: the real one if responsive, otherwise the legacy one (which `desk`
+/// scales to fit). Widget files import it as `size`.
 pub fn layout_size(k: Kind) -> (f32, f32) {
     if RESPONSIVE[k as usize].load(Ordering::Relaxed) { size(k) } else { legacy_size(k, variant(k)) }
 }
 
-/// Cambia el tamaño de un widget: se guarda, se pasa a un diseño que lo admita si el actual no, y el
-/// widget se recoloca (misma esquina superior izquierda, dentro del área de trabajo y sin pisar a
-/// nadie) transformándose con un muelle desde el tamaño anterior (sin animación con «Reducir movimiento»).
+/// Resizes a widget: saved, switched to a design that supports it if needed, and repositioned (same
+/// top-left, inside the work area, no overlap) morphing with a spring (instant with reduced motion).
 pub fn set_sz(k: Kind, s: Sz) {
     if !all_sizes(k).contains(&s) || s == sz(k) { return; }
     ENV_SZ_OFF[k as usize].store(true, Ordering::Relaxed);
@@ -973,7 +952,7 @@ pub fn set_sz(k: Kind, s: Sz) {
     if live.is_some() { save(true); }
     let v = variant(k);
     if !sizes(k, v).contains(&s) {
-        // El Clásico si lo admite; si no, el primero que lo admita
+        // Classic if it supports it; otherwise the first that does
         let c = compatible_variants(k, s);
         let nv = if c.contains(&0) { 0 } else { c.first().copied().unwrap_or(0) };
         set_ini_value(&format!("diseno_{}", k.key()), &nv.to_string());
@@ -981,14 +960,14 @@ pub fn set_sz(k: Kind, s: Sz) {
     }
     set_ini_value(&format!("tam_{}", k.key()), s.key());
     if let Some(m) = SZ.lock().unwrap().as_mut() { m.insert(k.key(), s); }
-    // En una pila todos miden lo mismo: cambian con el de delante (o sale de ella el que no encaja)
+        // All widgets in a stack share a size: they follow the front one (or the misfit leaves the stack)
     pila::sync_size(k);
     let Some(old) = live else { return };
     let r0 = win_rect(old);
     let s0 = scale(old);
     let reduced = crate::card::reduced_motion();
     if reduced {
-        // Sin animación: el viejo se va en el próximo fotograma y el nuevo sale ya entero
+        // No animation: the old one goes next frame and the new one appears complete
         with_dw(old, |w| w.dying = Some(Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now)));
         unsafe { SetTimer(Some(old), TIMER_FADE, 15, None); }
     } else {
@@ -1003,19 +982,19 @@ pub fn set_sz(k: Kind, s: Sz) {
     } else {
         let at = Instant::now();
         let f = |r: RECT, s: f32| [r.left as f32 / s, r.top as f32 / s, (r.right - r.left) as f32 / s, (r.bottom - r.top) as f32 / s];
-        // Cada ventana anima, en sus propias coordenadas, del rectángulo viejo al nuevo
+        // Each window animates, in its own coordinates, from the old rect to the new one
         let (o0, o1) = (f(r0, s0), f(r1, s0));
         with_dw(old, |w| w.morph = Some(Morph { from: [0.0, 0.0, o0[2], o0[3]], to: [o1[0] - o0[0], o1[1] - o0[1], o1[2], o1[3]], at }));
         let (n0, n1) = (f(r0, s1), f(r1, s1));
         with_dw(new, |w| w.morph = Some(Morph { from: [n0[0] - n1[0], n0[1] - n1[1], n0[2], n0[3]], to: [0.0, 0.0, n1[2], n1[3]], at }));
     }
     save(true);
-    // (con «Ordenar solos», cuando ya ha acabado el muelle del cambio de tamaño)
+    // (with auto-arrange, once the resize spring has finished)
     arrange::after_change();
 }
 
-/// Cambia la ventana `old` del widget `k` por una nueva con el tamaño y el diseño ya guardados, en `to`
-/// (perfiles de widgets): se transforma con el muelle del cambio de tamaño (directo con «Reducir movimiento»).
+/// Replaces window `old` of widget `k` with a new one at `to` using the already stored size and design
+/// (widget profiles), morphing with the resize spring (instant with reduced motion).
 pub(crate) fn morph_to(k: Kind, old: HWND, to: RECT) {
     let r0 = win_rect(old);
     let s0 = scale(old);
@@ -1041,7 +1020,7 @@ pub(crate) fn morph_to(k: Kind, old: HWND, to: RECT) {
     with_dw(new, |w| w.morph = Some(Morph { from: [n0[0] - n1[0], n0[1] - n1[1], n0[2], n0[3]], to: [0.0, 0.0, n1[2], n1[3]], at }));
 }
 
-/// Para la Configuración: tamaños que admite cada widget (rótulos cortos), el elegido y su nombre.
+/// For Settings: sizes each widget supports (short labels), the chosen one and its name.
 pub fn size_items() -> Vec<(Vec<&'static str>, usize, &'static str)> {
     ALL.iter().map(|k| {
         let all = all_sizes(*k);
@@ -1051,14 +1030,14 @@ pub fn size_items() -> Vec<(Vec<&'static str>, usize, &'static str)> {
 }
 pub fn set_size_i(i: usize, n: usize) { if let Some(k) = ALL.get(i) { if let Some(s) = all_sizes(*k).get(n) { set_sz(*k, *s); } } }
 
-/// Transformación de cambio de tamaño: el contenido va de `from` a `to` (x, y, ancho, alto en DIP de
-/// la propia ventana) con un muelle.
+/// Resize transform: content goes from `from` to `to` (x, y, width, height in the window's own DIP)
+/// with a spring.
 #[derive(Clone, Copy, Debug)]
 struct Morph { from: [f32; 4], to: [f32; 4], at: Instant }
 
 const MORPH_S: f32 = 0.65;
 
-/// Muelle amortiguado con un pelín de rebote (0 → 1), en forma cerrada.
+/// Damped spring with a slight bounce (0 → 1), closed form.
 fn spring_k(t: f32) -> f32 {
     if t >= MORPH_S { return 1.0; }
     let (z, w) = (0.74_f32, 17.0_f32);
@@ -1076,13 +1055,11 @@ impl Morph {
 
 fn win_rect(h: HWND) -> RECT { let mut r = RECT::default(); unsafe { let _ = GetWindowRect(h, &mut r); } r }
 
-/// ¿Se solapan dos rectángulos (tocarse no cuenta)?
+/// Do two rects overlap (touching doesn't count)?
 fn overlaps(a: &RECT, b: &RECT) -> bool { a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom }
 
-/// Sitio para un widget de `want` (píxeles): lo más cerca posible de su esquina superior izquierda,
-/// dentro del área de trabajo `wa` y a un hueco (`gap`) como poco de cada uno de `others` (si se mueve,
-/// queda justo a `gap` del que pisaba, como en la rejilla). Si así no cabe, sin pisar aunque quede más
-/// cerca; y si tampoco, se queda dentro del área aunque pise.
+/// Spot for a widget of `want` (px): as close as possible to its top-left, inside work area `wa` and at
+/// least `gap` from each of `others`. Falls back to no-overlap without the gap, then to just inside the area.
 pub(crate) fn resolve(want: RECT, wa: RECT, others: &[RECT], gap: i32) -> (i32, i32) {
     resolve_sep(want, wa, others, gap, gap.max(0)).or_else(|| resolve_sep(want, wa, others, gap, 0)).unwrap_or_else(|| {
         let (w, h) = (want.right - want.left, want.bottom - want.top);
@@ -1090,7 +1067,7 @@ pub(crate) fn resolve(want: RECT, wa: RECT, others: &[RECT], gap: i32) -> (i32, 
     })
 }
 
-/// Como `resolve`, pero solo sitios a `sep` píxeles como poco de cada uno de `others` (`None` si no hay).
+/// Like `resolve`, but only spots at least `sep` px from each of `others` (`None` if there are none).
 pub(crate) fn resolve_sep(want: RECT, wa: RECT, others: &[RECT], gap: i32, sep: i32) -> Option<(i32, i32)> {
     let (w, h) = (want.right - want.left, want.bottom - want.top);
     let cx = |x: i32| x.min(wa.right - w).max(wa.left);
@@ -1099,7 +1076,7 @@ pub(crate) fn resolve_sep(want: RECT, wa: RECT, others: &[RECT], gap: i32, sep: 
     let d2 = |x: i32, y: i32| { let (dx, dy) = ((x - x0) as i64, (y - y0) as i64); dx * dx + dy * dy };
     let fits = |x: i32, y: i32| { let r = RECT { left: x - sep, top: y - sep, right: x + w + sep, bottom: y + h + sep }; !others.iter().any(|o| overlaps(&r, o)) };
     if fits(x0, y0) { return Some((x0, y0)); }
-    // Candidatos: a un hueco de cada lado de cada widget, alineado con sus bordes y a los bordes del área
+    // Candidates: a gap off each side of each widget, aligned with its edges, and the area edges
     let mut xs = vec![x0, wa.left, wa.right - w];
     let mut ys = vec![y0, wa.top, wa.bottom - h];
     for o in others {
@@ -1114,7 +1091,7 @@ pub(crate) fn resolve_sep(want: RECT, wa: RECT, others: &[RECT], gap: i32, sep: 
         }
     }
     if let Some((_, x, y)) = best { return Some((x, y)); }
-    // Último recurso: barrido del área entera
+    // Last resort: sweep the whole area
     let step = gap.max(8) as usize;
     for y in (wa.top..=(wa.bottom - h).max(wa.top)).step_by(step) {
         for x in (wa.left..=(wa.right - w).max(wa.left)).step_by(step) {
@@ -1124,7 +1101,7 @@ pub(crate) fn resolve_sep(want: RECT, wa: RECT, others: &[RECT], gap: i32, sep: 
     best.map(|b| (b.1, b.2))
 }
 
-/// Área de trabajo y escala de píxeles de widget (DPI × `ZOOM`) del monitor que contiene ese punto.
+/// Work area and widget pixel scale (DPI × `ZOOM`) of the monitor containing that point.
 fn monitor_at(x: i32, y: i32) -> (RECT, f32) {
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     unsafe {
@@ -1137,8 +1114,7 @@ fn monitor_at(x: i32, y: i32) -> (RECT, f32) {
     }
 }
 
-/// Rectángulos de los widgets puestos (sin los que se están yendo), menos `except`.
-/// (los que viajan, en su destino)
+/// Rects of placed widgets (excluding those being retired) except `except`; travelling ones at their target.
 fn live_rects(except: Option<HWND>) -> Vec<RECT> {
     DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none() && Some(w.hwnd) != except).map(|w| {
         let r = win_rect(w.hwnd);
@@ -1146,12 +1122,11 @@ fn live_rects(except: Option<HWND>) -> Vec<RECT> {
     }).collect())
 }
 
-/// Ventana de un tamaño a una escala (píxeles): la de la rejilla.
+/// Window size in px of a size at a scale: the grid one.
 pub(crate) fn win_px(z: Sz, s: f32) -> (i32, i32) { grid::size_px(z, s) }
 
-/// Lleva un widget con su rectángulo en `r` (área de trabajo `wa`, escala `s`) a su sitio: con el imán
-/// (`snap`), a la esquina de la rejilla más cercana (la misma de «Ordenar widgets», ver `arrange::grid_spot`);
-/// y nunca a menos de un hueco de `others` ni fuera del área (`resolve`).
+/// Moves a widget with rect `r` (work area `wa`, scale `s`) to its spot: with `snap`, the nearest grid
+/// corner (same as "Arrange widgets", see `arrange::grid_spot`); never closer than a gap to `others` nor outside.
 pub(crate) fn settle(wa: RECT, s: f32, r: RECT, others: &[RECT], snap: bool) -> RECT {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = if snap { arrange::grid_spot(wa, s, r, others) } else { (r.left, r.top) };
@@ -1159,9 +1134,8 @@ pub(crate) fn settle(wa: RECT, s: f32, r: RECT, others: &[RECT], snap: bool) -> 
     RECT { left: x, top: y, right: x + w, bottom: y + h }
 }
 
-/// Dónde cae un widget que se suelta con su rectángulo en `r` (sin ventanas: lo usan el arrastre y las
-/// capturas). Con el imán, en la rejilla (`settle`); sin él, la esquina en pasos de 8 DIP, pegada a un
-/// hueco de los vecinos o alineada con sus bordes si está cerca. El `bool` dice si cayó en la rejilla.
+/// Where a widget dropped with rect `r` lands (windowless: used by dragging and screenshots). With snap, on
+/// the grid (`settle`); without, 8-DIP steps sticking to neighbours' gap or edges. The `bool` = landed on grid.
 pub(crate) fn drop_in(wa: RECT, s: f32, r: RECT, others: &[RECT], snap: bool) -> (RECT, bool) {
     if snap {
         let (x, y) = arrange::grid_spot(wa, s, r, others);
@@ -1173,17 +1147,17 @@ pub(crate) fn drop_in(wa: RECT, s: f32, r: RECT, others: &[RECT], snap: bool) ->
     let (gap, near) = (grid::gap_px(s), (14.0 * s) as i32);
     let (x, y) = (r.left, r.top);
     let (mut nx, mut ny) = ((x + g / 2).div_euclid(g) * g, (y + g / 2).div_euclid(g) * g);
-    // Se pega a un hueco de otro widget, o se alinea con sus bordes (izquierdo/derecho, arriba/abajo)
+    // Stick to another widget's gap, or align with its edges (left/right, top/bottom)
     for o in others {
         for cand in [o.left, o.right + gap, o.left - w - gap, o.right - w] { if (x - cand).abs() < near { nx = cand; } }
         for cand in [o.top, o.bottom + gap, o.top - h - gap, o.bottom - h] { if (y - cand).abs() < near { ny = cand; } }
     }
     (settle(wa, s, RECT { left: nx, top: ny, right: nx + w, bottom: ny + h }, others, false), false)
 }
-/// Tamaño de siempre (v0.5) de cada widget y diseño, en DIP: de él sale el tamaño fijo de quien
-/// actualiza, y con él siguen maquetando los widgets que aún no son responsive.
+/// Legacy (v0.5) size of each widget and design, in DIP: the fixed size of upgraders derives from it,
+/// and non-responsive widgets still lay out with it.
 pub fn legacy_size(k: Kind, variant: usize) -> (f32, f32) {
-    // Los diseños alternativos tienen su propio tamaño
+    // Alternate designs have their own size
     match (k, variant) {
         (Kind::Weather, 1) => return (340.0, 170.0),
         (Kind::Weather, 2) => return (300.0, 150.0),
@@ -1195,7 +1169,7 @@ pub fn legacy_size(k: Kind, variant: usize) -> (f32, f32) {
         (Kind::Photos, 1) => return (230.0, 260.0),
         (Kind::Visual, 1) => return (230.0, 230.0),
         (Kind::Countdown, 1) => return (320.0, 150.0),
-        // Tercera tanda (cristal)
+        // Third batch (glass)
         (Kind::System, 2) => return (560.0, 300.0),
         (Kind::Visual, 2) => return (380.0, 220.0),
         (Kind::Visual, 3) => return (260.0, 270.0),
@@ -1233,25 +1207,25 @@ pub fn legacy_size(k: Kind, variant: usize) -> (f32, f32) {
     }
 }
 
-/// Clave de la posición guardada (cambia con los tamaños: así no se hereda un sitio que ya no encaja).
+/// Saved position key (changes with sizes so a spot that no longer fits isn't inherited).
 fn pos_key(k: Kind) -> String { format!("{}.3", k.key()) }
 
 fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap();
-        // Sin superficie propia de Windows: el contenido lo pone la composición (GPU), con transparencia real
+        // No redirection surface: composition (GPU) supplies the content, with real transparency
         let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, w!("GlassbarDesk"), w!("Glassbar"), WS_POPUP, x, y, wpx, hpx, None, None, Some(hinst.into()), None) else { return };
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         apply_style(hwnd);
-        // Sin desenfoque: el fondo de pantalla se ve nítido a través de un tinte oscuro
-        // (Windows no permite elegir la intensidad del desenfoque, solo tenerlo o no)
+        // No blur: the wallpaper shows sharp through a dark tint (Windows only allows blur on or off,
+        // not its strength)
         let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
         let (f, d) = fonts(&dw);
         let w = deskw::new(kind);
         RESPONSIVE[kind as usize].store(w.layouts(), Ordering::Relaxed);
         let (dims, ldims) = (size(kind), layout_size(kind));
-        // Aparecen en cascada al arrancar
+        // Staggered appearance at startup
         let born = Instant::now() + Duration::from_millis(90 * order as u64);
         DESKS.with(|ds| ds.borrow_mut().push(Dw { hwnd, kind, target: None, dw, cache: RefCell::new(Caches::default()), f, d, hits: Vec::new(), hover: None,
             glow: HashMap::new(), last_paint: Instant::now(), born, w, drag: None, rdown: false,
@@ -1259,7 +1233,7 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
             layer: None, lcache: RefCell::new(Caches::default()), layer_hits: Vec::new(), mouse: (-1.0, -1.0),
             light: ink_mode() == 1, ink: if ink_mode() == 1 { 1.0 } else { 0.0 }, lum_n: 0,
             dims, ldims, morph: None, grip_on: false, grip: 0.0, resize: None, guide: None, swap: None, wheel_acc: 0 }));
-        // En la cara de iconos se crea escondido (aparecerá al volver a la de widgets)
+        // Created hidden on the icons face (shows when returning to widgets)
         let show = if faces::AWAY.load(Ordering::Relaxed) { SET_WINDOW_POS_FLAGS(0) } else { SWP_SHOWWINDOW };
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | show);
         SetTimer(Some(hwnd), TIMER_SEC, 1000, None);
@@ -1267,7 +1241,7 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
     }
 }
 
-/// Tipos de letra de los widgets (los de los paneles, más grandes, y los propios).
+/// Widget fonts (the panel ones, larger, plus their own).
 fn fonts(dw: &IDWriteFactory) -> (popup::Fonts, DFonts) {
     {
         let mk = |fam, size, wt| make_format(dw, fam, size, wt);
@@ -1298,13 +1272,13 @@ fn with_dw<R>(hwnd: HWND, f: impl FnOnce(&mut Dw) -> R) -> Option<R> {
     DESKS.with(|d| d.borrow_mut().iter_mut().find(|w| w.hwnd == hwnd).map(f))
 }
 
-/// Segundos desde que apareció (negativo mientras espera su turno en la cascada).
+/// Seconds since it appeared (negative while waiting its turn in the cascade).
 fn age(born: Instant) -> f32 {
     let now = Instant::now();
     if now >= born { (now - born).as_secs_f32() } else { -(born - now).as_secs_f32() }
 }
 
-/// Medición opcional del coste de pintar (con MACBAR_PROF=1): pintados y milisegundos por widget cada 10 s.
+/// Optional paint-cost profiling (MACBAR_PROF=1): paints and ms per widget every 10 s.
 static PROF: Mutex<([u32; ALL.len()], [f32; ALL.len()], Option<Instant>)> = Mutex::new(([0; ALL.len()], [0.0; ALL.len()], None));
 thread_local! {
 }
@@ -1327,25 +1301,25 @@ fn paint(hwnd: HWND) {
     }
 }
 
-/// Opacidad de todo el widget: 0 hasta que le toca en la cascada, sube al aparecer y baja al quitarlo.
+/// Whole-widget opacity: 0 until its cascade turn, rises on appear and falls on removal.
 fn fade_alpha(w: &Dw) -> f32 {
     let t = age(w.born);
     let a = if t < 0.0 { 0.0 } else { popup::ease_out((t / 0.35).min(1.0)) };
-    // (el que sale de una pila se desvanece con su deslizamiento, ver `pila::slide`)
+    // (one leaving a stack fades with its slide, see `pila::slide`)
     match w.dying { Some(d) if w.swap.is_none() => a * (1.0 - popup::ease_out((d.elapsed().as_secs_f32() / DIE_S).min(1.0))), _ => a }
 }
 
-/// Lo que tarda en irse un widget que se quita (el que sale de una pila, lo que dura el deslizamiento).
+/// How long a removed widget takes to leave (leaving a stack: the slide duration).
 fn die_s(w: &Dw) -> f32 { if w.swap.is_some() { pila::SWAP_S } else { DIE_S } }
 
-// ---------------------------------------------------------------- dibujo por GPU (DirectComposition)
+// ---- GPU drawing (DirectComposition)
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION};
 use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT};
 
-/// Dispositivos compartidos por todos los widgets (Direct3D, Direct2D y la composición de Windows).
+/// Devices shared by all widgets (Direct3D, Direct2D and Windows composition).
 struct Shared { d3d: ID3D11Device, factory: IDXGIFactory2, d2d: ID2D1Device, dcomp: IDCompositionDevice }
 
 thread_local! { static SHARED: RefCell<Option<Shared>> = const { RefCell::new(None) }; }
@@ -1367,19 +1341,17 @@ fn shared() -> Option<()> {
     }
 }
 
-/// Lienzo de un widget en la GPU: una cadena de imágenes que Windows compone directamente sobre el
-/// escritorio (sin copiar nada por la CPU, como hacen sus propias animaciones).
+/// A widget's GPU canvas: a swap chain Windows composes directly onto the desktop (no CPU copy).
 #[derive(Clone)]
 pub(crate) struct Gpu { pub(crate) dc: ID2D1DeviceContext, pub(crate) swap: IDXGISwapChain1, _target: IDCompositionTarget, _visual: IDCompositionVisual }
 
 impl Gpu {
-    /// Cambia el tamaño de la cadena en el sitio, sin soltar el visual de DirectComposition. Al recrear
-    /// la cadena entera se veía un fotograma con el contenido viejo estirado (el parpadeo al entrar o
-    /// salir el ratón del Dock, que cambia el tamaño de la ventana).
+    /// Resizes the chain in place, keeping the DirectComposition visual. Recreating the whole chain
+    /// showed one frame of stretched old content (the flicker when the Dock resizes on hover).
     pub(crate) fn resize(&mut self, w: u32, h: u32, sc: f32) -> bool {
         unsafe {
-            // (antes hay que soltar el búfer de ahora, que el contexto tiene como destino: con él enganchado,
-            // ResizeBuffers falla siempre y el lienzo acababa rehaciéndose entero)
+            // (the current buffer must be released from the context first: while attached,
+            // ResizeBuffers always fails and the canvas got rebuilt from scratch)
             self.dc.SetTarget(None);
             if self.swap.ResizeBuffers(2, w.max(1), h.max(1), DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SWAP_CHAIN_FLAG(0)).is_err() { return false; }
             let Ok(surf) = self.swap.GetBuffer::<IDXGISurface>(0) else { return false; };
@@ -1389,8 +1361,8 @@ impl Gpu {
                 bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
                 colorContext: std::mem::ManuallyDrop::new(None),
             };
-            // ResizeBuffers invalida el bitmap que enganchaba el buffer anterior: hay que volver a
-            // crear el destino del contexto (el visual sigue apuntando a la misma cadena).
+            // ResizeBuffers invalidates the bitmap bound to the old buffer: recreate the context target
+            // (the visual still points at the same chain).
             let Ok(bmp) = self.dc.CreateBitmapFromDxgiSurface(&surf, Some(&props)) else { return false; };
             self.dc.SetTarget(&bmp);
             self.dc.SetDpi(96.0 * sc, 96.0 * sc);
@@ -1402,8 +1374,7 @@ impl Gpu {
 
 fn make_target(hwnd: HWND) -> Option<Gpu> { make_target_s(hwnd, scale(hwnd)) }
 
-/// Lienzo por GPU para otra ventana del mismo hilo (el Dock), con los dispositivos de los widgets y la
-/// escala `sc` que se le diga.
+/// GPU canvas for another window on the same thread (the Dock), with the widgets' devices and scale `sc`.
 pub(crate) fn make_target_s(hwnd: HWND, sc: f32) -> Option<Gpu> {
     shared()?;
     SHARED.with(|s| {
@@ -1428,7 +1399,7 @@ pub(crate) fn make_target_s(hwnd: HWND, sc: f32) -> Option<Gpu> {
             };
             let bmp = dc.CreateBitmapFromDxgiSurface(&surf, Some(&props)).ok()?;
             dc.SetTarget(&bmp);
-            // Se dibuja en las mismas DIP de siempre y Direct2D lo reduce entero
+            // Drawn in the usual DIP and Direct2D scales it as a whole
             dc.SetDpi(96.0 * sc, 96.0 * sc);
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let target = sh.dcomp.CreateTargetForHwnd(hwnd, true).ok()?;
@@ -1441,12 +1412,12 @@ pub(crate) fn make_target_s(hwnd: HWND, sc: f32) -> Option<Gpu> {
     })
 }
 
-/// Pinceles y medidas comunes con los que se pinta un widget (en su ventana o en su capa fija).
+/// Common brushes and measures for painting a widget (in its window or its static layer).
 fn make_ui<'a>(p: Painter<'a>, rt: &'a ID2D1RenderTarget, f: &'a popup::Fonts, w: f32, s: f32, glow: HashMap<u32, f32>, hover: Option<u32>, fl: bool, ink: f32) -> Ui<'a> {
-    // Flotantes: sin tarjeta, así que los grises suben un poco y el texto lleva sombra
+    // Floating: no card, so greys go up a bit and text gets a shadow
     let (dim, faint, track) = if fl { (0.72, 0.50, 0.24) } else { (0.58, 0.32, 0.14) };
     let c = |a: f32| popup::ink_color(ink, a);
-    // La sombra va al revés que la tinta: oscura bajo texto blanco, clara bajo texto oscuro
+    // Shadow is the inverse of the ink: dark under white text, light under dark text
     let sh = 1.0 - ink;
     Ui {
         glow,
@@ -1454,15 +1425,15 @@ fn make_ui<'a>(p: Painter<'a>, rt: &'a ID2D1RenderTarget, f: &'a popup::Fonts, w
         card: p.brush(c(0.075)), card_edge: p.brush(c(if fl { 0.16 } else { 0.10 })),
         off: p.brush(c(0.13)), on: p.brush(crate::profiles::accent(1.0)),
         hov: p.brush(c(0.07)), track: p.brush(c(track)),
-        // Bajo texto oscuro, el halo claro casi desaparece (si no, el texto parece en relieve)
+        // Under dark text the light halo nearly vanishes (otherwise text looks embossed)
         shadow: fl.then(|| p.brush(rgba(1.0 - sh, 1.0 - sh, 1.0 - sh, 0.13 * (1.0 - ink) + 0.06 * ink))),
         p, rt, f, w, s, hover, hits: Vec::new(), ink,
     }
 }
 
-// ---------------------------------------------------------------- texto claro u oscuro
-/// Tinta de los widgets: 0 = automática (según el fondo de cada uno), 1 = oscura (fondos claros),
-/// 2 = clara (fondos oscuros). -1 = sin leer aún.
+// ---- Light or dark text
+/// Widget ink: 0 = auto (per widget background), 1 = dark (light backgrounds), 2 = light (dark
+/// backgrounds). -1 = not read yet.
 static INK_MODE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 pub fn ink_mode() -> i8 {
     let v = INK_MODE.load(Ordering::Relaxed);
@@ -1471,13 +1442,13 @@ pub fn ink_mode() -> i8 {
     INK_MODE.store(m, Ordering::Relaxed);
     m
 }
-/// Repinta todos los widgets (al cambiar el idioma).
+/// Repaints all widgets (on language change).
 pub fn repaint_all() {
     let all: Vec<HWND> = DESKS.with(|d| d.borrow().iter().map(|w| w.hwnd).collect());
     for h in all { with_dw(h, |w| w.layer = None); unsafe { let _ = InvalidateRect(Some(h), None, false); } }
 }
 
-/// Cambia el modo (menú de la barra) y lo guarda.
+/// Changes the mode (bar menu) and saves it.
 pub fn set_ink_mode(m: i8) {
     INK_MODE.store(m, Ordering::Relaxed);
     let txt = ini();
@@ -1488,15 +1459,15 @@ pub fn set_ink_mode(m: i8) {
     for h in all { refresh_ink(h, true); }
 }
 
-/// Luminosidad media (0..1) del fondo que rodea al widget: una franja justo por fuera de su borde, que
-/// es fondo de escritorio visible (lo de debajo del widget no se puede ver sin quitarlo).
+/// Mean luminance (0..1) of the backdrop around the widget: a strip just outside its edge (what is under
+/// the widget can't be seen without removing it).
 fn backdrop_luma(hwnd: HWND) -> Option<f32> {
     unsafe {
         let mut r = RECT::default();
         GetWindowRect(hwnd, &mut r).ok()?;
         let m = 18;
         let (x0, y0, w, h) = (r.left - m, r.top - m, r.right - r.left + 2 * m, r.bottom - r.top + 2 * m);
-        // Ventana sin tamaño todavía (o pantalla dormida): no se mide
+        // Window not sized yet (or display asleep): skip
         if w <= 2 * m + 16 || h <= 2 * m + 16 { return None; }
         let sdc = GetDC(None);
         let mdc = CreateCompatibleDC(Some(sdc));
@@ -1509,7 +1480,7 @@ fn backdrop_luma(hwnd: HWND) -> Option<f32> {
             if BitBlt(mdc, 0, 0, w, h, Some(sdc), x0, y0, SRCCOPY).is_ok() && !bits.is_null() {
                 let px = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
                 let (mut sum, mut n) = (0.0f32, 0u32);
-                // Cada 3 píxeles de la franja exterior (12 px de ancho, dejando 6 de margen)
+                // Every 3rd pixel of the outer strip (12 px wide, leaving a 6 px margin)
                 for y in (0..h).step_by(3) {
                     for x in (0..w).step_by(3) {
                         let inside_out = x < m - 6 || x >= w - m + 6 || y < m - 6 || y >= h - m + 6;
@@ -1532,7 +1503,7 @@ fn backdrop_luma(hwnd: HWND) -> Option<f32> {
     }
 }
 
-/// Decide la tinta de un widget (con histéresis: no parpadea en fondos de luminosidad media).
+/// Picks a widget's ink (with hysteresis so mid-luminance backgrounds don't flicker).
 fn refresh_ink(hwnd: HWND, force: bool) {
     if crate::fullscreen() && !force { return; }
     let mode = ink_mode();
@@ -1550,11 +1521,11 @@ fn refresh_ink(hwnd: HWND, force: bool) {
 }
 
 thread_local! {
-    /// Ventana del widget que se está pintando (para saber qué trozo de fondo de pantalla tiene detrás)
+    /// Window of the widget being painted (to know which piece of wallpaper is behind it)
     static CUR_HWND: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
 }
 
-/// Ventana del widget que se está pintando ahora mismo.
+/// Window of the widget being painted right now.
 pub fn current_hwnd() -> Option<HWND> {
     let h = CUR_HWND.with(|c| c.get());
     (h != 0).then_some(HWND(h as _))
@@ -1567,7 +1538,7 @@ fn paint_real(hwnd: HWND) {
         BeginPaint(hwnd, &mut ps);
         let anim = with_dw(hwnd, |w| {
             if w.target.is_none() {
-                // Al cambiar de lienzo, la capa fija y las cachés de pinceles se rehacen
+                // On a new canvas, the static layer and brush caches are rebuilt
                 w.target = make_target(hwnd);
                 w.layer = None;
             }
@@ -1585,7 +1556,7 @@ fn paint_real(hwnd: HWND) {
                 if (t - *v).abs() < 0.01 { *v = t; } else { *v += (t - *v) * (1.0 - (-dt / tau).exp()); moving = true; }
             }
             w.glow.retain(|_, v| *v > 0.0);
-            // Hundimiento al pulsar: baja rápido y vuelve algo más despacio
+            // Press depth: goes down fast and comes back a bit slower
             if let Some(p) = w.pressed { w.press.entry(p).or_insert(0.0); }
             for (id, v) in w.press.iter_mut() {
                 let t = if w.pressed == Some(*id) { 1.0 } else { 0.0 };
@@ -1595,39 +1566,38 @@ fn paint_real(hwnd: HWND) {
             w.press.retain(|_, v| *v > 0.0);
             PRESS_NOW.with(|p| *p.borrow_mut() = w.press.clone());
             MOUSE_AT.with(|m| m.set(w.mouse));
-            // Elevación al arrastrar
+            // Lift while dragging
             let lift_to = if w.drag.is_some_and(|d| d.2) { 1.0 } else { 0.0 };
             if (lift_to - w.lift).abs() > 0.005 { w.lift += (lift_to - w.lift) * (1.0 - (-dt / 0.09).exp()); moving = true; } else { w.lift = lift_to; }
-            // Mientras se arrastra (y mientras se desliza a su sitio) se sigue pintando: el cristal refracta
-            // el trozo de fondo que tiene debajo, y con el widget quieto en el dibujo se quedaba el trozo de
-            // donde estaba al terminar de levantarse (el vidrio «arrastraba» el fondo viejo)
+            // Keep painting while dragging or gliding: the glass refracts the wallpaper beneath, and a still
+            // frame kept the piece from where it was lifted (the glass "dragged" the old background)
             if lift_to > 0.0 || w.glide.is_some() { moving = true; }
             let fl = floating();
-            // La tinta pasa de clara a oscura (o al revés) con un fundido corto
+            // Ink fades between light and dark
             let ink_to = if w.light { 1.0 } else { 0.0 };
             if (ink_to - w.ink).abs() > 0.004 { w.ink += (ink_to - w.ink) * (1.0 - (-dt / 0.18).exp()); moving = true; } else { w.ink = ink_to; }
             let ink = w.ink;
-            // Medidas reales y de la maqueta: si el widget aún no es responsive, su dibujo de siempre
-            // se escala (sin deformar, centrado) para caber en su tamaño
+            // Real and layout sizes: a non-responsive widget's legacy drawing is scaled (centred,
+            // undistorted) to fit
             let (ww, wh) = w.dims;
             let (lw, lh) = w.ldims;
             let (fk, fox, foy) = fit(w.dims, w.ldims);
-            // Asa de redimensionar: se enciende con el ratón en la esquina y mientras se arrastra
+            // Resize grip: lights up with the mouse on the corner and while dragging
             let grip_to = if (w.grip_on || w.resize.is_some()) && w.morph.is_none() && w.dying.is_none() { 1.0 } else { 0.0 };
             if (grip_to - w.grip).abs() > 0.01 { w.grip += (grip_to - w.grip) * (1.0 - (-dt / 0.10).exp()); moving = true; } else { w.grip = grip_to; }
-            // Cambio de tamaño: rectángulo animado (en DIP de esta ventana)
+            // Resize: animated rect (in this window's DIP)
             if w.morph.is_some_and(|m| m.done()) { w.morph = None; }
             let morphing = w.morph.is_some();
             if morphing { moving = true; }
             let mr = w.morph.map(|m| m.rect()).unwrap_or([0.0, 0.0, ww, wh]);
             let t = age(w.born).max(0.0);
-            // Cambio de widget en una pila: el contenido (y la tarjeta) se desliza en vertical
+            // Stack swap: content (and card) slides vertically
             if w.swap.is_some_and(|s| s.incoming && s.at.elapsed().as_secs_f32() >= pila::SWAP_S) { w.swap = None; }
             let swap_k = w.swap.map(|s| (s.at.elapsed().as_secs_f32() / pila::SWAP_S).min(1.0));
             let (sy, sa) = match (w.swap, swap_k) { (Some(s), Some(k)) => pila::slide(k, s.dir, wh, s.incoming), _ => (0.0, 1.0) };
             if w.swap.is_some() { moving = true; }
-            // Capa fija: lo que cambia como mucho una vez por segundo se pinta en una imagen y en cada
-            // fotograma solo se pega; encima va lo que se mueve (`paint_live`)
+            // Static layer: what changes at most once a second is painted to a bitmap and just blitted each
+            // frame; moving parts go on top (`paint_live`)
             let layered = w.w.layered();
             if layered {
                 let rtk = { use windows::core::Interface; rt.cast::<windows::core::IUnknown>().ok() };
@@ -1653,32 +1623,31 @@ fn paint_real(hwnd: HWND) {
             let mut ui = make_ui(p, &rt, &w.f, lw, s, w.glow.clone(), w.hover, fl, ink);
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-            // En las capturas de prueba el widget sale encima de otras ventanas: se pinta debajo el trozo
-            // de fondo de pantalla que tendría detrás en el escritorio
+            // In test screenshots the widget sits over other windows: paint the wallpaper piece it would
+            // have behind it on the desktop
             fondo::paint_test_backdrop(&ui, ww, wh);
-            // Fundido de entrada y de salida dentro del propio dibujo (sin ventanas "layered", que
-            // obligaban a Windows a copiar cada fotograma por la CPU)
-            // Cara de iconos: el widget se aparta hacia su lado de la pantalla y se desvanece
+            // Fade in/out inside the drawing itself (layered windows forced a CPU copy per frame).
+            // Icons face: the widget slides toward its side and fades
             popup::push_alpha(&rt, fade_alpha(w) * sa);
-            // (al cambiar de tamaño, la tarjeta sigue al rectángulo animado)
+            // (when resizing, the card follows the animated rect)
             if !fl { draw_card(&ui, [mr[0], mr[1] + sy, mr[2], mr[3]], ink); }
-            // Entrada: sube 12 px mientras crece de 0,965 a 1 con un pelín de rebote (desde el centro)
-            // (al cambiar de tamaño no: ya lo anima el muelle)
+            // Entry: rises 12 px while growing from 0.965 to 1 with a slight bounce (from the centre);
+            // not when resizing, the spring handles it
             let rise = if morphing { 0.0 } else { 1.0 - popup::ease_out((t / 0.55).min(1.0)) };
             let mut sc = if morphing { 1.0 } else { 0.965 + 0.035 * crate::ease_back((t / 0.6).min(1.0)) };
-            // Al arrastrar se "levanta" (crece un 2,5 %) y al quitarlo se encoge mientras se desvanece
+            // Dragging "lifts" it (2.5 % larger); removing shrinks it while fading
             sc *= 1.0 + 0.025 * w.lift;
             let die = if morphing || w.swap.is_some() { 0.0 } else { w.dying.map(|d| popup::ease_out((d.elapsed().as_secs_f32() / DIE_S).min(1.0))).unwrap_or(0.0) };
             sc *= 1.0 - 0.07 * die;
             let entry = windows_numerics::Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: ww / 2.0 * (1.0 - sc), M32: wh / 2.0 * (1.0 - sc) + 12.0 * rise + 6.0 * die + sy };
-            // Maqueta → medidas reales → entrada/arrastre → rectángulo del cambio de tamaño
+            // Layout → real size → entry/drag → resize rect
             let fit_m = windows_numerics::Matrix3x2 { M11: fk, M12: 0.0, M21: 0.0, M22: fk, M31: fox, M32: foy };
             let mk = (mr[2] / ww).min(mr[3] / wh);
             let morph_m = windows_numerics::Matrix3x2 { M11: mk, M12: 0.0, M21: 0.0, M22: mk, M31: mr[0] + (mr[2] - ww * mk) / 2.0, M32: mr[1] + (mr[3] - wh * mk) / 2.0 };
             rt.SetTransform(&mat_mul(&mat_mul(&fit_m, &entry), &morph_m));
             if layered {
                 if let Some(bmp) = w.layer.as_ref().and_then(|l| l.1.GetBitmap().ok()) {
-                    // Sin escalar, píxel a píxel (nítida); escalada (entrada, arrastre, maqueta provisional) con suavizado
+                    // Unscaled: pixel-exact (sharp); scaled (entry, drag, provisional layout): smoothed
                     let mode = if (sc - 1.0).abs() < 0.0005 && fk == 1.0 && !morphing { D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR } else { D2D1_BITMAP_INTERPOLATION_MODE_LINEAR };
                     rt.DrawBitmap(&bmp, Some(&rect(0.0, 0.0, lw, lh)), 1.0, mode, None);
                 }
@@ -1693,8 +1662,8 @@ fn paint_real(hwnd: HWND) {
             if w.grip > 0.01 { draw_grip(&ui, ww, wh, w.grip); }
             let _ = s;
             rt.PopLayer();
-            // Puntos de la pila: quietos en el borde (no se deslizan con el contenido); durante un cambio los
-            // pinta solo el que entra, con la píldora yendo del punto de antes al suyo
+            // Stack dots: fixed on the edge (don't slide with content); during a swap only the incoming
+            // one draws them, the pill moving from the previous dot to its own
             if let Some((n, idx)) = pila::dots(w.kind).filter(|_| !w.swap.is_some_and(|s| !s.incoming) && w.morph.is_none()) {
                 let pos = match (w.swap, swap_k) { (Some(s), Some(k)) => s.from + (idx as f32 - s.from) * pila::ease(k), _ => idx as f32 };
                 popup::push_alpha(&rt, fade_alpha(w));
@@ -1703,16 +1672,15 @@ fn paint_real(hwnd: HWND) {
             }
             let anim = moving || w.w.animating(t) || w.dying.is_some();
 
-            // Las transiciones cortas van a 60 fotogramas; lo continuo (gráficas, letra) a 30
-            // (la transición entre caras también, a 60 fotogramas)
+            // Short transitions at 60 fps; continuous content (charts, text) at 30
+            // (face transitions also at 60)
             let fast = moving || t < 1.4 || w.dying.is_some() || w.w.smooth();
             FAST.with(|f| f.set(if fast { 15 } else { w.w.frame_ms() }));
             w.hits = std::mem::take(&mut ui.hits);
             drop(ui);
             let te = Instant::now();
-            // Entrega a la composición de Windows sin esperar al refresco (no bloquea el hilo)
-            // Fotograma perdido (dispositivo de la GPU perdido, vuelta de suspensión): se repite con superficies
-            // nuevas; si el widget estaba quieto, se quedaba con lo último que llegó a la pantalla
+            // Hand off to composition without waiting for vsync (doesn't block the thread). On a lost frame
+            // (GPU device lost, resume) retry with new surfaces; otherwise a still widget kept a stale frame
             if rt.EndDraw(None, None).is_err() || swap.Present(0, DXGI_PRESENT(0)).is_err() { w.target = None; let _ = InvalidateRect(Some(hwnd), None, false); }
             ENDDRAW_MS.with(|e| e.set(e.get() + te.elapsed().as_secs_f32() * 1000.0));
             anim
@@ -1722,9 +1690,8 @@ fn paint_real(hwnd: HWND) {
     }
 }
 
-/// Tarjeta de estilo «tarjeta» bajo el contenido, en el rectángulo `mr` (x, y, ancho, alto en DIP).
-/// Algo más tapada que los paneles: encima del fondo de pantalla hace falta contraste (con la composición
-/// por GPU, Windows ya no redondea la ventana: la tarjeta lo hace sola). Con tinta oscura es clara.
+/// "Card" style background under the content, in rect `mr` (x, y, width, height in DIP). More opaque
+/// than panels for contrast over wallpaper; GPU composition doesn't round the window, so the card does.
 fn draw_card(ui: &Ui, mr: [f32; 4], ink: f32) {
     let mix = |a: f32, b: f32| a + (b - a) * ink;
     let tint = ui.brush(rgba(mix(0.10, 0.96), mix(0.11, 0.96), mix(0.12, 0.97), mix(0.58, 0.62)));
@@ -1739,14 +1706,14 @@ fn hit_at(hwnd: HWND, x: i32, y: i32) -> Option<u32> {
     let s = scale(hwnd);
     let (x, y) = (x as f32 / s, y as f32 / s);
     with_dw(hwnd, |w| {
-        // El asa tapa lo que haya en la esquina
+        // The grip covers whatever is in the corner
         if in_grip(w, x, y) { return None; }
         let (x, y) = w.to_lay(x, y);
         w.hits.iter().rev().find(|(r, _)| x >= r.left && x <= r.right && y >= r.top && y <= r.bottom).map(|(_, i)| *i)
     }).flatten()
 }
 
-/// a · b (primero a, luego b) para transformaciones 2D de Direct2D.
+/// a · b (a first, then b) for Direct2D 2D transforms.
 fn mat_mul(a: &windows_numerics::Matrix3x2, b: &windows_numerics::Matrix3x2) -> windows_numerics::Matrix3x2 {
     windows_numerics::Matrix3x2 {
         M11: a.M11 * b.M11 + a.M12 * b.M21, M12: a.M11 * b.M12 + a.M12 * b.M22,
@@ -1755,19 +1722,19 @@ fn mat_mul(a: &windows_numerics::Matrix3x2, b: &windows_numerics::Matrix3x2) -> 
     }
 }
 
-// ---------------------------------------------------------------- asa de redimensionar (F1)
-/// ¿El punto (DIP de la ventana) cae en el asa? Solo si el widget admite más de un tamaño.
+// ---- Resize grip
+/// Does the point (window DIP) hit the grip? Only if the widget supports more than one size.
 fn in_grip(w: &Dw, x: f32, y: f32) -> bool {
     w.dying.is_none() && x >= w.dims.0 - GRIP && y >= w.dims.1 - GRIP && x <= w.dims.0 && y <= w.dims.1 && all_sizes(w.kind).len() > 1 && !arrange::locked(w.kind)
 }
 
-/// Asa discreta de la esquina inferior derecha: una curva fina concéntrica con la esquina redondeada.
+/// Subtle bottom-right grip: a thin arc concentric with the rounded corner.
 fn draw_grip(ui: &Ui, w: f32, h: f32, a: f32) {
     unsafe {
         let Ok(fac) = ui.rt.GetFactory() else { return };
         let Ok(geo) = fac.CreatePathGeometry() else { return };
         let Ok(sk) = geo.Open() else { return };
-        // Centro de la esquina (radio 16) y radio del trazo, algo por dentro del borde
+        // Corner centre (radius 16) and stroke radius, slightly inside the edge
         let (c, r) = (16.0f32, 11.0f32);
         let (cx, cy) = (w - c, h - c);
         let p = |deg: f32| { let t = deg.to_radians(); Vector2 { X: cx + r * t.cos(), Y: cy + r * t.sin() } };
@@ -1781,18 +1748,18 @@ fn draw_grip(ui: &Ui, w: f32, h: f32, a: f32) {
 }
 
 thread_local! {
-    /// Contornos fantasma abiertos (uno por arrastre) y su lienzo
+    /// Open ghost outlines (one per drag) and their canvas
     static GHOSTS: RefCell<Vec<(HWND, Option<Gpu>)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Ventana del contorno fantasma: capa transparente a los clics, justo encima del widget.
+/// Ghost outline window: click-through layer just above the widget.
 fn ghost_new(over: HWND, r: RECT) -> HWND {
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap();
         let Ok(g) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, w!("GlassbarDeskGhost"), w!("Glassbar"), WS_POPUP,
             r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(hinst.into()), None) else { return HWND::default() };
         GHOSTS.with(|v| v.borrow_mut().push((g, None)));
-        // Justo por encima del widget (debajo de la ventana que tuviera encima)
+        // Just above the widget (below whatever window was above it)
         let after = if std::env::var_os("MACBAR_WIDGETS").is_some() { HWND_TOPMOST } else {
             let prev = GetWindow(over, GW_HWNDPREV).unwrap_or_default();
             if prev.0.is_null() { HWND_TOP } else { prev }
@@ -1836,8 +1803,8 @@ unsafe extern "system" fn ghost_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_ERASEBKGND => LRESULT(1),
             WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-            // Otro tamaño: la cadena se ajusta en el sitio y se pinta ya. Rehacerla en cada movimiento del asa
-            // soltaba el visual y el contorno parpadeaba (vacío un fotograma) mientras se arrastraba
+            // New size: resize the chain in place and paint now. Recreating it on every grip move dropped
+            // the visual and the outline flickered (empty for a frame)
             WM_SIZE => {
                 let (w, h) = ((lp.0 & 0xFFFF) as u32, ((lp.0 >> 16) & 0xFFFF) as u32);
                 let sc = scale(hwnd);
@@ -1852,7 +1819,7 @@ unsafe extern "system" fn ghost_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
     }
 }
 
-/// Empieza a arrastrar el asa (o, de prueba, deja puesto el contorno apuntando a `fake`).
+/// Starts a grip drag (or, as a test, leaves the outline pointing at `fake`).
 fn resize_begin(hwnd: HWND, fake: Option<Sz>) {
     let Some(k) = with_dw(hwnd, |w| w.kind) else { return };
     let r = win_rect(hwnd);
@@ -1866,7 +1833,7 @@ fn resize_begin(hwnd: HWND, fake: Option<Sz>) {
     }
 }
 
-/// El imán: el contorno salta al tamaño admitido cuya esquina queda más cerca del cursor.
+/// Snapping: the outline jumps to the supported size whose corner is closest to the cursor.
 fn resize_move(hwnd: HWND) {
     let Some((rs, k)) = with_dw(hwnd, |w| w.resize.map(|r| (r, w.kind))).flatten() else { return };
     if rs.fake { return; }
@@ -1880,7 +1847,7 @@ fn resize_move(hwnd: HWND) {
 
 fn resize_target(hwnd: HWND, t: Sz) {
     let Some(rs) = with_dw(hwnd, |w| { if let Some(r) = w.resize.as_mut() { r.target = t; } w.resize }).flatten() else { return };
-    // Del tamaño exacto que tendrá en la rejilla
+    // Exact size it will have on the grid
     let (w, h) = grid::size_px(t, scale(hwnd));
     unsafe {
         let _ = SetWindowPos(rs.ghost, None, rs.origin.x, rs.origin.y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1888,7 +1855,7 @@ fn resize_target(hwnd: HWND, t: Sz) {
     }
 }
 
-/// Fin del arrastre del asa: al soltar (`commit`) pasa al tamaño del contorno; con Esc, nada.
+/// End of grip drag: on release (`commit`) switch to the outline's size; on Esc, nothing.
 fn resize_end(hwnd: HWND, commit: bool) {
     let Some((rs, k)) = with_dw(hwnd, |w| w.resize.take().map(|r| (r, w.kind))).flatten() else { return };
     unsafe {
@@ -1900,9 +1867,8 @@ fn resize_end(hwnd: HWND, commit: bool) {
     if commit && rs.target != sz(k) { set_sz(k, rs.target); }
 }
 
-/// Prueba visual: `MACBAR_SZ_GHOST=tiempo:grande` deja el asa encendida y el contorno fantasma de ese
-/// tamaño sobre el widget, como a mitad de un arrastre (sin tocar el ratón). Con `!` al final
-/// (`tiempo:grande!`) además «suelta» a los 3 s: cambia de tamaño de verdad (guarda en widgets.ini).
+/// Visual test: `MACBAR_SZ_GHOST=tiempo:grande` leaves the grip lit and the ghost outline of that size
+/// on the widget, mid-drag. A trailing `!` (`tiempo:grande!`) also "drops" after 3 s (really resizes).
 fn ghost_test() {
     let Ok(spec) = std::env::var("MACBAR_SZ_GHOST") else { return };
     let commit = spec.contains('!');
@@ -1921,23 +1887,20 @@ const TIMER_GHOST_DROP: usize = 6;
 
 fn lp_xy(lp: LPARAM) -> (i32, i32) { ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32) }
 
-/// Dónde cae un widget que se suelta con su rectángulo en `r`: con el imán (encendido por defecto), en
-/// la esquina más cercana de la rejilla de «Ordenar widgets»; sin él, el imán de siempre (8 DIP y a un
-/// hueco de los demás). Nunca encima ni a menos de un hueco de otro, ni fuera del área de trabajo (ver
-/// `drop_in`). El `bool` dice si cayó en la rejilla.
+/// Where a widget dropped with rect `r` lands: with snap (default on), the nearest "Arrange widgets"
+/// grid corner; without it, the 8-DIP snap. See `drop_in`. The `bool` = landed on the grid.
 fn drop_spot(hwnd: HWND, r: RECT) -> (i32, i32, bool) {
     let (wa, s) = monitor_at((r.left + r.right) / 2, (r.top + r.bottom) / 2);
     let (at, on) = drop_in(wa, s, r, &live_rects(Some(hwnd)), arrange::snap_on());
     (at.left, at.top, on)
 }
-/// Guía del imán mientras se arrastra: contorno fantasma donde caerá si se suelta ahora (solo cuando
-/// cae en la rejilla y no justo donde está).
+/// Snap guide while dragging: ghost outline where it would land now (only on the grid and not where it is).
 fn guide_update(hwnd: HWND) {
     let (x, y, on) = drop_spot(hwnd, win_rect(hwnd));
     guide_at(hwnd, on.then_some((x, y)));
 }
 
-/// Contorno fantasma en `spot` (si no es justo donde está el widget) o ninguno.
+/// Ghost outline at `spot` (unless it is exactly where the widget is), or none.
 fn guide_at(hwnd: HWND, spot: Option<(i32, i32)>) {
     let r = win_rect(hwnd);
     let spot = spot.filter(|(x, y)| (x - r.left).abs() > 2 || (y - r.top).abs() > 2);
@@ -1952,12 +1915,12 @@ fn guide_at(hwnd: HWND, spot: Option<(i32, i32)>) {
     }
 }
 
-/// Un paso del arrastre (con el ratón o de prueba), con la ventana ya movida: si pisa claramente a otro,
-/// los demás se apartan en vivo y la guía enseña dónde caerá; si no, la guía del imán a la rejilla.
+/// One drag step (mouse or test), window already moved: if it clearly overlaps another, the rest move
+/// aside live and the guide shows where it lands; otherwise, the grid snap guide.
 pub(crate) fn drag_step(hwnd: HWND) {
-    // Sobre la papelera, ni guía ni apartarse: se va a quitar
+    // Over the trash: no guide, no moving aside, it is about to be removed
     if trash::over() { arrange::drag_cancel(hwnd); guide_off(hwnd); return; }
-    // Con Ctrl, sobre uno del mismo tamaño: se apilará con él (los demás no se apartan; la guía lo marca)
+    // With Ctrl over a same-size widget: it will stack (others stay; the guide marks it)
     if let Some(t) = pila::ctrl_target(hwnd) {
         arrange::drag_cancel(hwnd);
         unsafe { SetTimer(Some(hwnd), arrange::TIMER_DRAGESC, 30, None); }
@@ -1971,12 +1934,12 @@ pub(crate) fn drag_step(hwnd: HWND) {
     }
 }
 
-/// Se suelta un arrastre: encima de otro, el plan (intercambio o reacomodo, que se puede deshacer); si
-/// no, a la rejilla (o, con el imán apagado, al de siempre), nunca encima ni a menos de un hueco de otro ni fuera del área.
+/// Drag released: over another, the plan (swap or reflow, undoable); otherwise onto the grid (or the plain
+/// snap with it off), never overlapping, closer than a gap to another, or outside the area.
 pub(crate) fn drag_release(hwnd: HWND) {
     with_dw(hwnd, |w| { w.pressed = None; w.drag = None; });
     guide_off(hwnd);
-    // Soltado con Ctrl encima de uno del mismo tamaño: se apilan
+    // Dropped with Ctrl on a same-size widget: they stack
     if let Some(t) = pila::ctrl_target(hwnd) {
         arrange::drag_cancel(hwnd);
         unsafe {
@@ -1991,7 +1954,7 @@ pub(crate) fn drag_release(hwnd: HWND) {
         Some(t) => (t.left, t.top),
         None => {
             let (x, y, _) = drop_spot(hwnd, r);
-            // Movido a mano: ya no hay orden que deshacer (y no se reordena hasta el próximo cambio)
+            // Moved by hand: nothing left to undo (and no re-arrange until the next change)
             arrange::forget();
             (x, y)
         }
@@ -1999,33 +1962,33 @@ pub(crate) fn drag_release(hwnd: HWND) {
     unsafe {
         let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC);
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        // En vez de saltar a su sitio, se desliza hasta él (y se guarda al llegar)
+        // Glide to its spot instead of jumping (saved on arrival)
         with_dw(hwnd, |w| w.glide = Some((POINT { x: r.left, y: r.top }, POINT { x, y }, Instant::now())));
         SetTimer(Some(hwnd), TIMER_GLIDE, 10, None);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
 
-/// Soltado en la papelera: se quita como al apagarlo en Configuración, y si se vuelve a encender sale donde
-/// estaba antes de arrastrarlo (no abajo, donde está la papelera).
+/// Dropped on the trash: removed like in Settings; if re-enabled it returns to where it was before the
+/// drag (not down by the trash).
 fn trash_drop(hwnd: HWND, w0: POINT) {
     unsafe { let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC); }
     guide_off(hwnd);
     arrange::drag_cancel(hwnd);
     let Some(k) = with_dw(hwnd, |w| w.kind) else { return };
     let Some(i) = ALL.iter().position(|x| *x == k) else { return };
-    // De una pila: vuelve antes a su hueco (ahí entra el siguiente de la pila, no junto a la papelera)
+    // From a stack: first return to its slot (the next stacked one enters there, not by the trash)
     if pila::dots(k).is_some() { unsafe { let _ = SetWindowPos(hwnd, None, w0.x, w0.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } }
     toggle_kind(i);
     set_ini_value(&pos_key(k), &format!("{},{}", w0.x, w0.y));
 }
 
 thread_local! {
-    /// Arrastre cancelado con Esc: el botón aún está pulsado y al soltarlo no es un clic
+    /// Drag cancelled with Esc: the button is still down and its release is not a click
     static ESC_UP: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
 }
 
-/// Esc a mitad del arrastre: todo vuelve a su sitio.
+/// Esc mid-drag: everything goes back.
 fn cancel_drag(hwnd: HWND) {
     unsafe { let _ = KillTimer(Some(hwnd), arrange::TIMER_DRAGESC); }
     let Some((_, w0, moved)) = with_dw(hwnd, |w| { w.pressed = None; w.drag.take() }).flatten() else { return };
@@ -2053,13 +2016,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_ERASEBKGND => LRESULT(1),
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
             WM_WINDOWPOSCHANGING => {
-                // Siempre justo encima del fondo: nunca por delante de una ventana normal
+                // Always just above the wallpaper: never in front of a normal window
                 let pos = &mut *(lp.0 as *mut WINDOWPOS);
                 if std::env::var_os("MACBAR_WIDGETS").is_some() { pos.hwndInsertAfter = HWND_TOPMOST; pos.flags &= !SWP_NOZORDER; return LRESULT(0); }
                 let dragging = with_dw(hwnd, |w| w.drag.is_some() || w.resize.is_some()).unwrap_or(false);
                 if !dragging {
-                    // Los widgets forman un bloque justo encima del escritorio. Si este ya está en el
-                    // bloque no se mueve; si no, se mete debajo de la primera ventana que no sea widget.
+                    // Widgets form a block just above the desktop. If this one is already in the block it
+                    // stays; otherwise it goes under the first non-widget window.
                     let desk = desktop_window();
                     let mut cur = GetWindow(desk, GW_HWNDPREV).unwrap_or_default();
                     let mut inside = false;
@@ -2078,31 +2041,31 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_TIMER => {
                 match wp.0 {
                     TIMER_FRAME => { let _ = KillTimer(Some(hwnd), TIMER_FRAME); let _ = InvalidateRect(Some(hwnd), None, false); }
-                    // Arrastrando el asa: Esc lo cancela (el widget no tiene el foco del teclado)
+                    // Dragging the grip: Esc cancels (the widget has no keyboard focus)
                     TIMER_RESIZE => { if GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 { resize_end(hwnd, false); } }
-                    // Arrastrando el widget: Esc lo cancela y todo vuelve a su sitio
+                    // Dragging the widget: Esc cancels and everything goes back
                     arrange::TIMER_DRAGESC => { if GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 { cancel_drag(hwnd); } }
-                    // Prueba (`MACBAR_SZ_GHOST=…!`): suelta el asa de mentira
+                    // Test (`MACBAR_SZ_GHOST=…!`): releases the fake grip
                     TIMER_GHOST_DROP => { let _ = KillTimer(Some(hwnd), TIMER_GHOST_DROP); with_dw(hwnd, |w| w.grip_on = false); resize_end(hwnd, true); }
                     TIMER_SEC => {
                         let r = with_dw(hwnd, |w| w.w.tick()).unwrap_or(false);
                         let hidden = covered_w(hwnd);
-                        // El fondo se mira cada 4 s, y solo si se ve (tapado, se leería la ventana de encima)
+                        // Check the backdrop every 4 s, only if visible (covered, it would read the window above)
                         let tick_n = with_dw(hwnd, |w| { w.lum_n = w.lum_n.wrapping_add(1); w.lum_n }).unwrap_or(0);
                         if !hidden && tick_n % 4 == 1 { refresh_ink(hwnd, false); }
-                        // Rotación inteligente de las pilas (cada 15 s, solo si se ve)
+                        // Smart stack rotation (every 15 s, only if visible)
                         if !hidden && tick_n % 15 == 3 { pila::auto_tick(hwnd); }
-                        // El primero de la lista decide si los hilos de datos trabajan
+                        // The first in the list decides whether data threads work
                         if DESKS.with(|d| d.borrow().first().map(|w| w.hwnd) == Some(hwnd)) { deskdata::VISIBLE.store(!covered(), Ordering::Relaxed); }
-                        // Al destaparse retoma también las animaciones (el pintado vuelve a pedir fotogramas)
+                        // When uncovered, animations resume too (painting requests frames again)
                         if r && !hidden { let _ = InvalidateRect(Some(hwnd), None, false); }
                     }
                     TIMER_FADE => {
                         let (t, dying, ds) = with_dw(hwnd, |w| (age(w.born), w.dying, die_s(w))).unwrap_or((1.0, None, DIE_S));
                         if let Some(d) = dying {
-                            // Saliendo: se desvanece y, al acabar, se cierra de verdad
+                            // Leaving: fades and, when done, really closes
                             let k = (d.elapsed().as_secs_f32() / ds).min(1.0);
-                            // (la opacidad la pone el propio pintado: ver `fade_alpha`)
+                            // (painting sets the opacity: see `fade_alpha`)
                             let _ = InvalidateRect(Some(hwnd), None, false);
                             if k >= 1.0 {
                                 let _ = KillTimer(Some(hwnd), TIMER_FADE);
@@ -2115,7 +2078,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         if t >= 0.0 { let _ = InvalidateRect(Some(hwnd), None, false); }
                     }
                     TIMER_GLIDE => {
-                        // Deslizamiento suave hasta su sitio de la rejilla al soltarlo
+                        // Smooth glide into its grid slot after drop
                         let g = with_dw(hwnd, |w| w.glide).flatten();
                         match g {
                             Some((a, b, t0)) => {
@@ -2131,7 +2094,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             None => { let _ = KillTimer(Some(hwnd), TIMER_GLIDE); }
                         }
                     }
-                    // Viaje al ordenar
+                    // Travel when arranging
                     id if arrange::tick(hwnd, id) => {}
                     _ => {}
                 }
@@ -2143,7 +2106,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let mut r = RECT::default();
                 let _ = GetWindowRect(hwnd, &mut r);
                 let (x, y) = lp_xy(lp);
-                // En el asa de la esquina: redimensionar en vez de mover
+                // On the corner grip: resize instead of move
                 let s = scale(hwnd);
                 if with_dw(hwnd, |w| w.resize.is_none() && w.morph.is_none() && in_grip(w, x as f32 / s, y as f32 / s)).unwrap_or(false) {
                     resize_begin(hwnd, None);
@@ -2164,14 +2127,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = GetCursorPos(&mut c);
                     let (dx, dy) = (c.x - c0.x, c.y - c0.y);
                     let th = (5.0 * scale_of(hwnd)) as i32;
-                    // Bloqueado: el clic sigue valiendo, pero no se mueve
+                    // Locked: clicks still work, but it doesn't move
                     let locked = !moved && with_dw(hwnd, |w| arrange::locked(w.kind)).unwrap_or(false);
                     if moved || (!locked && (dx.abs() > th || dy.abs() > th)) {
-                        // Empieza a arrastrarse: suelta el botón que hubiera bajo el ratón y se levanta
+                        // Drag starts: release any button under the mouse and lift
                         with_dw(hwnd, |w| { if let Some(d) = w.drag.as_mut() { d.2 = true; } w.pressed = None; });
                         let _ = SetWindowPos(hwnd, None, w0.x + dx, w0.y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                         if !moved { let _ = InvalidateRect(Some(hwnd), None, false); arrange::cancel_preview(); trash::show(hwnd); }
-                        // Encima de otro: los demás se apartan; si no, la guía del imán a la rejilla
+                        // Over another: the rest move aside; otherwise the grid snap guide
                         drag_step(hwnd);
                     }
                     return LRESULT(0);
@@ -2194,7 +2157,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_MOUSELEAVE => { with_dw(hwnd, |w| { w.hover = None; w.mouse = (-1.0, -1.0); if w.resize.is_none() { w.grip_on = false; } }); let _ = InvalidateRect(Some(hwnd), None, false); LRESULT(0) }
             WM_SETCURSOR => {
-                // Cursor de redimensionar sobre el asa y mientras se arrastra
+                // Resize cursor over the grip and while dragging
                 let mut c = POINT::default();
                 let _ = GetCursorPos(&mut c);
                 let r = win_rect(hwnd);
@@ -2204,20 +2167,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_CAPTURECHANGED => {
-                // Otra ventana se llevó el ratón a mitad del arrastre del asa: se cancela
+                // Another window took the mouse mid grip-drag: cancel
                 if HWND(lp.0 as _) != hwnd && with_dw(hwnd, |w| w.resize.is_some_and(|r| !r.fake)).unwrap_or(false) { resize_end(hwnd, false); }
-                // (y la guía del imán, si se quedó a medias)
+                // (and the snap guide, if left halfway)
                 guide_off(hwnd);
                 LRESULT(0)
             }
             WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => { resize_end(hwnd, false); LRESULT(0) }
             WM_LBUTTONUP => {
                 if with_dw(hwnd, |w| w.resize.is_some_and(|r| !r.fake)).unwrap_or(false) { resize_end(hwnd, true); return LRESULT(0); }
-                // (antes de soltar la captura: la papelera mira dónde está el cursor)
+                // (before releasing capture: the trash checks where the cursor is)
                 let in_trash = trash::over();
                 trash::hide();
                 let _ = ReleaseCapture();
-                // (el botón que se suelta tras cancelar un arrastre con Esc no es un clic)
+                // (the release after cancelling a drag with Esc is not a click)
                 if ESC_UP.with(|c| c.replace(0)) == hwnd.0 as isize { return LRESULT(0); }
                 let drag = with_dw(hwnd, |w| { w.pressed = None; w.drag.take() }).flatten();
                 guide_off(hwnd);
@@ -2241,8 +2204,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_MOUSEWHEEL => {
                 let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
-                // En una pila: sobre sus puntos, siempre la pila; en el resto, el widget primero (si no usa la
-                // rueda, la pila)
+                // In a stack: over its dots, always the stack; elsewhere the widget first (if it doesn't use
+                // the wheel, the stack)
                 let r = win_rect(hwnd);
                 let x = (lp_xy(lp).0 - r.left) as f32 / scale(hwnd);
                 if pila::on_dots(hwnd, x) && pila::wheel(hwnd, d) { return LRESULT(0); }
@@ -2254,26 +2217,26 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let k = with_dw(hwnd, |w| { w.target = None; w.kind });
                 let s = scale(hwnd);
                 if let Some(k) = k {
-                    // Celda y hueco de la nueva escala (enteros); lo que se dibuja, a la medida de la ventana
+                    // Cell and gap at the new scale (integers); drawing sized to the window
                     set_px_scale(k, s);
                     let (pw, ph) = grid::size_px(sz(k), s);
                     with_dw(hwnd, |w| { w.dims = size(k); w.ldims = layout_size(k); });
                     let _ = SetWindowPos(hwnd, None, 0, 0, pw, ph, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
                 }
-                // Sin lienzo el widget no enseña nada (se soltó su visual): se repinta ya, no al siguiente cambio
+                // Without a canvas the widget shows nothing (its visual was dropped): repaint now
                 let _ = InvalidateRect(Some(hwnd), None, false);
-                // Otra resolución, otro DPI u otros monitores: que nadie se salga ni se pise
+                // New resolution, DPI or monitors: nothing may stick out or overlap
                 arrange::screens_changed();
                 LRESULT(0)
             }
-            // La barra de tareas cambió el área de trabajo
+            // The taskbar changed the work area
             WM_SETTINGCHANGE if wp.0 == SPI_SETWORKAREA.0 as usize => { arrange::screens_changed(); DefWindowProcW(hwnd, msg, wp, lp) }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
 }
 
-/// Clic en una zona: el widget decide y lo que haya que hacer con Windows se ejecuta fuera del préstamo.
+/// Click on a zone: the widget decides, and any Windows work runs outside the borrow.
 fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
     let id = hit_at(hwnd, x, y);
     let s = scale(hwnd);
@@ -2284,32 +2247,32 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
     let act = with_dw(hwnd, |w| w.w.click(id, right, pt)).flatten();
     match act {
         Some(f) => f(),
-        // Clic derecho donde el widget no tiene nada propio: quitarlo o poner otros
+        // Right-click where the widget has nothing of its own: remove it or add others
         None if right => {
             let Some(kind) = with_dw(hwnd, |w| w.kind) else { return };
             let others: Vec<(usize, &str)> = ALL.iter().enumerate().filter(|(_, k)| !shown(**k)).map(|(i, k)| (i, k.label())).collect();
-            // Cada entrada con lo que hace: quitar, estilo, diseños de este widget y añadir otros
+            // Each entry with its action: remove, style, this widget's designs and add others
             enum Do { Remove, Style, Size, Design(usize), Add(usize), Arrange, Undo, Pin, Lock, Profiles, Stack, Unstack, Rotate, Nothing }
             let mut items: Vec<(String, Do)> = vec![(i18n::tf("Quitar «{}»", &[&kind.label()]), Do::Remove), (if floating() { i18n::t("Con fondo").into() } else { i18n::t("Sin fondo (flotantes)").into() }, Do::Style)];
-            // Submenú «Tamaño» con los tamaños que admite (marcado el actual)
+            // "Size" submenu with supported sizes (current one checked)
             let szs = all_sizes(kind);
             let cur_sz = sz(kind);
             let sub: Vec<String> = szs.iter().map(|z| format!("{}{}", if *z == cur_sz { "✓  " } else { "      " }, i18n::t(z.name()))).collect();
             if szs.len() > 1 { items.push((String::new(), Do::Nothing)); items.push((i18n::t("Tamaño").into(), Do::Size)); }
-            // Ordenar todos en la rejilla (y deshacerlo hasta el siguiente cambio a mano)
+            // Arrange all on the grid (undoable until the next manual change)
             items.push((i18n::t("Ordenar widgets").into(), Do::Arrange));
             if arrange::can_undo() { items.push((i18n::t("Deshacer orden").into(), Do::Undo)); }
-            // Fijado: no se mueve al ordenar (los demás se colocan alrededor)
+            // Pinned: doesn't move when arranging (others go around it)
             items.push((format!("{}{}", if arrange::pinned(kind) { "✓  " } else { "      " }, i18n::t("Fijar en su sitio")), Do::Pin));
-            // Bloqueado: tampoco se arrastra ni cambia de tamaño a mano
+            // Locked: also can't be dragged or resized by hand
             items.push((format!("{}{}", if arrange::locked(kind) { "✓  " } else { "      " }, i18n::t("Bloquear posición")), Do::Lock));
-            // Perfiles de widgets: cada uno abre su vista previa; al final, guardar lo de ahora
+            // Widget profiles: each opens its preview; last, save the current one
             let profs: Vec<String> = arrange::perfiles::names().into_iter().map(|p| p.0).collect();
             let mut psub = profs.clone();
             psub.push(String::new());
             psub.push(i18n::t("Guardar disposición actual como perfil…").into());
             items.push((i18n::t("Perfiles de widgets").into(), Do::Profiles));
-            // Pilas: apilar con otro del mismo tamaño (o con su pila), sacarlo de la suya y la rotación
+            // Stacks: stack with a same-size widget (or its stack), take out of its own, and rotation
             let cands = pila::candidates(hwnd);
             let ssub: Vec<String> = cands.iter().map(|(_, k)| match pila::dots(*k) {
                 Some((n, _)) => i18n::tf("{} (pila de {})", &[&k.label(), &n.to_string()]),
@@ -2322,7 +2285,7 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
                 items.push((i18n::t("Sacar de la pila").into(), Do::Unstack));
                 items.push((format!("{}{}", if pila::rotation_on() { "✓  " } else { "      " }, i18n::t("Rotación inteligente")), Do::Rotate));
             }
-            // Solo los diseños que admiten el tamaño actual
+            // Only designs that support the current size
             let vs = variants(kind);
             let comp = compatible_variants(kind, cur_sz);
             if comp.len() > 1 {
@@ -2357,28 +2320,27 @@ fn click(hwnd: HWND, x: i32, y: i32, right: bool) {
     unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
 }
 
-/// Menú contextual con submenús (el propio, `popmenu`): cada entrada es (texto, hijos); con hijos es un
-/// submenú. Texto vacío = separador; «✓  » delante, marcada. Devuelve (índice de la entrada, índice del
-/// hijo si era un submenú).
+/// Context menu with submenus (our own `popmenu`): each entry is (text, children). Empty text = separator;
+/// leading "✓  " = checked. Returns (entry index, child index if it was a submenu).
 pub fn context_menu_tree(items: &[(&str, &[String])], pt: POINT) -> Option<(usize, Option<usize>)> {
     let popmenu::Pick::Id(c) = popmenu::run(tree_rows(items), popmenu::Opts::at_point(bar_hwnd(), pt)) else { return None };
     let (i, j) = ((c >> 8).checked_sub(1)?, c & 0xFF);
     Some((i, j.checked_sub(1)))
 }
 
-/// Las filas de `context_menu_tree`: cada una devuelve ((entrada + 1) << 8) | (hijo + 1).
+/// Rows for `context_menu_tree`: each returns ((entry + 1) << 8) | (child + 1).
 pub(crate) fn tree_rows(items: &[(&str, &[String])]) -> Vec<popmenu::Row> {
     use popmenu::Row;
     items.iter().enumerate().map(|(i, (it, kids))| {
         if it.is_empty() { return Row::Sep; }
         if kids.is_empty() { return Row::item(it, (i + 1) << 8, true, false); }
-        // (vacío = separador)
+        // (empty = separator)
         let sub = kids.iter().enumerate().map(|(j, k)| if k.is_empty() { Row::Sep } else { Row::item(k, ((i + 1) << 8) | (j + 1), true, false) }).collect();
         Row::sub(it, sub)
     }).collect()
 }
 
-/// Menú contextual (el propio, `popmenu`). Devuelve el índice elegido.
+/// Context menu (our own `popmenu`). Returns the chosen index.
 pub fn context_menu(items: &[&str], pt: POINT) -> Option<usize> {
     let rows = items.iter().enumerate().map(|(i, it)| if it.is_empty() { popmenu::Row::Sep } else { popmenu::Row::item(it, i, true, false) }).collect();
     match popmenu::run(rows, popmenu::Opts::at_point(bar_hwnd(), pt)) { popmenu::Pick::Id(i) => Some(i), _ => None }
@@ -2391,8 +2353,8 @@ mod tests {
     fn r(l: i32, t: i32, w: i32, h: i32) -> RECT { RECT { left: l, top: t, right: l + w, bottom: t + h } }
 
     #[test]
-    fn claves_y_nombres_unicos() {
-        // La clave nombra la ventana en widgets.ini (sitio, tamaño, diseño, fijado): no puede repetirse
+    fn keys_and_names_are_unique() {
+        // The key names the widget in widgets.ini (spot, size, design, pin): it must not repeat
         let keys: std::collections::HashSet<&str> = ALL.iter().map(|k| k.key()).collect();
         assert_eq!(keys.len(), ALL.len());
         let labels: std::collections::HashSet<&str> = ALL.iter().map(|k| k.label()).collect();
@@ -2400,17 +2362,17 @@ mod tests {
     }
 
     #[test]
-    fn medidas_de_la_rejilla() {
+    fn grid_dimensions() {
         let d: Vec<(f32, f32)> = Sz::ALL.iter().map(|z| z.dims()).collect();
         assert_eq!(d, vec![(170.0, 170.0), (360.0, 170.0), (740.0, 170.0), (170.0, 360.0), (360.0, 360.0), (360.0, 550.0), (740.0, 360.0)]);
-        // Las claves del ini van y vuelven, y se admite la eñe y mayúsculas
+        // Ini keys round-trip, and ñ and uppercase are accepted
         for z in Sz::ALL { assert_eq!(Sz::from_key(z.key()), Some(z)); }
         assert_eq!(Sz::from_key(" Pequeño "), Some(Sz::Pequeno));
         assert_eq!(Sz::from_key("gigante"), None);
     }
 
     #[test]
-    fn migracion_al_tamano_mas_cercano() {
+    fn migrates_to_nearest_size() {
         let m = |k: Kind| nearest(legacy_size(k, 0), sizes(k, 0));
         assert_eq!(m(Kind::Weather), Sz::Extragrande); // 640×344
         assert_eq!(m(Kind::Music), Sz::Extragrande); // 640×340
@@ -2419,30 +2381,30 @@ mod tests {
         assert_eq!(m(Kind::Clocks), Sz::Mediano); // 380×170
         assert_eq!(m(Kind::Countdown), Sz::Mediano); // 300×170
         assert_eq!(m(Kind::Photos), Sz::Grande); // 380×260
-        // Cada diseño alternativo admite el más cercano de los siete a su tamaño de siempre (quien
-        // actualiza no cambia de tamaño), en el orden de `Sz::ALL`, sin repetir y nunca uno solo
+        // Each alternate design supports the nearest of the seven to its legacy size (upgraders keep
+        // their size), in `Sz::ALL` order, without repeats and never just one
         for k in ALL {
             for v in 1..variants(k).len() {
                 let s = sizes(k, v);
-                assert!(s.contains(&nearest(legacy_size(k, v), &Sz::ALL)), "{k:?} diseño {v}");
-                assert!(s.len() >= 2, "{k:?} diseño {v}");
+                assert!(s.contains(&nearest(legacy_size(k, v), &Sz::ALL)), "{k:?} design {v}");
+                assert!(s.len() >= 2, "{k:?} design {v}");
                 let pos: Vec<usize> = s.iter().map(|z| Sz::ALL.iter().position(|a| a == z).unwrap()).collect();
-                assert!(pos.windows(2).all(|p| p[0] < p[1]), "{k:?} diseño {v}: orden");
-                assert_eq!(nearest(legacy_size(k, v), s), nearest(legacy_size(k, v), &Sz::ALL), "{k:?} diseño {v}");
+                assert!(pos.windows(2).all(|p| p[0] < p[1]), "{k:?} design {v}: order");
+                assert_eq!(nearest(legacy_size(k, v), s), nearest(legacy_size(k, v), &Sz::ALL), "{k:?} design {v}");
             }
         }
-        // El Móvil no admite Banda ni Extragrande; los clásicos, todo lo demás
+        // Phone supports neither Banda nor Extragrande; the classics support everything else
         assert!(!sizes(Kind::Phone, 0).contains(&Sz::Banda) && !all_sizes(Kind::Phone).contains(&Sz::Extragrande));
         assert_eq!(all_sizes(Kind::Weather).len(), 7);
-        // Un tamaño guardado que el diseño no admite se cambia por el más parecido que sí
+        // A stored size the design doesn't support becomes the closest supported one
         assert_eq!(nearest(Sz::Grande.dims(), sizes(Kind::Weather, 2)), Sz::Mediano);
     }
 
     #[test]
-    fn disenos_segun_el_tamano() {
-        // Cada tamaño que se ofrece tiene al menos un diseño que lo admite (el selector nunca queda vacío)
+    fn designs_by_size() {
+        // Every offered size has at least one design supporting it (the picker is never empty)
         for k in ALL { for s in all_sizes(k) { assert!(!compatible_variants(k, s).is_empty(), "{k:?} {s:?}"); } }
-        // Algunos de la tabla: el Ojo solo en cuadrado, las Paletas solo en horizontal, la Ficha en grande
+        // Some from the table: Eye only square, Flip only horizontal, Sheet only large
         assert_eq!(compatible_variants(Kind::Clocks, Sz::Grande), vec![0, 1, 2, 3]);
         assert_eq!(compatible_variants(Kind::Clocks, Sz::Banda), vec![0, 3]);
         assert_eq!(compatible_variants(Kind::Notes, Sz::Alto), vec![0]);
@@ -2452,14 +2414,14 @@ mod tests {
         assert_eq!(compatible_variants(Kind::System, Sz::Columna), vec![0, 2]);
         assert_eq!(compatible_variants(Kind::Music, Sz::Grande), vec![0, 1, 2, 3]);
         assert_eq!(compatible_variants(Kind::Music, Sz::Mediano), vec![0, 2]);
-        // Al cambiar a un diseño que no admite el tamaño de ahora, pasa al suyo más parecido
+        // Switching to a design that doesn't support the current size picks its closest one
         assert_eq!(nearest(Sz::Banda.dims(), sizes(Kind::Clocks, 1)), Sz::Grande);
         assert_eq!(nearest(Sz::Columna.dims(), sizes(Kind::Photos, 1)), Sz::Grande);
         assert_eq!(nearest(Sz::Pequeno.dims(), sizes(Kind::System, 2)), Sz::Grande);
     }
 
     #[test]
-    fn lectura_del_ini_y_del_entorno() {
+    fn reads_ini_and_env() {
         let txt = "activados = 1\ntam_tiempo = mediano\ntam_musica=Pequeño\ntam_bolsa = nada\n";
         let get = |k: &str| ini_get(txt, &format!("tam_{k}")).and_then(|v| Sz::from_key(&v));
         assert_eq!(get("tiempo"), Some(Sz::Mediano));
@@ -2469,48 +2431,48 @@ mod tests {
         assert_eq!(env_sz_in("grande", "tiempo"), Some(Sz::Grande));
         assert_eq!(env_sz_in("tiempo:pequeno,musica:mediano", "musica"), Some(Sz::Mediano));
         assert_eq!(env_sz_in("tiempo:pequeno,musica:mediano", "sistema"), None);
-        // Uno general y otro concreto: manda el concreto
+        // A general and a specific entry: the specific one wins
         assert_eq!(env_sz_in("grande, tiempo:pequeno", "tiempo"), Some(Sz::Pequeno));
         assert_eq!(env_sz_in("grande, tiempo:pequeno", "sistema"), Some(Sz::Grande));
     }
 
     #[test]
-    fn iman_del_asa() {
+    fn grip_snapping() {
         let all = Sz::ALL;
         assert_eq!(nearest_corner((180.0, 160.0), &all), Sz::Pequeno);
         assert_eq!(nearest_corner((700.0, 150.0), &all), Sz::Banda);
         assert_eq!(nearest_corner((380.0, 600.0), &all), Sz::Columna);
-        // Solo entre los admitidos
+        // Only among supported sizes
         assert_eq!(nearest_corner((740.0, 360.0), sizes(Kind::Phone, 0)), Sz::Grande);
     }
 
     #[test]
-    fn colocacion_sin_solapes() {
+    fn placement_without_overlaps() {
         let wa = r(0, 0, 1000, 800);
-        // Libre: se queda donde quiere
+        // Free: stays where it wants
         assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(400, 100, 100, 100)], 16), (100, 100));
-        // A un hueco justo se queda; pegado a otro (o a menos de un hueco) se aparta hasta dejar el hueco
+        // Exactly a gap away stays; touching (or closer than a gap) moves away to leave the gap
         assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(316, 100, 100, 100)], 16), (100, 100));
         assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(300, 100, 100, 100)], 16), (84, 100));
         assert_eq!(resolve(r(100, 100, 200, 200), wa, &[r(310, 100, 100, 100)], 16), (94, 100));
-        // Si con el hueco no cabe en ningún sitio, basta con no pisarse
+        // If no spot fits with the gap, not overlapping is enough
         assert_eq!(resolve(r(0, 0, 500, 800), wa, &[r(500, 0, 500, 800)], 16), (0, 0));
-        // Pisa a otro: va al hueco libre más cercano, a `gap` de él
+        // Overlaps another: goes to the nearest free spot, `gap` away from it
         let o = [r(250, 100, 300, 300)];
         let (x, y) = resolve(r(100, 100, 200, 200), wa, &o, 16);
         assert!(!overlaps(&r(x, y, 200, 200), &o[0]));
         assert_eq!((x, y), (34, 100));
-        // Rodeado por varios: ninguno se pisa y sigue dentro del área
+        // Surrounded by several: no overlaps and still inside the area
         let os = [r(0, 0, 400, 400), r(420, 0, 400, 400), r(0, 420, 400, 380)];
         let (x, y) = resolve(r(50, 50, 300, 300), wa, &os, 16);
         assert!(os.iter().all(|o| !overlaps(&r(x, y, 300, 300), o)));
         assert!(x >= wa.left && y >= wa.top && x + 300 <= wa.right && y + 300 <= wa.bottom);
-        // Sin sitio en ningún lado: dentro del área aunque pise
+        // No room anywhere: inside the area even if overlapping
         assert_eq!(resolve(r(500, 500, 300, 300), wa, &[r(0, 0, 1000, 800)], 16), (500, 500));
     }
 
     #[test]
-    fn sitio_por_defecto_y_sitios_viejos_en_la_rejilla() {
+    fn default_and_legacy_spots_land_on_grid() {
         let szf = |k: Kind| nearest(legacy_size(k, 0), sizes(k, 0));
         let def = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone];
         for dpi in [1.0f32, 1.25, 1.5, 1.75] {
@@ -2518,14 +2480,14 @@ mod tests {
             let wa = r(0, (30.0 * dpi) as i32, (2560.0 * dpi) as i32, (1350.0 * dpi) as i32);
             let (g, p, m) = (grid::gap_px(s), grid::pitch_px(s), grid::margin_px(s));
             let px = |k: Kind| grid::size_px(szf(k), s);
-            // Por defecto: ya en la rejilla (desde la derecha, desde arriba), sin pisarse y a un hueco
+            // Default: already on the grid (from the right, from the top), no overlap, a gap apart
             let mut placed: Vec<(Kind, RECT)> = Vec::new();
             for k in def {
                 let (x, y) = default_spot(wa, s, k, szf);
                 let (w, h) = px(k);
                 let others: Vec<RECT> = placed.iter().map(|q| q.1).collect();
                 let at = settle(wa, s, r(x, y, w, h), &others, true);
-                assert_eq!((at.left, at.top), (x, y), "{dpi} {k:?}: ya estaba en la rejilla");
+                assert_eq!((at.left, at.top), (x, y), "{dpi} {k:?}: already on the grid");
                 assert_eq!(((wa.right - m - at.right) % p, (at.top - wa.top - m) % p), (0, 0), "{dpi} {k:?}");
                 placed.push((k, at));
             }
@@ -2534,8 +2496,8 @@ mod tests {
             assert_eq!(at(Kind::Calendar).left - at(Kind::Music).right, g);
             assert_eq!(at(Kind::Music).left - at(Kind::System).right, g);
             assert_eq!(at(Kind::System).left - at(Kind::Phone).right, g);
-            // Sitios guardados con la geometría de antes (hueco de 16 DIP, medidas truncadas): cada uno va
-            // a la esquina de la rejilla más cercana, sin saltar lejos y quedando igual ordenados
+            // Spots saved with the old geometry (16-DIP gap, truncated sizes): each goes to the nearest grid
+            // corner, without jumping far and keeping the same order
             let old = |v: f32| (v * s) as i32;
             let (og, om) = (old(16.0), old(28.0));
             let ow = |k: Kind| old(szf(k).dims().0);
@@ -2551,7 +2513,7 @@ mod tests {
                 let (w, h) = px(k);
                 let others: Vec<RECT> = moved.iter().map(|q| q.1).collect();
                 let a = settle(wa, s, r(x, y, w, h), &others, true);
-                assert!((a.left - x).abs() <= p / 2 && (a.top - y).abs() <= p / 2, "{dpi} {k:?}: saltó lejos");
+                assert!((a.left - x).abs() <= p / 2 && (a.top - y).abs() <= p / 2, "{dpi} {k:?}: jumped far");
                 moved.push((k, a));
             }
             let mv = |k: Kind| moved.iter().find(|q| q.0 == k).unwrap().1;
@@ -2564,9 +2526,9 @@ mod tests {
     }
 
     #[test]
-    fn soltar_con_el_iman_deja_el_hueco_de_la_rejilla() {
-        // Dos widgets soltados a mano cerca uno del otro (a 3 px, o pisándose un poco): con el imán quedan
-        // en la rejilla a un hueco exacto; sin el imán, tampoco se quedan a menos de un hueco
+    fn snapped_drop_leaves_grid_gap() {
+        // Two widgets dropped close to each other (3 px apart, or slightly overlapping): with snap they land
+        // on the grid exactly a gap apart; without snap they're never closer than a gap either
         for dpi in [1.0f32, 1.25, 1.5, 1.75] {
             let s = dpi * ZOOM;
             let wa = r(0, 30, 3000, 1500);
@@ -2579,36 +2541,36 @@ mod tests {
                 let b = drop_in(wa, s, r(a.right + dx, a.top + dy, pw, ph), &[a], true).0;
                 assert_eq!((b.left - a.right, b.top), (g, a.top), "{dpi} ({dx},{dy})");
                 let c = drop_in(wa, s, r(b.left + dy, b.bottom + dx, pw, ph), &[a, b], true).0;
-                assert_eq!((c.left, c.top - b.bottom, c.bottom), (b.left, g, a.bottom), "{dpi}: dos Pequeños apilados miden un Grande");
+                assert_eq!((c.left, c.top - b.bottom, c.bottom), (b.left, g, a.bottom), "{dpi}: two stacked Pequeno equal one Grande");
                 let free = drop_in(wa, s, r(a.right + dx, a.top + 40, pw, ph), &[a], false).0;
-                assert!(free.left - a.right >= g || free.top >= a.bottom + g, "{dpi} sin imán: {free:?}");
+                assert!(free.left - a.right >= g || free.top >= a.bottom + g, "{dpi} no snap: {free:?}");
             }
             let _ = p;
         }
     }
 
     #[test]
-    fn se_mete_dentro_del_area_de_trabajo() {
-        let wa = r(0, 40, 1920, 1000); // la barra arriba
+    fn fits_inside_work_area() {
+        let wa = r(0, 40, 1920, 1000); // bar on top
         assert_eq!(resolve(r(1800, 900, 360, 360), wa, &[], 16), (1560, 680));
         assert_eq!(resolve(r(-50, 0, 170, 170), wa, &[], 16), (0, 40));
-        // Segundo monitor a la izquierda (coordenadas negativas)
+        // Second monitor on the left (negative coordinates)
         let wa2 = r(-1280, 0, 1280, 1024);
         assert_eq!(resolve(r(-100, 900, 360, 360), wa2, &[], 16), (-360, 664));
-        // Más grande que el área: pegado arriba a la izquierda
+        // Larger than the area: pinned top-left
         assert_eq!(resolve(r(10, 10, 2000, 200), wa, &[], 16), (0, 40));
     }
 
     #[test]
-    fn escala_provisional_y_muelle() {
-        // Maqueta de 640×344 en un Pequeño: escala uniforme y centrada en vertical
+    fn provisional_scale_and_spring() {
+        // 640×344 layout in a Pequeno: uniform scale, centred vertically
         let (k, ox, oy) = fit((170.0, 170.0), (640.0, 344.0));
         assert!((k - 170.0 / 640.0).abs() < 1e-5 && ox.abs() < 1e-3 && (oy - (170.0 - 344.0 * k) / 2.0).abs() < 1e-3);
         assert_eq!(fit((360.0, 360.0), (360.0, 360.0)), (1.0, 0.0, 0.0));
         assert_eq!(spring_k(0.0), 0.0);
         assert_eq!(spring_k(MORPH_S), 1.0);
         let peak = (0..65).map(|i| spring_k(i as f32 * 0.01)).fold(0.0f32, f32::max);
-        assert!(peak > 1.0 && peak < 1.08, "rebote {peak}");
+        assert!(peak > 1.0 && peak < 1.08, "bounce {peak}");
         assert!((spring_k(MORPH_S - 0.001) - 1.0).abs() < 0.01);
     }
 }
