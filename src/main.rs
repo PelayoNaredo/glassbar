@@ -37,6 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
 mod basket;
+mod canvas;
 mod welcome;
 mod activity;
 mod updater;

@@ -389,7 +389,7 @@ struct Level {
     pivot: (f32, f32),
     /// Submenu to the right of its menu
     right: bool,
-    target: Option<ID2D1HwndRenderTarget>,
+    target: Option<crate::canvas::GdiCanvas>,
     cache: RefCell<Caches>,
     dirty: bool,
 }
@@ -469,17 +469,10 @@ fn make_window(rc: Rc, light: bool) -> Option<HWND> {
     }
 }
 
-fn make_target(h: HWND, s: f32, w: i32, hh: i32) -> Option<ID2D1HwndRenderTarget> {
-    unsafe {
-        let fac = popup::factory()?;
-        let props = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, ..Default::default() };
-        // (no vsync wait on present: `DwmFlush` in the loop sets the pace)
-        let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: h, pixelSize: D2D_SIZE_U { width: w.max(1) as u32, height: hh.max(1) as u32 }, presentOptions: D2D1_PRESENT_OPTIONS_IMMEDIATELY };
-        let t = fac.CreateHwndRenderTarget(&props, &hp).ok()?;
-        t.SetDpi(96.0 * s, 96.0 * s);
-        t.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        Some(t)
-    }
+/// (copied to the window with no vsync wait: `DwmFlush` in the loop sets the pace)
+fn make_target(s: f32, w: i32, hh: i32) -> Option<crate::canvas::GdiCanvas> {
+    let t = crate::canvas::GdiCanvas::new()?;
+    t.fit(w.max(1) as u32, hh.max(1) as u32, s).then_some(t)
 }
 
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -512,7 +505,7 @@ impl Level {
     }
 
     fn paint(&mut self, res: &Res, light: bool, open_row: Option<usize>) {
-        if self.target.is_none() { self.target = make_target(self.hwnd, self.s, self.rc.2 - self.rc.0, self.rc.3 - self.rc.1); }
+        if self.target.is_none() { self.target = make_target(self.s, self.rc.2 - self.rc.0, self.rc.3 - self.rc.1); }
         let Some(t) = self.target.clone() else { return };
         unsafe {
             t.BeginDraw();
@@ -520,7 +513,7 @@ impl Level {
             t.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             let lk = Look { rows: &self.rows, m: &self.m, glow: &self.glow, open_row, light, scale: self.scale.x, pivot: self.pivot };
             draw(&t, self.s, res, &self.cache, &lk);
-            if t.EndDraw(None, None).is_err() { self.target = None; self.dirty = true; }
+            if t.end_to_window(self.hwnd).is_err() { self.target = None; self.dirty = true; }
         }
     }
 

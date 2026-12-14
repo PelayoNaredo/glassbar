@@ -140,24 +140,12 @@ pub fn glass_edge(rt: &ID2D1RenderTarget, w: f32, h: f32, s: f32) {
     }
 }
 
-pub fn make_target(hwnd: HWND) -> Option<ID2D1HwndRenderTarget> {
-    unsafe {
-        let s = scale_of(hwnd);
-        let mut rc = RECT::default();
-        let _ = GetClientRect(hwnd, &mut rc);
-        let fac = factory()?;
-        let props = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, ..Default::default() };
-        let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd, pixelSize: D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
-        let t = fac.CreateHwndRenderTarget(&props, &hp).ok()?;
-        t.SetDpi(96.0 * s, 96.0 * s);
-        t.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        Some(t)
-    }
-}
+/// Panel canvas on the shared GPU device; end frames with `end_to_window`.
+pub fn make_target(hwnd: HWND) -> Option<crate::canvas::GdiCanvas> { crate::canvas::GdiCanvas::for_window(hwnd, scale_of(hwnd)) }
 
 thread_local! {
-    /// One Direct2D factory per thread. Each factory owns a GPU device; one per window cost ~15 driver
-    /// threads, ~20 MB and ~540 handles each on integrated AMD.
+    /// One Direct2D factory per thread. A GPU device costs ~15 driver threads, ~20 MB and ~540 handles on
+    /// integrated AMD: windows draw on the one in `desk::shared` (see `canvas`).
     static FACTORY: std::cell::RefCell<Option<ID2D1Factory1>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -466,7 +454,7 @@ pub enum Kind { Calendar, Weather, Wifi, Bluetooth, Search, Settings }
 struct Pw {
     hwnd: HWND,
     kind: Kind,
-    target: Option<ID2D1HwndRenderTarget>,
+    target: Option<crate::canvas::GdiCanvas>,
     dw: IDWriteFactory,
     cache: RefCell<Caches>,
     f: Fonts,
@@ -669,7 +657,7 @@ fn paint(hwnd: HWND) {
             w.hits = std::mem::take(&mut ui.hits);
             drop(ui);
             // On failure, retry with a fresh target so stale content never stays on screen
-            if rt.EndDraw(None, None).is_err() { w.target = None; let _ = InvalidateRect(Some(hwnd), None, false); }
+            if rt.end_to_window(hwnd).is_err() { w.target = None; let _ = InvalidateRect(Some(hwnd), None, false); }
         });
         let _ = EndPaint(hwnd, &ps);
     }
@@ -707,7 +695,7 @@ fn resize_if_needed(hwnd: HWND) {
         let mut rc = RECT::default();
         let _ = GetClientRect(hwnd, &mut rc);
         let sz = D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 };
-        with_pw(hwnd, |w| if let Some(t) = &w.target { if t.Resize(&sz).is_err() { w.target = None; } });
+        with_pw(hwnd, |w| if let Some(t) = &w.target { if !t.resize(sz.width, sz.height) { w.target = None; } });
         let _ = InvalidateRect(Some(hwnd), None, false);
         // Paint now, or DWM may show a frame with the new size and old content
         let _ = UpdateWindow(hwnd);

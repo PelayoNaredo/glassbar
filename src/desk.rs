@@ -1327,7 +1327,7 @@ fn fade_alpha(w: &Dw) -> f32 {
 fn die_s(w: &Dw) -> f32 { if w.swap.is_some() { stack::SWAP_S } else { DIE_S } }
 
 // ---- GPU drawing (DirectComposition)
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION};
 use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_SAMPLE_DESC};
@@ -1350,7 +1350,10 @@ fn shared() -> Option<()> {
     use windows::core::Interface;
     unsafe {
         let mut d3d: Option<ID3D11Device> = None;
-        D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None).ok()?;
+        // Software fallback: the bar and panels draw here too, as Direct2D did on its own
+        if D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None).is_err() {
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None).ok()?;
+        }
         let d3d = d3d?;
         let dxgi: IDXGIDevice = d3d.cast().ok()?;
         let factory: IDXGIFactory2 = dxgi.GetAdapter().ok()?.GetParent().ok()?;
@@ -1431,6 +1434,12 @@ pub(crate) fn make_target_s(hwnd: HWND, sc: f32) -> Option<Gpu> {
             Some(Gpu { dc, swap, _target: target, _visual: visual })
         }
     })
+}
+
+/// A Direct2D context with no target on the shared device (`canvas`).
+pub(crate) fn new_context() -> Option<ID2D1DeviceContext> {
+    shared()?;
+    SHARED.with(|s| unsafe { s.borrow().as_ref()?.d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE).ok() })
 }
 
 /// Common brushes and measures for painting a widget (in its window or its static layer).
