@@ -290,6 +290,12 @@ fn shown(k: Kind) -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.kind == k
 /// Any widget placed (not counting those being retired)?
 fn any_live() -> bool { DESKS.with(|d| d.borrow().iter().any(|w| w.dying.is_none())) }
 
+/// Tells the data threads which sources the placed widgets read.
+fn sync_data_needs() {
+    let kinds: Vec<Kind> = DESKS.with(|d| d.borrow().iter().map(|w| w.kind).collect());
+    deskdata::set_needs(deskdata::needs_of(&kinds));
+}
+
 /// Removes a widget with its exit animation (closes itself when done).
 fn retire(h: HWND) {
     with_dw(h, |w| { if w.dying.is_none() { w.dying = Some(Instant::now()); } });
@@ -1229,6 +1235,7 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
             layer: None, lcache: RefCell::new(Caches::default()), layer_hits: Vec::new(), mouse: (-1.0, -1.0),
             light: ink_mode() == 1, ink: if ink_mode() == 1 { 1.0 } else { 0.0 }, lum_n: 0,
             dims, ldims, morph: None, grip_on: false, grip: 0.0, resize: None, guide: None, swap: None, wheel_acc: 0 }));
+        sync_data_needs();
         // Created hidden on the icons face (shows when returning to widgets)
         let show = if faces::AWAY.load(Ordering::Relaxed) { SET_WINDOW_POS_FLAGS(0) } else { SWP_SHOWWINDOW };
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | show);
@@ -2065,7 +2072,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             if k >= 1.0 {
                                 let _ = KillTimer(Some(hwnd), TIMER_FADE);
                                 DESKS.with(|ds| ds.borrow_mut().retain(|w| w.hwnd != hwnd));
+                                sync_data_needs();
                                 let _ = DestroyWindow(hwnd);
+                                crate::wallpaper::forget(hwnd);
                             }
                             return LRESULT(0);
                         }

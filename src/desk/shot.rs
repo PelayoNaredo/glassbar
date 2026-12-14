@@ -105,6 +105,7 @@ fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\widgetshot.t
 /// Demo data that the bar normally fills from other threads (song and weather forecast).
 fn seed() {
     deskdata::start();
+    deskdata::set_needs([true; 4]);
     crate::demo_media();
     if shot_empty() {
         // Nothing playing and no forecast (current temperature kept, as when the forecast fails)
