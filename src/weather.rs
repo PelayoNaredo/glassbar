@@ -1,4 +1,4 @@
-//! Panel del tiempo: ahora, próximas horas y próximos días (Open-Meteo), con iconos dibujados.
+//! Weather panel: now, next hours and next days (Open-Meteo), with drawn icons.
 
 use super::*;
 use popup::{Content, Re, Ui};
@@ -10,19 +10,19 @@ const ID_CITY: u32 = 2;
 
 #[derive(Clone)]
 pub struct Forecast {
-    /// (hora, temperatura, código, de día)
+    /// (hour, temperature, code, daytime)
     pub hours: Vec<(u32, f32, i32, bool)>,
-    /// (día de la semana 0=domingo, código, mínima, máxima)
+    /// (weekday 0=Sunday, code, min, max)
     pub days: Vec<(u32, i32, f32, f32)>,
-    /// Probabilidad de lluvia (%) de cada hora de `hours`.
+    /// Rain probability (%) for each hour in `hours`.
     pub rain: Vec<f32>,
-    /// Hora de amanecer y de anochecer de hoy.
+    /// Today's sunrise and sunset.
     pub sun: Option<(String, String)>,
-    /// Índice UV máximo de hoy.
+    /// Today's max UV index.
     pub uv: Option<f32>,
-    /// Índice europeo de calidad del aire de ahora (0 muy bueno … 100+ extremo), de otra consulta.
+    /// Current European air quality index (0 very good ... 100+ extreme), from a separate request.
     pub aire: Option<f32>,
-    /// Lluvia (mm) de cada cuarto de hora desde ahora (las próximas 2 h).
+    /// Rain (mm) per quarter hour from now (next 2 h).
     pub lluvia15: Vec<f32>,
     #[allow(dead_code)]
     pub at: Instant,
@@ -46,7 +46,7 @@ fn arr<'a>(sec: &'a str, key: &str) -> Vec<&'a str> {
 
 fn nums(sec: &str, key: &str) -> Vec<f32> { arr(sec, key).iter().map(|x| x.parse().unwrap_or(f32::NAN)).collect() }
 
-/// Lee la respuesta de Open-Meteo (con `timezone=auto`, las horas ya vienen en hora local).
+/// Parses the Open-Meteo response (with `timezone=auto`, times are already local).
 pub fn parse(body: &str) -> Option<Forecast> {
     let cur_time = section(body, "current").map(|c| arr_str_field(c, "time")).unwrap_or_default();
     let h = section(body, "hourly")?;
@@ -54,7 +54,7 @@ pub fn parse(body: &str) -> Option<Forecast> {
     let temps = nums(h, "temperature_2m");
     let codes = nums(h, "weather_code");
     let isday = nums(h, "is_day");
-    // Desde la hora actual
+    // From the current hour on
     let now_prefix = cur_time.get(..13).unwrap_or("").to_string();
     let start = times.iter().position(|t| t.get(..13) == Some(now_prefix.as_str())).unwrap_or(0);
     let rainp = nums(h, "precipitation_probability");
@@ -74,7 +74,7 @@ pub fn parse(body: &str) -> Option<Forecast> {
         let (y, m, dd) = (t.get(0..4)?.parse().ok()?, t.get(5..7)?.parse().ok()?, t.get(8..10)?.parse().ok()?);
         Some((calendar::weekday(y, m, dd), *dc.get(i)? as i32, *dmin.get(i)?, *dmax.get(i)?))
     }).collect();
-    // Amanecer y anochecer de hoy ("2026-11-18T08:12" → "08:12")
+    // Today's sunrise and sunset ("2026-11-18T08:12" -> "08:12")
     let hm = |k: &str| arr(d, k).first().and_then(|s| s.get(11..16)).map(str::to_string);
     let sun = hm("sunrise").zip(hm("sunset"));
     let uv = nums(d, "uv_index_max").first().copied().filter(|v| v.is_finite());
@@ -82,19 +82,18 @@ pub fn parse(body: &str) -> Option<Forecast> {
     Some(Forecast { hours, days, rain, sun, uv, aire: None, lluvia15, at: Instant::now() })
 }
 
-/// Lo que pasa con la lluvia en las próximas 2 h, cuarto a cuarto: (empieza, minutos hasta el cambio).
-/// `Some((true, m))`: empieza a llover en m min; `Some((false, m))`: para en m min; `Some((false, 0))` con
-/// lluvia ahora: sigue las 2 h. None: nada que contar (seco todo el rato o sin datos).
+/// Rain change over the next 2 h, by quarter hour: `Some((true, m))` starts in m min, `Some((false, m))`
+/// stops in m min, `Some((false, 0))` keeps raining. None: dry throughout or no data.
 pub fn cambio_lluvia(v: &[f32]) -> Option<(bool, u32)> {
-    const MOJA: f32 = 0.1;
-    let ahora = *v.first()? >= MOJA;
-    match v.iter().position(|x| (*x >= MOJA) != ahora) {
-        Some(i) => Some((!ahora, i as u32 * 15)),
-        None => ahora.then_some((false, 0)),
+    const WET: f32 = 0.1;
+    let raining_now = *v.first()? >= WET;
+    match v.iter().position(|x| (*x >= WET) != raining_now) {
+        Some(i) => Some((!raining_now, i as u32 * 15)),
+        None => raining_now.then_some((false, 0)),
     }
 }
 
-/// Texto del cambio de lluvia para el recuadro del widget.
+/// Rain-change text for the widget.
 pub fn texto_lluvia(v: &[f32]) -> Option<String> {
     Some(match cambio_lluvia(v)? {
         (true, m) => crate::i18n::tf("Empieza a llover en {} min", &[&m.to_string()]),
@@ -104,9 +103,9 @@ pub fn texto_lluvia(v: &[f32]) -> Option<String> {
 }
 
 #[cfg(test)]
-mod lluvia {
+mod rain_tests {
     #[test]
-    fn cambios() {
+    fn changes() {
         use super::cambio_lluvia as c;
         assert_eq!(c(&[0.0, 0.0, 0.3, 0.5]), Some((true, 30)));
         assert_eq!(c(&[0.4, 0.2, 0.0, 0.0]), Some((false, 30)));
@@ -116,7 +115,7 @@ mod lluvia {
     }
 }
 
-/// Lee el índice europeo de calidad del aire de la respuesta de la API de Open-Meteo.
+/// Parses the European air quality index from the Open-Meteo air quality response.
 pub fn parse_aire(body: &str) -> Option<f32> {
     let c = section(body, "current")?;
     let k = "\"european_aqi\":";
@@ -125,7 +124,7 @@ pub fn parse_aire(body: &str) -> Option<f32> {
     s[..e].parse().ok().filter(|v: &f32| v.is_finite())
 }
 
-/// Nombre de la banda del índice europeo (las de la Agencia Europea de Medio Ambiente).
+/// Name of the European AQI band (European Environment Agency bands).
 pub fn banda_aire(v: f32) -> &'static str {
     match v {
         v if v < 20.0 => "Muy buena",
@@ -138,9 +137,9 @@ pub fn banda_aire(v: f32) -> &'static str {
 }
 
 #[cfg(test)]
-mod aire {
+mod air_tests {
     #[test]
-    fn lee_y_clasifica() {
+    fn parses_and_classifies() {
         let b = r#"{"current_units":{"european_aqi":"EAQI"},"current":{"time":"2026-12-13T10:00","interval":3600,"european_aqi":27}}"#;
         assert_eq!(super::parse_aire(b), Some(27.0));
         assert_eq!(super::banda_aire(27.0), "Buena");
@@ -155,19 +154,19 @@ fn arr_str_field(sec: &str, key: &str) -> String {
     sec.find(&k).and_then(|i| { let s = &sec[i + k.len()..]; s.find('"').map(|e| s[..e].to_string()) }).unwrap_or_default()
 }
 
-/// Icono del tiempo: el glifo (sol, luna o nube) y, encima, lluvia, nieve, niebla o rayo dibujados.
+/// Weather icon: the glyph (sun, moon or cloud) with rain, snow, fog or lightning drawn on top.
 pub fn draw_icon(rt: &ID2D1RenderTarget, p: &Painter, f: &IDWriteTextFormat, x: f32, top: f32, bw: f32, bh: f32, code: i32, day: bool, b: &ID2D1Brush) {
     draw_icon_anim(rt, p, f, x, top, bw, bh, code, day, b, None);
 }
 
-/// Como `draw_icon`, pero con `anim = Some(segundos)` el icono se mueve: el sol gira despacio,
-/// la lluvia y la nieve caen, la niebla se desliza y el rayo destella.
+/// Like `draw_icon`, but with `anim = Some(seconds)` it moves: the sun spins slowly, rain and snow fall,
+/// fog drifts and lightning flashes.
 pub fn draw_icon_anim(rt: &ID2D1RenderTarget, p: &Painter, f: &IDWriteTextFormat, x: f32, top: f32, bw: f32, bh: f32, code: i32, day: bool, b: &ID2D1Brush, anim: Option<f32>) {
     let size = unsafe { f.GetFontSize() };
     let extra = matches!(code, 45 | 48 | 51..=67 | 71..=86 | 95..=99);
     let base = match code { 0 | 1 => if day { "\u{E706}" } else { "\u{E708}" }, _ => "\u{E753}" };
     let [l, t, iw, ih] = p.ink(f, base);
-    // Con algo debajo (gotas, copos…) la nube sube un poco
+    // With something below (drops, flakes...) the cloud moves up a bit
     let lift = if extra { size * 0.16 } else { 0.0 };
     let gy = p.snap(top + bh / 2.0 - ih / 2.0 - t - lift);
     let ph = anim.unwrap_or(0.0);
@@ -183,24 +182,24 @@ pub fn draw_icon_anim(rt: &ID2D1RenderTarget, p: &Painter, f: &IDWriteTextFormat
             rt.SetTransform(&(rot * old));
         }
     }
-    // Tormenta: la nube destella de vez en cuando
+    // Storm: the cloud flashes now and then
     let flash = if anim.is_some() && (95..=99).contains(&code) { let m = ph % 2.6; if m < 0.08 || (0.18..0.24).contains(&m) { 1.0 } else { 0.7 } } else { 1.0 };
     unsafe { b.SetOpacity(flash); }
     p.draw_at(f, base, x + (bw - iw) / 2.0 - l, gy, b, None);
     unsafe { b.SetOpacity(1.0); }
     if spin { unsafe { rt.SetTransform(&old); } }
     if code == 2 {
-        // Parcialmente nuboso: un sol pequeño asomando arriba a la derecha
+        // Partly cloudy: a small sun peeking out at the top right
         let r = size * 0.13;
         let (cx, cy) = (x + bw / 2.0 + iw * 0.36, gy + t + ih * 0.12);
         unsafe { rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: cx, Y: cy }, radiusX: r, radiusY: r }, b, size * 0.07, None); }
     }
     if !extra { return; }
     let cx = x + bw / 2.0;
-    let by = gy + t + ih + size * 0.04; // justo bajo la nube
+    let by = gy + t + ih + size * 0.04; // just below the cloud
     let sw = (size * 0.075).max(1.0);
     unsafe {
-        // Caída en bucle: cada gota/copo baja y se desvanece con su propio desfase
+        // Looping fall: each drop/flake drops and fades with its own phase
         let fall = |k: f32, speed: f32| -> (f32, f32) {
             match anim { Some(t) => { let u = (t * speed + (k + 1.0) * 0.37).fract(); (u, (1.0 - u) * (u * 6.0).min(1.0)) } None => (0.0, 1.0) }
         };
@@ -237,12 +236,12 @@ pub fn draw_icon_anim(rt: &ID2D1RenderTarget, p: &Painter, f: &IDWriteTextFormat
     }
 }
 
-/// `opened`: cuándo se abrió (para la entrada en cascada); `spin`: giro del botón de actualizar.
+/// `opened`: when it opened (for the staggered entrance); `spin`: refresh button rotation.
 pub struct WeatherPanel { loading: bool, opened: Instant, spin: f32, last: Instant }
 
 impl WeatherPanel { pub fn new() -> Self { WeatherPanel { loading: false, opened: Instant::now(), spin: 0.0, last: Instant::now() } } }
 
-/// Progreso 0..1 de un elemento que entra con `delay` segundos de retraso.
+/// 0..1 progress of an element entering `delay` seconds late.
 fn stagger(since: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((since - delay) / dur).clamp(0.0, 1.0)) }
 
 const DAY_ROW: f32 = 30.0;
@@ -256,7 +255,7 @@ impl Content for WeatherPanel {
     fn shown(&mut self) { self.loading = false; self.opened = Instant::now(); self.spin = 0.0; }
     fn data(&mut self) { if self.loading { self.opened = Instant::now(); } self.loading = false; }
     fn tick(&mut self) -> bool { true }
-    /// Fotogramas durante la entrada, mientras gira el botón y si el icono grande tiene movimiento.
+    /// Animate during the entrance, while the button spins, and when the big icon moves.
     fn animating(&self) -> bool {
         let moving_icon = WEATHER.lock().unwrap().is_some_and(|w| (matches!(w.code, 0 | 1) && w.is_day) || matches!(w.code, 45 | 48 | 51..=67 | 71..=86 | 95..=99));
         self.opened.elapsed().as_secs_f32() < 1.0 || self.loading || self.spin > 0.0 || moving_icon
@@ -268,7 +267,7 @@ impl Content for WeatherPanel {
         let since = self.opened.elapsed().as_secs_f32();
         let reduced = crate::deskv3::reduced();
         let rise = if reduced { 0.0 } else { 1.0 };
-        // El botón de actualizar gira mientras carga y, al terminar, frena hasta la vuelta completa
+        // Refresh button spins while loading, then slows down to finish the full turn
         let tau = std::f32::consts::TAU;
         if self.loading { self.spin += dt * 7.0; }
         else if self.spin > 0.0 {
@@ -280,11 +279,11 @@ impl Content for WeatherPanel {
         let fc = FORECAST.lock().unwrap().clone();
         let city = sys::config_value("ciudad").unwrap_or_else(|| i18n::t("Tu ubicación").into());
         let mut y = PAD;
-        // ---- Ahora
+        // Now
         match wnow {
             Some(wt) => {
-                // El icono entra con un pequeño rebote de escala
-                // (con movimiento reducido, sin rebote ni subidas: solo los fundidos)
+                // The icon pops in with a small scale bounce
+                // (reduced motion: fades only, no bounce or rise)
                 let pop = if reduced { 1.0 } else { 0.7 + 0.3 * crate::ease_back((since / 0.45).min(1.0)) };
                 let mut old = popup::IDENTITY;
                 unsafe {
@@ -310,12 +309,12 @@ impl Content for WeatherPanel {
 
         if let Some(f) = &fc {
             if !f.days.is_empty() {
-                // ---- Próximas horas
+                // Next hours
                 ui.sep(y - 6.0);
                 let n = f.hours.len().clamp(1, 7) as f32;
                 let cw = (W - PAD * 2.0 - 12.0) / n;
                 for (i, (hr, t, code, day)) in f.hours.iter().take(7).enumerate() {
-                    // Columnas en cascada de izquierda a derecha: suben 10 px con fundido
+                // Columns stagger in left to right, rising 10 px while fading in
                     let k = stagger(since, 0.08 + i as f32 * 0.04, 0.32);
                     let y = y + 10.0 * (1.0 - k) * rise;
                     popup::push_alpha(ui.rt, k);
@@ -328,14 +327,14 @@ impl Content for WeatherPanel {
                 }
                 y += 96.0 + 12.0;
 
-                // ---- Próximos días, con barra de mínima a máxima sobre la escala de la semana
+                // Next days, with a min-to-max bar on the week's scale
                 let h = f.days.len() as f32 * DAY_ROW + 16.0;
                 ui.sep(y - 6.0);
                 let lo = f.days.iter().map(|d| d.2).fold(f32::MAX, f32::min);
                 let hi = f.days.iter().map(|d| d.3).fold(f32::MIN, f32::max).max(lo + 1.0);
                 let (bl, br) = (PAD + 150.0, W - PAD - 44.0);
                 for (i, (wd, code, mn, mx)) in f.days.iter().enumerate() {
-                    // Filas en cascada y la barra de temperaturas crece desde su centro
+                    // Rows stagger in and the temperature bar grows from its center
                     let k = stagger(since, 0.2 + i as f32 * 0.045, 0.34);
                     let grow = stagger(since, 0.3 + i as f32 * 0.045, 0.5);
                     popup::push_alpha(ui.rt, k);
@@ -352,7 +351,7 @@ impl Content for WeatherPanel {
                         let (mid, half) = ((x0 + x1) / 2.0, ((x1 - x0) / 2.0 * grow).max(2.5));
                         let g = ui.p.gradient(Vector2 { X: bl, Y: 0.0 }, Vector2 { X: br, Y: 0.0 }, rgba(0.45, 0.75, 1.0, 1.0), rgba(1.0, 0.72, 0.35, 1.0));
                         ui.rt.FillRoundedRectangle(&rrect(rect(mid - half, cy - 2.5, mid + half, cy + 2.5), 2.5), &g);
-                        // Hoy: un punto blanco marca la temperatura actual sobre la barra
+                        // Today: a white dot marks the current temperature on the bar
                         if i == 0 {
                             if let Some(wt) = wnow {
                                 let px = bl + (br - bl) * ((wt.temp - lo) / (hi - lo)).clamp(0.0, 1.0);
@@ -371,17 +370,17 @@ impl Content for WeatherPanel {
             }
         }
 
-        // ---- Pie: cuándo se actualizó y acciones
+        // Footer: last update and actions
         let when = if self.loading { i18n::t("Actualizando…").to_string() } else {
             match fc.as_ref().map(|f| f.at.elapsed().as_secs() / 60) { Some(0) => i18n::t("Actualizado ahora mismo").into(), Some(m) => i18n::tf("Actualizado hace {} min", &[&m]), None => String::new() }
         };
         ui.text(&ui.f.sub, &when, PAD + 2.0, y, 34.0, &ui.dim);
         let b2 = rect(W - PAD - 86.0, y, W - PAD, y + 34.0);
         ui.button(b2, None, i18n::t("Ciudad…"), ID_CITY, false);
-        // Actualizar: botón redondo solo con icono (deja sitio al texto de la izquierda)
+        // Refresh: round icon-only button (leaves room for the text on the left)
         let b1 = rect(b2.left - 8.0 - 34.0, y, b2.left - 8.0, y + 34.0);
         ui.button(b1, None, "", ID_REFRESH, self.loading);
-        // El glifo se dibuja aparte para poder girarlo
+        // The glyph is drawn separately so it can rotate
         let (cx, cy) = ((b1.left + b1.right) / 2.0, (b1.top + b1.bottom) / 2.0);
         let mut old = popup::IDENTITY;
         unsafe {

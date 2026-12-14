@@ -1,8 +1,5 @@
-//! Qué enseña la barra de menús, en qué lado y en qué orden, y cómo se ve la batería.
-//!
-//! En config.ini: `barra_izquierda` y `barra_derecha` (claves separadas por comas, en el orden en que se
-//! ven, de izquierda a derecha), `barra_ocultos` (los que no se enseñan) y `bateria_porcentaje`
-//! (`icono`, `ambos` o `numero`). El Bluetooth sigue usando su propia opción (`bluetooth_barra`).
+//! What the menu bar shows, on which side and in which order, plus clock, island, veil and gesture options.
+//! Keys `barra_izquierda`/`barra_derecha` (comma-separated, left to right) and `barra_ocultos` (hidden).
 
 use crate::sys;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -25,7 +22,7 @@ impl Item {
     }
     fn from_key(s: &str) -> Option<Item> { Item::ALL.into_iter().find(|i| i.key().eq_ignore_ascii_case(s.trim())) }
 
-    /// Nombre en Configuración (en español: se traduce al pintarlo).
+    /// Settings label (Spanish source text, translated when drawn).
     pub fn name(self) -> &'static str {
         match self {
             Item::App => "Nombre de la app activa", Item::Clock => "Fecha y hora", Item::User => "Usuario",
@@ -37,13 +34,13 @@ impl Item {
     }
 }
 
-/// Lados de la barra. El centro es de la isla (música, avisos, temporizador), así que no se ofrece.
+/// Bar sides. The center belongs to the island (music, notices, timer), so it is not offered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side { Left, Right }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Layout {
-    /// Cada lado en el orden en que se ve, de izquierda a derecha (ocultos incluidos: guardan su sitio).
+    /// Each side left to right, hidden items included (they keep their place).
     pub left: Vec<Item>,
     pub right: Vec<Item>,
     pub hidden: Vec<Item>,
@@ -57,7 +54,7 @@ impl Default for Layout {
 }
 
 impl Layout {
-    /// Lee las listas de config.ini. Lo que falte vuelve a su lado de siempre; lo repetido o desconocido se ignora.
+    /// Reads the config lists. Missing items return to their default side; duplicates and unknowns are ignored.
     pub fn parse(left: Option<&str>, right: Option<&str>, hidden: Option<&str>) -> Layout {
         let def = Layout::default();
         let list = |s: Option<&str>| -> Option<Vec<Item>> { s.map(|s| s.split(',').filter_map(Item::from_key).collect()) };
@@ -68,24 +65,24 @@ impl Layout {
         let mut out = Layout { left: vec![], right: vec![], hidden: vec![] };
         for i in l { if !out.has(i) { out.left.push(i); } }
         for i in r { if !out.has(i) { out.right.push(i); } }
-        // Los que no estaban en ninguna lista: a su lado de siempre (a la izquierda, al final; a la derecha, delante)
+        // Items in no list go to their default side (end of the left, front of the right)
         for i in Item::ALL {
             if out.has(i) { continue; }
             if def.left.contains(&i) { out.left.push(i); continue; }
-            // Los asistentes nuevos, junto al último asistente que ya estuviera (y si no, delante)
-            let ia = |x: &Item| matches!(x, Item::Claude | Item::Codex | Item::Gemini | Item::OpenCode);
-            if ia(&i) {
+            // New assistants go next to the last assistant already present (otherwise to the front)
+            let is_ai = |x: &Item| matches!(x, Item::Claude | Item::Codex | Item::Gemini | Item::OpenCode);
+            if is_ai(&i) {
                 for side in [&mut out.right, &mut out.left] {
-                    if let Some(p) = side.iter().rposition(ia) { side.insert(p + 1, i); break; }
+                    if let Some(p) = side.iter().rposition(is_ai) { side.insert(p + 1, i); break; }
                 }
                 if out.has(i) { continue; }
             }
             out.right.insert(0, i);
         }
-        // Los elementos nuevos llegan ocultos: una lista guardada antes de ellos («vN» más bajo) no los enseña
+        // New items arrive hidden: a list saved before them (lower "vN") does not show them
         let v = hidden.map_or(0, |s| s.split(',').filter_map(|t| t.trim().strip_prefix('v')?.parse::<u8>().ok()).max().unwrap_or(0));
         out.hidden = list(hidden).unwrap_or_default();
-        for (desde, i) in NUEVOS { if v < desde && !out.hidden.contains(&i) { out.hidden.push(i); } }
+        for (since, i) in NEW_ITEMS { if v < since && !out.hidden.contains(&i) { out.hidden.push(i); } }
         out.hidden.dedup();
         out
     }
@@ -95,7 +92,7 @@ impl Layout {
     pub fn shown(&self, i: Item) -> bool { !self.hidden.contains(&i) }
     fn list_mut(&mut self, s: Side) -> &mut Vec<Item> { match s { Side::Left => &mut self.left, Side::Right => &mut self.right } }
 
-    /// Mueve un elemento un puesto dentro de su lado (`-1` = hacia la izquierda).
+    /// Moves an item one slot within its side (`-1` = left).
     pub fn moved(mut self, i: Item, d: i32) -> Layout {
         let v = self.list_mut(self.side_of(i));
         if let Some(p) = v.iter().position(|x| *x == i) {
@@ -105,7 +102,7 @@ impl Layout {
         self
     }
 
-    /// Lo pasa al otro lado, a la punta que da al centro (junto a la isla).
+    /// Moves it to the other side, at the end nearest the center (next to the island).
     pub fn swapped(mut self, i: Item) -> Layout {
         let from = self.side_of(i);
         self.list_mut(from).retain(|x| *x != i);
@@ -122,12 +119,12 @@ impl Layout {
     fn join(v: &[Item]) -> String { v.iter().map(|i| i.key()).collect::<Vec<_>>().join(",") }
 }
 
-/// Elementos que llegaron después, ocultos de salida: (versión de la lista que ya los conoce, elemento).
-const NUEVOS: [(u8, Item); 12] = [(2, Item::Net), (2, Item::Sys), (3, Item::Teclado), (3, Item::Escritorios), (4, Item::Energia), (4, Item::Luz), (4, Item::Vpn), (5, Item::Suena), (6, Item::Sep1), (6, Item::Sep2), (6, Item::Hueco), (7, Item::Ci)];
+/// Items added later, hidden by default: (list version that already knows them, item).
+const NEW_ITEMS: [(u8, Item); 12] = [(2, Item::Net), (2, Item::Sys), (3, Item::Teclado), (3, Item::Escritorios), (4, Item::Energia), (4, Item::Luz), (4, Item::Vpn), (5, Item::Suena), (6, Item::Sep1), (6, Item::Sep2), (6, Item::Hueco), (7, Item::Ci)];
 
 static CACHE: Mutex<Option<Layout>> = Mutex::new(None);
 
-/// La disposición de ahora (leída de config.ini una vez; el Bluetooth, de su propia opción).
+/// Current layout (read from config.ini once; Bluetooth from its own option).
 pub fn layout() -> Layout {
     let mut c = CACHE.lock().unwrap();
     let mut l = c.get_or_insert_with(|| {
@@ -138,7 +135,7 @@ pub fn layout() -> Layout {
     l
 }
 
-/// Guarda una disposición y repinta la barra.
+/// Saves a layout and repaints the bar.
 pub fn save(l: Layout) {
     let bt = l.shown(Item::Bluetooth);
     if bt != crate::bluetooth::bar_opt() { crate::bluetooth::set_bar_opt(bt); }
@@ -150,18 +147,18 @@ pub fn save(l: Layout) {
         sys::set_config_value("barra_derecha", &Layout::join(&l.right));
     }
     let hid: Vec<Item> = l.hidden.iter().copied().filter(|i| *i != Item::Bluetooth).collect();
-    // «v2»: la lista ya conoce la velocidad de red y la CPU (vacía también se guarda, para no volver a ocultarlas)
+    // "vN" marks which items the list already knows (saved even when empty so they are not hidden again)
     let j = Layout::join(&hid);
-    let v = format!("v{}", NUEVOS.iter().map(|x| x.0).max().unwrap_or(2));
+    let v = format!("v{}", NEW_ITEMS.iter().map(|x| x.0).max().unwrap_or(2));
     sys::set_config_value("barra_ocultos", &if j.is_empty() { v } else { format!("{j},{v}") });
     *CACHE.lock().unwrap() = Some(l);
     crate::repaint_bar();
 }
 
-/// Vuelve a la barra de siempre (todo a la vista y en su sitio).
+/// Back to the default bar (everything visible and in place).
 pub fn reset() { save(Layout::default().with_shown(Item::Bluetooth, true)); }
 
-// ---------------------------------------------------------------- batería
+// Battery
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Bat { #[default] Icon, Both, Number }
 
@@ -170,7 +167,7 @@ impl Bat {
     fn key(self) -> &'static str { match self { Bat::Icon => "icono", Bat::Both => "ambos", Bat::Number => "numero" } }
 }
 
-/// 0 = sin leer; si no, 1 + posición en `Bat::ALL`.
+/// 0 = not read yet; otherwise 1 + index in `Bat::ALL`.
 static BAT: AtomicU8 = AtomicU8::new(0);
 
 pub fn battery() -> Bat {
@@ -181,12 +178,12 @@ pub fn battery() -> Bat {
     b
 }
 
-/// Reloj de la barra: 24 h o 12 h (con a. m. / p. m.)
+/// Bar clock: 24 h or 12 h (with a.m./p.m.)
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Hora { #[default] H24, H12 }
 impl Hora { pub const ALL: [Hora; 2] = [Hora::H24, Hora::H12]; }
 
-/// Qué fecha va delante de la hora
+/// Which date goes before the time
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Fecha { #[default] Completa, Dia, Nada }
 impl Fecha {
@@ -194,64 +191,64 @@ impl Fecha {
     fn key(self) -> &'static str { match self { Fecha::Completa => "completa", Fecha::Dia => "dia", Fecha::Nada => "nada" } }
 }
 
-static HORA: AtomicU8 = AtomicU8::new(0);
-static FECHA: AtomicU8 = AtomicU8::new(0);
+static CLOCK_FMT: AtomicU8 = AtomicU8::new(0);
+static DATE_FMT: AtomicU8 = AtomicU8::new(0);
 
 pub fn hora() -> Hora {
-    let v = HORA.load(Ordering::Relaxed);
+    let v = CLOCK_FMT.load(Ordering::Relaxed);
     if v > 0 { return Hora::ALL[(v - 1) as usize]; }
     let h = if sys::config_value("reloj_formato").is_some_and(|s| s.trim() == "12") { Hora::H12 } else { Hora::H24 };
-    HORA.store(1 + h as u8, Ordering::Relaxed);
+    CLOCK_FMT.store(1 + h as u8, Ordering::Relaxed);
     h
 }
 
 pub fn set_hora(h: Hora) {
-    HORA.store(1 + h as u8, Ordering::Relaxed);
+    CLOCK_FMT.store(1 + h as u8, Ordering::Relaxed);
     if h == Hora::H24 { sys::remove_config_value("reloj_formato"); } else { sys::set_config_value("reloj_formato", "12"); }
     crate::repaint_bars();
 }
 
 pub fn fecha() -> Fecha {
-    let v = FECHA.load(Ordering::Relaxed);
+    let v = DATE_FMT.load(Ordering::Relaxed);
     if v > 0 { return Fecha::ALL[(v - 1) as usize]; }
     let f = sys::config_value("reloj_fecha").and_then(|s| Fecha::ALL.into_iter().find(|f| f.key().eq_ignore_ascii_case(s.trim()))).unwrap_or(Fecha::Completa);
-    FECHA.store(1 + f as u8, Ordering::Relaxed);
+    DATE_FMT.store(1 + f as u8, Ordering::Relaxed);
     f
 }
 
 pub fn set_fecha(f: Fecha) {
-    FECHA.store(1 + f as u8, Ordering::Relaxed);
+    DATE_FMT.store(1 + f as u8, Ordering::Relaxed);
     if f == Fecha::Completa { sys::remove_config_value("reloj_fecha"); } else { sys::set_config_value("reloj_fecha", f.key()); }
     crate::repaint_bars();
 }
 
-// ---------------------------------------------------------------- reloj: segundos, segundo reloj y formato propio
-/// (segundos, ciudad del segundo reloj, formato propio), leídos de config.ini una vez.
-static RELOJ: Mutex<Option<(bool, Option<String>, Option<String>)>> = Mutex::new(None);
+// Clock: seconds, second clock and custom pattern
+/// (seconds, second clock city, custom pattern), read from config.ini once.
+static CLOCK_OPTS: Mutex<Option<(bool, Option<String>, Option<String>)>> = Mutex::new(None);
 
-fn reloj() -> (bool, Option<String>, Option<String>) {
-    RELOJ.lock().unwrap().get_or_insert_with(|| (
+fn clock_opts() -> (bool, Option<String>, Option<String>) {
+    CLOCK_OPTS.lock().unwrap().get_or_insert_with(|| (
         sys::config_value("reloj_segundos").is_some_and(|s| s.trim() == "1"),
         sys::config_value("reloj_zona2").filter(|s| !s.trim().is_empty()),
         sys::config_value("reloj_patron").filter(|s| !s.trim().is_empty()),
     )).clone()
 }
 
-pub fn segundos() -> bool { reloj().0 }
-pub fn zona2() -> Option<String> { reloj().1 }
-pub fn patron() -> Option<String> { reloj().2 }
+pub fn segundos() -> bool { clock_opts().0 }
+pub fn zona2() -> Option<String> { clock_opts().1 }
+pub fn patron() -> Option<String> { clock_opts().2 }
 
-fn guarda(k: &str, v: Option<&str>) {
+fn save_clock_opt(k: &str, v: Option<&str>) {
     match v { Some(v) => sys::set_config_value(k, v), None => sys::remove_config_value(k) }
-    *RELOJ.lock().unwrap() = None;
+    *CLOCK_OPTS.lock().unwrap() = None;
     crate::repaint_bars();
 }
-pub fn set_segundos(on: bool) { guarda("reloj_segundos", on.then_some("1")); }
-pub fn set_zona2(c: Option<&str>) { guarda("reloj_zona2", c); }
-pub fn set_patron(p: Option<&str>) { guarda("reloj_patron", p); }
+pub fn set_segundos(on: bool) { save_clock_opt("reloj_segundos", on.then_some("1")); }
+pub fn set_zona2(c: Option<&str>) { save_clock_opt("reloj_zona2", c); }
+pub fn set_patron(p: Option<&str>) { save_clock_opt("reloj_patron", p); }
 
-/// Fecha y hora con un patrón propio: `ddd` (día de la semana), `d`/`dd`, `MMM` (mes), `M`/`MM`, `yy`/`yyyy`,
-/// `H`/`HH` (24 h), `h`/`hh` (12 h), `mm`, `ss`, `tt` (a. m. / p. m.). Lo demás sale tal cual.
+/// Date and time from a custom pattern: `ddd` (weekday), `d`/`dd`, `MMM` (month), `M`/`MM`, `yy`/`yyyy`,
+/// `H`/`HH` (24 h), `h`/`hh` (12 h), `mm`, `ss`, `tt` (a.m./p.m.). Anything else is copied as is.
 pub fn con_patron(p: &str, wd: usize, y: u16, mo: u16, d: u16, h: u16, mi: u16, s: u16, en: bool) -> String {
     let c: Vec<char> = p.chars().collect();
     let mut out = String::new();
@@ -278,88 +275,88 @@ pub fn con_patron(p: &str, wd: usize, y: u16, mo: u16, d: u16, h: u16, mi: u16, 
     out
 }
 
-// ---------------------------------------------------------------- isla: sitio, forma y borde
-/// (sitio 0 centro / 1 izquierda / 2 derecha, forma 0 píldora / 1 redondeada, ¿borde y brillo?)
-static ISLA: Mutex<Option<(usize, usize, bool)>> = Mutex::new(None);
-fn isla() -> (usize, usize, bool) {
-    *ISLA.lock().unwrap().get_or_insert_with(|| {
+// Island: position, shape and border
+/// (position 0 center / 1 left / 2 right, shape 0 pill / 1 rounded, border and glow?)
+static ISLAND: Mutex<Option<(usize, usize, bool)>> = Mutex::new(None);
+fn island() -> (usize, usize, bool) {
+    *ISLAND.lock().unwrap().get_or_insert_with(|| {
         let n = |k: &str, max: usize| sys::config_value(k).and_then(|v| v.trim().parse::<usize>().ok()).filter(|v| *v <= max).unwrap_or(0);
         (n("isla_sitio", 2), n("isla_forma", 1), !sys::config_value("isla_borde").is_some_and(|v| v.trim() == "no"))
     })
 }
-pub fn isla_sitio() -> usize { isla().0 }
-pub fn isla_forma() -> usize { isla().1 }
-pub fn isla_borde() -> bool { isla().2 }
-fn isla_guarda(k: &str, v: Option<String>) { match v { Some(v) => sys::set_config_value(k, &v), None => sys::remove_config_value(k) }; *ISLA.lock().unwrap() = None; crate::repaint_bars(); }
-pub fn set_isla_sitio(i: usize) { isla_guarda("isla_sitio", (i != 0).then(|| i.to_string())); }
-pub fn set_isla_forma(i: usize) { isla_guarda("isla_forma", (i != 0).then(|| i.to_string())); }
-pub fn set_isla_borde(on: bool) { isla_guarda("isla_borde", (!on).then(|| "no".into())); }
+pub fn isla_sitio() -> usize { island().0 }
+pub fn isla_forma() -> usize { island().1 }
+pub fn isla_borde() -> bool { island().2 }
+fn save_island_opt(k: &str, v: Option<String>) { match v { Some(v) => sys::set_config_value(k, &v), None => sys::remove_config_value(k) }; *ISLAND.lock().unwrap() = None; crate::repaint_bars(); }
+pub fn set_isla_sitio(i: usize) { save_island_opt("isla_sitio", (i != 0).then(|| i.to_string())); }
+pub fn set_isla_forma(i: usize) { save_island_opt("isla_forma", (i != 0).then(|| i.to_string())); }
+pub fn set_isla_borde(on: bool) { save_island_opt("isla_borde", (!on).then(|| "no".into())); }
 
-// ---------------------------------------------------------------- velo y título de la ventana
-/// Fuerza del velo oscuro bajo la barra: (nombre, multiplicador).
+// Veil and window title
+/// Strength of the dark veil under the bar: (name, multiplier).
 pub const VELOS: [(&str, f32); 4] = [("Nada", 0.0), ("Suave", 0.5), ("Normal", 1.0), ("Fuerte", 1.8)];
-static VELO_TIT: Mutex<Option<(usize, bool)>> = Mutex::new(None);
-fn velo_tit() -> (usize, bool) {
-    *VELO_TIT.lock().unwrap().get_or_insert_with(|| (
+static VEIL_TITLE: Mutex<Option<(usize, bool)>> = Mutex::new(None);
+fn veil_title() -> (usize, bool) {
+    *VEIL_TITLE.lock().unwrap().get_or_insert_with(|| (
         sys::config_value("barra_velo").and_then(|v| v.trim().parse::<usize>().ok()).filter(|v| *v < 4).unwrap_or(2),
         sys::config_value("barra_titulo").is_some_and(|v| v.trim() == "1"),
     ))
 }
-pub fn velo() -> usize { velo_tit().0 }
-pub fn set_velo(i: usize) { if i == 2 { sys::remove_config_value("barra_velo") } else { sys::set_config_value("barra_velo", &i.to_string()) }; *VELO_TIT.lock().unwrap() = None; crate::repaint_bars(); }
-/// Color del velo: 0 neutro (negro o blanco según la tinta), 1 teñido del acento.
-static VELO_COLOR: Mutex<Option<usize>> = Mutex::new(None);
+pub fn velo() -> usize { veil_title().0 }
+pub fn set_velo(i: usize) { if i == 2 { sys::remove_config_value("barra_velo") } else { sys::set_config_value("barra_velo", &i.to_string()) }; *VEIL_TITLE.lock().unwrap() = None; crate::repaint_bars(); }
+/// Veil color: 0 neutral (black or white per ink), 1 accent-tinted.
+static VEIL_COLOR: Mutex<Option<usize>> = Mutex::new(None);
 pub fn velo_color() -> usize {
-    *VELO_COLOR.lock().unwrap().get_or_insert_with(|| sys::config_value("barra_velo_color").is_some_and(|v| v.trim() == "1") as usize)
+    *VEIL_COLOR.lock().unwrap().get_or_insert_with(|| sys::config_value("barra_velo_color").is_some_and(|v| v.trim() == "1") as usize)
 }
 pub fn set_velo_color(i: usize) {
     if i == 1 { sys::set_config_value("barra_velo_color", "1") } else { sys::remove_config_value("barra_velo_color") };
-    *VELO_COLOR.lock().unwrap() = None;
+    *VEIL_COLOR.lock().unwrap() = None;
     crate::repaint_bars();
 }
-/// ¿Título de la ventana activa junto al nombre de la app?
-pub fn titulo() -> bool { velo_tit().1 }
-pub fn set_titulo(on: bool) { if on { sys::set_config_value("barra_titulo", "1") } else { sys::remove_config_value("barra_titulo") }; *VELO_TIT.lock().unwrap() = None; crate::repaint_bars(); }
+/// Show the active window title next to the app name?
+pub fn titulo() -> bool { veil_title().1 }
+pub fn set_titulo(on: bool) { if on { sys::set_config_value("barra_titulo", "1") } else { sys::remove_config_value("barra_titulo") }; *VEIL_TITLE.lock().unwrap() = None; crate::repaint_bars(); }
 
-/// Lo que el título añade al nombre de la app: sin el « - Chrome» del final y sin repetir el nombre.
-pub fn titulo_limpio(titulo: &str, app: &str) -> Option<String> {
-    let mut t = titulo.trim().to_string();
-    let al = app.to_lowercase();
+/// What the title adds to the app name: without the trailing " - Chrome" and without repeating the name.
+pub fn titulo_limpio(title: &str, app: &str) -> Option<String> {
+    let mut t = title.trim().to_string();
+    let app_lower = app.to_lowercase();
     for sep in [" - ", " — ", " – ", " | "] {
         if let Some(i) = t.rfind(sep) {
-            let cola = t[i + sep.len()..].to_lowercase();
-            if !al.is_empty() && (cola.contains(&al) || al.contains(&cola)) { t.truncate(i); break; }
+            let tail = t[i + sep.len()..].to_lowercase();
+            if !app_lower.is_empty() && (tail.contains(&app_lower) || app_lower.contains(&tail)) { t.truncate(i); break; }
         }
     }
     let t = t.trim();
     if t.is_empty() || t.eq_ignore_ascii_case(app) { return None; }
-    // Corto: la barra no es la barra de título
+    // Keep it short: the bar is not a title bar
     Some(if t.chars().count() > 46 { t.chars().take(45).collect::<String>().trim_end().to_string() + "…" } else { t.to_string() })
 }
 
-// ---------------------------------------------------------------- gestos sobre la barra
-/// Qué hace la rueda fuera de la isla (en la isla sigue siendo el volumen).
+// Bar gestures
+/// What the mouse wheel does outside the island (on the island it is always volume).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Rueda { Nada, Volumen, Brillo, Escritorio }
 impl Rueda { pub const ALL: [Rueda; 4] = [Rueda::Nada, Rueda::Volumen, Rueda::Brillo, Rueda::Escritorio]; }
 
-/// Qué hace un doble clic o un clic central en un hueco vacío de la barra.
+/// What a double click or middle click on an empty part of the bar does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Gesto { Nada, Maximizar, Escritorio, Mision }
 impl Gesto { pub const ALL: [Gesto; 4] = [Gesto::Nada, Gesto::Maximizar, Gesto::Escritorio, Gesto::Mision]; }
 
-const CLAVES_RUEDA: [&str; 4] = ["nada", "volumen", "brillo", "escritorio"];
-const CLAVES_GESTO: [&str; 4] = ["nada", "maximizar", "escritorio", "mision"];
+const WHEEL_KEYS: [&str; 4] = ["nada", "volumen", "brillo", "escritorio"];
+const GESTURE_KEYS: [&str; 4] = ["nada", "maximizar", "escritorio", "mision"];
 
-fn elegido(k: &str, claves: &[&str]) -> usize { sys::config_value(k).and_then(|v| claves.iter().position(|c| c.eq_ignore_ascii_case(v.trim()))).unwrap_or(0) }
-fn guardar_opcion(k: &str, claves: &[&str], i: usize) { if i == 0 { sys::remove_config_value(k); } else { sys::set_config_value(k, claves[i]); } }
+fn chosen(k: &str, keys: &[&str]) -> usize { sys::config_value(k).and_then(|v| keys.iter().position(|c| c.eq_ignore_ascii_case(v.trim()))).unwrap_or(0) }
+fn save_choice(k: &str, keys: &[&str], i: usize) { if i == 0 { sys::remove_config_value(k); } else { sys::set_config_value(k, keys[i]); } }
 
-pub fn rueda() -> Rueda { Rueda::ALL[elegido("barra_rueda", &CLAVES_RUEDA)] }
-pub fn set_rueda(r: Rueda) { guardar_opcion("barra_rueda", &CLAVES_RUEDA, Rueda::ALL.iter().position(|x| *x == r).unwrap_or(0)); }
-pub fn doble() -> Gesto { Gesto::ALL[elegido("barra_doble", &CLAVES_GESTO)] }
-pub fn set_doble(g: Gesto) { guardar_opcion("barra_doble", &CLAVES_GESTO, Gesto::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
-pub fn central() -> Gesto { Gesto::ALL[elegido("barra_central", &CLAVES_GESTO)] }
-pub fn set_central(g: Gesto) { guardar_opcion("barra_central", &CLAVES_GESTO, Gesto::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
+pub fn rueda() -> Rueda { Rueda::ALL[chosen("barra_rueda", &WHEEL_KEYS)] }
+pub fn set_rueda(r: Rueda) { save_choice("barra_rueda", &WHEEL_KEYS, Rueda::ALL.iter().position(|x| *x == r).unwrap_or(0)); }
+pub fn doble() -> Gesto { Gesto::ALL[chosen("barra_doble", &GESTURE_KEYS)] }
+pub fn set_doble(g: Gesto) { save_choice("barra_doble", &GESTURE_KEYS, Gesto::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
+pub fn central() -> Gesto { Gesto::ALL[chosen("barra_central", &GESTURE_KEYS)] }
+pub fn set_central(g: Gesto) { save_choice("barra_central", &GESTURE_KEYS, Gesto::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
 
 pub fn set_battery(b: Bat) {
     BAT.store(1 + Bat::ALL.iter().position(|x| *x == b).unwrap_or(0) as u8, Ordering::Relaxed);
@@ -367,25 +364,25 @@ pub fn set_battery(b: Bat) {
     crate::repaint_bar();
 }
 
-// ---------------------------------------------------------------- velocidad de red y CPU
-/// Lo último medido: CPU y memoria (%), bajada y subida (bytes/s).
+// Network speed and CPU
+/// Latest reading: CPU and memory (%), download and upload (bytes/s).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Uso { pub cpu: f32, pub ram: f32, pub down: f32, pub up: f32 }
 
-static USO: Mutex<Option<Uso>> = Mutex::new(None);
-static USO_HILO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static USAGE: Mutex<Option<Uso>> = Mutex::new(None);
+static USAGE_THREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// La medida de ahora, si alguno de los dos está en la barra (el hilo arranca la primera vez que se pide).
+/// Current reading, if either item is on the bar (the thread starts on the first call).
 pub fn uso() -> Option<Uso> {
     let l = layout();
     if !l.shown(Item::Net) && !l.shown(Item::Sys) { return None; }
     if sys::demo() { return Some(Uso { cpu: 14.0, ram: 62.0, down: 1_840_000.0, up: 210_000.0 }); }
-    if !USO_HILO.swap(true, Ordering::Relaxed) { std::thread::spawn(hilo_uso); }
-    *USO.lock().unwrap()
+    if !USAGE_THREAD.swap(true, Ordering::Relaxed) { std::thread::spawn(usage_thread); }
+    *USAGE.lock().unwrap()
 }
 
-/// Cada 2 s, solo mientras alguno se vea; repinta las barras si la cifra que se lee cambió.
-fn hilo_uso() {
+/// Every 2 s, only while either is visible; repaints the bars if the displayed text changed.
+fn usage_thread() {
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut prev: Option<(Option<(u64, u64)>, (u64, u64), std::time::Instant)> = None;
     loop {
@@ -402,15 +399,15 @@ fn hilo_uso() {
             let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
             unsafe { let _ = GlobalMemoryStatusEx(&mut m); }
             let u = Uso { cpu, ram: m.dwMemoryLoad as f32, down: net.0.saturating_sub(n0.0) as f32 / secs, up: net.1.saturating_sub(n0.1) as f32 / secs };
-            let antes = USO.lock().unwrap().replace(u);
-            if antes.map(textos) != Some(textos(u)) { crate::repaint_bars(); }
+            let prev_usage = USAGE.lock().unwrap().replace(u);
+            if prev_usage.map(textos) != Some(textos(u)) { crate::repaint_bars(); }
         }
         prev = Some((cpu_t, net, t));
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
 }
 
-/// Velocidad corta para la barra: «0 K», «840 K», «1,8 M» (bytes por segundo).
+/// Short speed for the bar: "0 K", "840 K", "1,8 M" (bytes per second).
 pub fn rapidez(bps: f32) -> String {
     if bps >= 1e6 {
         let s = if bps >= 1e8 { format!("{:.0} M", bps / 1e6) } else { format!("{:.1} M", bps / 1e6) };
@@ -418,7 +415,7 @@ pub fn rapidez(bps: f32) -> String {
     } else { format!("{:.0} K", (bps / 1e3).floor()) }
 }
 
-/// (red, [procesador, memoria]) tal como se pintan (las dos cifras van detrás de su iconito, no de «CPU» y «RAM»).
+/// (network, [CPU, memory]) as drawn (the numbers follow small icons, not "CPU" and "RAM").
 pub fn textos(u: Uso) -> (String, [String; 2]) {
     (format!("\u{2193} {}  \u{2191} {}", rapidez(u.down), rapidez(u.up)), [format!("{:.0}%", u.cpu), format!("{:.0}%", u.ram)])
 }
@@ -429,37 +426,37 @@ mod tests {
     use Item::*;
 
     #[test]
-    fn sin_nada_es_la_de_siempre() {
+    fn nothing_saved_is_default() {
         assert_eq!(Layout::parse(None, None, None), Layout::default());
     }
 
     #[test]
-    fn lo_que_falta_vuelve_a_su_lado() {
+    fn missing_items_return_to_their_side() {
         let l = Layout::parse(Some("reloj"), Some("claude,claude,nada,app"), Some("buscar"));
         assert_eq!(l.left[0], Clock);
-        // app estaba en la derecha (se respeta); el resto vuelve a la derecha
+        // app was on the right (kept); the rest returns to the right
         assert!(l.right.contains(&App) && l.right.contains(&Wifi) && !l.left.contains(&App));
         assert_eq!(l.left.len() + l.right.len(), Item::ALL.len());
         assert!(!l.shown(Search) && l.shown(Wifi));
     }
 
     #[test]
-    fn los_asistentes_nuevos_van_junto_a_claude() {
-        // Una barra guardada antes de que existieran Codex, Gemini y OpenCode
+    fn new_assistants_go_next_to_claude() {
+        // A bar saved before Codex, Gemini and OpenCode existed
         let l = Layout::parse(Some("app"), Some("buscar,claude,red,reloj"), None);
         let c = l.right.iter().position(|i| *i == Claude).unwrap();
         assert_eq!(&l.right[c..c + 4], &[Claude, Codex, Gemini, OpenCode]);
         assert_eq!(l.left.len() + l.right.len(), Item::ALL.len());
-        // Con Claude a la izquierda, a su lado también
+        // With Claude on the left, they go there too
         let l = Layout::parse(Some("app,claude"), Some("reloj"), None);
         assert_eq!(l.left, vec![App, Claude, Codex, Gemini, OpenCode]);
     }
 
     #[test]
-    fn mover_y_cambiar_de_lado() {
+    fn move_and_switch_side() {
         let l = Layout::default().moved(Clock, -1);
         assert_eq!(&l.right[l.right.len() - 2..], &[Clock, User]);
-        // En la punta no se sale
+        // Does not move past the end
         let l2 = Layout::default().moved(Claude, -1);
         assert_eq!(l2.right[0], Claude);
         let l3 = Layout::default().swapped(Clock);
@@ -470,11 +467,11 @@ mod tests {
     }
 
     #[test]
-    fn red_y_cpu_llegan_ocultas() {
-        // Barra guardada antes de que existieran: ocultas, aunque hubiera otros ocultos
+    fn net_and_cpu_arrive_hidden() {
+        // Bar saved before they existed: hidden, even with other hidden items
         let l = Layout::parse(None, None, Some("buscar"));
         assert!(!l.shown(Net) && !l.shown(Sys) && !l.shown(Search));
-        // Guardada ya con «v2»: lo que diga la lista
+        // Saved with "v2": the list decides
         let l = Layout::parse(None, None, Some("v2"));
         assert!(l.shown(Net) && l.shown(Sys));
         let l = Layout::parse(None, None, Some("cpu,v2"));
@@ -483,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn titulo_sin_la_app() {
+    fn title_without_app() {
         assert_eq!(titulo_limpio("Bandeja de entrada - Gmail - Google Chrome", "Google Chrome").as_deref(), Some("Bandeja de entrada - Gmail"));
         assert_eq!(titulo_limpio("main.rs — macbar — Visual Studio Code", "Visual Studio Code").as_deref(), Some("main.rs — macbar"));
         assert_eq!(titulo_limpio("Explorador de archivos", "Explorador de archivos"), None);
@@ -492,8 +489,8 @@ mod tests {
     }
 
     #[test]
-    fn reloj_con_patron() {
-        // Domingo 13 de diciembre de 2026, 09:05:07
+    fn clock_with_pattern() {
+        // Sunday 13 December 2026, 09:05:07
         assert_eq!(con_patron("HH:mm:ss", 0, 2026, 12, 13, 9, 5, 7, false), "09:05:07");
         assert_eq!(con_patron("d/M/yy H:mm", 0, 2026, 12, 13, 9, 5, 7, false), "13/12/26 9:05");
         assert_eq!(con_patron("dd.MM.yyyy", 0, 2026, 1, 3, 9, 5, 7, false), "03.01.2026");
@@ -502,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn velocidad_corta() {
+    fn short_speed() {
         assert_eq!(rapidez(400.0), "0 K");
         assert_eq!(rapidez(840_500.0), "840 K");
         assert!(rapidez(1_840_000.0).starts_with("1") && rapidez(1_840_000.0).ends_with(" M"));
@@ -510,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn ocultar_y_volver() {
+    fn hide_and_show() {
         let l = Layout::default().with_shown(User, false);
         assert!(!l.shown(User));
         assert!(l.with_shown(User, true).shown(User));

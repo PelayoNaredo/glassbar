@@ -1,28 +1,17 @@
-//! Render fuera de pantalla del Dock, para revisarlo sin ventanas (y sin tocar la barra de tareas ni el
-//! escritorio de nadie). `MACBAR_DOCKSHOT=<carpeta>` (con `MACBAR_DEMO=1`) pinta la franja de abajo del
-//! monitor principal con el Dock encima de su trozo real de fondo de pantalla, con apps de demostración
-//! (las que trae Windows: nada personal), y guarda `<carpeta>\dock_<tema>_<estado>.png` y una hoja con
-//! todas (`hoja_dock.png`). Estados: en reposo, con la ampliación en varias posiciones del ratón, el
-//! nombre sin ampliación, pulsado, con una ventana detrás (cristal opaco), con fondo animado (sin imagen
-//! que doblar: cristal transparente) y los tamaños pequeño y grande.
-//!
-//! Además, cada animación (con las mismas curvas y muelles que en pantalla, avanzadas a 60 fps): una
-//! tira de fotogramas (`tira_<animación>.png`) y un GIF (`anim_<animación>.gif`): saltos al abrir y
-//! pidiendo atención, la ampliación entrando y saliendo, el ratón barriendo el Dock, la ocultación
-//! automática, un icono que llega y otro que se va, y el hueco al arrastrar.
-//! `MACBAR_DOCKSHOT_IDIOMA=en`: en inglés. Nunca lee ni escribe dock.ini y no crea ventanas.
+//! Offscreen Dock render for review without windows. `MACBAR_DOCKSHOT=<dir>` (with `MACBAR_DEMO=1`) saves PNG states,
+//! animation strips and GIFs (`MACBAR_DOCKSHOT_IDIOMA=en`: English). Never touches dock.ini or creates windows.
 
 use super::*;
 use desk::shot::{bitmap, device, primary_monitor, read_back, save_png};
 use model::{Hops, Spring};
 use windows::core::Interface;
 
-/// Escala del monitor (150 %, la del monitor de referencia).
+/// Monitor scale (150 %, the reference monitor's).
 const S: f32 = 1.5;
-/// Lienzo de cada captura (DIP): la franja de abajo de la pantalla.
+/// Canvas of each shot (DIP): the bottom strip of the screen.
 const CW: f32 = 1240.0;
 const CH: f32 = 230.0;
-/// Fotogramas por segundo de la simulación de las animaciones.
+/// Simulation frame rate for animations.
 const FPS: f32 = 60.0;
 
 struct App { target: Option<Target>, name: &'static str, dot: Dot, badge: u32, run: bool, icon: Option<ID2D1Bitmap> }
@@ -30,9 +19,8 @@ struct App { target: Option<Target>, name: &'static str, dot: Dot, badge: u32, r
 #[derive(Clone, Copy, PartialEq)]
 enum Back { Wall, Window, Animated, Light, Dark }
 
-/// Estado de un fotograma: ratón (x en DIP del lienzo), cuánta ampliación, saltos (elemento, altura en
-/// lados de icono), deslizamiento visible (0..1, ya con su curva), apariciones, pulsado, nombre visible
-/// y el hueco de un arrastre (elemento que se lleva, dónde se abre, dónde se cierra, lo abierto).
+/// Frame state: mouse (canvas x in DIP), magnification, hops (item, height in icon sides), visible slide
+/// (0..1, eased), appearances, press, visible name and drag gap (item, gaps per slot, pointer x).
 #[derive(Clone, Default)]
 struct St {
     mouse: Option<f32>,
@@ -43,10 +31,10 @@ struct St {
     press: Option<(usize, f32)>,
     tip: Option<(usize, f32)>,
     drag: Option<(usize, Vec<f32>, f32)>,
-    /// Archivos arrastrados encima de ese elemento (resaltado, y la cápsula con lo que pasará)
+    /// Files dragged over that item (highlight, and the pill saying what will happen)
     target: Option<usize>,
-    /// (hoja 4) Lo que en pantalla se anima por su cuenta: cápsula con fundido entre nombres, aviso (tamaño),
-    /// punto (opacidad), latido al soltar, estilo (0 cristal, 1 transparente) y la tarjeta en movimiento
+    /// (sheet 4) What animates on its own on screen: name pill crossfade, badge (size), dot (opacity),
+    /// drop bump, style (0 glass, 1 clear) and the moving card
     tipv: Option<paint::TipView>,
     badge_k: Option<(usize, f32)>,
     dot_a: Option<(usize, f32)>,
@@ -55,20 +43,19 @@ struct St {
     cardv: Option<CardAnim>,
 }
 
-/// Una tarjeta de la vista previa a medio movimiento (DIP del lienzo): centro en x y borde de abajo,
-/// tamaño, opacidad y sus miniaturas (caja respecto al centro de abajo, opacidad, título, si hay imagen y
-/// qué ventana de mentira, resalte y × resaltada).
+/// A preview card mid-motion (canvas DIP): center x and bottom edge, size, opacity and its tiles (box
+/// relative to bottom center, opacity, title, has image, fake window kind, highlight, × highlight).
 #[derive(Clone, Default)]
 struct CardAnim { cx: f32, by: f32, w: f32, h: f32, alpha: f32, item: usize, tiles: Vec<(model::CardTile, f32, &'static str, bool, u8, f32, f32)> }
 
-/// Vista previa de las ventanas encima de un elemento: (título, ¿Windows da imagen?, qué ventana de
-/// mentira pintar en su sitio) de cada una, la que tiene el ratón (y si en su ×) y la activa.
+/// Window preview over an item: (title, does Windows give an image?, fake window to paint) per window,
+/// the hovered one (and whether on its ×) and the active one.
 #[derive(Clone)]
 struct Card { item: usize, wins: Vec<(&'static str, bool, u8)>, hover: Option<(usize, bool)>, active: Option<usize> }
 
 struct Pass { file: String, light: bool, back: Back, size: u8, st: St, card: Option<Card>, clear: bool }
 
-/// Alto del lienzo con la vista previa encima del Dock (DIP).
+/// Canvas height with the preview above the Dock (DIP).
 const CH_CARD: f32 = 440.0;
 
 fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\dockshot.txt"), format!("{s}\n")); }
@@ -96,7 +83,7 @@ pub fn run(dir: &str) -> i32 {
         App { target: None, name: "Papelera", dot: Dot::None, badge: 0, run: false, icon: None },
     ];
     apps.retain(|ap| ap.target.as_ref().is_none_or(shell::exists));
-    // Iconos a la resolución con la que los pide el Dock (el grande con ampliación)
+    // Icons at the resolution the Dock requests (the large size, magnified)
     let px = (model::SIZES[2] * (1.0 + MAG) * S).ceil() as u32;
     let mut missing = Vec::new();
     for ap in &mut apps {
@@ -114,15 +101,15 @@ pub fn run(dir: &str) -> i32 {
     let notepad = find("Bloc de notas", 4);
     let store = find("Microsoft Store", 3);
     let photos = find("Fotos", apps.len().saturating_sub(2));
-    // Centros de cada elemento en reposo (para poner el ratón encima) y el borde entre dos iconos
+    // Rest centers of each item (to put the mouse over) and the edge between two icons
     let centers = rest_centers(&apps, 1);
     let cx_of = |i: usize| centers.iter().find(|c| c.0 == i).map(|c| c.1).unwrap_or(CW / 2.0);
     let between = (cx_of(store) + cx_of(notepad)) / 2.0;
     let full = St { shown: 1.0, ..Default::default() };
     let hover = |i: usize| St { mouse: Some(cx_of(i)), amount: MAG, tip: Some((i, 1.0)), ..full.clone() };
     let mut passes = Vec::new();
-    for (tema, light) in [("oscuro", false), ("claro", true)] {
-        let p = |file: &str, st: St| Pass { file: format!("dock_{tema}_{file}"), light, back: Back::Wall, size: 1, st, card: None, clear: false };
+    for (theme, light) in [("oscuro", false), ("claro", true)] {
+        let p = |file: &str, st: St| Pass { file: format!("dock_{theme}_{file}"), light, back: Back::Wall, size: 1, st, card: None, clear: false };
         passes.push(p("reposo", full.clone()));
         passes.push(p("ampliado_primero", hover(first)));
         passes.push(p("ampliado_centro", hover(term)));
@@ -137,18 +124,18 @@ pub fn run(dir: &str) -> i32 {
     let centers2 = rest_centers(&apps, 2);
     let term2 = centers2.iter().find(|c| c.0 == term).map(|c| c.1).unwrap_or(CW / 2.0);
     passes.push(Pass { file: "dock_oscuro_grande_ampliado".into(), light: false, back: Back::Wall, size: 2, st: St { mouse: Some(term2), amount: MAG, tip: Some((term, 1.0)), ..full.clone() }, card: None, clear: false });
-    // Vista previa de las ventanas (con una y con tres, una minimizada sin imagen) y archivos arrastrados
-    // encima de una app y de la Papelera; con su hoja aparte (`hoja_dock3.png`)
+    // Window preview (one and three windows, one minimized without image) and files dragged over an app
+    // and the Trash; on their own sheet (`hoja_dock3.png`)
     let explorer = first;
     let mut extra = Vec::new();
-    for (tema, light) in [("oscuro", false), ("claro", true)] {
+    for (theme, light) in [("oscuro", false), ("claro", true)] {
         let on = |i: usize| St { mouse: Some(cx_of(i)), amount: MAG, ..full.clone() };
         let one = Card { item: term, wins: vec![("Windows PowerShell", true, 1)], hover: None, active: Some(0) };
         let three = Card { item: explorer, wins: vec![("Documentos", true, 0), ("Descargas", true, 0), ("Imágenes", false, 0)], hover: Some((1, !light)), active: Some(0) };
-        extra.push(Pass { file: format!("vista_{tema}_una_ventana"), light, back: Back::Wall, size: 1, st: on(term), card: Some(one), clear: false });
-        extra.push(Pass { file: format!("vista_{tema}_tres_ventanas"), light, back: if light { Back::Wall } else { Back::Window }, size: 1, st: on(explorer), card: Some(three), clear: false });
-        extra.push(Pass { file: format!("soltar_{tema}_en_app"), light, back: Back::Wall, size: 1, st: St { tip: Some((notepad, 1.0)), target: Some(notepad), ..on(notepad) }, card: None, clear: false });
-        extra.push(Pass { file: format!("soltar_{tema}_en_papelera"), light, back: Back::Wall, size: 1, st: St { tip: Some((trash, 1.0)), target: Some(trash), ..on(trash) }, card: None, clear: false });
+        extra.push(Pass { file: format!("vista_{theme}_una_ventana"), light, back: Back::Wall, size: 1, st: on(term), card: Some(one), clear: false });
+        extra.push(Pass { file: format!("vista_{theme}_tres_ventanas"), light, back: if light { Back::Wall } else { Back::Window }, size: 1, st: on(explorer), card: Some(three), clear: false });
+        extra.push(Pass { file: format!("soltar_{theme}_en_app"), light, back: Back::Wall, size: 1, st: St { tip: Some((notepad, 1.0)), target: Some(notepad), ..on(notepad) }, card: None, clear: false });
+        extra.push(Pass { file: format!("soltar_{theme}_en_papelera"), light, back: Back::Wall, size: 1, st: St { tip: Some((trash, 1.0)), target: Some(trash), ..on(trash) }, card: None, clear: false });
     }
 
     let mut res = paint::Res::new();
@@ -160,7 +147,7 @@ pub fn run(dir: &str) -> i32 {
         match render(&dc, &rt, &mut res, &mut cres, &apps, p, mon) {
             Some((w, h, px)) => {
                 if save_png(&format!("{dir}\\{}.png", p.file), w, h, &px).is_none() { fails.push(p.file.clone()); }
-                // (las de la vista previa, enteras: la tarjeta puede quedar cerca del borde)
+                // (preview shots stay whole: the card can sit near the edge)
                 if k >= passes.len() { if p.card.is_some() { shots3.push((p.file.clone(), w, h, px)); } else { let (cw, chh, c) = crop(w, h, &px); shots3.push((p.file.clone(), cw, chh, c)); } } else { shots.push((p.file.clone(), w, h, px)); }
             }
             None => fails.push(p.file.clone()),
@@ -168,11 +155,11 @@ pub fn run(dir: &str) -> i32 {
     }
     sheet(&dc, &rt, &res, &shots3, &format!("{dir}\\hoja_dock3.png"));
 
-    // ---------------------------------------------------------------- animaciones
+    // Animations
     let dt = 1.0 / FPS;
     let frames = |n: usize| (0..n).map(|k| k as f32 * dt);
     let mut anims: Vec<(String, bool, Vec<(f32, St)>)> = Vec::new();
-    // Saltos al abrir (dos saltos y medio; a mitad del tercero sale la ventana: termina y para)
+    // Launch hops (two and a half; the window appears mid-third: it lands and stops)
     {
         let mut h = Hops::launch(0.0);
         let v: Vec<(f32, St)> = frames((model::LAUNCH_HOP.0 * 3.2 * FPS) as usize).map(|t| {
@@ -181,13 +168,13 @@ pub fn run(dir: &str) -> i32 {
         }).collect();
         anims.push(("rebote_abrir".into(), false, v));
     }
-    // Pidiendo atención (dos saltos)
+    // Asking for attention (two hops)
     {
         let h = Hops::attention(0.0);
         let v = frames((model::ATTENTION_HOP.0 * 2.0 * FPS) as usize).map(|t| (t, St { hops: h.height(t).map(|y| vec![(store, y)]).unwrap_or_default(), ..full.clone() })).collect();
         anims.push(("rebote_atencion".into(), false, v));
     }
-    // La ampliación entra (ratón quieto sobre Terminal) y, a los 0,7 s, sale (el ratón se va)
+    // Magnification enters (mouse still over Terminal) and leaves at 0.7 s (mouse goes away)
     for (name, light) in [("ampliacion_entra_sale", false), ("ampliacion_entra_sale_claro", true)] {
         let mut sp = Spring::at(0.0);
         let mut tip = 0.0f32;
@@ -199,7 +186,7 @@ pub fn run(dir: &str) -> i32 {
         }).collect();
         anims.push((name.into(), light, v));
     }
-    // El ratón barre el Dock de punta a punta con la ampliación puesta
+    // Mouse sweeps the Dock end to end, magnified
     {
         let (x0, x1) = (cx_of(first) - 30.0, cx_of(trash) + 30.0);
         let n = (1.6 * FPS) as usize;
@@ -211,7 +198,7 @@ pub fn run(dir: &str) -> i32 {
         }).collect();
         anims.push(("ampliacion_barrido".into(), false, v));
     }
-    // Ocultación automática: se va y vuelve (con el muelle de pantalla: se puede dar la vuelta a medio camino)
+    // Autohide: leaves and comes back (screen spring: can reverse mid-way)
     {
         let mut sp = Spring::at(1.0);
         let n = (1.3 * FPS) as usize;
@@ -221,7 +208,7 @@ pub fn run(dir: &str) -> i32 {
         }).collect();
         anims.push(("ocultacion".into(), false, v));
     }
-    // Llega una app (Fotos se abre: el hueco se abre y el icono crece) y luego se va
+    // An app arrives (Photos opens: the gap opens and the icon grows) and then leaves
     {
         let mut sp = Spring::at(0.0);
         let v = frames((1.3 * FPS) as usize).map(|t| {
@@ -230,7 +217,7 @@ pub fn run(dir: &str) -> i32 {
         }).collect();
         anims.push(("aparece_desaparece".into(), false, v));
     }
-    // Arrastrar: Explorador va del primer sitio al cuarto; el hueco va pasando de un sitio a otro
+    // Drag: Explorer goes from first slot to fourth; the gap moves slot by slot
     {
         let mut gaps: Vec<Spring> = Vec::new();
         let n = (1.4 * FPS) as usize;
@@ -238,10 +225,10 @@ pub fn run(dir: &str) -> i32 {
         let v = frames(n).map(|t| {
             let f = model::ease_in_out((t / 1.0).min(1.0));
             let x = xa + (xb - xa) * f;
-            // Dónde caería: cuántos centros (de los demás anclados) quedan a la izquierda
+            // Drop slot: how many centers (of the other pinned items) are to the left
             let pinned: Vec<f32> = centers.iter().filter(|c| c.0 != first && !apps[c.0].run && apps[c.0].target.is_some()).map(|c| c.1).collect();
             let to = model::drop_index(&pinned, x);
-            // (cada sitio con su hueco, como en pantalla: el de ahora se abre y los demás se cierran)
+            // (each slot has its own gap, as on screen: the current one opens, the rest close)
             if gaps.is_empty() { gaps = vec![Spring::at(0.0); pinned.len() + 1]; gaps[0] = Spring::at(1.0); }
             model::step_gaps(&mut gaps, pinned.len() + 1, to, dt, false);
             (t, St { drag: Some((first, gaps.iter().map(|g| g.x).collect(), x)), ..full.clone() })
@@ -259,29 +246,29 @@ pub fn run(dir: &str) -> i32 {
             }
         }
         if rendered.is_empty() { continue; }
-        // Tira: unos 10 fotogramas repartidos (recortados a la zona del Dock)
+        // Strip: about 10 evenly spaced frames (cropped to the Dock area)
         let step = (rendered.len() / 10).max(1);
         let pick: Vec<(String, u32, u32, Vec<u8>)> = rendered.iter().step_by(step).map(|(t, w, h, px)| {
             let (cw, ch, c) = crop(*w, *h, px);
             (format!("{name}  t = {:.2} s", t), cw, ch, c)
         }).collect();
         sheet(&dc, &rt, &res, &pick, &format!("{dir}\\tira_{name}.png"));
-        // Un fotograma de cada una en la hoja (el del medio)
+        // One frame of each on the sheet (the middle one)
         if let Some(m) = pick.get(pick.len() / 2) { shots.push((m.0.clone(), m.1, m.2, m.3.clone())); }
-        // GIF a 30 fps (uno de cada dos), a la mitad de tamaño
+        // GIF at 30 fps (every other frame), half size
         let gif: Vec<(u32, u32, Vec<u8>)> = rendered.iter().step_by(2).map(|(_, w, h, px)| { let (cw, ch, c) = crop(*w, *h, px); half(cw, ch, &c) }).collect();
         if save_gif(&format!("{dir}\\anim_{name}.gif"), &gif, 3).is_none() { fails.push(format!("anim_{name}.gif")); }
         strips += 1;
     }
     sheet(&dc, &rt, &res, &shots, &format!("{dir}\\hoja_dock.png"));
-    // La hoja 4: los dos estilos y las transiciones pulidas, fotograma a fotograma
+    // Sheet 4: both styles and the polished transitions, frame by frame
     dock4(dir, &dc, &rt, &mut res, &mut cres, &apps, mon, &mut fails);
     log(dir, &format!("{} capturas, {} animaciones; fallos: {}; sin icono: {}", passes.len() + extra.len(), strips, if fails.is_empty() { "ninguno".into() } else { fails.join(", ") }, if missing.is_empty() { "ninguno".into() } else { missing.join(", ") }));
     if fails.is_empty() { 0 } else { 1 }
 }
 
-/// Casillas de la fila de la demostración: lo anclado, separador, lo abierto sin anclar, separador y la
-/// Papelera (con lo que haya aparecido de cada uno y, si se arrastra algo, los huecos).
+/// Demo row cells: pinned, separator, open unpinned, separator and the Trash (with each one's appear
+/// amount and, while dragging, the gaps).
 fn demo_cells(apps: &[App], st: &St) -> Vec<(Slot, Of)> {
     let ap = |i: usize| st.appear.iter().find(|a| a.0 == i).map(|a| a.1).unwrap_or(1.0);
     let mut cells: Vec<(Slot, Of)> = Vec::new();
@@ -307,7 +294,7 @@ fn demo_cells(apps: &[App], st: &St) -> Vec<(Slot, Of)> {
     cells
 }
 
-/// Centros en reposo de cada elemento (DIP del lienzo).
+/// Rest centers of each item (canvas DIP).
 fn rest_centers(apps: &[App], size: u8) -> Vec<(usize, f32)> {
     let m = Metrics::of(model::SIZES[size as usize]);
     let st = St { shown: 1.0, ..Default::default() };
@@ -316,10 +303,10 @@ fn rest_centers(apps: &[App], size: u8) -> Vec<(usize, f32)> {
 }
 
 fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res, cres: &mut paint::Res, apps: &[App], p: &Pass, mon: fondo::R) -> Option<(u32, u32, Vec<u8>)> {
-    // (con la vista previa, una franja más alta: la tarjeta va encima del Dock)
+    // (with the preview, a taller strip: the card sits above the Dock)
     let ch = if p.card.is_some() || p.st.cardv.is_some() { CH_CARD } else { CH };
     let (pw, ph) = ((CW * S).round() as u32, (ch * S).round() as u32);
-    // La franja de abajo, centrada en el monitor principal
+    // The bottom strip, centered on the primary monitor
     let win = (mon.0 + (mon.2 - pw as i32) / 2, mon.1 + mon.3 - ph as i32, pw as i32, ph as i32);
     fondo::set_shot_window(Some((win, mon)));
     let m = Metrics::of(model::SIZES[p.size as usize]);
@@ -340,7 +327,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
                 let cx = c.left + c.width / 2.0;
                 let hop = st.hops.iter().find(|h| h.0 == i).map(|h| h.1).unwrap_or(0.0) * m.icon;
                 let press = st.press.filter(|q| q.0 == i).map(|q| q.1).unwrap_or(0.0);
-                // (lo que llega sin ventana todavía: sin punto; las abiertas, con el suyo)
+                // (what arrives with no window yet has no dot; open ones have theirs)
                 let target = if st.target == Some(i) { 1.0 } else { 0.0 };
                 tiles.push(Tile { cx, bottom: base - hop, size, icon: ap.icon.clone(), letter: ap.name.chars().next().unwrap_or('?'), dot_a: st.dot_a.filter(|d| d.0 == i).map(|d| d.1).unwrap_or(if ap.dot == Dot::None { 0.0 } else { 1.0 }), dot_x: cx, badge: ap.badge.max(st.badge_k.filter(|b| b.0 == i).map(|_| 3).unwrap_or(0)), badge_k: st.badge_k.filter(|b| b.0 == i).map(|b| b.1).unwrap_or(1.0), alpha: c.appear.clamp(0.0, 1.0), press, lifted: false, target });
                 if let Some((ti, ta)) = st.tip {
@@ -373,8 +360,8 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
         let wall = fondo::under_rt(rt, S, None);
         match p.back {
             Back::Light | Back::Dark => {
-                // Un fondo claro y cargado (colores vivos, mucho contraste) o uno oscuro: para ver que todo
-                // se lee también sin la placa de cristal
+                // A light busy background (vivid colors, high contrast) or a dark one: checks everything
+                // reads without the glass plate
                 let lt = p.back == Back::Light;
                 let (a, b) = if lt { (rgba(0.93, 0.95, 0.98, 1.0), rgba(0.99, 0.90, 0.80, 1.0)) } else { (rgba(0.05, 0.06, 0.09, 1.0), rgba(0.16, 0.10, 0.20, 1.0)) };
                 rt.FillRectangle(&rect(0.0, 0.0, CW, ch), &p2.dgrad(0.0, 0.0, CW, ch, a, b));
@@ -387,7 +374,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
                 for k in 0..14 { let x = 120.0 + k as f32 * 72.0; rt.FillRectangle(&rect(x, ch - 150.0 + (k % 3) as f32 * 20.0, x + 6.0, ch), &p2.brush(if lt { rgba(0.15, 0.15, 0.20, 0.35) } else { rgba(1.0, 1.0, 1.0, 0.10) })); }
             }
             Back::Animated => {
-                // Un fondo animado: Windows solo tiene una imagen negra, así que no hay nada que doblar
+                // Animated wallpaper: Windows only has a black image, so there is nothing to refract
                 rt.FillRectangle(&rect(0.0, 0.0, CW, ch), &p2.dgrad(0.0, 0.0, CW, ch, rgba(0.10, 0.18, 0.42, 1.0), rgba(0.55, 0.16, 0.35, 1.0)));
                 for (x, y, r, a) in [(220.0, 160.0, 120.0, 0.35), (820.0, 60.0, 180.0, 0.25), (1050.0, 200.0, 90.0, 0.3)] {
                     rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r * 0.7 }, &p2.brush(rgba(1.0, 0.75, 0.45, a)));
@@ -396,7 +383,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
             _ => { if let Some((b, _)) = &wall { rt.DrawBitmap(b, Some(&rect(0.0, 0.0, CW, ch)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); } }
         }
         if p.back == Back::Window {
-            // Una ventana de app que baja hasta detrás del Dock
+            // An app window reaching down behind the Dock
             let wr = rect(CW * 0.18, 10.0, CW * 0.78, ch - 20.0);
             let (bg, bar) = if p.light { (rgba(0.97, 0.97, 0.98, 1.0), rgba(0.92, 0.92, 0.94, 1.0)) } else { (rgba(0.13, 0.13, 0.14, 1.0), rgba(0.17, 0.17, 0.18, 1.0)) };
             rt.FillRoundedRectangle(&rrect(wr, 8.0), &p2.brush(bg));
@@ -415,8 +402,8 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res,
     Some((pw, ph, px))
 }
 
-/// La tarjeta de la vista previa encima del icono (como `preview`, con la misma colocación) y, en el
-/// sitio de cada miniatura en vivo, una ventana de mentira (en pantalla la pone Windows).
+/// Preview card above the icon (like `preview`, same placement) and, where each live thumbnail goes, a
+/// fake window (on screen Windows draws it).
 #[allow(clippy::too_many_arguments)]
 fn card(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App], c: &Card, placed: &[Placed], m: &Metrics, base: f32, ch: f32, light: bool, covered: bool, clear: bool, wall: Option<&(ID2D1Bitmap, u64)>) {
     let Some(at) = placed.iter().find(|q| q.of == Of::Item(c.item)) else { return };
@@ -440,8 +427,7 @@ fn card(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App], c: &
     }
 }
 
-/// Una ventana de mentira para el hueco de una miniatura: 0 el Explorador (panel y carpetas), 1 una
-/// terminal.
+/// Fake window for a thumbnail slot: 0 Explorer (pane and folders), 1 a terminal.
 pub(super) fn fake_window(p: &Painter, r: D2D_RECT_F, light: bool, kind: u8) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let rt = p.rt;
@@ -480,7 +466,7 @@ pub(super) fn fake_window(p: &Painter, r: D2D_RECT_F, light: bool, kind: u8) {
     }
 }
 
-/// Recorte a la zona del Dock (el centro de la franja, sin los lados vacíos).
+/// Crop to the Dock area (center of the strip, without the empty sides).
 fn crop(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     let cw = ((CW - 260.0) * S) as u32;
     let x0 = (w - cw) / 2;
@@ -489,7 +475,7 @@ fn crop(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     (cw, h, out)
 }
 
-/// A la mitad de tamaño (media de cada 2 × 2).
+/// Half size (average of each 2x2).
 fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     let (hw, hh) = (w / 2, h / 2);
     let mut out = vec![0u8; (hw * hh * 4) as usize];
@@ -505,8 +491,8 @@ fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     (hw, hh, out)
 }
 
-/// GIF animado con WIC (cada fotograma con su paleta de 256 colores y difusión de error), en bucle,
-/// `delay` centésimas por fotograma.
+/// Animated looping GIF via WIC (each frame with its own 256-color palette and error diffusion),
+/// `delay` hundredths per frame.
 fn save_gif(path: &str, frames: &[(u32, u32, Vec<u8>)], delay: u16) -> Option<()> {
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     use windows::Win32::System::Variant::VT_UI2;
@@ -516,7 +502,7 @@ fn save_gif(path: &str, frames: &[(u32, u32, Vec<u8>)], delay: u16) -> Option<()
         stream.InitializeFromFilename(&HSTRING::from(path), GENERIC_WRITE.0).ok()?;
         let enc = wic.CreateEncoder(&GUID_ContainerFormatGif, std::ptr::null()).ok()?;
         enc.Initialize(&stream, WICBitmapEncoderNoCache).ok()?;
-        // (la extensión de bucle NETSCAPE2.0 por los metadatos de WIC rompía el montículo: se mete a mano al acabar)
+        // (adding the NETSCAPE2.0 loop extension through WIC metadata corrupted the heap: patched in at the end)
         for (w, h, px) in frames {
             let bmp = wic.CreateBitmapFromMemory(*w, *h, &GUID_WICPixelFormat32bppBGRA, w * 4, px).ok()?;
             let pal = wic.CreatePalette().ok()?;
@@ -550,8 +536,8 @@ fn save_gif(path: &str, frames: &[(u32, u32, Vec<u8>)], delay: u16) -> Option<()
     drop_loop(path)
 }
 
-/// Mete la extensión NETSCAPE2.0 (repetir sin fin) justo tras la cabecera, la pantalla lógica y su
-/// paleta global si la hay: donde la buscan los visores.
+/// Inserts the NETSCAPE2.0 extension (loop forever) right after the header, logical screen and global
+/// palette if any: where viewers look for it.
 fn drop_loop(path: &str) -> Option<()> {
     let mut b = std::fs::read(path).ok()?;
     if b.len() < 13 || &b[0..3] != b"GIF" { return None; }
@@ -564,7 +550,7 @@ fn drop_loop(path: &str) -> Option<()> {
     std::fs::write(path, b).ok()
 }
 
-/// Todas las capturas en una hoja, una debajo de otra con su nombre.
+/// All shots on one sheet, stacked with their names.
 fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &paint::Res, shots: &[(String, u32, u32, Vec<u8>)], path: &str) {
     if shots.is_empty() { return; }
     let k = 0.5;
@@ -595,8 +581,8 @@ fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &paint::Res, shot
     if let Some(px) = read_back(dc, &target, w, h) { let _ = save_png(path, w, h, &px); }
 }
 
-// ---------------------------------------------------------------- hoja 4: estilos y transiciones
-/// La tarjeta a medio movimiento (de `CardAnim`), con una ventana de mentira en el hueco de cada imagen.
+// Sheet 4: styles and transitions
+/// The card mid-motion (from `CardAnim`), with a fake window where each image goes.
 #[allow(clippy::too_many_arguments)]
 fn card_anim(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App], c: &CardAnim, ch: f32, light: bool, clear: f32, wall: Option<&(ID2D1Bitmap, u64)>) {
     let r = rect(c.cx - c.w / 2.0, c.by - c.h, c.cx + c.w / 2.0, c.by);
@@ -609,7 +595,7 @@ fn card_anim(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App],
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
     for t in &c.tiles {
         if !t.3 || t.1 * c.alpha < 0.01 { continue; }
-        // (en pantalla la imagen la pone Windows con la opacidad de su miniatura)
+        // (on screen Windows draws the image with the thumbnail's opacity)
         popup::push_alpha(rt, t.1 * c.alpha);
         let th = t.0.thumb;
         fake_window(&p, rect(c.cx + th[0], c.by + th[1], c.cx + th[2], c.by + th[3]), light, t.4);
@@ -617,7 +603,7 @@ fn card_anim(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App],
     }
 }
 
-/// Filas de fotogramas (uno al lado de otro) con su título, a la escala `k`.
+/// Rows of frames (side by side) with their title, at scale `k`.
 fn montage(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &paint::Res, rows: &[(String, Vec<(String, u32, u32, Vec<u8>)>)], path: &str, k: f32) {
     if rows.is_empty() { return; }
     let (lbl, sub, gap) = (30.0f32, 18.0f32, 10.0f32);
@@ -657,7 +643,7 @@ fn montage(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &paint::Res, ro
     if let Some(px) = read_back(dc, &target, w, h) { let _ = save_png(path, w, h, &px); }
 }
 
-/// Recorte de la zona de la tarjeta y del Dock que la tiene debajo: `cw` DIP centrados en `cx`.
+/// Crop of the card area and the Dock below it: `cw` DIP centered on `cx`.
 fn crop_at(w: u32, h: u32, px: &[u8], cx: f32, cw: f32, top: f32) -> (u32, u32, Vec<u8>) {
     let cwp = ((cw * S) as u32).min(w);
     let x0 = ((cx * S) as i32 - cwp as i32 / 2).clamp(0, (w - cwp) as i32) as u32;
@@ -667,9 +653,8 @@ fn crop_at(w: u32, h: u32, px: &[u8], cx: f32, cw: f32, top: f32) -> (u32, u32, 
     (cwp, h - y0, out)
 }
 
-/// Capturas de los dos estilos (cristal y transparente, Dock y vista previa, tema claro y oscuro, sobre
-/// un fondo claro y cargado y sobre uno oscuro) y tiras de fotogramas de las transiciones con las mismas
-/// curvas y muelles que en pantalla (`model`): `dock4_*.png` y la hoja `hoja_dock4.png`.
+/// Shots of both styles (glass and clear, Dock and preview, light and dark theme, over a light busy and a
+/// dark background) and frame strips of the transitions with the screen's curves and springs (`model`).
 #[allow(clippy::too_many_arguments)]
 fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut paint::Res, cres: &mut paint::Res, apps: &[App], mon: fondo::R, fails: &mut Vec<String>) {
     let find = |n: &str, d: usize| apps.iter().position(|a| a.name == n).unwrap_or(d.min(apps.len().saturating_sub(1)));
@@ -679,13 +664,13 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
     let cx_of = |i: usize| centers.iter().find(|c| c.0 == i).map(|c| c.1).unwrap_or(CW / 2.0);
     let m = Metrics::of(model::SIZES[1]);
     let full = St { shown: 1.0, ..Default::default() };
-    // Sitio del icono `i` con el ratón en `mx` (centro en x, línea de abajo y tamaño)
+    // Spot of icon `i` with the mouse at `mx` (center x, bottom line and size)
     let at_in = |i: usize, mx: f32, amount: f32, ch: f32| {
         let (_, placed, base) = place(&demo_cells(apps, &full), &m, CW / 2.0, ch, 0.0, Some(mx), amount);
         placed.iter().find(|p| p.of == Of::Item(i)).map(|p| (p.left + p.width / 2.0, base, m.icon * p.scale)).unwrap_or((CW / 2.0, base, m.icon))
     };
     let at = |i: usize, mx: f32, amount: f32| at_in(i, mx, amount, CH_CARD);
-    // Una tarjeta (en reposo) con estas ventanas sobre el icono `i`
+    // A card (at rest) with these windows over icon `i`
     let aspects = |wins: &[(&'static str, bool, u8)]| wins.iter().enumerate().map(|(k, w)| if w.2 == 1 { 1.45 } else if k == 1 { 1.5 } else { 1.6 }).collect::<Vec<f32>>();
     let wins3: Vec<(&'static str, bool, u8)> = vec![("Documentos", true, 0), ("Descargas", true, 0), ("Imágenes", false, 0)];
     let wins2: Vec<(&'static str, bool, u8)> = vec![("Documentos", true, 0), ("Imágenes", false, 0)];
@@ -707,42 +692,42 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
     };
     let mut rows: Vec<(String, Vec<(String, u32, u32, Vec<u8>)>)> = Vec::new();
 
-    // -------- los dos estilos
-    for (estilo, clear) in [("cristal", false), ("transparente", true)] {
+    // Both styles
+    for (style, clear) in [("cristal", false), ("transparente", true)] {
         let mut row = Vec::new();
-        for (tema, light) in [("oscuro", false), ("claro", true)] {
-            for (fondo, back) in [("fondo claro", Back::Light), ("fondo oscuro", Back::Dark)] {
+        for (theme, light) in [("oscuro", false), ("claro", true)] {
+            for (bg_name, back) in [("fondo claro", Back::Light), ("fondo oscuro", Back::Dark)] {
                 let mx = cx_of(explorer);
                 let st = St { mouse: Some(mx), amount: MAG, cardv: Some(rest_card(explorer, &wins3, mx, Some(1))), target: None, ..full.clone() };
-                let p = Pass { file: format!("dock4_{estilo}_{tema}_{}", fondo.replace(' ', "_")), light, back, size: 1, st, card: None, clear };
+                let p = Pass { file: format!("dock4_{style}_{theme}_{}", bg_name.replace(' ', "_")), light, back, size: 1, st, card: None, clear };
                 match render(dc, rt, res, cres, apps, &p, mon) {
                     Some((w, h, px)) => {
                         let _ = save_png(&format!("{dir}\\{}.png", p.file), w, h, &px);
                         let (cw, chh, c) = crop_at(w, h, &px, CW / 2.0 - 90.0, 960.0, 60.0);
-                        row.push((format!("tema {tema}, {fondo}"), cw, chh, c));
+                        row.push((format!("tema {theme}, {bg_name}"), cw, chh, c));
                     }
                     None => fails.push(p.file.clone()),
                 }
             }
         }
-        rows.push((format!("Estilo {estilo}: Dock con la vista previa de tres ventanas (una minimizada) y la del medio bajo el ratón"), row));
+        rows.push((format!("Estilo {style}: Dock con la vista previa de tres ventanas (una minimizada) y la del medio bajo el ratón"), row));
     }
-    // Soltar archivos y el nombre, en transparente sobre los dos fondos
+    // Dropping files and the name pill, clear style over both backgrounds
     {
         let mut row = Vec::new();
-        for (tema, light, back) in [("oscuro", false, Back::Light), ("claro", true, Back::Dark), ("oscuro", false, Back::Dark), ("claro", true, Back::Light)] {
+        for (theme, light, back) in [("oscuro", false, Back::Light), ("claro", true, Back::Dark), ("oscuro", false, Back::Dark), ("claro", true, Back::Light)] {
             let st = St { mouse: Some(cx_of(notepad)), amount: MAG, tip: Some((notepad, 1.0)), target: Some(notepad), ..full.clone() };
-            let p = Pass { file: format!("dock4_transparente_soltar_{tema}_{}", if back == Back::Light { "fondo_claro" } else { "fondo_oscuro" }), light, back, size: 1, st, card: None, clear: true };
+            let p = Pass { file: format!("dock4_transparente_soltar_{theme}_{}", if back == Back::Light { "fondo_claro" } else { "fondo_oscuro" }), light, back, size: 1, st, card: None, clear: true };
             if let Some((w, h, px)) = render(dc, rt, res, cres, apps, &p, mon) {
                 let _ = save_png(&format!("{dir}\\{}.png", p.file), w, h, &px);
                 let (cw, chh, c) = crop_at(w, h, &px, CW / 2.0, 860.0, 80.0);
-                row.push((format!("tema {tema}, {}", if back == Back::Light { "fondo claro" } else { "fondo oscuro" }), cw, chh, c));
+                row.push((format!("tema {theme}, {}", if back == Back::Light { "fondo claro" } else { "fondo oscuro" }), cw, chh, c));
             }
         }
         rows.push(("Estilo transparente: archivo encima del Bloc de notas (resalte, cápsula «Abrir con…», puntos)".into(), row));
     }
 
-    // -------- transiciones (a 120 fps, como en un monitor de 240 Hz; se enseñan unos pocos fotogramas)
+    // Transitions (at 120 fps, like a 240 Hz monitor; only a few frames are shown)
     let fps = 120.0f32;
     let dt = 1.0 / fps;
     let mut anim = |name: &str, label: &str, n: usize, pick: &[usize], light: bool, back: Back, clear: bool, f: &mut dyn FnMut(usize, f32) -> St, rows: &mut Vec<(String, Vec<(String, u32, u32, Vec<u8>)>)>, fails: &mut Vec<String>| {
@@ -762,14 +747,14 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
     };
     let picks = |n: usize, every: usize| (0..n).step_by(every).collect::<Vec<usize>>();
 
-    // La cápsula del nombre: de Terminal a Store (se desliza y el nombre se funde, el ancho cambia a la vez)
+    // Name pill: from Terminal to Store (slides and crossfades the name while the width changes)
     {
         let mut tip = model::Tip::default();
         let (x0, x1) = (cx_of(term), cx_of(store));
         let mut f = |_k: usize, t: f32| {
             let mx = if t < 0.05 { x0 } else { x0 + (x1 - x0) * model::smooth(((t - 0.05) / 0.08).min(1.0)) };
             let i = if (mx - x0).abs() < (mx - x1).abs() { term } else { store };
-            // (esta tira va sin tarjeta: lienzo bajo)
+            // (this strip has no card: short canvas)
             let (cx, base, size) = at_in(i, mx, MAG, CH);
             let name = i18n::t(apps[i].name).to_string();
             tip.update(Some((&name, cx, base - size - 9.0)), dt, false);
@@ -777,7 +762,7 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
         };
         anim("nombre", "Cápsula del nombre de un icono a otro: se desliza con muelle y el nombre se funde (antes saltaba de golpe)", 40, &picks(40, 4), false, Back::Wall, false, &mut f, &mut rows, fails);
     }
-    // El aviso: sale con un pelín de rebote; luego cambia de número y late
+    // Badge: pops in with a slight bounce; then the number changes and it pulses
     {
         let mut b = Spring::at(0.0);
         let mut f = |k: usize, _t: f32| {
@@ -787,7 +772,7 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
         };
         anim("aviso", "Aviso rojo: aparece creciendo con un pelín de rebote y late al cambiar el número (antes salía de golpe)", 60, &[0, 3, 6, 9, 12, 18, 30, 38, 44, 59], false, Back::Wall, false, &mut f, &mut rows, fails);
     }
-    // Abrir una app: salta y su punto se enciende fundiéndose
+    // Launching an app: it hops and its dot fades in
     {
         let h = model::Hops::launch(0.0);
         let mut d = 0.0f32;
@@ -797,7 +782,7 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
         };
         anim("abrir", "Abrir una app: salta mientras arranca y su punto se enciende fundiéndose (antes aparecía de golpe)", 80, &picks(80, 8), false, Back::Wall, false, &mut f, &mut rows, fails);
     }
-    // Soltar un archivo en una app: el resalte y un latido al recogerlo
+    // Dropping a file on an app: highlight and a bump when it takes it
     {
         let (mut well, mut bump) = (0.0f32, Spring::at(0.0));
         let mut f = |k: usize, _t: f32| {
@@ -809,7 +794,7 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
         };
         anim("soltar", "Soltar un archivo en una app: resalte, y al soltarlo el icono late (antes no reaccionaba)", 64, &[0, 6, 16, 20, 24, 27, 30, 36, 44, 63], false, Back::Wall, false, &mut f, &mut rows, fails);
     }
-    // La tarjeta se abre: sube unos píxeles mientras se funde y las miniaturas entran escalonadas
+    // Card opens: rises a few pixels while fading in and the thumbnails enter staggered
     for (name, light, back, clear) in [("vista_abre", false, Back::Wall, false), ("vista_abre_transparente", true, Back::Light, true)] {
         let end = rest_card(explorer, &wins3, cx_of(explorer), None);
         let lay = model::card_layout(&aspects(&wins3), CW - 16.0);
@@ -829,7 +814,7 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
         let label = if clear { "Vista previa al abrirse, estilo transparente: sube 6 px mientras se funde y las miniaturas entran escalonadas" } else { "Vista previa al abrirse: sube 6 px mientras se funde y las miniaturas entran escalonadas (antes, todas de golpe con la tarjeta)" };
         anim(name, label, 40, &picks(40, 4), light, back, clear, &mut f, &mut rows, fails);
     }
-    // De una app a otra: la tarjeta viaja y cambia de tamaño; lo de antes se funde mientras entra lo nuevo
+    // From one app to another: the card travels and resizes; the old content fades while the new enters
     {
         let a = rest_card(explorer, &wins3, cx_of(explorer), None);
         let lay3 = model::card_layout(&aspects(&wins3), CW - 16.0);
@@ -851,7 +836,7 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
         };
         anim("vista_cambia", "Vista previa de una app a otra: la tarjeta viaja y encoge con muelle; lo de antes se funde mientras entra lo nuevo (antes desaparecía de golpe)", 48, &picks(48, 5), false, Back::Wall, false, &mut f, &mut rows, fails);
     }
-    // Cerrar una ventana con la ×: se encoge y se va, la de la derecha se recoloca y la tarjeta encoge
+    // Closing a window with ×: it shrinks away, the right one moves over and the card shrinks
     {
         let a = rest_card(explorer, &wins3, cx_of(explorer), None);
         let lay3 = model::card_layout(&aspects(&wins3), CW - 16.0);
@@ -877,7 +862,7 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
         };
         anim("vista_cierra", "Cerrar una ventana con la ×: su miniatura se encoge y se va, la de al lado se recoloca y la tarjeta encoge, todo con el mismo muelle (antes, de golpe)", 52, &[0, 6, 9, 12, 16, 20, 26, 32, 40, 51], false, Back::Wall, false, &mut f, &mut rows, fails);
     }
-    // Cambiar de estilo: de cristal a transparente con un fundido
+    // Switching style: glass to clear with a crossfade
     {
         let mut k = 0.0f32;
         let mx = cx_of(term);
@@ -888,7 +873,7 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
         };
         anim("estilo", "Cambio de estilo en Ajustes: de Cristal a Transparente con un fundido (Dock y tarjeta a la vez)", 60, &[0, 6, 12, 18, 24, 32, 42, 59], false, Back::Wall, false, &mut f, &mut rows, fails);
     }
-    // La ocultación automática con la vuelta a medio camino (sin frenazo)
+    // Autohide reversing mid-way (no hard stop)
     {
         let mut sp = Spring::at(1.0);
         let mut f = |_k: usize, t: f32| {
@@ -902,5 +887,5 @@ fn dock4(dir: &str, dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &mut p
 }
 
 type TileMoveDemo = (model::TileMove, model::CardTile);
-/// Lo que sube la tarjeta al aparecer, en DIP (en pantalla, `preview::RISE`).
+/// How far the card rises when appearing, in DIP (on screen, `preview::RISE`).
 const RISE_DEMO: f32 = 6.0;

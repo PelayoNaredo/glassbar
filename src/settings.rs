@@ -1,56 +1,51 @@
-//! Ventana de Configuración (como «Ajustes del Sistema» de macOS): reúne en un panel las opciones del menú
-//! de clic derecho de la barra y las de config.ini que antes solo se podían tocar a mano.
-//!
-//! Cada control llama a la MISMA función que el menú (casi siempre `bar_action` con su id) y lee el estado
-//! de la misma fuente, así que el menú y la ventana nunca se contradicen. Lo que solo vivía en config.ini
-//! (`alerta_cpu`, `ciudad`) se guarda con `sys::set_config_value`.
+//! Settings window (like macOS System Settings). Each control calls the SAME function as the bar menu and
+//! reads the same source, so menu and window never disagree; config.ini-only options use `set_config_value`.
 
 use super::*;
 use popup::{Content, Re, Ui};
 
-/// Secciones de Bolsa y Noticias (buscador de valores, temas, fuentes propias y filtros).
+/// Stocks and News sections (symbol search, topics, custom sources and filters).
 #[path = "settings_feeds.rs"]
 mod feeds;
 
 const W: f32 = 640.0;
 const H: f32 = 460.0;
-/// Ancho de la columna de secciones.
+/// Width of the sections column.
 const SIDE: f32 = 176.0;
-/// Bordes del panel derecho.
+/// Right pane edges.
 const X0: f32 = SIDE + 20.0;
 const X1: f32 = W - 20.0;
-/// Donde empieza el contenido que se desplaza (encima va el título de la sección).
+/// Where the scrolling content starts (the section title sits above).
 const TOP: f32 = 58.0;
 const ITEM_H: f32 = 30.0;
 const SIDE_Y0: f32 = 52.0;
-/// Separación interior de las filas dentro de su grupo.
+/// Inner padding of rows within their group.
 const IN: f32 = 14.0;
 const CTL_H: f32 = 26.0;
 const REPO: &str = "https://github.com/PelayoNaredo/glassbar";
-/// Umbrales del aviso de procesador (0 = apagado), en el orden del selector.
+/// CPU alert thresholds (0 = off), in selector order.
 const CPU_OPTS: [u32; 4] = [80, 90, 95, 0];
-/// Selector del color del texto (auto, claro, oscuro) → modo de `desk::set_ink_mode` (0 auto, 1 oscuro, 2 claro).
+/// Text color selector (auto, light, dark) -> `desk::set_ink_mode` mode (0 auto, 1 dark, 2 light).
 const INK_ORDER: [u32; 3] = [0, 2, 1];
 const ID_SEC0: u32 = 1;
 const ID_ROW0: u32 = 10_000;
-/// Hueco reservado en el id de cada fila para la animación de su selector (no es pulsable).
+/// Slot reserved in each row id for its selector animation (not clickable).
 const SUB_ANIM: u32 = 15;
 
-/// Doble clic en el escritorio para cambiar de cara (widgets o iconos). En esta rama aún no existe
-/// `faces.rs`: al integrar, estas dos funciones pasan a ser `crate::faces::dblclick_on()` y
-/// `crate::faces::toggle_dblclick()` (que además avisa a su vigilante sin reiniciar).
+/// Double click on the desktop to switch faces (widgets or icons). Thin wrapper over
+/// `crate::faces::dblclick_on()` and `crate::faces::toggle_dblclick()`.
 mod caras {
     pub fn on() -> bool { crate::faces::dblclick_on() }
     pub fn toggle() { crate::faces::toggle_dblclick(); }
 }
 
-// ---------------------------------------------------------------- secciones y filas
+// Sections and rows
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Shortcuts, Profiles, Weather, About }
 const SECS: [Sec; 12] = [Sec::General, Sec::Bar, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Shortcuts, Sec::Profiles, Sec::Weather, Sec::About];
-/// Cifras de Codex, en el orden de su selector.
-const CODEX_CIFRAS: [crate::asistentes::CodexCifra; 3] = [crate::asistentes::CodexCifra::Semana, crate::asistentes::CodexCifra::CincoHoras, crate::asistentes::CodexCifra::Nada];
-/// Pantallas que caben en el selector (las demás no se ofrecen).
+/// Codex figures, in selector order.
+const CODEX_FIGURES: [crate::asistentes::CodexCifra; 3] = [crate::asistentes::CodexCifra::Semana, crate::asistentes::CodexCifra::CincoHoras, crate::asistentes::CodexCifra::Nada];
+/// Screens that fit in the selector (the rest are not offered).
 const MAX_SCREENS: usize = 4;
 
 impl Sec {
@@ -73,71 +68,70 @@ impl Sec {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
-    Autostart, Simple, NoAnim, AnimSpeed, Fuente, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
-    /// En qué pantalla van la barra y el Dock
-    ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow, Esquina(u8), AltDrag, Redondear,
-    /// Reloj de la barra: 24/12 h y qué fecha lleva delante
+    Autostart, Simple, NoAnim, AnimSpeed, Font, Lang, LangMore, Position, Solid, BarHide, BtBar, Accent, Present,
+    /// Which screen the bar and the Dock go on
+    ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow, HotCorner(u8), AltDrag, RoundCorners,
+    /// Bar clock: 24/12 h and which date precedes it
     ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern,
-    /// Gestos sobre la barra: rueda, doble clic y clic central
+    /// Gestures on the bar: wheel, double click and middle click
     BarWheel, BarDouble, BarMiddle, BarVeil, BarVeilColor, BarTitle,
-    /// La isla: sitio en la barra, forma y borde
-    IslaSitio, IslaForma, IslaBorde, IslaLetra,
-    /// Un tipo de aviso de la isla (índice en `live::CATEGORIAS`)
-    AvisoCat(usize),
+    /// The island: place on the bar, shape and edge
+    IslandPlace, IslandShape, IslandEdge, IslandLyrics,
+    /// An island notice type (index in `live::CATEGORIAS`)
+    NoticeCat(usize),
     CcMod(usize),
-    AvisoSonido,
-    /// Enlace iCal del calendario (próximo evento y «Unirse»)
+    NoticeSound,
+    /// Calendar iCal link (next event and "Join")
     CalIcs,
-    /// Carpeta de los scripts de la barra
+    /// Bar scripts folder
     ScriptsDir,
-    /// Carpeta de las extensiones del buscador
+    /// Search box extensions folder
     SearchExtDir,
-    /// Archivo de las automatizaciones
+    /// Automations file
     AutoFile,
-    /// Carpeta de los widgets propios
+    /// Custom widgets folder
     CustomDir,
-    /// Brillo automático según el sol y su «Restablecer aprendizaje»
+    /// Auto brightness by the sun and its "Reset learning"
     AutoBright, AutoBrightReset,
     CardClick, CardHover, CardGlance, Cpu, BtHud, WinNotif,
     Widgets, Widget(usize), Design(usize), Style, Ink, FaceDbl, NewsSrc, StockSyms,
-    Profile, ProfileSave, ProfileDir, Theme, ConfigTodo,
-    /// Editor del cristal: cada ajuste (su posición en `cristal::CLAVES`) y volver al de serie
+    Profile, ProfileSave, ProfileDir, Theme, ConfigAll,
+    /// Glass editor: each setting (its position in `cristal::CLAVES`) and back to default
     Glass(usize), GlassFont, GlassReset,
     City, Refresh,
     Version, Repo, Folder, Quit,
-    /// Novedades de esta versión y diagnóstico para pegar en una issue
+    /// What's new in this version and diagnostics to paste into an issue
     WhatsNew, Diag, Privacy,
-    /// Atajo global de la acción `i` de `atajos::TODOS`
+    /// Global shortcut for action `i` of `atajos::TODOS`
     Hotkey(usize),
-    /// «Instalar Glassbar» (solo si este exe no es la copia instalada)
+    /// "Install Glassbar" (only if this exe is not the installed copy)
     Install,
     Face, Caffeine, Pomodoro, Picker, Annotate, Note,
-    // ---- tamaños de los widgets
-    /// Tamaño de cada widget (debajo de su interruptor, encima de su diseño)
+    // Widget sizes
+    /// Size of each widget (below its switch, above its design)
     Size(usize),
-    // ---- ordenar los widgets: ahora (y deshacer), anclaje y orden automático
+    // Arranging widgets: now (and undo), anchor and auto arrange
     Arrange, ArrangeAnchor, ArrangeZone, ArrangeAuto, ArrangeSnap,
-    /// Rotación inteligente de las pilas de widgets
+    /// Smart rotation of widget stacks
     StackRotate,
-    // ---- perfiles de widgets: guardar lo de ahora, el campo del nombre (al guardar o renombrar) y cada perfil
+    // Widget profiles: save current, the name field (when saving or renaming) and each profile
     WpSave, WpName, WpItem(usize),
-    // ---- Dock
+    // Dock
     DockOn, DockTaskbar, DockEdge, DockMagnify, DockMagSize, DockDots, DockBounce, DockAuto, DockSize, DockStyle, DockRunning, DockTrash, DockFolder(u8), DockAlign, DockSmart, DockGroup, DockRecent, DockWinKeys, DockLaunchpad, DockMinFx,
-    // ---- barra de menús: cómo se ve la batería, cada elemento (su posición en `baritems::Item::ALL`) y volver a la de siempre
+    // Menu bar: battery look, each item (its position in `baritems::Item::ALL`) and reset to default
     BarBat, BarItem(usize), BarReset,
-    /// Asistentes de IA: qué cifra va junto a cada uno y los avisos de uso
-    IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos,
-    /// Widgets distintos en cada escritorio virtual
+    /// AI assistants: which figure goes next to each and usage alerts
+    AiClaudeUsage, AiCodexFigure, AiOpenCodeTokens, AiAlerts,
+    /// Different widgets on each virtual desktop
     PerDesk,
-    /// Buscar actualizaciones: la de ahora (o actualizar) y hacerlo solo
+    /// Check for updates: now (or update) and automatically
     Update, UpdateAuto, UpdateBeta,
-    /// Alt+Tab propio (apagado de serie): encenderlo, miniaturas o iconos, y Alt + la tecla de encima de Tab
-    AltTab, AltTabVista, AltTabMisma,
+    /// Own Alt+Tab (off by default): enable, thumbnails or icons, and Alt + the key above Tab
+    AltTab, AltTabView, AltTabSameApp,
 }
 
-/// Grupos de filas de cada sección (con su rótulo, en español: se traduce al pintarlo).
-/// `n_widgets`: cuántos widgets hay (una fila por cada uno); `wp`: cuántos perfiles de widgets hay y si
-/// se está escribiendo el nombre de uno.
+/// Row groups of each section (with their Spanish caption, translated when painted). `n_widgets`: number of
+/// widgets (one row each); `wp`: number of widget profiles and whether one's name is being typed.
 fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static str>, Vec<Row>)> {
     use Row::*;
     match sec {
@@ -145,20 +139,20 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![Autostart, Simple, Lang, LangMore]),
             (Some("Barra de menús"), vec![Position, BarHide, Solid, BarVeil, BarVeilColor, BarTitle]),
             (Some("Pantallas"), vec![ScreenAll, ScreenDim, ScreenBar, ScreenDock, ScreenFollow]),
-            (Some("Aspecto"), vec![Accent, Fuente, Present, NoAnim, AnimSpeed]),
-            (Some("Ventanas"), vec![AltDrag, Redondear]),
-            (Some("Esquinas activas"), (0..4).map(Esquina).collect()),
+            (Some("Aspecto"), vec![Accent, Font, Present, NoAnim, AnimSpeed]),
+            (Some("Ventanas"), vec![AltDrag, RoundCorners]),
+            (Some("Esquinas activas"), (0..4).map(HotCorner).collect()),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
             (Some("Centro de control"), (0..crate::ccenter::MODULOS.len()).map(CcMod).collect()),
         ],
-        // Cada lado en el orden en que se ve (de izquierda a derecha); el centro es de la isla
+        // Each side in visual order (left to right); the center belongs to the island
         Sec::Bar => {
             let l = baritems::layout();
             let idx = |i: &baritems::Item| BarItem(baritems::Item::ALL.iter().position(|x| x == i).unwrap_or(0));
             vec![
                 (None, vec![BarBat]),
                 (Some("Reloj"), vec![ClockHour, ClockDate, ClockSecs, ClockZone2, ClockPattern, CalIcs]),
-                (Some("Asistentes de IA"), vec![IaClaudeUso, IaCodexCifra, IaOpenCodeTokens, IaAvisos]),
+                (Some("Asistentes de IA"), vec![AiClaudeUsage, AiCodexFigure, AiOpenCodeTokens, AiAlerts]),
                 (Some("A la izquierda"), l.left.iter().map(idx).collect()),
                 (Some("A la derecha"), l.right.iter().map(idx).collect()),
                 (Some("Gestos"), vec![BarWheel, BarDouble, BarMiddle]),
@@ -167,20 +161,20 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             ]
         }
         Sec::Island => vec![
-            (None, vec![IslaSitio, IslaForma, IslaBorde, IslaLetra]),
+            (None, vec![IslandPlace, IslandShape, IslandEdge, IslandLyrics]),
             (Some("Tarjeta de la isla"), vec![CardClick, CardHover, CardGlance]),
-            (Some("Avisos"), vec![Cpu, BtHud, WinNotif, AvisoSonido]),
-            (Some("Qué avisos salen"), (0..crate::live::CATEGORIAS.len()).map(AvisoCat).collect()),
+            (Some("Avisos"), vec![Cpu, BtHud, WinNotif, NoticeSound]),
+            (Some("Qué avisos salen"), (0..crate::live::CATEGORIAS.len()).map(NoticeCat).collect()),
         ],
         Sec::Desk => vec![
             (None, vec![Widgets, PerDesk]),
             (Some("Perfiles de widgets"), std::iter::once(WpSave).chain(wp.1.then_some(WpName)).chain((0..wp.0).map(WpItem)).collect()),
             (Some("Ordenar"), vec![Arrange, ArrangeAnchor, ArrangeZone, ArrangeAuto, ArrangeSnap]),
             (Some("Pilas"), vec![StackRotate]),
-            // Cada widget y, debajo, su diseño si tiene más de uno
+            // Each widget and, below it, its design if it has more than one
             (Some("Widgets"), (0..n_widgets).flat_map(|i| {
                 let mut v = vec![Widget(i)];
-                // (tamaños de los widgets, F0)
+                // (widget sizes, F0)
                 if desk::size_items().get(i).is_some_and(|z| z.0.len() > 1) { v.push(Size(i)); }
                 if desk::variant_items().get(i).is_some_and(|d| d.0.len() > 1) { v.push(Design(i)); }
                 v
@@ -199,7 +193,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Shortcuts => vec![
             (Some("Glassbar"), (0..crate::atajos::PROPIOS).map(Hotkey).collect()),
             (Some("Colocar la ventana activa"), (crate::atajos::PROPIOS..crate::atajos::TODOS.len()).map(Hotkey).collect()),
-            (Some("Alt+Tab"), vec![AltTab, AltTabVista, AltTabMisma]),
+            (Some("Alt+Tab"), vec![AltTab, AltTabView, AltTabSameApp]),
         ],
         Sec::Tools => vec![
             (None, vec![Caffeine, Pomodoro]),
@@ -210,20 +204,20 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Profiles => vec![
             (Some("Perfiles"), vec![Profile, ProfileSave, ProfileDir]),
             (Some("Cristal"), (0..crate::cristal::CLAVES.len()).map(Glass).chain([GlassFont, GlassReset]).collect()),
-            (Some("Tema"), vec![Theme, ConfigTodo]),
+            (Some("Tema"), vec![Theme, ConfigAll]),
         ],
         Sec::Weather => vec![(None, vec![City, Refresh])],
-        // Las dibuja `feeds` (no son filas de las de aquí)
+        // Drawn by `feeds` (not rows from here)
         Sec::News | Sec::Stocks => vec![],
         Sec::About => vec![(None, std::iter::once(Version).chain((!crate::instalar::instalada()).then_some(Install)).chain([Update, UpdateAuto, UpdateBeta, WhatsNew, Repo, Folder, Diag, Privacy]).collect()), (None, vec![Quit])],
     }
 }
 
-/// Filas de una sección en orden (el índice de cada una va en el id de sus zonas pulsables).
+/// Rows of a section in order (each one's index goes into its clickable zone ids).
 fn rows_of(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<Row> { groups(sec, n_widgets, wp).into_iter().flat_map(|g| g.1).collect() }
 
-/// Id de una zona pulsable: sección, fila y parte (0 = la fila entera, 1.. = cada opción o botón). Hasta
-/// 250 filas por sección (con 14 widgets y los perfiles de widgets, «Escritorio y widgets» pasa de 60).
+/// Clickable zone id: section, row and part (0 = whole row, 1.. = each option or button). Up to 250 rows per
+/// section (with 14 widgets and widget profiles, "Escritorio y widgets" exceeds 60).
 fn id_of(sec: usize, row: usize, sub: u32) -> u32 { ID_ROW0 + sec as u32 * ROWS_SPAN + row as u32 * 16 + sub }
 fn decode(id: u32) -> Option<(usize, usize, u32)> {
     let r = id.checked_sub(ID_ROW0)?;
@@ -231,7 +225,7 @@ fn decode(id: u32) -> Option<(usize, usize, u32)> {
 }
 const ROWS_SPAN: u32 = 4000;
 
-/// Umbral de `alerta_cpu` → opción del selector. Sin valor (o ilegible) es 90 %, el de `live`.
+/// `alerta_cpu` threshold -> selector option. Missing (or unreadable) is 90 %, `live`'s default.
 fn cpu_index(v: Option<&str>) -> usize {
     match v.and_then(|s| s.trim().parse::<u32>().ok()) {
         Some(0) => 3,
@@ -243,7 +237,7 @@ fn cpu_index(v: Option<&str>) -> usize {
 }
 fn cpu_value(i: usize) -> u32 { CPU_OPTS[i.min(CPU_OPTS.len() - 1)] }
 
-// ---------------------------------------------------------------- estado (leído de las mismas fuentes que el menú)
+// State (read from the same sources as the menu)
 #[derive(Clone, PartialEq, Default, Debug)]
 struct State {
     autostart: bool,
@@ -254,28 +248,28 @@ struct State {
     present: bool,
     card: [bool; 3],
     cpu: usize,
-    /// Bluetooth: icono en la barra y avisos en la isla
+    /// Bluetooth: bar icon and island notices
     bt_bar: bool,
     bt_hud: bool,
     win_notif: bool,
-    /// Brillo automático encendido, y si la pantalla deja cambiar el brillo
+    /// Auto brightness on, and whether the screen allows changing brightness
     auto_bright: bool,
     bright_ok: bool,
     widgets: bool,
     each: Vec<(&'static str, bool)>,
-    /// Diseños que admiten el tamaño actual de cada widget y la posición del elegido
+    /// Designs that support each widget's current size and the chosen one's position
     designs: Vec<(Vec<&'static str>, usize)>,
-    // ---- tamaños de los widgets (F0): rótulos cortos, elegido y su nombre
+    // Widget sizes (F0): short labels, chosen and its name
     sizes: Vec<(Vec<&'static str>, usize, &'static str)>,
-    // ---- ordenar: anclaje (índice de `Anchor::ALL`), «Ordenar solos» y si se puede deshacer
+    // Arrange: anchor (index in `Anchor::ALL`), "Ordenar solos" and whether undo is possible
     arr_anchor: usize,
     arr_zone: usize,
     arr_snap: bool,
     arr_auto: bool,
     arr_undo: bool,
-    /// Rotación inteligente de las pilas de widgets
+    /// Smart rotation of widget stacks
     stack_rot: bool,
-    // ---- perfiles de widgets: nombre, si es del usuario, cuántos widgets, miniatura y su proporción
+    // Widget profiles: name, user-made, widget count, thumbnail and its aspect
     wps: Vec<(String, bool, usize, Vec<[f32; 4]>, f32)>,
     floating: bool,
     ink: i8,
@@ -288,15 +282,15 @@ struct State {
     caffeine: bool,
     pomo: bool,
     note: bool,
-    /// Opciones del Dock
+    /// Dock options
     dock: crate::dock::model::Opts,
-    /// Pantallas conectadas (sus nombres cortos), la de la barra y la del Dock
+    /// Connected screens (short names), the bar's and the Dock's
     screens: (Vec<String>, usize, usize),
     screens_all: bool,
     screens_dim: usize,
-    hora: baritems::Hora,
-    fecha: baritems::Fecha,
-    /// Barra de menús: qué enseña, dónde, y cómo se ve la batería
+    hour_fmt: baritems::Hora,
+    date_fmt: baritems::Fecha,
+    /// Menu bar: what it shows, where, and how the battery looks
     bar: baritems::Layout,
     bat: baritems::Bat,
     per_desk: bool,
@@ -304,9 +298,9 @@ struct State {
     upd: crate::actualizar::Estado,
     upd_auto: bool,
     upd_ok: bool,
-    /// El cristal elegido (editor de tema en vivo)
-    cristal: crate::cristal::Cristal,
-    /// Alt+Tab propio: encendido, vista de iconos, misma app
+    /// The chosen glass (live theme editor)
+    glass: crate::cristal::Cristal,
+    /// Own Alt+Tab: enabled, icon view, same app
     alt_tab: (bool, bool, bool),
 }
 
@@ -350,8 +344,8 @@ fn read() -> State {
         dock: crate::dock::opts(),
         screens_all: crate::pantallas::en_todas(),
         screens_dim: crate::pantallas::atenuar(),
-        hora: baritems::hora(),
-        fecha: baritems::fecha(),
+        hour_fmt: baritems::hora(),
+        date_fmt: baritems::fecha(),
         screens: {
             let (v, b, d) = crate::pantallas::eleccion();
             ((0..v.len().min(MAX_SCREENS)).map(|i| crate::pantallas::etiqueta(&v, i)).collect(), b, d)
@@ -363,17 +357,17 @@ fn read() -> State {
         upd: crate::actualizar::estado(),
         upd_auto: crate::actualizar::activo(),
         upd_ok: crate::actualizar::puede(),
-        cristal: crate::cristal::actual(),
+        glass: crate::cristal::actual(),
         alt_tab: (crate::dock::alttab::activo(), crate::dock::alttab::vista() == crate::dock::alttab_model::Vista::Iconos, crate::dock::alttab::misma_app()),
     }
 }
 
-// ---------------------------------------------------------------- qué hace cada control
+// What each control does
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Act {
-    /// La acción del menú con ese id; el panel sigue abierto.
+    /// The menu action with that id; the panel stays open.
     Bar(u32),
-    /// Igual, pero cierra el panel (reinicia Glassbar, abre un diálogo o una carpeta).
+    /// Same, but closes the panel (restarts Glassbar, opens a dialog or a folder).
     BarClose(u32),
     Autostart(bool),
     Style,
@@ -396,10 +390,10 @@ enum Act {
     AutoFile,
     CustomDir,
     CalPaste,
-    /// Reloj: segundos, elegir o quitar el segundo reloj y escribir o quitar el formato propio
+    /// Clock: seconds, pick or clear the second clock and write or clear the custom format
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
-    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), AnimSpeed(usize), Fuente(usize), BarTitle(bool), IslaSitio(usize), IslaForma(usize), IslaBorde(bool), IslaLetra(bool), AvisoCat(usize, bool), CcMod(usize, bool), AvisoSonido(bool),
-    /// Un ajuste del cristal (cuál y la opción elegida) y volver al de serie
+    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), AnimSpeed(usize), Font(usize), BarTitle(bool), IslandPlace(usize), IslandShape(usize), IslandEdge(bool), IslandLyrics(bool), NoticeCat(usize, bool), CcMod(usize, bool), NoticeSound(bool),
+    /// A glass setting (which and the chosen option) and back to default
     Glass(usize, usize), GlassReset,
     CalClear,
     HotkeyClear(usize),
@@ -408,27 +402,26 @@ enum Act {
     EditCity,
     SaveCity,
     Design(usize, usize),
-    // ---- tamaños de los widgets (F0): widget y posición del tamaño en su lista
+    // Widget sizes (F0): widget and size position in its list
     Size(usize, usize),
-    // ---- ordenar: anclaje elegido y «Ordenar solos»
+    // Arrange: chosen anchor and "Ordenar solos"
     Anchor(usize),
     Zone(usize),
     ArrangeAuto,
     ArrangeSnap,
     StackRotate,
-    // ---- perfiles de widgets: vista previa de uno, empezar a escribir el nombre (nuevo o de uno), borrar,
-    // guardar lo escrito o dejarlo
+    // Widget profiles: apply one, start typing the name (new or existing), delete, commit or cancel
     WpApply(usize),
     WpSaveStart,
     WpRename(usize),
     WpDelete(usize),
     WpCommit,
     WpCancel,
-    /// Opción del Dock.
+    /// Dock option.
     Dock(crate::dock::Set),
-    /// Abrir la ventana de la instalación (este mismo exe con `--instalar`).
+    /// Open the install window (this same exe with `--instalar`).
     Install,
-    // ---- barra de menús: modo de la batería, enseñar u ocultar, mover un puesto, pasar al otro lado y volver a la de siempre
+    // Menu bar: battery mode, show or hide, move one slot, swap sides and reset to default
     BarBat(usize),
     BarShow(usize, bool),
     BarMove(usize, i32),
@@ -441,25 +434,25 @@ enum Act {
     ScreenBar(usize),
     ScreenDock(usize),
     ScreenFollow(bool),
-    Esquina(u8, u8),
+    HotCorner(u8, u8),
     AltDrag(bool),
-    Redondear(bool),
-    Ia(crate::asistentes::Opciones),
+    RoundCorners(bool),
+    Ai(crate::asistentes::Opciones),
     PerDesk(bool),
     UpdCheck,
     UpdGo,
     UpdAuto(bool),
     UpdBeta(bool),
-    /// Alt+Tab propio: encender, vista de iconos, misma app
+    /// Own Alt+Tab: enable, icon view, same app
     AltTab(bool),
-    AltTabIconos(bool),
-    AltTabMisma(bool),
-    /// Ir a otra sección.
+    AltTabIcons(bool),
+    AltTabSameApp(bool),
+    /// Go to another section.
     Go(Sec),
     Nothing,
 }
 
-/// Si un elemento de la barra puede subir (ir a la izquierda) o bajar un puesto dentro de su lado.
+/// Whether a bar item can move up (left) or down one slot within its side.
 fn bar_moves(l: &baritems::Layout, it: baritems::Item) -> (bool, bool) {
     let v = if l.side_of(it) == baritems::Side::Left { &l.left } else { &l.right };
     let p = v.iter().position(|x| *x == it).unwrap_or(0);
@@ -476,13 +469,13 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         LangMore => match pick(i18n::OTROS.len() as u32) { Some(i) if i as i8 + 3 != st.lang => Act::Bar(crate::BAR_LANG0 + 3 + i), _ => Act::Nothing },
         ScreenAll if sub == 0 && st.screens.0.len() > 1 => Act::ScreenAll(!st.screens_all),
         ScreenDim if st.screens_all && st.screens.0.len() > 1 => match pick(3) { Some(i) if i as usize != st.screens_dim => Act::ScreenDim(i as usize), _ => Act::Nothing },
-        ClockHour => match pick(2) { Some(i) if baritems::Hora::ALL[i as usize] != st.hora => Act::ClockHour(baritems::Hora::ALL[i as usize]), _ => Act::Nothing },
-        ClockDate => match pick(3) { Some(i) if baritems::Fecha::ALL[i as usize] != st.fecha => Act::ClockDate(baritems::Fecha::ALL[i as usize]), _ => Act::Nothing },
+        ClockHour => match pick(2) { Some(i) if baritems::Hora::ALL[i as usize] != st.hour_fmt => Act::ClockHour(baritems::Hora::ALL[i as usize]), _ => Act::Nothing },
+        ClockDate => match pick(3) { Some(i) if baritems::Fecha::ALL[i as usize] != st.date_fmt => Act::ClockDate(baritems::Fecha::ALL[i as usize]), _ => Act::Nothing },
         ScreenBar => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.1 => Act::ScreenBar(i as usize), _ => Act::Nothing },
         ScreenFollow if sub == 0 && st.dock.on => Act::ScreenFollow(!crate::pantallas::sigue()),
         AltDrag if sub == 0 => Act::AltDrag(!crate::altarrastre::on()),
-        Redondear if sub == 0 => Act::Redondear(!crate::altarrastre::redondear_on()),
-        Esquina(e) => match pick(crate::esquinas::EN_AJUSTES as u32) { Some(i) if i as u8 != crate::esquinas::conf()[e as usize] => Act::Esquina(e, i as u8), _ => Act::Nothing },
+        RoundCorners if sub == 0 => Act::RoundCorners(!crate::altarrastre::redondear_on()),
+        HotCorner(e) => match pick(crate::esquinas::EN_AJUSTES as u32) { Some(i) if i as u8 != crate::esquinas::conf()[e as usize] => Act::HotCorner(e, i as u8), _ => Act::Nothing },
         ScreenDock if st.dock.on => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.2 => Act::ScreenDock(i as usize), _ => Act::Nothing },
         Position => match pick(2) {
             Some(0) if st.bottom => Act::BarClose(crate::BAR_POS_TOP),
@@ -494,15 +487,15 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         BtBar if sub == 0 => Act::BtBar(!st.bt_bar),
         BtHud if sub == 0 => Act::BtHud(!st.bt_hud),
         WinNotif if sub == 0 => Act::WinNotif(!st.win_notif),
-        // Sin brillo por software (monitor de sobremesa) no se puede encender
+        // Without software brightness (desktop monitor) it cannot be enabled
         AutoBright if sub == 0 && (st.bright_ok || st.auto_bright) => Act::AutoBright(!st.auto_bright),
         AutoBrightReset if sub == 1 && st.bright_ok => Act::AutoBrightReset,
         Accent => match pick(profiles::ACCENTS.len() as u32) { Some(i) if st.accent != Some(i as usize) => Act::Bar(crate::BAR_ACCENT0 + i), _ => Act::Nothing },
         Present if sub == 0 => Act::Bar(crate::BAR_PRESENT),
         NoAnim if sub == 0 => Act::Bar(crate::BAR_NO_ANIM),
         AnimSpeed => match pick(3) { Some(i) => Act::AnimSpeed(i as usize), None => Act::Nothing },
-        // (la misma tipografía sale también en el editor del cristal)
-        Fuente | GlassFont => match pick(crate::TIPOGRAFIAS.len() as u32) { Some(i) if Some(i as usize) != crate::tipografia_idx() => Act::Fuente(i as usize), _ => Act::Nothing },
+        // (the same font also appears in the glass editor)
+        Font | GlassFont => match pick(crate::TIPOGRAFIAS.len() as u32) { Some(i) if Some(i as usize) != crate::tipografia_idx() => Act::Font(i as usize), _ => Act::Nothing },
         CardClick if sub == 0 => Act::Bar(crate::BAR_CARD_CLICK),
         CardHover if sub == 0 => Act::Bar(crate::BAR_CARD_HOVER),
         CardGlance if sub == 0 => Act::Bar(crate::BAR_CARD_GLANCE),
@@ -510,7 +503,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Widgets if sub == 0 => Act::Bar(crate::BAR_WIDGETS),
         Widget(i) if sub == 0 && st.widgets && i < st.each.len() => Act::Bar(crate::BAR_WIDGET0 + i as u32),
         Design(i) => match (pick(st.designs.get(i).map(|d| d.0.len() as u32).unwrap_or(0)), st.designs.get(i)) { (Some(n), Some(d)) if n as usize != d.1 => Act::Design(i, n as usize), _ => Act::Nothing },
-        // (tamaños de los widgets, F0)
+        // (widget sizes, F0)
         Size(i) => match (pick(st.sizes.get(i).map(|z| z.0.len() as u32).unwrap_or(0)), st.sizes.get(i)) { (Some(n), Some(z)) if n as usize != z.1 => Act::Size(i, n as usize), _ => Act::Nothing },
         Arrange if sub == 1 && st.widgets => Act::Bar(crate::BAR_ARRANGE),
         Arrange if sub == 2 && st.widgets && st.arr_undo => Act::Bar(crate::BAR_ARRANGE_UNDO),
@@ -533,7 +526,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         FaceDbl if sub == 0 => Act::FaceDbl,
         NewsSrc if sub == 1 => Act::Go(Sec::News),
         StockSyms if sub == 1 => Act::Go(Sec::Stocks),
-        // Un perfil ya guardado se carga y Glassbar se reinicia; uno vacío guarda en él lo de ahora
+        // A saved profile loads and Glassbar restarts; an empty one stores the current setup in it
         Profile => match pick(3) {
             Some(i) if st.profile != Some(i as usize) => if st.saved[i as usize] { Act::BarClose(crate::BAR_PROFILE0 + i) } else { Act::Bar(crate::BAR_PROFILE0 + i) },
             _ => Act::Nothing,
@@ -542,8 +535,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         ProfileDir if sub == 1 => Act::BarClose(crate::BAR_PROFILES_DIR),
         Theme if sub == 1 => Act::BarClose(crate::BAR_THEME_EXPORT),
         Theme if sub == 2 => Act::BarClose(crate::BAR_THEME_IMPORT),
-        ConfigTodo if sub == 1 => Act::BarClose(crate::BAR_CONFIG_EXPORT),
-        ConfigTodo if sub == 2 => Act::BarClose(crate::BAR_CONFIG_IMPORT),
+        ConfigAll if sub == 1 => Act::BarClose(crate::BAR_CONFIG_EXPORT),
+        ConfigAll if sub == 2 => Act::BarClose(crate::BAR_CONFIG_IMPORT),
         City if sub == 1 => Act::EditCity,
         City if sub == 2 => Act::SaveCity,
         Refresh if sub == 1 => Act::Bar(crate::BAR_WEATHER_NOW),
@@ -560,8 +553,8 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Face => match pick(2) { Some(i) if (i == 1) != st.away => Act::Bar(crate::BAR_FACE), _ => Act::Nothing },
         Caffeine if sub == 0 => Act::Bar(crate::BAR_CAFFEINE),
         AltTab if sub == 0 => Act::AltTab(!st.alt_tab.0),
-        AltTabVista if st.alt_tab.0 => match pick(2) { Some(i) if (i == 1) != st.alt_tab.1 => Act::AltTabIconos(i == 1), _ => Act::Nothing },
-        AltTabMisma if sub == 0 && st.alt_tab.0 => Act::AltTabMisma(!st.alt_tab.2),
+        AltTabView if st.alt_tab.0 => match pick(2) { Some(i) if (i == 1) != st.alt_tab.1 => Act::AltTabIcons(i == 1), _ => Act::Nothing },
+        AltTabSameApp if sub == 0 && st.alt_tab.0 => Act::AltTabSameApp(!st.alt_tab.2),
         Pomodoro if sub == 0 => Act::Bar(crate::BAR_POMODORO),
         Picker if sub == 1 => Act::BarClose(crate::BAR_PICKER),
         Annotate if sub == 1 => Act::BarClose(crate::BAR_ANOTAR),
@@ -586,13 +579,13 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockAlign if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.align => Act::Dock(crate::dock::Set::Align(i as u8)), _ => Act::Nothing },
         DockRunning if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Running(!st.dock.running)),
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
-        IslaSitio => match pick(3) { Some(i) => Act::IslaSitio(i as usize), None => Act::Nothing },
-        IslaForma => match pick(2) { Some(i) => Act::IslaForma(i as usize), None => Act::Nothing },
-        AvisoSonido if sub == 0 => Act::AvisoSonido(!crate::live::sonido_on()),
-        AvisoCat(i) if sub == 0 => Act::AvisoCat(i, !crate::live::categoria_on(i)),
+        IslandPlace => match pick(3) { Some(i) => Act::IslandPlace(i as usize), None => Act::Nothing },
+        IslandShape => match pick(2) { Some(i) => Act::IslandShape(i as usize), None => Act::Nothing },
+        NoticeSound if sub == 0 => Act::NoticeSound(!crate::live::sonido_on()),
+        NoticeCat(i) if sub == 0 => Act::NoticeCat(i, !crate::live::categoria_on(i)),
         CcMod(i) if sub == 0 => Act::CcMod(i, !crate::ccenter::modulo_on(i)),
-        IslaLetra if sub == 0 => Act::IslaLetra(!crate::letras::on()),
-        IslaBorde if sub == 0 => Act::IslaBorde(!baritems::isla_borde()),
+        IslandLyrics if sub == 0 => Act::IslandLyrics(!crate::letras::on()),
+        IslandEdge if sub == 0 => Act::IslandEdge(!baritems::isla_borde()),
         BarVeil => match pick(4) { Some(i) => Act::BarVeil(i as usize), None => Act::Nothing },
         BarVeilColor => match pick(2) { Some(i) => Act::BarVeilColor(i as usize), None => Act::Nothing },
         BarTitle if sub == 0 => Act::BarTitle(!baritems::titulo()),
@@ -621,13 +614,13 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
             }
         }
         BarReset if sub == 1 => Act::BarReset,
-        IaClaudeUso if sub == 0 => Act::Ia(crate::asistentes::Opciones { claude_uso: !st.ia.claude_uso, ..st.ia }),
-        IaCodexCifra => match pick(3) {
-            Some(i) if CODEX_CIFRAS[i as usize] != st.ia.codex => Act::Ia(crate::asistentes::Opciones { codex: CODEX_CIFRAS[i as usize], ..st.ia }),
+        AiClaudeUsage if sub == 0 => Act::Ai(crate::asistentes::Opciones { claude_uso: !st.ia.claude_uso, ..st.ia }),
+        AiCodexFigure => match pick(3) {
+            Some(i) if CODEX_FIGURES[i as usize] != st.ia.codex => Act::Ai(crate::asistentes::Opciones { codex: CODEX_FIGURES[i as usize], ..st.ia }),
             _ => Act::Nothing,
         },
-        IaOpenCodeTokens if sub == 0 => Act::Ia(crate::asistentes::Opciones { opencode_tokens: !st.ia.opencode_tokens, ..st.ia }),
-        IaAvisos if sub == 0 => Act::Ia(crate::asistentes::Opciones { avisos: !st.ia.avisos, ..st.ia }),
+        AiOpenCodeTokens if sub == 0 => Act::Ai(crate::asistentes::Opciones { opencode_tokens: !st.ia.opencode_tokens, ..st.ia }),
+        AiAlerts if sub == 0 => Act::Ai(crate::asistentes::Opciones { avisos: !st.ia.avisos, ..st.ia }),
         PerDesk if sub == 0 && st.widgets => Act::PerDesk(!st.per_desk),
         Update if sub == 1 && st.upd_ok => match st.upd {
             crate::actualizar::Estado::Nueva(_) => Act::UpdGo,
@@ -635,35 +628,34 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
             _ => Act::UpdCheck,
         },
         UpdateAuto if sub == 0 && st.upd_ok => Act::UpdAuto(!st.upd_auto),
-        Glass(i) if i < crate::cristal::CLAVES.len() => match pick(crate::cristal::CLAVES[i].1 as u32) { Some(v) if v as usize != st.cristal.v[i] => Act::Glass(i, v as usize), _ => Act::Nothing },
-        GlassReset if sub == 1 && !st.cristal.es_de_serie() => Act::GlassReset,
+        Glass(i) if i < crate::cristal::CLAVES.len() => match pick(crate::cristal::CLAVES[i].1 as u32) { Some(v) if v as usize != st.glass.v[i] => Act::Glass(i, v as usize), _ => Act::Nothing },
+        GlassReset if sub == 1 && !st.glass.es_de_serie() => Act::GlassReset,
         UpdateBeta if sub == 0 && st.upd_ok => Act::UpdBeta(!crate::actualizar::beta()),
         _ => Act::Nothing,
     }
 }
 
-// ---------------------------------------------------------------- aspecto de cada fila
+// Look of each row
 enum Ctl {
     Switch(bool),
-    /// Selector segmentado: opciones y la elegida.
+    /// Segmented selector: options and the chosen one.
     Seg(Vec<String>, Option<usize>),
-    /// Muestras de color de acento.
+    /// Accent color swatches.
     Swatch(Option<usize>),
-    /// Botones (glifo, texto).
+    /// Buttons (glyph, text).
     Buttons(Vec<(&'static str, String)>),
-    /// Campo de texto de la ciudad con su botón de guardar.
+    /// City text field with its save button.
     Field,
-    /// Perfil de widgets: miniatura (rectángulos en 0..1 y proporción), «Aplicar» y, si es del usuario,
-    /// renombrar y borrar.
+    /// Widget profile: thumbnail (rects in 0..1 and aspect), "Aplicar" and, if user-made, rename and delete.
     Thumb(Vec<[f32; 4]>, f32, bool),
-    /// Nombre de un perfil de widgets (campo de texto, «Guardar» y «Cancelar»).
+    /// Widget profile name (text field, "Guardar" and "Cancelar").
     Name,
     Value(String),
-    /// Elemento de la barra: subir, bajar, pasar al otro lado (hacia la izquierda si `true`) y su interruptor.
+    /// Bar item: up, down, swap sides (to the left if `true`) and its switch.
     Order { on: bool, up: bool, down: bool, to_left: bool },
 }
 
-/// (etiqueta, descripción, control, activa)
+/// (label, description, control, enabled)
 fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
     use Row::*;
     let t = |s: &'static str| i18n::t(s).to_string();
@@ -686,8 +678,8 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t(if st.screens_all { "Barra principal en" } else { "Barra en" }), t(if one { "Solo hay una pantalla conectada" } else { "Si se desconecta, pasa a la principal" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.1)), !one)
         }
         AltDrag => (t("Mover con Alt+arrastre"), t("Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño"), Ctl::Switch(crate::altarrastre::on()), true),
-        Redondear => (t("Esquinas redondeadas en todas las apps"), t("También en las viejas que salen con esquinas en pico (al activarlas)"), Ctl::Switch(crate::altarrastre::redondear_on()), true),
-        Esquina(e) => {
+        RoundCorners => (t("Esquinas redondeadas en todas las apps"), t("También en las viejas que salen con esquinas en pico (al activarlas)"), Ctl::Switch(crate::altarrastre::redondear_on()), true),
+        HotCorner(e) => {
             let now = crate::esquinas::conf()[e as usize];
             let opts: Vec<&str> = crate::esquinas::ACCIONES[..crate::esquinas::EN_AJUSTES].iter().map(|a| a.1).collect();
             let sub = if now as usize >= crate::esquinas::EN_AJUSTES { i18n::tf("Ahora: {}", &[&t(crate::esquinas::ACCIONES[now as usize].1)]) } else if e == 0 { t("Deja el ratón un momento en la esquina").into() } else { String::new() };
@@ -719,7 +711,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Present => (t("Modo presentación"), t("Sin avisos en la isla ni widgets"), Ctl::Switch(st.present), true),
         NoAnim => (t("Sin animaciones"), t("Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas"), Ctl::Switch(card::sin_animaciones()), true),
         AnimSpeed => (t("Velocidad de las animaciones"), t("Más lentas o más rápidas en paneles, isla, Dock y widgets"), seg(&["Lenta", "Normal", "Rápida"], Some(card::velocidad_idx())), !card::sin_animaciones()),
-        Fuente | GlassFont => (t("Tipografía"), t("Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla"), seg(&crate::TIPOGRAFIAS.map(|t| t.0), crate::tipografia_idx()), true),
+        Font | GlassFont => (t("Tipografía"), t("Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla"), seg(&crate::TIPOGRAFIAS.map(|t| t.0), crate::tipografia_idx()), true),
         CardClick => (t("Abrir con un clic en la isla"), t("Si no, el clic pausa o reanuda la música"), Ctl::Switch(st.card[0]), true),
         CardHover => (t("Abrir al dejar el ratón encima"), t("La tarjeta sale sola tras un momento"), Ctl::Switch(st.card[1]), true),
         CardGlance => (t("Vistazo con la isla vacía"), t("La tarjeta enseña un resumen aunque no suene nada"), Ctl::Switch(st.card[2]), true),
@@ -734,7 +726,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             let on = st.widgets && st.each.get(i).is_some_and(|e| e.1);
             (format!("      {}", t("Diseño")), String::new(), seg(names, Some(cur)), on)
         }
-        // (tamaños de los widgets, F0): celdas de la rejilla en el selector y el nombre del elegido debajo
+        // (widget sizes, F0): grid cells in the selector and the chosen one's name below
         Size(i) => {
             let (names, cur, name) = st.sizes.get(i).map(|z| (&z.0[..], z.1, z.2)).unwrap_or((&["2×2"][..], 0, "Grande"));
             let on = st.widgets && st.each.get(i).is_some_and(|e| e.1);
@@ -781,7 +773,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         ProfileDir => (t("Carpeta de perfiles"), t("Una copia de config.ini y widgets.ini por perfil"), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir"))]), true),
         Theme => (t("Tema"), t("Guarda acento, estilo, cristal y tipografía"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
-        ConfigTodo => (t("Toda la configuración"), t("Ajustes, widgets, Dock y tus listas en un archivo, para otro equipo o una carpeta en la nube"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
+        ConfigAll => (t("Toda la configuración"), t("Ajustes, widgets, Dock y tus listas en un archivo, para otro equipo o una carpeta en la nube"), Ctl::Buttons(vec![("\u{E898}", t("Exportar…")), ("\u{E896}", t("Importar…"))]), true),
         City => {
             let desc = if st.latlon { t("lat y lon de config.ini tienen prioridad") } else { t("Para la barra, el panel y el widget del tiempo") };
             (t("Ciudad"), desc, Ctl::Field, true)
@@ -796,17 +788,17 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Face => (t("Ahora se ve"), t("Win+Alt+W o doble clic en un hueco del escritorio"), seg(&["Widgets", "Iconos"], Some(st.away as usize)), true),
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
         AltTab => (t("Usar el Alt+Tab de Glassbar"), t("Sustituye al de Windows, con miniaturas en vivo"), Ctl::Switch(st.alt_tab.0), true),
-        AltTabVista => (t("Ventanas"), String::new(), seg(&["Miniaturas", "Iconos"], Some(st.alt_tab.1 as usize)), st.alt_tab.0),
-        AltTabMisma => (t("Ventanas de la misma app"), t("Alt y la tecla de encima de Tab"), Ctl::Switch(st.alt_tab.2 && st.alt_tab.0), st.alt_tab.0),
+        AltTabView => (t("Ventanas"), String::new(), seg(&["Miniaturas", "Iconos"], Some(st.alt_tab.1 as usize)), st.alt_tab.0),
+        AltTabSameApp => (t("Ventanas de la misma app"), t("Alt y la tecla de encima de Tab"), Ctl::Switch(st.alt_tab.2 && st.alt_tab.0), st.alt_tab.0),
         Pomodoro => (t("Pomodoro"), t("25 min de concentración y descansos de 5"), Ctl::Switch(st.pomo), true),
         Picker => (t("Cuentagotas de color"), t("Copia el color de cualquier punto de la pantalla"), Ctl::Buttons(vec![("\u{E790}", t("Elegir color"))]), true),
         Annotate => (t("Captura anotada"), t("Elige una zona, márcala y cópiala, guárdala o fíjala en pantalla"), Ctl::Buttons(vec![("\u{E722}", t("Anotar"))]), true),
         Hotkey(i) => {
             let combo = crate::atajos::de(i);
-            let grabando = crate::atajos::grabando() == Some(i);
-            let desc = if grabando { t("Pulsa la combinación · Esc cancela · Retroceso lo quita") }
+            let recording = crate::atajos::grabando() == Some(i);
+            let desc = if recording { t("Pulsa la combinación · Esc cancela · Retroceso lo quita") }
                 else if crate::atajos::estado(i) == Some(false) { t("En uso por otra app") } else { String::new() };
-            let ctl = if grabando { Ctl::Buttons(vec![("\u{E765}", "…".to_string())]) }
+            let ctl = if recording { Ctl::Buttons(vec![("\u{E765}", "…".to_string())]) }
                 else if combo.is_empty() { Ctl::Buttons(vec![("\u{E710}", t("Asignar"))]) }
                 else { Ctl::Buttons(vec![("\u{E765}", crate::atajos::bonito(&combo)), ("\u{E711}", t("Quitar"))]) };
             (t(crate::atajos::TODOS[i].1), desc, ctl, true)
@@ -834,19 +826,19 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         CustomDir => (t("Manifiestos"), t("Un .json por widget: de dónde salen sus datos (script o dirección) y cada cuánto").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
         SearchExtDir => (t("Extensiones del buscador"), t("gh.ps1 responde a «gh …» con resultados en JSON (como Alfred)").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
         AutoFile => {
-            let (n, malas) = crate::automatizar::resumen();
-            let d = if !malas.is_empty() { i18n::tf("{} reglas · no se entiende la línea {}", &[&n as &dyn std::fmt::Display, &malas.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")]) }
+            let (n, bad) = crate::automatizar::resumen();
+            let d = if !bad.is_empty() { i18n::tf("{} reglas · no se entiende la línea {}", &[&n as &dyn std::fmt::Display, &bad.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")]) }
                 else if n == 0 { t("«hora 09:00 => perfil Trabajo», «abrir code.exe => cafeína sí»…").into() } else { i18n::tf("{} reglas activas", &[&n]) };
             (t("Cuando pase algo, haz algo"), d, Ctl::Buttons(vec![("\u{E70F}", t("Editar"))]), true)
         }
         ScriptsDir => (t("Scripts en la barra"), t("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
-        IslaSitio => (t("Sitio de la isla"), t("A los lados, junto a lo último de ese lado"), seg(&["Centro", "Izquierda", "Derecha"], Some(baritems::isla_sitio())), true),
-        IslaForma => (t("Forma"), String::new(), seg(&["Píldora", "Redondeada"], Some(baritems::isla_forma())), true),
-        AvisoSonido => (t("Sonido"), t("El de notificación de Windows, con los avisos que se apuntan en el historial"), Ctl::Switch(crate::live::sonido_on()), true),
-        AvisoCat(i) => (t(crate::live::CATEGORIAS[i].1), String::new(), Ctl::Switch(crate::live::categoria_on(i)), true),
+        IslandPlace => (t("Sitio de la isla"), t("A los lados, junto a lo último de ese lado"), seg(&["Centro", "Izquierda", "Derecha"], Some(baritems::isla_sitio())), true),
+        IslandShape => (t("Forma"), String::new(), seg(&["Píldora", "Redondeada"], Some(baritems::isla_forma())), true),
+        NoticeSound => (t("Sonido"), t("El de notificación de Windows, con los avisos que se apuntan en el historial"), Ctl::Switch(crate::live::sonido_on()), true),
+        NoticeCat(i) => (t(crate::live::CATEGORIAS[i].1), String::new(), Ctl::Switch(crate::live::categoria_on(i)), true),
         CcMod(i) => (t(crate::ccenter::MODULOS[i].1), String::new(), Ctl::Switch(crate::ccenter::modulo_on(i)), true),
-        IslaLetra => (t("Letra sincronizada"), t("La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)"), Ctl::Switch(crate::letras::on()), true),
-        IslaBorde => (t("Borde y brillo"), t("El filo de luz y el color de la carátula al sonar"), Ctl::Switch(baritems::isla_borde()), true),
+        IslandLyrics => (t("Letra sincronizada"), t("La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)"), Ctl::Switch(crate::letras::on()), true),
+        IslandEdge => (t("Borde y brillo"), t("El filo de luz y el color de la carátula al sonar"), Ctl::Switch(baritems::isla_borde()), true),
         BarVeil => (t("Sombra bajo la barra"), t("Para leerla sobre fondos claros"), seg(&["Nada", "Suave", "Normal", "Fuerte"], Some(baritems::velo())), true),
         BarVeilColor => (t("Color de la sombra"), t("Neutro o teñido del color de acento"), seg(&["Neutro", "Del acento"], Some(baritems::velo_color())), baritems::velo() != 0),
         BarTitle => (t("Título de la ventana"), t("En gris, junto al nombre de la app"), Ctl::Switch(baritems::titulo()), true),
@@ -910,17 +902,17 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         UpdateAuto => (t("Buscar actualizaciones a diario"), t("Nunca instala sin preguntar"), Ctl::Switch(st.upd_auto && st.upd_ok), st.upd_ok),
         UpdateBeta => (t("Versiones beta"), t("Ofrece también las versiones previas, para probar lo nuevo antes"), Ctl::Switch(crate::actualizar::beta() && st.upd_ok), st.upd_ok),
-        IaClaudeUso => (t("Uso de Claude"), t("El % semanal junto a su icono"), Ctl::Switch(st.ia.claude_uso), true),
-        ClockHour => (t("Formato de la hora"), t("24 h: 14:05 · 12 h: 2:05 p. m."), seg(&["24 h", "12 h"], baritems::Hora::ALL.iter().position(|h| *h == st.hora)), true),
-        ClockDate => (t("Fecha junto a la hora"), t("Pulsa el reloj para ver el calendario"), seg(&["Día y fecha", "Solo el día", "Nada"], baritems::Fecha::ALL.iter().position(|f| *f == st.fecha)), true),
-        IaCodexCifra => (t("Uso de Codex"), t("Leído de sus propias sesiones"), seg(&["Semana", "5 horas", "Nada"], CODEX_CIFRAS.iter().position(|c| *c == st.ia.codex)), true),
-        IaOpenCodeTokens => (t("Tokens de OpenCode"), t("Los de hoy, cada 10 minutos"), Ctl::Switch(st.ia.opencode_tokens), true),
-        IaAvisos => (t("Avisos de uso"), t("En la isla al pasar del 50, 75 y 90 %"), Ctl::Switch(st.ia.avisos), true),
+        AiClaudeUsage => (t("Uso de Claude"), t("El % semanal junto a su icono"), Ctl::Switch(st.ia.claude_uso), true),
+        ClockHour => (t("Formato de la hora"), t("24 h: 14:05 · 12 h: 2:05 p. m."), seg(&["24 h", "12 h"], baritems::Hora::ALL.iter().position(|h| *h == st.hour_fmt)), true),
+        ClockDate => (t("Fecha junto a la hora"), t("Pulsa el reloj para ver el calendario"), seg(&["Día y fecha", "Solo el día", "Nada"], baritems::Fecha::ALL.iter().position(|f| *f == st.date_fmt)), true),
+        AiCodexFigure => (t("Uso de Codex"), t("Leído de sus propias sesiones"), seg(&["Semana", "5 horas", "Nada"], CODEX_FIGURES.iter().position(|c| *c == st.ia.codex)), true),
+        AiOpenCodeTokens => (t("Tokens de OpenCode"), t("Los de hoy, cada 10 minutos"), Ctl::Switch(st.ia.opencode_tokens), true),
+        AiAlerts => (t("Avisos de uso"), t("En la isla al pasar del 50, 75 y 90 %"), Ctl::Switch(st.ia.avisos), true),
         BarReset => (t("Barra de siempre"), t("Todo a la vista y en su sitio"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bar != baritems::Layout::default()),
-        // Editor del cristal: cada cambio se ve al momento en la barra, la isla, el Dock y este panel
+        // Glass editor: each change shows instantly on the bar, island, Dock and this panel
         Glass(i) => {
             use crate::cristal::*;
-            let sel = Some(st.cristal.v[i.min(CLAVES.len() - 1)]);
+            let sel = Some(st.glass.v[i.min(CLAVES.len() - 1)]);
             match i {
                 0 => (t("Desenfoque"), t("Detrás de paneles y menús"), seg(&DESENFOQUE.map(|d| d.0), sel), true),
                 1 => (t("Tinte"), t("Velo de paneles y Dock"), seg(&TINTE.map(|d| d.0), sel), true),
@@ -929,19 +921,19 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
                 _ => (t("Sombra"), t("Bajo el Dock y la tarjeta"), seg(&SOMBRA.map(|d| d.0), sel), true),
             }
         }
-        GlassReset => (t("Cristal de serie"), t("El aspecto de siempre"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), !st.cristal.es_de_serie()),
+        GlassReset => (t("Cristal de serie"), t("El aspecto de siempre"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), !st.glass.es_de_serie()),
     }
 }
 
-// ---------------------------------------------------------------- panel
+// Panel
 pub struct Settings {
     sec: Sec,
-    /// Sección que se va (fundido cruzado): cuál, cuándo empezó, hacia dónde y su desplazamiento.
+    /// Section being left (crossfade): which, when it started, direction and its scroll.
     prev: Option<(Sec, Instant, f32, f32)>,
     st: State,
-    /// Algo cambió: se vuelve a leer el estado en el próximo pintado (después de ejecutar la acción).
+    /// Something changed: state is re-read on the next paint (after running the action).
     stale: bool,
-    /// Valores animados de interruptores y selectores (por id).
+    /// Animated values of switches and selectors (by id).
     anim: HashMap<u32, f32>,
     moving: bool,
     scroll: f32,
@@ -950,42 +942,40 @@ pub struct Settings {
     side_y: f32,
     opened: Instant,
     last: Instant,
-    /// Texto de la ciudad mientras se escribe.
+    /// City text while typing.
     edit: Option<String>,
-    /// Secciones de Bolsa y Noticias.
+    /// Stocks and News sections.
     feeds: feeds::Feeds,
-    /// Nombre de un perfil de widgets mientras se escribe: para guardar lo de ahora (`None`) o para
-    /// renombrar el perfil `Some(i)`.
+    /// Widget profile name while typing: to save the current setup (`None`) or rename profile `Some(i)`.
     wp_edit: Option<Option<usize>>,
     wp_field: crate::textfield::TextField,
 }
 
-/// «Guardar disposición actual como perfil…» desde un menú: abre la Configuración con el nombre listo.
+/// "Save current layout as profile…" from a menu: opens Settings with the name ready.
 static WP_NAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Abre «Escritorio y widgets» con el campo del nombre de un perfil de widgets nuevo ya enfocado.
+/// Opens "Escritorio y widgets" with a new widget profile's name field already focused.
 pub fn open_wprofile_save() {
     WP_NAME.store(true, std::sync::atomic::Ordering::Relaxed);
     open_at(Sec::Desk);
 }
 
-/// Sección que hay que enseñar al abrir (o, si ya está abierta, en el próximo tic). usize::MAX = ninguna.
+/// Section to show on open (or, if already open, on the next tick). usize::MAX = none.
 static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 
-/// Abre la Configuración en la sección de las noticias (clic derecho en el widget).
+/// Opens Settings on the news section (right click on the widget).
 pub fn open_at_news() { open_at(Sec::News); }
-/// Abre la Configuración en la sección de la bolsa (clic derecho en el widget).
+/// Opens Settings on the stocks section (right click on the widget).
 pub fn open_at_stocks() { open_at(Sec::Stocks); }
-/// Abre la Configuración en la sección del Dock (clic derecho en el Dock).
+/// Opens Settings on the Dock section (right click on the Dock).
 pub fn open_at_dock() { open_at(Sec::Dock); }
-/// Render fuera de pantalla: secciones que se pueden pedir por nombre y cómo pedir una (como `open_at`,
-/// pero sin ventana: la recoge el próximo `tick`).
+/// Offscreen render: sections requestable by name and how to request one (like `open_at`, but windowless:
+/// the next `tick` picks it up).
 pub(crate) const SHOT_SECS: [(&str, Sec); 12] = [("atajos", Sec::Shortcuts), ("general", Sec::General), ("barra", Sec::Bar), ("isla", Sec::Island), ("escritorio", Sec::Desk), ("dock", Sec::Dock), ("noticias", Sec::News), ("bolsa", Sec::Stocks), ("herramientas", Sec::Tools), ("perfiles", Sec::Profiles), ("tiempo", Sec::Weather), ("acerca", Sec::About)];
 pub(crate) fn shot_section(s: Sec) { PENDING.store(s.index(), std::sync::atomic::Ordering::Relaxed); }
 
-/// Las filas de Configuración para el buscador: (título, sección, índice de la sección). Se rehace en el hilo
-/// de la interfaz al abrir el buscador (lee estado de ventanas) como mucho cada minuto; el hilo del buscador
-/// solo lee la copia.
+/// Settings rows for the search box: (title, section, section index). Rebuilt on the UI thread when the
+/// search opens (it reads window state) at most once a minute; the search thread only reads the copy.
 pub static INDICE: std::sync::Mutex<(Option<std::time::Instant>, Vec<(String, String, usize)>)> = std::sync::Mutex::new((None, Vec::new()));
 
 pub fn indexar() {
@@ -1005,10 +995,10 @@ pub fn indexar() {
 
 pub fn open_at_index(i: usize) { if let Some(s) = SECS.get(i) { open_at(*s); } }
 
-/// Abre «Acerca de» (clic en el aviso de una versión nueva).
+/// Opens "About" (click on a new version notice).
 pub fn open_at_about() { open_at(Sec::About); }
 
-/// Algo que se enseña cambió en otro hilo (la búsqueda de actualizaciones): se relee en el próximo tic.
+/// Something shown changed on another thread (update check): re-read on the next tick.
 static REFRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn refresh() { REFRESH.store(true, std::sync::atomic::Ordering::Relaxed); }
 fn open_at(s: Sec) {
@@ -1017,7 +1007,7 @@ fn open_at(s: Sec) {
     if let Some(h) = popup::hwnd_of(popup::Kind::Settings) { unsafe { let _ = PostMessageW(Some(h), WM_TIMER, WPARAM(popup::TIMER_TICK_P), LPARAM(0)); } }
 }
 
-/// Abre la ventana de Configuración centrada bajo la barra (si ya está abierta, se queda).
+/// Opens the Settings window centered under the bar (if already open, it stays).
 pub fn open() {
     if popup::hwnd_of(popup::Kind::Settings).is_some_and(popup::shown) { return; }
     let s = scale_of(bar_hwnd());
@@ -1031,7 +1021,7 @@ fn mix(a: D2D1_COLOR_F, b: D2D1_COLOR_F, k: f32) -> D2D1_COLOR_F {
 }
 fn hex(c: u32, a: f32) -> D2D1_COLOR_F { rgba(((c >> 16) & 0xFF) as f32 / 255.0, ((c >> 8) & 0xFF) as f32 / 255.0, (c & 0xFF) as f32 / 255.0, a) }
 
-/// Recorta el texto con «…» para que quepa en `maxw`.
+/// Trims text with "…" to fit in `maxw`.
 fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     if maxw <= 0.0 { return String::new(); }
     if ui.p.width(f, s) <= maxw { return s.to_string(); }
@@ -1044,7 +1034,7 @@ fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     String::new()
 }
 
-/// Botón redondeado (como `Ui::button`, sin apuntar zona: la pone quien lo llama).
+/// Rounded button (like `Ui::button`, without registering a zone: the caller does).
 fn btn(ui: &Ui, r: D2D_RECT_F, glyph: &str, label: &str, k: f32) {
     unsafe { ui.rt.FillRoundedRectangle(&rrect(r, 7.0), &ui.wa(0.085 + 0.075 * k)); }
     let lw = ui.p.width(&ui.f.lbl, label);
@@ -1054,10 +1044,10 @@ fn btn(ui: &Ui, r: D2D_RECT_F, glyph: &str, label: &str, k: f32) {
 }
 fn btn_w(ui: &Ui, label: &str) -> f32 { ui.p.width(&ui.f.lbl, label) + 20.0 + 26.0 }
 
-/// Alto de la miniatura de un perfil de widgets y su ancho según la proporción del bloque.
+/// Widget profile thumbnail height and its width by the block's aspect.
 const THUMB_H: f32 = 32.0;
 const THUMB_MAX: f32 = 66.0;
-/// Ancho de un botón de solo icono.
+/// Width of an icon-only button.
 const ICON_BTN: f32 = 30.0;
 
 impl Settings {
@@ -1070,14 +1060,14 @@ impl Settings {
         }
     }
 
-    /// Cuántos perfiles de widgets hay y si se escribe el nombre de uno (para las filas).
+    /// Number of widget profiles and whether one's name is being typed (for the rows).
     fn wp(&self) -> (usize, bool) { (self.st.wps.len(), self.wp_edit.is_some()) }
 
-    /// Empieza a escribir el nombre de un perfil de widgets (nuevo o el del perfil `i`).
+    /// Starts typing a widget profile's name (new, or that of profile `i`).
     fn wp_start(&mut self, of: Option<usize>) {
         let name = match of {
             Some(i) => self.st.wps.get(i).map(|w| w.0.clone()).unwrap_or_default(),
-            // Uno nuevo: «Mi disposición», «Mi disposición 2»…
+            // A new one: "Mi disposición", "Mi disposición 2"…
             None => {
                 let base = i18n::t("Mi disposición");
                 (1..100).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|c| !self.st.wps.iter().any(|w| w.0.eq_ignore_ascii_case(c))).unwrap_or_else(|| base.to_string())
@@ -1091,7 +1081,7 @@ impl Settings {
         self.wp_field.focus();
     }
 
-    /// Valor animado hacia `target` (la primera vez aparece ya en su sitio).
+    /// Value animated toward `target` (the first time it starts in place).
     fn ease(&mut self, id: u32, target: f32, dt: f32) -> f32 {
         let v = self.anim.entry(id).or_insert(target);
         if (target - *v).abs() < 0.002 { *v = target; } else { *v += (target - *v) * (1.0 - (-dt / 0.07).exp()); self.moving = true; }
@@ -1110,12 +1100,12 @@ impl Settings {
         self.feeds.blur();
     }
 
-    /// Ejecuta la acción. Las que tocan Windows van en `Re::Run`: el marco las corre fuera del préstamo
-    /// del panel (crear o cerrar ventanas manda mensajes al momento).
+    /// Runs the action. Those touching Windows go in `Re::Run`: the frame runs them outside the panel
+    /// borrow (creating or closing windows sends messages right away).
     fn perform(&mut self, a: Act) -> Re {
         let bar = |id: u32| move || crate::bar_action(bar_hwnd(), id);
         if !matches!(a, Act::Nothing | Act::EditCity | Act::Go(_)) { self.stale = true; }
-        // Cualquier otra cosa deja de escribir el nombre del perfil (sin guardar)
+        // Anything else stops typing the profile name (without saving)
         if !matches!(a, Act::Nothing | Act::WpCommit | Act::WpSaveStart | Act::WpRename(_)) { self.wp_edit = None; self.wp_field.blur(); }
         match a {
             Act::Nothing => Re::Stay,
@@ -1150,11 +1140,11 @@ impl Settings {
             }
             Act::Bar(id) => Re::Run(Box::new(bar(id))),
             Act::BarClose(id) => Re::CloseRun(Box::new(bar(id))),
-            // Lo mismo que la opción del menú (menus::A::Autostart)
+            // Same as the menu option (menus::A::Autostart)
             Act::Autostart(on) => Re::Run(Box::new(move || sys::set_autostart(on))),
             Act::Style => Re::Run(Box::new(desk::toggle_style)),
             Act::Design(i, n) => Re::Run(Box::new(move || desk::set_variant_i(i, n))),
-            // (tamaños de los widgets, F0)
+            // (widget sizes, F0)
             Act::Size(i, n) => Re::Run(Box::new(move || desk::set_size_i(i, n))),
             Act::Anchor(i) => Re::Run(Box::new(move || desk::arrange::set_anchor(desk::arrange::Anchor::ALL[i.min(desk::arrange::Anchor::ALL.len() - 1)]))),
             Act::Zone(i) => Re::Run(Box::new(move || desk::arrange::set_zone(desk::arrange::Zone::ALL[i.min(desk::arrange::Zone::ALL.len() - 1)]))),
@@ -1174,19 +1164,19 @@ impl Settings {
             Act::Diag => Re::Run(Box::new(crate::diagnostico::copiar)),
             Act::Privacy => Re::CloseRun(Box::new(|| sys::open("https://github.com/PelayoNaredo/glassbar/blob/main/docs/PRIVACY.md"))),
             Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::atajos::grabando() == Some(i) { crate::atajos::dejar() } else { crate::atajos::dejar(); crate::atajos::grabar(i) })),
-            Act::IslaSitio(i) => Re::Run(Box::new(move || baritems::set_isla_sitio(i))),
-            Act::IslaForma(i) => Re::Run(Box::new(move || baritems::set_isla_forma(i))),
-            Act::AvisoSonido(on) => Re::Run(Box::new(move || crate::live::set_sonido(on))),
-            Act::AvisoCat(i, on) => Re::Run(Box::new(move || crate::live::set_categoria(i, on))),
+            Act::IslandPlace(i) => Re::Run(Box::new(move || baritems::set_isla_sitio(i))),
+            Act::IslandShape(i) => Re::Run(Box::new(move || baritems::set_isla_forma(i))),
+            Act::NoticeSound(on) => Re::Run(Box::new(move || crate::live::set_sonido(on))),
+            Act::NoticeCat(i, on) => Re::Run(Box::new(move || crate::live::set_categoria(i, on))),
             Act::CcMod(i, on) => Re::Run(Box::new(move || crate::ccenter::set_modulo(i, on))),
-            Act::IslaLetra(on) => Re::Run(Box::new(move || crate::letras::set_on(on))),
-            Act::IslaBorde(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
+            Act::IslandLyrics(on) => Re::Run(Box::new(move || crate::letras::set_on(on))),
+            Act::IslandEdge(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
             Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),
             Act::Glass(i, v) => Re::Run(Box::new(move || crate::cristal::poner(i, v))),
             Act::GlassReset => Re::Run(Box::new(crate::cristal::restablecer)),
             Act::BarVeilColor(i) => Re::Run(Box::new(move || baritems::set_velo_color(i))),
             Act::AnimSpeed(i) => Re::Run(Box::new(move || card::set_velocidad(i))),
-            Act::Fuente(i) => Re::Run(Box::new(move || crate::set_tipografia(i))),
+            Act::Font(i) => Re::Run(Box::new(move || crate::set_tipografia(i))),
             Act::BarTitle(on) => Re::Run(Box::new(move || baritems::set_titulo(on))),
             Act::BarWheel(r) => Re::Run(Box::new(move || baritems::set_rueda(r))),
             Act::BarDouble(g) => Re::Run(Box::new(move || baritems::set_doble(g))),
@@ -1220,14 +1210,14 @@ impl Settings {
             Act::ScreenBar(i) => Re::Run(Box::new(move || crate::pantallas::set_barra(i))),
             Act::ScreenDock(i) => Re::Run(Box::new(move || crate::pantallas::set_dock(i))),
             Act::ScreenFollow(on) => Re::Run(Box::new(move || crate::pantallas::set_sigue(on))),
-            Act::Redondear(on) => Re::Run(Box::new(move || crate::altarrastre::set_redondear(on))),
+            Act::RoundCorners(on) => Re::Run(Box::new(move || crate::altarrastre::set_redondear(on))),
             Act::AltDrag(on) => Re::Run(Box::new(move || crate::altarrastre::set_on(on))),
-            Act::Esquina(e, a) => Re::Run(Box::new(move || crate::esquinas::poner(e as usize, a))),
-            Act::Ia(o) => Re::Run(Box::new(move || crate::asistentes::set_opciones(o))),
+            Act::HotCorner(e, a) => Re::Run(Box::new(move || crate::esquinas::poner(e as usize, a))),
+            Act::Ai(o) => Re::Run(Box::new(move || crate::asistentes::set_opciones(o))),
             Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
             Act::AltTab(on) => Re::Run(Box::new(move || crate::dock::alttab::set_activo(on))),
-            Act::AltTabIconos(on) => Re::Run(Box::new(move || crate::dock::alttab::set_vista(if on { crate::dock::alttab_model::Vista::Iconos } else { crate::dock::alttab_model::Vista::Miniaturas }))),
-            Act::AltTabMisma(on) => Re::Run(Box::new(move || crate::dock::alttab::set_misma_app(on))),
+            Act::AltTabIcons(on) => Re::Run(Box::new(move || crate::dock::alttab::set_vista(if on { crate::dock::alttab_model::Vista::Iconos } else { crate::dock::alttab_model::Vista::Miniaturas }))),
+            Act::AltTabSameApp(on) => Re::Run(Box::new(move || crate::dock::alttab::set_misma_app(on))),
             Act::UpdCheck => Re::Run(Box::new(|| crate::actualizar::comprobar(false))),
             Act::UpdGo => Re::Run(Box::new(crate::actualizar::actualizar)),
             Act::UpdAuto(on) => Re::Run(Box::new(move || crate::actualizar::set_activo(on))),
@@ -1236,12 +1226,12 @@ impl Settings {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// Pinta una sección: título fijo y filas que se desplazan. `live` = la que manda (apunta zonas).
+    /// Paints a section: fixed title and scrolling rows. `live` = the active one (registers zones).
     fn section(&mut self, ui: &mut Ui, sec: Sec, dy: f32, alpha: f32, scroll: f32, live: bool, dt: f32) {
         let rt = ui.rt;
         let mut base = Matrix3x2::default();
         unsafe { rt.GetTransform(&mut base); }
-        // Recorte del contenido que se desplaza (con la transformación sin el desplazamiento del fundido)
+        // Clip of the scrolling content (with the transform minus the crossfade offset)
         unsafe { rt.PushAxisAlignedClip(&rect(SIDE + 1.0, TOP - 6.0, W, H), D2D1_ANTIALIAS_MODE_ALIASED); }
         let mut m = base;
         m.M32 += dy * base.M22;
@@ -1251,7 +1241,7 @@ impl Settings {
         let si = sec.index();
         let mut y = TOP - scroll;
         let px = 1.0 / ui.s;
-        // Acerca de: cabecera con el nombre
+        // About: header with the name
         if sec == Sec::About {
             let cx = (X0 + X1) / 2.0;
             let e = D2D1_ELLIPSE { point: Vector2 { X: cx, Y: y + 30.0 }, radiusX: 26.0, radiusY: 26.0 };
@@ -1268,7 +1258,7 @@ impl Settings {
                 ui.text(&ui.f.small, i18n::t(c), X0 + 4.0, y, 20.0, &ui.faint);
                 y += 22.0;
             }
-            // Medidas de cada fila (las que no caben en una línea ponen el control debajo)
+            // Measure each row (those that do not fit on one line put the control below)
             let specs: Vec<_> = list.iter().map(|r| spec(*r, &self.st)).collect();
             let lay: Vec<(f32, bool, f32)> = specs.iter().map(|(label, desc, ctl, _)| {
                 let cw = self.ctl_w(ui, ctl);
@@ -1284,7 +1274,7 @@ impl Settings {
             for (j, ((label, desc, ctl, en), (rh, stacked, cw))) in specs.into_iter().zip(lay).enumerate() {
                 let id0 = id_of(si, ri, 0);
                 if j > 0 { unsafe { rt.FillRectangle(&rect(X0 + IN, ry, X1 - IN, ry + px), &ui.card_edge); } }
-                // Resaltado suave de la fila bajo el ratón (cualquiera de sus partes)
+                // Soft highlight of the row under the mouse (any of its parts)
                 let heat = if live && en { (0..16).map(|s| ui.heat(id0 + s)).fold(0.0f32, f32::max) } else { 0.0 };
                 if heat > 0.01 { unsafe { rt.FillRoundedRectangle(&rrect(rect(X0 + 4.0, ry + 3.0, X1 - 4.0, ry + rh - 3.0), 8.0), &ui.wa(0.045 * heat)); } }
                 if !en { popup::push_alpha(rt, 0.4); }
@@ -1317,7 +1307,7 @@ impl Settings {
             rt.PopLayer();
             rt.SetTransform(&base);
         }
-        // Barra de desplazamiento fina (solo si no cabe)
+        // Thin scrollbar (only if it overflows)
         if live && self.max_scroll > 0.5 {
             let vis = H - TOP;
             let bh = (vis * vis / (vis + self.max_scroll)).max(30.0);
@@ -1325,18 +1315,18 @@ impl Settings {
             unsafe { rt.FillRoundedRectangle(&rrect(rect(W - 7.0, by + 2.0, W - 4.0, by + bh - 4.0), 1.5), &ui.wa(0.22 * alpha)); }
         }
         unsafe { rt.PopAxisAlignedClip(); }
-        // Título de la sección (fijo, fuera del recorte)
+        // Section title (fixed, outside the clip)
         unsafe { rt.SetTransform(&m); }
         popup::push_alpha(rt, alpha);
         ui.text(&ui.f.val, sec.label(), X0 + 2.0, 16.0, 26.0, &ui.white);
         unsafe { rt.PopLayer(); rt.SetTransform(&base); }
     }
 
-    /// Ancho de un control.
+    /// Width of a control.
     fn ctl_w(&self, ui: &Ui, c: &Ctl) -> f32 {
         match c {
             Ctl::Switch(_) => 38.0,
-            // (con muchas opciones de un solo signo, como las flechas del anclaje, más estrechas para caber)
+            // (with many single-glyph options, like the anchor arrows, narrower to fit)
             Ctl::Seg(v, _) => v.iter().map(|s| ui.p.width(&ui.f.lbl, s)).fold(0.0f32, f32::max).max(if v.len() > 7 { 18.0 } else { 30.0 }) * v.len() as f32 + if v.len() > 7 { 22.0 } else { 24.0 } * v.len() as f32,
             Ctl::Swatch(_) => profiles::ACCENTS.len() as f32 * 26.0 - 8.0,
             Ctl::Buttons(b) => b.iter().map(|(_, l)| btn_w(ui, l)).sum::<f32>() + 8.0 * (b.len().max(1) - 1) as f32,
@@ -1347,13 +1337,13 @@ impl Settings {
         }
     }
 
-    /// Pinta un control con su borde izquierdo en `x` y centrado en `cy`.
+    /// Paints a control with its left edge at `x`, centered on `cy`.
     #[allow(clippy::too_many_arguments)]
     fn ctl(&mut self, ui: &mut Ui, c: &Ctl, x: f32, cy: f32, cw: f32, id0: u32, hits: bool, dt: f32) {
         let rt = ui.rt;
         match c {
             Ctl::Switch(on) => {
-                // Interruptor tipo iOS: la bolita se desliza y el fondo pasa al color de acento
+                // iOS-style switch: the knob slides and the track turns accent-colored
                 let v = self.ease(id0 + SUB_ANIM, if *on { 1.0 } else { 0.0 }, dt);
                 let r = rect(x, cy - 11.0, x + 38.0, cy + 11.0);
                 let off = ui.ic(0.16 + 0.06 * ui.heat(id0));
@@ -1378,7 +1368,7 @@ impl Settings {
                         unsafe { rt.FillRoundedRectangle(&rrect(sr, 6.0), &ui.wa(0.05 * k)); }
                     }
                 }
-                // Píldora que se desliza a la opción elegida
+                // Pill sliding to the chosen option
                 if let Some(s) = sel {
                     let v = self.ease(id0 + SUB_ANIM, *s as f32, dt);
                     let pr = rect(x + v * sw + 2.0, r.top + 2.0, x + (v + 1.0) * sw - 2.0, r.bottom - 2.0);
@@ -1395,7 +1385,7 @@ impl Settings {
                 }
             }
             Ctl::Swatch(sel) => {
-                // El aro de la elegida se desliza de una muestra a otra
+                // The ring of the chosen one slides between swatches
                 if let Some(s) = sel {
                     let v = self.ease(id0 + SUB_ANIM, *s as f32, dt);
                     let e = D2D1_ELLIPSE { point: Vector2 { X: x + 9.0 + v * 26.0, Y: cy }, radiusX: 12.5, radiusY: 12.5 };
@@ -1405,8 +1395,8 @@ impl Settings {
                     let k = ui.heat(id0 + 1 + i as u32);
                     let (ex, rad) = (x + 9.0 + i as f32 * 26.0, 8.5 + 1.0 * k);
                     let e = D2D1_ELLIPSE { point: Vector2 { X: ex, Y: cy }, radiusX: rad, radiusY: rad };
-                    // «Color de Windows»: un degradado (el color real depende del sistema)
-                    // «Del fondo de pantalla»: el color que sale de él ahora
+                    // "Windows color": a gradient (the real color depends on the system)
+                    // "From wallpaper": the color derived from it now
                     let b = if *col == 0 { ui.p.dgrad(ex - rad, cy - rad, ex + rad, cy + rad, hex(0x3B82F5, 1.0), hex(0xEC4899, 1.0)) }
                         else if *col == 1 { ui.brush(hex(crate::fondo::acento_del_fondo().unwrap_or(0x9CA3AF), 1.0)) } else { ui.brush(hex(*col, 1.0)) };
                     unsafe { rt.FillEllipse(&e, &b); }
@@ -1438,7 +1428,7 @@ impl Settings {
                 if txt.is_empty() {
                     ui.text(&ui.f.lbl, i18n::t("Tu ubicación"), tx, fr.top, 28.0, &ui.faint);
                 } else {
-                    // Si no cabe, se ve el final (donde se escribe)
+                    // If it does not fit, show the end (where typing happens)
                     let mut shown = txt.clone();
                     while ui.p.width(&ui.f.lbl, &shown) > room && !shown.is_empty() { shown.remove(0); }
                     ui.text(&ui.f.lbl, &shown, tx, fr.top, 28.0, &ui.white);
@@ -1453,9 +1443,9 @@ impl Settings {
             }
             Ctl::Value(s) => ui.text(&ui.f.lbl, s, x, cy - 10.0, 20.0, &ui.dim),
             Ctl::Thumb(rs, asp, user) => {
-                // Miniatura: los rectángulos de la disposición, encajados sin deformar
+                // Thumbnail: the layout rects, fitted without distortion
                 let tw = THUMB_MAX;
-                // (marco de ancho fijo: todas las filas alinean igual; el dibujo va centrado dentro)
+                // (fixed-width frame: all rows align; the drawing is centered inside)
                 let b = rect(x, cy - THUMB_H / 2.0, x + tw, cy + THUMB_H / 2.0);
                 unsafe { rt.FillRoundedRectangle(&rrect(b, 5.0), &ui.wa(0.06)); }
                 let (iw, ih) = (tw - 8.0, THUMB_H - 8.0);
@@ -1475,7 +1465,7 @@ impl Settings {
                 if hits { ui.hit(r, id0 + 1); }
                 bx += w + 6.0;
                 if *user {
-                    // Renombrar y borrar: solo el icono
+                    // Rename and delete: icon only
                     for (k, g) in [(2u32, "\u{E70F}"), (3, "\u{E74D}")] {
                         let r = rect(bx, cy - CTL_H / 2.0, bx + ICON_BTN, cy + CTL_H / 2.0);
                         unsafe { rt.FillRoundedRectangle(&rrect(r, 7.0), &ui.wa(0.085 + 0.075 * ui.heat(id0 + k))); }
@@ -1486,7 +1476,7 @@ impl Settings {
                 }
             }
             Ctl::Order { on, up, down, to_left } => {
-                // Subir, bajar y pasar al otro lado: solo el icono; los que no se pueden usar, apagados
+                // Up, down and swap sides: icon only; unusable ones dimmed
                 let mut bx = x;
                 for (k, g, can) in [(1u32, "\u{E70E}", *up), (2, "\u{E70D}", *down), (3, if *to_left { "\u{E76B}" } else { "\u{E76C}" }, true)] {
                     let r = rect(bx, cy - CTL_H / 2.0, bx + ICON_BTN, cy + CTL_H / 2.0);
@@ -1541,7 +1531,7 @@ impl Content for Settings {
         self.feeds_test_hook();
     }
 
-    /// Cada segundo: si algo cambió por otro camino (menú, atajo, otro panel), se ve aquí al momento.
+    /// Every second: if something changed another way (menu, shortcut, other panel), it shows here at once.
     fn tick(&mut self) -> bool {
         if REFRESH.swap(false, std::sync::atomic::Ordering::Relaxed) { self.st = read(); return true; }
         let p = PENDING.swap(usize::MAX, std::sync::atomic::Ordering::Relaxed);
@@ -1572,7 +1562,7 @@ impl Content for Settings {
         self.scroll += (self.scroll_to - self.scroll) * ka;
         if (self.scroll - self.scroll_to).abs() < 0.3 { self.scroll = self.scroll_to; }
 
-        // ---- Columna de secciones
+        // Sections column
         let b0 = popup::rise(rt, popup::stagger(since, 0.0, 0.3));
         unsafe {
             rt.FillRectangle(&rect(0.0, 0.0, SIDE, H), &ui.wa(0.035));
@@ -1590,7 +1580,7 @@ impl Content for Settings {
             let id = ID_SEC0 + i as u32;
             let sel = *s == self.sec;
             if !sel { ui.card_k(rect(10.0, y, SIDE - 10.0, y + ITEM_H), ui.heat(id)); }
-            // Sobre la píldora de acento, en blanco (se cruza mientras se desliza)
+            // On the accent pill, white (crossfades while it slides)
             let k = (1.0 - (self.side_y - y).abs() / ITEM_H).clamp(0.0, 1.0);
             let b = if k > 0.5 { &on_accent } else { &ui.white };
             ui.glyph(&ui.f.icon, s.glyph(), 18.0, y, 20.0, ITEM_H, b);
@@ -1599,7 +1589,7 @@ impl Content for Settings {
         }
         popup::rise_end(rt, b0);
 
-        // ---- Contenido (fundido cruzado con un pequeño desplazamiento al cambiar de sección)
+        // Content (crossfade with a small shift when switching sections)
         let b1 = popup::rise(rt, popup::stagger(since, 0.05, 0.3));
         let cur = self.sec;
         let scroll = self.scroll;
@@ -1627,7 +1617,7 @@ impl Content for Settings {
         if si != self.sec.index() { return Re::Stay; }
         let Some(row) = rows_of(self.sec, self.st.each.len(), self.wp()).get(ri).copied() else { return Re::Stay };
         let a = action(row, sub, &self.st);
-        // Un clic fuera del campo deja de editar la ciudad (sin guardar)
+        // A click outside the field stops editing the city (without saving)
         if !matches!(a, Act::EditCity | Act::SaveCity) { self.edit = None; }
         self.perform(a)
     }
@@ -1639,7 +1629,7 @@ impl Content for Settings {
     }
 
     fn key(&mut self, vk: u16) -> Option<Re> {
-        // Nombre de un perfil de widgets: Intro guarda, Esc lo deja
+        // Widget profile name: Enter saves, Esc cancels
         if self.wp_edit.is_some() {
             match self.wp_field.key(vk) {
                 Some(crate::textfield::Ev::Submit) => return Some(self.perform(Act::WpCommit)),
@@ -1665,7 +1655,7 @@ impl Content for Settings {
         let Some(e) = self.edit.as_mut() else { return false };
         match c {
             '\u{8}' => { e.pop(); }
-            // Ctrl+Retroceso: borra la última palabra
+            // Ctrl+Backspace: deletes the last word
             '\u{7f}' => { let t = e.trim_end().to_string(); e.truncate(t.rfind(' ').map(|i| i + 1).unwrap_or(0)); }
             '\u{16}' => {
                 let Some(p) = search::read_clipboard() else { return false };
@@ -1704,27 +1694,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn secciones_y_filas() {
+    fn sections_and_rows() {
         let mut all = Vec::new();
         for s in SECS {
             let rows = rows_of(s, 7, (8, true));
-            // Bolsa y Noticias las dibuja `feeds`
+            // Stocks and News are drawn by `feeds`
             assert_eq!(rows.is_empty(), feeds::Page::of(s).is_some(), "{s:?}");
-            // Cabe en los ids (16 partes por fila, `ROWS_SPAN` por sección)
+            // Fits in the ids (16 parts per row, `ROWS_SPAN` per section)
             assert!(rows.len() * 16 < ROWS_SPAN as usize);
             all.extend(rows);
         }
-        // Con todos los widgets y 40 perfiles de widgets también cabe; y los ids de la última sección no
-        // llegan a los de Bolsa y Noticias
+        // With all widgets and 40 widget profiles it still fits; and the last section's ids do not reach
+        // Stocks and News
         assert!(rows_of(Sec::Desk, desk::ALL.len(), (40, true)).len() * 16 < ROWS_SPAN as usize);
         assert!(id_of(SECS.len() - 1, 249, 15) < feeds::FID);
-        // El nombre del perfil solo sale mientras se escribe, justo debajo de «Guardar…»
+        // The profile name row only appears while typing, right below "Guardar…"
         let d = rows_of(Sec::Desk, 3, (2, true));
         let at = d.iter().position(|r| *r == Row::WpSave).unwrap();
         assert_eq!(d[at + 1], Row::WpName);
         assert_eq!(d[at + 2], Row::WpItem(0));
         assert!(!rows_of(Sec::Desk, 3, (2, false)).contains(&Row::WpName));
-        // Ninguna fila sale dos veces
+        // No row appears twice
         for (i, r) in all.iter().enumerate() { assert!(!all[i + 1..].contains(r), "{r:?} repetida"); }
         assert_eq!(rows_of(Sec::Desk, 7, (0, false)).iter().filter(|r| matches!(r, Row::Widget(_))).count(), 7);
         assert_eq!(rows_of(Sec::Desk, 0, (0, false)).iter().filter(|r| matches!(r, Row::Widget(_))).count(), 0);
@@ -1737,25 +1727,25 @@ mod tests {
             assert_eq!(decode(id_of(s, r, sub)), Some((s, r, sub)));
         }
         assert_eq!(decode(ID_SEC0), None);
-        // Los de las secciones no se confunden con los de las filas
+        // Section ids do not clash with row ids
         assert!(id_of(0, 0, 0) > ID_SEC0 + SECS.len() as u32);
     }
 
     #[test]
-    fn barra_de_menus() {
+    fn menu_bar() {
         use baritems::Item;
         let ix = |i: Item| Item::ALL.iter().position(|x| *x == i).unwrap();
         let st = State::default();
-        // Batería: lo que ya está no hace nada
+        // Battery: picking the current one does nothing
         assert_eq!(action(Row::BarBat, 1, &st), Act::Nothing);
         assert_eq!(action(Row::BarBat, 3, &st), Act::BarBat(2));
-        // Los scripts son los primeros de la derecha: no suben; sí bajan, cambian de lado y se ocultan
+        // Scripts are first on the right: cannot move up; can move down, swap sides and hide
         let c = ix(Item::Scripts);
         assert_eq!(action(Row::BarItem(c), 1, &st), Act::Nothing);
         assert_eq!(action(Row::BarItem(c), 2, &st), Act::BarMove(c, 1));
         assert_eq!(action(Row::BarItem(c), 3, &st), Act::BarSwap(c));
         assert_eq!(action(Row::BarItem(c), 0, &st), Act::BarShow(c, false));
-        // El reloj es el último: no baja
+        // The clock is last: cannot move down
         let r = ix(Item::Clock);
         assert_eq!(action(Row::BarItem(r), 2, &st), Act::Nothing);
         assert_eq!(action(Row::BarItem(r), 1, &st), Act::BarMove(r, -1));
@@ -1764,14 +1754,14 @@ mod tests {
     }
 
     #[test]
-    fn brillo_automatico() {
+    fn auto_brightness() {
         let mut st = State { bright_ok: true, ..State::default() };
         assert_eq!(action(Row::AutoBright, 0, &st), Act::AutoBright(true));
         assert_eq!(action(Row::AutoBrightReset, 1, &st), Act::AutoBrightReset);
         assert_eq!(action(Row::AutoBrightReset, 0, &st), Act::Nothing);
         st.auto_bright = true;
         assert_eq!(action(Row::AutoBright, 0, &st), Act::AutoBright(false));
-        // Pantalla sin brillo por software: ni se enciende ni se restablece (apagarlo sí se deja)
+        // Screen without software brightness: cannot enable or reset (turning off is allowed)
         st.bright_ok = false;
         assert_eq!(action(Row::AutoBright, 0, &st), Act::AutoBright(false));
         st.auto_bright = false;
@@ -1781,7 +1771,7 @@ mod tests {
     }
 
     #[test]
-    fn umbral_cpu() {
+    fn cpu_threshold() {
         assert_eq!(cpu_index(None), 1);
         assert_eq!(cpu_index(Some("basura")), 1);
         assert_eq!(cpu_index(Some("0")), 3);
@@ -1794,13 +1784,13 @@ mod tests {
     }
 
     #[test]
-    fn acciones() {
+    fn actions() {
         let mut st = State { widgets: true, each: vec![("a", true), ("b", false)], floating: true, ..State::default() };
-        // Color del texto: auto, claro, oscuro → modos 0, 2, 1
+        // Text color: auto, light, dark -> modes 0, 2, 1
         assert_eq!(action(Row::Ink, 1, &st), Act::Nothing);
         assert_eq!(action(Row::Ink, 2, &st), Act::Bar(crate::BAR_INK0 + 2));
         assert_eq!(action(Row::Ink, 3, &st), Act::Bar(crate::BAR_INK0 + 1));
-        // Elegir lo que ya está no hace nada
+        // Picking the current one does nothing
         assert_eq!(action(Row::Position, 1, &st), Act::Nothing);
         assert_eq!(action(Row::Position, 2, &st), Act::BarClose(crate::BAR_POS_BOTTOM));
         assert_eq!(action(Row::Lang, 1, &st), Act::Nothing);
@@ -1812,7 +1802,7 @@ mod tests {
         assert_eq!(action(Row::Cpu, 4, &st), Act::Cpu(3));
         assert_eq!(action(Row::Cpu, 5, &st), Act::Nothing);
         assert_eq!(action(Row::Autostart, 0, &st), Act::Autostart(true));
-        // Dock: apagado, solo responde su interruptor; encendido, cada opción cambia a lo contrario
+        // Dock: off, only its switch responds; on, each option toggles
         assert_eq!(action(Row::DockOn, 0, &st), Act::Dock(crate::dock::Set::On(true)));
         assert_eq!(action(Row::DockTaskbar, 0, &st), Act::Nothing);
         st.dock.on = true;
@@ -1820,20 +1810,20 @@ mod tests {
         assert_eq!(action(Row::DockMagnify, 0, &st), Act::Dock(crate::dock::Set::Magnify(false)));
         assert_eq!(action(Row::DockSize, 2, &st), Act::Nothing);
         assert_eq!(action(Row::DockSize, 3, &st), Act::Dock(crate::dock::Set::Size(2)));
-        // Estilo: Cristal (1) / Transparente (2); el que ya está no hace nada
+        // Style: Glass (1) / Clear (2); the current one does nothing
         assert_eq!(action(Row::DockStyle, 2, &st), Act::Dock(crate::dock::Set::Clear(true)));
         assert_eq!(action(Row::DockStyle, 1, &st), Act::Nothing);
-        // Efecto al minimizar: Ninguno (1, el de serie: nada) / Escala (2) / Genio (3)
+        // Minimize effect: None (1, default: nothing) / Scale (2) / Genie (3)
         assert_eq!(action(Row::DockMinFx, 1, &st), Act::Nothing);
         assert_eq!(action(Row::DockMinFx, 3, &st), Act::Dock(crate::dock::Set::MinFx(crate::dock::model::MinFx::Genie)));
         st.dock.on = false;
         assert_eq!(action(Row::DockMinFx, 2, &st), Act::Nothing);
-        // Bluetooth: cada interruptor cambia a lo contrario de lo que hay
+        // Bluetooth: each switch toggles what is there
         assert_eq!(action(Row::BtBar, 0, &st), Act::BtBar(true));
         st.bt_hud = true;
         assert_eq!(action(Row::BtHud, 0, &st), Act::BtHud(false));
         assert_eq!(action(Row::BtHud, 1, &st), Act::Nothing);
-        // Perfiles: uno vacío se guarda sin reiniciar; uno guardado se carga (cierra el panel)
+        // Profiles: an empty one saves without restarting; a saved one loads (closes the panel)
         st.saved = [false, true, false];
         assert_eq!(action(Row::Profile, 1, &st), Act::Bar(crate::BAR_PROFILE0));
         assert_eq!(action(Row::Profile, 2, &st), Act::BarClose(crate::BAR_PROFILE0 + 1));
@@ -1841,12 +1831,12 @@ mod tests {
         st.profile = Some(1);
         assert_eq!(action(Row::Profile, 2, &st), Act::Nothing);
         assert_eq!(action(Row::ProfileSave, 1, &st), Act::SaveProfile);
-        // Cada widget, solo con los widgets encendidos
+        // Each widget, only with widgets on
         assert_eq!(action(Row::Widget(1), 0, &st), Act::Bar(crate::BAR_WIDGET0 + 1));
         assert_eq!(action(Row::Widget(5), 0, &st), Act::Nothing);
         st.widgets = false;
         assert_eq!(action(Row::Widget(1), 0, &st), Act::Nothing);
-        // Perfiles de widgets: los predefinidos solo se aplican; los tuyos además se renombran y se borran
+        // Widget profiles: presets only apply; user ones also rename and delete
         st.wps = vec![("Esencial".into(), false, 4, Vec::new(), 1.5), ("Mío".into(), true, 2, Vec::new(), 2.0)];
         assert_eq!(action(Row::WpItem(0), 1, &st), Act::WpApply(0));
         assert_eq!(action(Row::WpItem(0), 2, &st), Act::Nothing);
@@ -1856,7 +1846,7 @@ mod tests {
         assert_eq!(action(Row::WpSave, 1, &st), Act::WpSaveStart);
         assert_eq!(action(Row::WpName, 2, &st), Act::WpCommit);
         assert_eq!(action(Row::WpName, 3, &st), Act::WpCancel);
-        // Acentos: la muestra i es BAR_ACCENT0 + i
+        // Accents: swatch i is BAR_ACCENT0 + i
         assert_eq!(action(Row::Accent, 2, &st), Act::Bar(crate::BAR_ACCENT0 + 1));
         assert_eq!(action(Row::Accent, profiles::ACCENTS.len() as u32 + 1, &st), Act::Nothing);
         assert!(crate::BAR_ACCENT0 + (profiles::ACCENTS.len() as u32) <= crate::BAR_THEME_EXPORT);
