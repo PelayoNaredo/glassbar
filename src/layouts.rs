@@ -62,9 +62,17 @@ fn current_windows() -> Vec<(HWND, Placement)> {
 pub fn save(name: &str) -> usize {
     let s: Vec<Placement> = current_windows().into_iter().map(|x| x.1).collect();
     let n = s.len();
-    with(|v| { v.retain(|x| x.0 != name); v.push((name.to_string(), s)); });
-    save_file();
+    // The per-display save runs every minute: only touch the disk if something moved
+    if with(|v| upsert(v, name, s)) { save_file(); }
     n
+}
+
+/// Stores `s` as layout `name`. false if it was already exactly that.
+fn upsert(v: &mut Vec<(String, Vec<Placement>)>, name: &str, s: Vec<Placement>) -> bool {
+    if v.iter().any(|x| x.0 == name && x.1 == s) { return false; }
+    v.retain(|x| x.0 != name);
+    v.push((name.to_string(), s));
+    true
 }
 
 pub fn delete(name: &str) { with(|v| v.retain(|x| x.0 != name)); save_file(); }
@@ -175,5 +183,10 @@ mod tests {
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[0].0, 7);
         assert_eq!(missing, vec![&b, &c]);
+        // Saving the same places again changes nothing (no disk write)
+        let mut w = v.clone();
+        assert!(!upsert(&mut w, "trabajo", vec![a.clone(), b.clone(), c.clone()]));
+        assert!(upsert(&mut w, "trabajo", vec![a.clone()]));
+        assert_eq!(w.last().unwrap().1, vec![a.clone()]);
     }
 }
