@@ -337,6 +337,56 @@ pub fn sleep() { unsafe { let _ = windows::Win32::System::Power::SetSuspendState
 pub fn restart() { let _ = std::process::Command::new("shutdown").args(["/r", "/t", "0"]).spawn(); }
 pub fn shutdown() { let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).spawn(); }
 
+/// `.join()` of a WinRT operation with a time limit: past it, cancels it and fails with ERROR_TIMEOUT
+/// (a stuck media player or location service must not freeze the thread that asked).
+pub fn await_timeout<T: windows::core::RuntimeType + 'static>(op: windows::core::Result<windows_future::IAsyncOperation<T>>, limit: std::time::Duration) -> windows::core::Result<T> {
+    use windows_future::AsyncStatus;
+    let op = op?;
+    let end = std::time::Instant::now() + limit;
+    let mut nap = 1u64;
+    while op.Status()? == AsyncStatus::Started {
+        if std::time::Instant::now() >= end {
+            let _ = op.Cancel();
+            return Err(windows::core::Error::from(ERROR_TIMEOUT.to_hresult()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(nap));
+        nap = (nap * 2).min(20);
+    }
+    op.GetResults()
+}
+
+/// Waits for `child` at most `limit`; past it, kills it and returns None.
+pub fn wait_child(child: &mut std::process::Child, limit: std::time::Duration) -> Option<std::process::ExitStatus> {
+    let end = std::time::Instant::now() + limit;
+    let mut nap = 5u64;
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => return Some(s),
+            Ok(None) if std::time::Instant::now() < end => { std::thread::sleep(std::time::Duration::from_millis(nap)); nap = (nap * 2).min(50); }
+            _ => { let _ = child.kill(); let _ = child.wait(); return None; }
+        }
+    }
+}
+
+/// `Command::output` with a time limit (the process is killed past it: TimedOut).
+pub fn output_timeout(cmd: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    // Read both pipes while waiting, or a chatty child would block on a full pipe
+    let pipe = |p: Option<Box<dyn Read + Send>>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let mut b = Vec::new(); if let Some(mut p) = p { let _ = p.read_to_end(&mut b); } let _ = tx.send(b); });
+        rx
+    };
+    let out = pipe(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = pipe(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let status = wait_child(&mut child, limit).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::TimedOut, "timeout"))?;
+    // A grandchild may keep the pipes open after the child exits: don't wait for it long
+    let grace = std::time::Duration::from_secs(1);
+    Ok(std::process::Output { status, stdout: out.recv_timeout(grace).unwrap_or_default(), stderr: err.recv_timeout(grace).unwrap_or_default() })
+}
+
 // ---- Configuration
 /// Portable mode: with a `glassbar-data` folder next to the exe, config lives there instead of `%APPDATA%`.
 pub fn laptop() -> Option<&'static str> {
@@ -370,9 +420,73 @@ fn cached_read<R>(path: &str, f: impl FnOnce(&str) -> R) -> Option<R> {
     let (mt, len) = (md.modified().ok(), md.len());
     let mut g = CONFIG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if !g.as_ref().is_some_and(|c| c.0 == path && c.1 == mt && c.2 == len && mt.is_some()) {
-        *g = Some((path.to_string(), mt, len, std::fs::read_to_string(path).ok()?));
+        *g = Some((path.to_string(), mt, len, read_text(path).ok()?));
     }
     g.as_ref().map(|c| f(&c.3))
+}
+
+/// Reads a text file for a read-modify-write: missing is empty, non-UTF-8 bytes are replaced (an ANSI file
+/// keeps its other lines). Any other error must stop the write, or it would wipe the file.
+pub fn read_text(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Replaces `path` whole or not at all: temp file in the same folder, flushed to disk, then renamed over it.
+pub fn write_atomic(path: impl AsRef<std::path::Path>, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let path = path.as_ref();
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!("{name}.{}-{n}.tmp", std::process::id()));
+    let r = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        // An antivirus or indexer may hold the target for a moment
+        let mut tries = 0;
+        loop {
+            match std::fs::rename(&tmp, path) {
+                Err(e) if tries < 3 && e.kind() == std::io::ErrorKind::PermissionDenied => { tries += 1; std::thread::sleep(std::time::Duration::from_millis(30)); }
+                r => return r,
+            }
+        }
+    })();
+    if r.is_err() { let _ = std::fs::remove_file(&tmp); }
+    r
+}
+
+/// Appends a timestamped line to errores.log (shown in the diagnostics).
+pub fn log_error(what: &str, e: &dyn std::fmt::Display) {
+    use std::io::Write;
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let line = format!("{}-{:02}-{:02} {:02}:{:02}:{:02} {what}: {e}\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    let _ = std::fs::create_dir_all(config_dir());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(config_dir() + "\\errores.log") { let _ = f.write_all(line.as_bytes()); }
+}
+
+/// Serializes every read-modify-write of config.ini (the updater and the UI write from different threads).
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Read-modify-write of config.ini under the lock; `f` returns the new text (None: leave it as is).
+pub fn edit_config_text(f: impl FnOnce(&str) -> Option<String>) {
+    let _g = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let p = config_path();
+    let old = match read_text(&p) {
+        Ok(t) => t,
+        Err(e) => { log_error("config.ini no se pudo leer (no se escribe)", &e); return; }
+    };
+    let Some(new) = f(&old) else { return };
+    if new == old { return; }
+    if let Err(e) = write_atomic(&p, new.as_bytes()) { log_error("config.ini no se pudo escribir", &e); }
+    invalidate_config_cache();
 }
 
 /// config.ini section for each key (by prefix), so the file is readable by hand.
@@ -397,11 +511,22 @@ fn key_of(l: &str) -> Option<&str> {
 }
 
 /// Changes `k = v` in place, or appends it to the end of its section (creating it if missing).
-pub fn set_config_value(k: &str, v: &str) {
-    let p = config_path();
-    let old = std::fs::read_to_string(&p).unwrap_or_default();
-    let _ = std::fs::create_dir_all(config_dir());
-    let _ = std::fs::write(&p, with_value(&old, k, v));
+pub fn set_config_value(k: &str, v: &str) { set_config_values(&[(k, v)]); }
+
+/// Several `set_config_value` in a single write.
+pub fn set_config_values(kv: &[(&str, &str)]) {
+    edit_config_text(|old| Some(kv.iter().fold(old.to_string(), |t, (k, v)| with_value(&t, k, v))));
+}
+
+/// Sets (Some) or removes (None) several keys in a single write.
+pub fn update_config_values(kv: &[(&str, Option<&str>)]) {
+    edit_config_text(|old| Some(kv.iter().fold(old.to_string(), |t, (k, v)| match v { Some(v) => with_value(&t, k, v), None => without_value(&t, k) })));
+}
+
+fn without_value(old: &str, k: &str) -> String {
+    let lines: Vec<&str> = old.lines().filter(|l| l.trim().strip_prefix(k).is_none_or(|r| !r.trim_start().starts_with('='))).collect();
+    if lines.len() == old.lines().count() { return old.to_string(); }
+    lines.join("\n") + "\n"
 }
 
 fn with_value(old: &str, k: &str, v: &str) -> String {
@@ -436,10 +561,7 @@ fn with_value(old: &str, k: &str, v: &str) -> String {
 /// Reorders config.ini by section (when opening it to edit by hand). The user's loose comments stay
 /// on top in order; values don't change.
 pub fn sort_config() {
-    let p = config_path();
-    let Ok(old) = std::fs::read_to_string(&p) else { return };
-    let sorted_text = sorted(&old);
-    if sorted_text != old { let _ = std::fs::write(&p, sorted_text); invalidate_config_cache(); }
+    edit_config_text(|old| (!old.is_empty()).then(|| sorted(old)));
 }
 
 fn sorted(old: &str) -> String {
@@ -472,11 +594,10 @@ fn sorted(old: &str) -> String {
 
 /// Removes `k` from config.ini (back to its default).
 pub fn remove_config_value(k: &str) {
-    let p = config_path();
-    let Ok(old) = std::fs::read_to_string(&p) else { return };
-    let lines: Vec<&str> = old.lines().filter(|l| l.trim().strip_prefix(k).is_none_or(|r| !r.trim_start().starts_with('='))).collect();
-    let _ = std::fs::write(&p, lines.join("\n") + "\n");
-    invalidate_config_cache();
+    edit_config_text(|old| {
+        if old.is_empty() { return None; }
+        Some(without_value(old, k))
+    });
 }
 
 pub fn edit_config() {
@@ -624,6 +745,70 @@ mod tests {
         assert_eq!(autostart_plan(Some("\"C:\\Apps\\macbar.exe\""), None, cmd), (Some(cmd.to_string()), true));
         // Both: keep Glassbar's and remove the old one (so two bars don't start)
         assert_eq!(autostart_plan(Some("\"C:\\Apps\\macbar.exe\""), Some("\"D:\\glassbar.exe\""), cmd), (None, true));
+    }
+
+    #[test]
+    fn write_atomic_replaces_whole_and_leaves_no_temp() {
+        let d = tmp_appdata("atomica");
+        let p = d.join("sub").join("config.ini");
+        write_atomic(&p, b"a = 1\n").unwrap();
+        assert_eq!(read(&p), "a = 1\n");
+        write_atomic(&p, b"b = 2\n").unwrap();
+        assert_eq!(read(&p), "b = 2\n");
+        let left: Vec<_> = std::fs::read_dir(p.parent().unwrap()).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+        assert_eq!(left.len(), 1, "sin temporales: {left:?}");
+        // Concurrent writers never interleave: the file is always one of the full texts
+        let hs: Vec<_> = (0..8).map(|i| { let p = p.clone(); std::thread::spawn(move || write_atomic(&p, format!("k = {i}\n").repeat(500).as_bytes())) }).collect();
+        for h in hs { let _ = h.join().unwrap(); }
+        let t = read(&p);
+        let first = t.lines().next().unwrap().to_string();
+        assert!(t.lines().count() == 500 && t.lines().all(|l| l == first));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn read_text_missing_empty_and_ansi_lossy() {
+        let d = tmp_appdata("lectura");
+        assert_eq!(read_text(d.join("no.ini")).unwrap(), "");
+        std::fs::write(d.join("ansi.ini"), b"ciudad = Gij\xF3n\nacento = #3B82F5\n").unwrap();
+        let t = read_text(d.join("ansi.ini")).unwrap();
+        assert!(t.contains("acento = #3B82F5") && t.starts_with("ciudad = Gij"));
+        // A folder in place of the file is an error (not "empty"), so nothing gets overwritten
+        assert!(read_text(&d).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn output_timeout_reads_and_kills() {
+        use std::time::{Duration, Instant};
+        let o = output_timeout(std::process::Command::new("cmd").args(["/c", "echo hola"]), Duration::from_secs(10)).unwrap();
+        assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("hola"));
+        let t = Instant::now();
+        use std::os::windows::process::CommandExt;
+        // Own hidden console: other tests may send Ctrl+C to the shared one
+        let e = output_timeout(std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(0x0800_0000), Duration::from_millis(300)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn await_timeout_returns_or_gives_up() {
+        use std::time::{Duration, Instant};
+        use windows_future::IAsyncOperation;
+        assert_eq!(await_timeout(Ok(IAsyncOperation::<i32>::ready(Ok(7))), Duration::from_secs(1)).unwrap(), 7);
+        assert_eq!(await_timeout(Ok(IAsyncOperation::<i32>::spawn(|| { std::thread::sleep(Duration::from_millis(50)); Ok(8) })), Duration::from_secs(5)).unwrap(), 8);
+        let t = Instant::now();
+        let e = await_timeout(Ok(IAsyncOperation::<i32>::spawn(|| { std::thread::sleep(Duration::from_secs(3)); Ok(9) })), Duration::from_millis(200)).unwrap_err();
+        assert_eq!(e.code(), ERROR_TIMEOUT.to_hresult());
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn several_values_in_one_pass() {
+        let old = "# ---- Tiempo\nciudad = Madrid\n";
+        let t = [("acento", Some("#EC4899")), ("ciudad", None), ("lat", Some("1"))].iter().fold(old.to_string(), |t, (k, v)| match v { Some(v) => with_value(&t, k, v), None => without_value(&t, k) });
+        assert!(t.contains("acento = #EC4899") && t.contains("lat = 1") && !t.contains("ciudad"));
+        assert_eq!(without_value("a = 1\n", "b"), "a = 1\n");
     }
 }
 

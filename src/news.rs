@@ -923,6 +923,7 @@ fn ensure_started() {
                     last_try = t;
                     let lists: Vec<Vec<Item>> = srcs.iter().filter_map(|u| net::get(u)).map(|b| parse_feed(&decode_text(&b))).filter(|l| !l.is_empty()).collect();
                     let mut sh = SHARED.lock().unwrap();
+                    let mut cache = None;
                     if lists.is_empty() {
                         sh.offline = true;
                     } else {
@@ -930,10 +931,12 @@ fn ensure_started() {
                         sh.items = merge(lists, KEEP);
                         sh.fetched = t;
                         sh.offline = false;
-                        let _ = std::fs::create_dir_all(sys::config_dir());
-                        let _ = std::fs::write(cache_path(), cache_to_text(t, &joined, &sh.items));
+                        cache = Some(cache_to_text(t, &joined, &sh.items));
                     }
                     sh.ver += 1;
+                    drop(sh);
+                    // To disk after releasing the lock (the UI reads SHARED while painting)
+                    if let Some(txt) = cache { let _ = sys::write_atomic(cache_path(), txt.as_bytes()); }
                 }
                 std::thread::sleep(Duration::from_secs(1));
             }

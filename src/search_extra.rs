@@ -404,7 +404,8 @@ pub const SECRET: &str = "\u{1}secreto:";
 pub fn dev_tools(q: &str) -> Vec<(String, String, String)> {
     let t = q.trim();
     let low = t.to_lowercase();
-    let (cmd, arg) = match low.split_once(' ') { Some((c, _)) => (c.to_string(), t[c.len()..].trim().to_string()), None => (low.clone(), String::new()) };
+    // Split the original (lowercasing may change byte lengths: "İ")
+    let (cmd, arg) = match t.split_once(' ') { Some((c, a)) => (c.to_lowercase(), a.trim().to_string()), None => (low.clone(), String::new()) };
     let mut out = Vec::new();
     let copy = i18n::t("Intro para copiar").to_string();
     match cmd.as_str() {

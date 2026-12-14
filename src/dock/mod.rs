@@ -64,7 +64,7 @@ const BUMP_KICK: f32 = 3.9;
 static OPTS: Mutex<Option<Opts>> = Mutex::new(None);
 
 fn ini_path() -> String { sys::config_dir() + "\\dock.ini" }
-fn load() -> (Opts, Option<Vec<Target>>) { model::parse(&std::fs::read_to_string(ini_path()).unwrap_or_default()) }
+fn load() -> (Opts, Option<Vec<Target>>) { model::parse(&sys::read_text(ini_path()).unwrap_or_default()) }
 
 /// Dock options (those in dock.ini).
 pub(crate) fn opts() -> Opts { *OPTS.lock().unwrap().get_or_insert_with(|| load().0) }
@@ -104,11 +104,15 @@ pub(crate) fn prepare(on: bool, hide_taskbar: bool) {
 
 /// Saves the options and, if given, the pins (otherwise the existing ones stay).
 fn save(o: &Opts, pins: Option<&[Target]>) {
-    let keep = if pins.is_none() { load().1 } else { None };
+    let keep = match pins {
+        Some(_) => None,
+        None => match sys::read_text(ini_path()) {
+            Ok(t) => model::parse(&t).1,
+            Err(e) => { sys::log_error("dock.ini no se pudo leer (no se escribe)", &e); return; }
+        },
+    };
     let txt = model::write(o, pins.or(keep.as_deref()));
-    let _ = std::fs::create_dir_all(sys::config_dir());
-    let tmp = ini_path() + ".tmp";
-    if std::fs::write(&tmp, txt).is_ok() { let _ = std::fs::rename(&tmp, ini_path()); }
+    if let Err(e) = sys::write_atomic(ini_path(), txt.as_bytes()) { sys::log_error("dock.ini no se pudo escribir", &e); }
 }
 
 /// What Settings can change.
@@ -364,6 +368,8 @@ pub(super) fn place(cells: &[(Slot, Of)], m: &Metrics, cx: f32, floor: f32, slid
 struct Dock {
     hwnd: HWND,
     gpu: Option<desk::Gpu>,
+    /// Couldn't create the canvas: don't try again before this (not on every frame).
+    gpu_retry: Option<Instant>,
     res: paint::Res,
     opts: Opts,
     pins: Vec<Target>,
@@ -1197,7 +1203,10 @@ impl Dock {
     /// Paints the current state (without advancing). false if it failed (retried next frame).
     fn paint_now(&mut self) -> bool {
         let s = self.s();
-        if self.gpu.is_none() { self.gpu = desk::make_target_s(self.hwnd, s); }
+        if self.gpu.is_none() && self.gpu_retry.is_none_or(|t| Instant::now() >= t) {
+            self.gpu = desk::make_target_s(self.hwnd, s);
+            self.gpu_retry = self.gpu.is_none().then(|| Instant::now() + Duration::from_secs(2));
+        }
         let Some(gpu) = self.gpu.as_ref() else { return false };
         let rt: ID2D1RenderTarget = { use windows::core::Interface; match gpu.dc.cast() { Ok(r) => r, Err(_) => return false } };
         let swap = gpu.swap.clone();
@@ -1583,7 +1592,7 @@ fn open() {
         if o.launchpad { items.push(Item::launchpad()); }
         let mon = primary();
         DOCK.with(|d| *d.borrow_mut() = Some(Dock {
-            hwnd: h, gpu: None, res: paint::Res::new(), opts: o, pins, items, seen: Vec::new(), wc: Default::default(), names: HashMap::new(), fg: 0,
+            hwnd: h, gpu: None, gpu_retry: None, res: paint::Res::new(), opts: o, pins, items, seen: Vec::new(), wc: Default::default(), names: HashMap::new(), fg: 0,
             bmps: HashMap::new(), bmp_dev: None, missing: HashMap::new(), trash_at: Instant::now(),
             mouse: None, hover: None, mag_x: None, mag: model::Spring::at(0.0), tip: model::Tip::default(), tip_at: None, pressed: None, down: None, rdown: None, drag: None, drop: None, zone: None,
             shown: model::Spring::at(if o.hides() { 0.0 } else { 1.0 }), show_to: !o.hides(), hide_at: None, expanded: false, reserved: false, covered: false, recent: Vec::new(), resize: None,

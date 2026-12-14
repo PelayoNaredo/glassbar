@@ -401,7 +401,7 @@ impl Task {
 }
 
 #[derive(Default)]
-pub struct TodoW { tasks: Vec<Task>, loaded: bool, mtime: Option<std::time::SystemTime>, scroll: f32, scroll_to: f32, max_scroll: f32, r_count: Roll, prog: f32, moving: bool }
+pub struct TodoW { tasks: Vec<Task>, loaded: bool, unreadable: bool, mtime: Option<std::time::SystemTime>, scroll: f32, scroll_to: f32, max_scroll: f32, r_count: Roll, prog: f32, moving: bool }
 
 impl TodoW {
     fn load(&mut self) {
@@ -411,7 +411,9 @@ impl TodoW {
              (false, "Regar las plantas"), (false, "Comprar el regalo de Ana"), (true, "Renovar el abono de transporte"), (false, "Llamar a mamá"), (false, "Ordenar las fotos del viaje")]
                 .iter().map(|(d, s)| (*d, i18n::t(s).to_string())).collect()
         } else {
-            parse_tasks(&std::fs::read_to_string(tasks_path()).unwrap_or_default())
+            let r = sys::read_text(tasks_path());
+            self.unreadable = r.is_err();
+            parse_tasks(&r.unwrap_or_default())
         };
         self.tasks = list.into_iter().map(|(d, s)| Task::new(d, s, false)).collect();
         self.mtime = self.file_mtime();
@@ -421,10 +423,10 @@ impl TodoW {
     /// Saves atomically (minus those being deleted): never leaves a half-written file.
     fn save(&mut self) {
         if sys::demo() { return; }
+        // Couldn't read the list: saving the empty one would wipe it
+        if self.unreadable { sys::log_error("tareas.txt no se pudo leer (no se escribe)", &"lectura fallida"); return; }
         let list: Vec<(bool, String)> = self.tasks.iter().filter(|t| t.gone.is_none()).map(|t| (t.done, t.text.clone())).collect();
-        let _ = std::fs::create_dir_all(sys::config_dir());
-        let tmp = tasks_path() + ".tmp";
-        if std::fs::write(&tmp, serialize_tasks(&list)).is_ok() { let _ = std::fs::rename(&tmp, tasks_path()); }
+        if let Err(e) = sys::write_atomic(tasks_path(), serialize_tasks(&list).as_bytes()) { sys::log_error("tareas.txt no se pudo escribir", &e); }
         self.mtime = self.file_mtime();
     }
 }

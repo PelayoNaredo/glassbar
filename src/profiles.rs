@@ -40,7 +40,7 @@ pub fn choose(i: usize) {
         // Focus mode isn't per profile: carry it over to the loaded one (pending restore too)
         let carried: Vec<(&str, Option<String>)> = CARRY_OVER_KEYS.iter().map(|k| (*k, sys::config_value(k))).collect();
         copy_set(&pdir(i), &sys::config_dir());
-        for (k, v) in carried { match v { Some(v) => sys::set_config_value(k, &v), None => sys::remove_config_value(k) } }
+        sys::update_config_values(&carried.iter().map(|(k, v)| (*k, v.as_deref())).collect::<Vec<_>>());
         set_active(i);
         relaunch();
     } else {
@@ -204,14 +204,18 @@ fn valid(k: &str, v: &str) -> bool {
 
 fn apply_theme(txt: &str) -> bool {
     let changes = theme_changes(txt);
+    // One write per file (not one per key)
+    let mut widgets: Vec<(String, String)> = Vec::new();
+    let mut config: Vec<(&str, Option<&str>)> = Vec::new();
     for (k, v) in &changes {
         let in_widgets = THEME_KEYS.iter().any(|x| x.0 == *k && x.1);
         match (v, in_widgets) {
-            (Some(v), true) => desk::set_ini_value(k, v),
-            (Some(v), false) => sys::set_config_value(k, v),
-            (None, _) => sys::remove_config_value(k),
+            (Some(v), true) => widgets.push((k.to_string(), v.clone())),
+            (v, _) => config.push((k, v.as_deref())),
         }
     }
+    if !widgets.is_empty() { desk::set_ini_values(&widgets); }
+    if !config.is_empty() { sys::update_config_values(&config); }
     crate::glass_theme::reload();
     !changes.is_empty()
 }

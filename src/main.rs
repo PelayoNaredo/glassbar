@@ -428,16 +428,53 @@ thread_local! { static BAR_INK: std::cell::Cell<f32> = const { std::cell::Cell::
 
 /// Watchdog: every 2 s checks that Glassbar's UI responds. If it takes over a second, logs to crash.log
 /// how long it stalled (to tell whether a freeze was Glassbar's).
+/// Past this, a hung UI is given up on: Windows' taskbar comes back and Glassbar restarts.
+const HANG_LIMIT: Duration = Duration::from_secs(20);
+
+/// One watchdog check → (time stuck so far, give up?). `gap`: since the previous check; a big one means the
+/// PC slept or everything stalled, so it starts over. Never with a debugger (a breakpoint isn't a hang).
+fn hang_step(stuck: Option<Duration>, ok: bool, gap: Duration, debugger: bool) -> (Option<Duration>, bool) {
+    if ok || gap > Duration::from_secs(10) { return (None, false); }
+    let s = stuck.map_or(Duration::ZERO, |s| s + gap);
+    (Some(s), s >= HANG_LIMIT && !debugger)
+}
+
+/// The UI thread hasn't answered for `HANG_LIMIT`: same exit as the panic hook (taskbar back, logged,
+/// relaunch unless restarting in a loop) and the process ends.
+fn give_up_hung_ui(secs: f32) -> ! {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let line = format!("{}-{:02}-{:02} {:02}:{:02}:{:02} interfaz colgada {:.1} s: se reinicia\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, secs);
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(sys::config_dir() + "\\bloqueos.log") { let _ = f.write_all(line.as_bytes()); }
+    if bar_bottom() { windows_taskbar(true); }
+    dock::on_crash();
+    if !restart_storm() {
+        if let Ok(exe) = std::env::current_exe() {
+            use std::os::windows::process::CommandExt;
+            let _ = std::process::Command::new(exe).arg("--tras-fallo").creation_flags(0x0000_0008 /* DETACHED_PROCESS */).spawn();
+        }
+    }
+    unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 3); }
+    std::process::exit(3);
+}
+
 fn hang_watch() {
     std::thread::spawn(|| {
         let mut stuck_since: Option<Instant> = None;
+        let mut stuck: Option<Duration> = None;
+        let mut last = Instant::now();
         loop {
             std::thread::sleep(Duration::from_millis(2000));
             let bar = bar_hwnd();
-            if bar.0.is_null() { continue; }
+            if bar.0.is_null() { last = Instant::now(); continue; }
             let t0 = Instant::now();
             let mut r = 0usize;
             let ok = unsafe { SendMessageTimeoutW(bar, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG | SMTO_BLOCK, 1000, Some(&mut r)) }.0 != 0;
+            let now = Instant::now();
+            let debugger = unsafe { windows::Win32::System::Diagnostics::Debug::IsDebuggerPresent() }.as_bool();
+            let (s, give_up) = hang_step(stuck, ok, now - last, debugger);
+            (stuck, last) = (s, now);
+            if give_up { give_up_hung_ui(stuck_since.map_or(0.0, |s| s.elapsed().as_secs_f32())); }
             match (ok, stuck_since) {
                 (false, None) => stuck_since = Some(t0),
                 (true, Some(s)) => {
@@ -452,6 +489,26 @@ fn hang_watch() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod hang_tests {
+    use super::*;
+    #[test]
+    fn gives_up_only_after_a_steady_hang() {
+        let s3 = Duration::from_secs(3);
+        let mut st = None;
+        let mut fired = 0;
+        for i in 0..10 { let (s, g) = hang_step(st, false, s3, false); st = s; if g { fired = i; break; } }
+        assert_eq!(fired, 7, "0 s, 3, 6 … 21 s ≥ 20");
+        // An answer in between starts over
+        let (s, _) = hang_step(Some(Duration::from_secs(18)), true, s3, false);
+        assert_eq!(s, None);
+        // A big jump (the PC slept) isn't a hang
+        assert_eq!(hang_step(Some(Duration::from_secs(18)), false, Duration::from_secs(600), false), (None, false));
+        // With a debugger it keeps counting but never acts
+        assert_eq!(hang_step(Some(Duration::from_secs(30)), false, s3, true), (Some(Duration::from_secs(33)), false));
+    }
 }
 
 /// Every 3 s samples the background right under the bar (only where the desktop shows, not windows) and
@@ -1093,7 +1150,7 @@ fn wic_square_n(wic: &IWICImagingFactory, src: &IWICBitmapSource, px: u32) -> Op
 
 /// Album art at island size and also large for the music widget.
 fn load_art(props: &MediaProps) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
-    let s = props.Thumbnail().ok()?.OpenReadAsync().ok()?.join().ok()?;
+    let s = sys::await_timeout(props.Thumbnail().ok()?.OpenReadAsync(), WINRT_WAIT).ok()?;
     unsafe {
         let stream: IStream = CreateStreamOverRandomAccessStream(&s).ok()?;
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -1135,7 +1192,7 @@ fn pick_session(mgr: &MediaManager) -> Option<windows::Media::Control::GlobalSys
         for i in 0..n {
             let Ok(s) = all.GetAt(i) else { continue };
             let app = s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
-            let title = s.TryGetMediaPropertiesAsync().and_then(|o| o.join()).and_then(|p| p.Title()).map(|t| t.to_string()).unwrap_or_default();
+            let title = sys::await_timeout(s.TryGetMediaPropertiesAsync(), WINRT_WAIT).and_then(|p| p.Title()).map(|t| t.to_string()).unwrap_or_default();
             let playing = s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == PlayStatus::Playing).unwrap_or(false);
             if !title.is_empty() { list.push((app, title, playing)); }
         }
@@ -1188,9 +1245,19 @@ fn demo_media() {
     }
 }
 
+/// Longest wait for a media player's WinRT answer (a hung player must not freeze this thread).
+const WINRT_WAIT: Duration = Duration::from_secs(3);
+
 fn media_thread(rx: Receiver<Cmd>) {
     unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
-    let Some(mgr) = MediaManager::RequestAsync().ok().and_then(|o| o.join().ok()) else { return };
+    // Retried if the media service doesn't answer in time (it used to wait forever)
+    let mgr = loop {
+        match sys::await_timeout(MediaManager::RequestAsync(), Duration::from_secs(10)) {
+            Ok(m) => break m,
+            Err(e) if e.code() == ERROR_TIMEOUT.to_hresult() => std::thread::sleep(Duration::from_secs(5)),
+            Err(_) => return,
+        }
+    };
     let mut key = String::new();
     let mut ver = 0u64;
     let mut art_tries = 0;
@@ -1200,13 +1267,13 @@ fn media_thread(rx: Receiver<Cmd>) {
             Ok(cmd) => {
                 if let Some(s) = pick_session(&mgr) {
                     let _ = match cmd {
-                        Cmd::Toggle => s.TryTogglePlayPauseAsync().and_then(|o| o.join()),
-                        Cmd::Next => s.TrySkipNextAsync().and_then(|o| o.join()),
-                        Cmd::Prev => s.TrySkipPreviousAsync().and_then(|o| o.join()),
+                        Cmd::Toggle => sys::await_timeout(s.TryTogglePlayPauseAsync(), WINRT_WAIT),
+                        Cmd::Next => sys::await_timeout(s.TrySkipNextAsync(), WINRT_WAIT),
+                        Cmd::Prev => sys::await_timeout(s.TrySkipPreviousAsync(), WINRT_WAIT),
                         // Seek within the song (100 ns units), if the player allows it.
                         // If it refuses, the card stops offering seeks for this song
                         Cmd::Seek(t) => {
-                            let r = s.TryChangePlaybackPositionAsync(t).and_then(|o| o.join());
+                            let r = sys::await_timeout(s.TryChangePlaybackPositionAsync(t), WINRT_WAIT);
                             if !matches!(r, Ok(true)) && !sys::demo() {
                                 let title = MEDIA.lock().unwrap().as_ref().map(|m| m.title.clone()).unwrap_or_default();
                                 *SEEK_BAD_FOR.lock().unwrap() = title;
@@ -1229,7 +1296,7 @@ fn media_thread(rx: Receiver<Cmd>) {
         }
         let snap = (|| {
             let s = pick_session(&mgr)?;
-            let p = s.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+            let p = sys::await_timeout(s.TryGetMediaPropertiesAsync(), WINRT_WAIT).ok()?;
             let title = p.Title().ok()?.to_string();
             if title.is_empty() { return None; }
             let artist = p.Artist().ok()?.to_string();
@@ -1296,39 +1363,13 @@ fn config_location() -> Option<(f64, f64)> {
     geocode(&val("ciudad")?)
 }
 
-/// Minimal HTTPS GET with WinHTTP (built into Windows, no dependencies).
+/// HTTPS GET for the weather: WinHTTP with timeouts and a 1 MB cap (see net.rs).
 fn http_get(url: String) -> Option<String> {
-    use windows::Win32::Networking::WinHttp::*;
-    let rest = url.strip_prefix("https://")?;
-    let (host, path) = rest.split_at(rest.find('/')?);
-    unsafe {
-        let s = WinHttpOpen(w!("glassbar/0.1"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
-        if s.is_null() { return None; }
-        let c = WinHttpConnect(s, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0);
-        let r = if c.is_null() { std::ptr::null_mut() } else {
-            WinHttpOpenRequest(c, w!("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE)
-        };
-        let mut out = Vec::new();
-        let ok = !r.is_null()
-            && WinHttpSendRequest(r, None, None, 0, 0, 0).is_ok()
-            && WinHttpReceiveResponse(r, std::ptr::null_mut()).is_ok();
-        if ok {
-            loop {
-                let mut avail = 0u32;
-                if WinHttpQueryDataAvailable(r, &mut avail).is_err() || avail == 0 { break; }
-                let mut buf = vec![0u8; avail as usize];
-                let mut read = 0u32;
-                if WinHttpReadData(r, buf.as_mut_ptr() as _, avail, &mut read).is_err() { break; }
-                out.extend_from_slice(&buf[..read as usize]);
-            }
-        }
-        for h in [r, c, s] { if !h.is_null() { let _ = WinHttpCloseHandle(h); } }
-        if ok { String::from_utf8(out).ok() } else { None }
-    }
+    net::fetch_ex(&url, 1 << 20).ok().and_then(|(b, _)| String::from_utf8(b).ok())
 }
 
 fn geocode(city: &str) -> Option<(f64, f64)> {
-    let q: String = city.chars().map(|c| if c == ' ' { '+' } else { c }).collect();
+    let q = net::encode(city.trim());
     let body = http_get(format!("https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&language=es"))?;
     let r = &body[body.find("\"results\":")?..];
     Some((json_num(r, "latitude")?, json_num(r, "longitude")?))
@@ -1337,7 +1378,7 @@ fn geocode(city: &str) -> Option<(f64, f64)> {
 fn system_location() -> Option<(f64, f64)> {
     use windows::Devices::Geolocation::Geolocator;
     let g = Geolocator::new().ok()?;
-    let pos = g.GetGeopositionAsync().ok()?.join().ok()?;
+    let pos = sys::await_timeout(g.GetGeopositionAsync(), Duration::from_secs(20)).ok()?;
     let p = pos.Coordinate().ok()?.Point().ok()?.Position().ok()?;
     Some((p.Latitude, p.Longitude))
 }

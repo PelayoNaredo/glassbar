@@ -181,6 +181,8 @@ struct St {
     hot: Cell<bool>,
     down: Cell<bool>,
     dirty: Cell<bool>,
+    /// nota.txt exists but couldn't be read: never overwrite it.
+    unreadable: Cell<bool>,
     /// Setting the initial text: EN_CHANGE is ignored.
     loading: Cell<bool>,
     /// Capture exclusion succeeded (the header shows a notice).
@@ -203,13 +205,13 @@ fn data_dir() -> Option<PathBuf> {
 /// Writes to a temp file and renames it, so an interrupted write never empties the note.
 fn write_atomic(name: &str, bytes: &[u8]) -> bool {
     let Some(dir) = data_dir() else { return false };
-    if std::fs::create_dir_all(&dir).is_err() { return false; }
-    let (dst, tmp) = (dir.join(name), dir.join(format!("{name}.tmp")));
-    std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, &dst).is_ok()
+    crate::sys::write_atomic(dir.join(name), bytes).is_ok()
 }
 
-fn load_text() -> String {
-    data_dir().and_then(|d| std::fs::read(d.join("nota.txt")).ok()).map(|b| to_edit(&String::from_utf8_lossy(&b))).unwrap_or_default()
+/// The note's text; None if nota.txt exists but couldn't be read.
+fn load_text() -> Option<String> {
+    let Some(d) = data_dir() else { return Some(String::new()) };
+    crate::sys::read_text(d.join("nota.txt")).ok().map(|t| to_edit(&t))
 }
 
 fn load_pos() -> Option<(i32, i32)> {
@@ -229,6 +231,7 @@ fn edit_text(edit: HWND) -> String {
 fn save_text() {
     let (edit, dirty) = st(|s| (s.edit.get(), s.dirty.get()));
     if !dirty || !alive(edit) { return; }
+    if st(|s| s.unreadable.get()) { crate::sys::log_error("nota.txt no se pudo leer (no se escribe)", &"lectura fallida"); st(|s| s.dirty.set(false)); return; }
     let txt = from_edit(&edit_text(edit));
     if write_atomic("nota.txt", txt.as_bytes()) { st(|s| s.dirty.set(false)); }
 }
@@ -416,7 +419,9 @@ fn open() {
         set_fonts(if real == 0 { dpi } else { real });
         place_edit();
 
-        let txt = wide(&load_text());
+        let loaded = load_text();
+        st(|s| s.unreadable.set(loaded.is_none()));
+        let txt = wide(&loaded.unwrap_or_default());
         st(|s| s.loading.set(true));
         let _ = SetWindowTextW(edit, PCWSTR(txt.as_ptr()));
         st(|s| s.loading.set(false));

@@ -750,10 +750,11 @@ fn ensure_started() {
                         sh.quotes = qs;
                         sh.fetched = t;
                         sh.offline = false;
-                        let _ = std::fs::create_dir_all(sys::config_dir());
-                        let _ = std::fs::write(cache_path(), cache_to_text(t, c.period, &sh.quotes));
+                        let txt = cache_to_text(t, c.period, &sh.quotes);
                         let qs = sh.quotes.clone();
                         drop(sh);
+                        // To disk after releasing the lock (the UI reads SHARED while painting)
+                        let _ = sys::write_atomic(cache_path(), txt.as_bytes());
                         check_alerts(&c, &qs);
                         sh = SHARED.lock().unwrap();
                     }

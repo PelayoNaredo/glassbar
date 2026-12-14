@@ -222,7 +222,15 @@ pub fn local_now() -> windows::Win32::Foundation::SYSTEMTIME {
     t
 }
 
-fn ini() -> String { if shot() { return String::new(); } std::fs::read_to_string(ini_path()).unwrap_or_default() }
+/// The last `ini()` couldn't read widgets.ini: writing what it returned would wipe it.
+static INI_UNREADABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn ini() -> String {
+    if shot() { return String::new(); }
+    let r = sys::read_text(ini_path());
+    INI_UNREADABLE.store(r.is_err(), Ordering::Relaxed);
+    r.unwrap_or_default()
+}
 
 /// Writes widgets.ini (never during the offscreen render).
 fn ini_write(s: String) {
@@ -230,8 +238,8 @@ fn ini_write(s: String) {
     stack::forget_cache();
     // (nor in the arrange visual test, `MACBAR_ARRANGE`)
     if shot() || arrange::env_test() { return; }
-    let _ = std::fs::create_dir_all(sys::config_dir());
-    let _ = std::fs::write(ini_path(), s);
+    if INI_UNREADABLE.load(Ordering::Relaxed) { sys::log_error("widgets.ini no se pudo leer (no se escribe)", &"lectura fallida"); return; }
+    if let Err(e) = sys::write_atomic(ini_path(), s.as_bytes()) { sys::log_error("widgets.ini no se pudo escribir", &e); }
 }
 
 fn ini_get(txt: &str, k: &str) -> Option<String> {
@@ -1331,7 +1339,14 @@ struct Shared { d3d: ID3D11Device, factory: IDXGIFactory2, d2d: ID2D1Device, dco
 thread_local! { static SHARED: RefCell<Option<Shared>> = const { RefCell::new(None) }; }
 
 fn shared() -> Option<()> {
-    if SHARED.with(|s| s.borrow().is_some()) { return Some(()); }
+    // A lost device (driver update or reset, GPU removed) is dropped and rebuilt; canvases made with it
+    // already fail on EndDraw/Present and get recreated with the new one
+    let lost = SHARED.with(|s| s.borrow().as_ref().map(|sh| unsafe { sh.d3d.GetDeviceRemovedReason() }.is_err()));
+    match lost {
+        Some(false) => return Some(()),
+        Some(true) => SHARED.with(|s| *s.borrow_mut() = None),
+        None => {}
+    }
     use windows::core::Interface;
     unsafe {
         let mut d3d: Option<ID3D11Device> = None;

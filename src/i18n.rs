@@ -75,14 +75,12 @@ pub fn force_code(c: &str) {
 pub fn set_mode(m: i8) {
     MODE.store(m, Ordering::Relaxed);
     LANG.store(-1, Ordering::Relaxed);
-    let cfg = crate::sys::config_path();
-    let old = std::fs::read_to_string(&cfg).unwrap_or_default();
-    let mut lines: Vec<String> = old.lines().filter(|l| !l.trim_start().starts_with("idioma")).map(str::to_string).collect();
     let c = match m { 1 => "es", 2 => "en", m if m >= 3 => OTHERS.get(m as usize - 3).map(|x| x.0).unwrap_or("auto"), _ => "auto" };
-    lines.push(format!("idioma = {c}"));
-    let _ = std::fs::create_dir_all(crate::sys::config_dir());
-    let _ = std::fs::write(&cfg, lines.join("\n") + "\n");
-    crate::sys::invalidate_config_cache();
+    crate::sys::edit_config_text(|old| {
+        let mut lines: Vec<String> = old.lines().filter(|l| !l.trim_start().starts_with("idioma")).map(str::to_string).collect();
+        lines.push(format!("idioma = {c}"));
+        Some(lines.join("\n") + "\n")
+    });
 }
 
 #[derive(Default)]

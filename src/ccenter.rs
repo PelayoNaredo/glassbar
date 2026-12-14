@@ -215,7 +215,7 @@ impl Wmi {
 
 fn radios() -> Vec<windows::Devices::Radios::Radio> {
     use windows::Devices::Radios::Radio;
-    let Ok(list) = Radio::GetRadiosAsync().and_then(|o| o.join()) else { return Vec::new() };
+    let Ok(list) = sys::await_timeout(Radio::GetRadiosAsync(), Duration::from_secs(5)) else { return Vec::new() };
     (0..list.Size().unwrap_or(0)).filter_map(|i| list.GetAt(i).ok()).collect()
 }
 
@@ -277,13 +277,13 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
             Job::Radio(wifi, on) => {
                 let kind = if wifi { RadioKind::WiFi } else { RadioKind::Bluetooth };
                 if let Some(r) = radios().into_iter().find(|r| r.Kind().ok() == Some(kind)) {
-                    let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|o| o.join());
+                    let _ = sys::await_timeout(r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }), Duration::from_secs(10));
                 }
                 std::thread::sleep(Duration::from_millis(400));
-                let mut s = SYS.lock().unwrap();
-                if wifi { s.wifi = radio_state(RadioKind::WiFi); } else { s.bt = radio_state(RadioKind::Bluetooth); }
-                drop(s);
-                if wifi { std::thread::sleep(Duration::from_millis(1500)); SYS.lock().unwrap().ssid = wifi_ssid(); }
+                // Query first (WinRT can block), lock only to store
+                let state = radio_state(kind);
+                { let mut s = SYS.lock().unwrap(); if wifi { s.wifi = state; } else { s.bt = state; } }
+                if wifi { std::thread::sleep(Duration::from_millis(1500)); let ssid = wifi_ssid(); SYS.lock().unwrap().ssid = ssid; }
             }
             Job::Bright(x) => {
                 // Only the last requested value: dragging sends many in a row
