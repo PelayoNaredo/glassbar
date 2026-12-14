@@ -20,7 +20,7 @@ jobs:
       # Same bytes wherever it's built: no local paths inside the exe
       RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=glassbar --remap-path-prefix=C:\Users\runneradmin\.cargo=cargo
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Rust 1.100.0
         run: |
