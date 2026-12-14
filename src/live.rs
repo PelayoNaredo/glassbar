@@ -931,7 +931,8 @@ pub fn bar_context() -> (Option<String>, Option<(u8, u8)>) {
             lang_name(hkl).rsplit(" · ").next().map(|s| s.to_string()).filter(|s| !s.is_empty())
         } else { None }
     };
-    let desk = desktop_now().map(|(i, t, _)| (i, t));
+    // The context thread already follows the desktop (registry change notification)
+    let desk = if VD_WATCHED.load(Ordering::Relaxed) { *VD_NOW.lock().unwrap() } else { desktop_now().map(|(i, t, _)| (i, t)) };
     *g = Some((Instant::now(), kb.clone(), desk));
     (kb, desk)
 }
@@ -954,6 +955,35 @@ fn lang_name(hkl: isize) -> String {
     }
 }
 
+/// Current (desktop index, count), kept by the context thread while `VD_WATCHED`.
+static VD_NOW: Mutex<Option<(u8, u8)>> = Mutex::new(None);
+static VD_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Signalled when the virtual desktops registry key changes (switch, add, remove, rename).
+struct VdWatch { key: windows::Win32::System::Registry::HKEY, ev: HANDLE }
+
+impl VdWatch {
+    fn new() -> Option<VdWatch> {
+        use windows::Win32::System::Registry::*;
+        unsafe {
+            let mut key = HKEY::default();
+            RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops"), None, KEY_NOTIFY, &mut key).ok().ok()?;
+            let Ok(ev) = windows::Win32::System::Threading::CreateEventW(None, false, false, None) else { let _ = RegCloseKey(key); return None };
+            let w = VdWatch { key, ev };
+            w.arm().then_some(w)
+        }
+    }
+    fn arm(&self) -> bool {
+        use windows::Win32::System::Registry::*;
+        unsafe { RegNotifyChangeKeyValue(self.key, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, Some(self.ev), true).is_ok() }
+    }
+    /// Changed since the last call? Re-arms before the caller reads, so nothing is missed.
+    fn changed(&self) -> bool {
+        let hit = unsafe { windows::Win32::System::Threading::WaitForSingleObject(self.ev, 0) } == WAIT_OBJECT_0;
+        hit && { self.arm(); true }
+    }
+}
+
 fn context_thread() {
     let mut last_fg = HWND::default();
     let mut last_hkl = 0isize;
@@ -967,6 +997,10 @@ fn context_thread() {
     let mut cpu_high = 0u32;
     let mut cpu_warned = false;
     let mut n = 0u32;
+    // Desktop registry reads only when the key changes; without the watch, every tick as before
+    let vd = VdWatch::new();
+    VD_WATCHED.store(false, Ordering::Relaxed);
+    let mut vd_first = true;
     loop {
         std::thread::sleep(Duration::from_millis(250));
         n += 1;
@@ -983,21 +1017,27 @@ fn context_thread() {
                 last_fg = fg; last_hkl = hkl;
             }
         }
-        let d = desktop_now();
-        let idx = d.as_ref().map(|x| x.0);
-        if let Some((i, t, name)) = d {
-            if let Some(l) = last_desk.filter(|l| *l != i) {
-                *DESK_NAME.lock().unwrap() = name;
-                DESK_FROM.store(l, Ordering::Relaxed);
-                show(Hud::Desk(i, t), 1600);
+        // Plus a slow recheck in case Explorer recreates the key
+        if vd_first || n % 40 == 0 || vd.as_ref().is_none_or(VdWatch::changed) {
+            vd_first = false;
+            let d = desktop_now();
+            let idx = d.as_ref().map(|x| x.0);
+            *VD_NOW.lock().unwrap() = d.as_ref().map(|x| (x.0, x.1));
+            VD_WATCHED.store(vd.is_some(), Ordering::Relaxed);
+            if let Some((i, t, name)) = d {
+                if let Some(l) = last_desk.filter(|l| *l != i) {
+                    *DESK_NAME.lock().unwrap() = name;
+                    DESK_FROM.store(l, Ordering::Relaxed);
+                    show(Hud::Desk(i, t), 1600);
+                }
             }
-        }
-        last_desk = idx;
-        // Per-desktop widgets: on every desktop change and on first read
-        let id = desktop_id();
-        if id.is_some() && id != last_vd {
-            last_vd = id;
-            unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_VDESK, WPARAM(0), LPARAM(0)); }
+            last_desk = idx;
+            // Per-desktop widgets: on every desktop change and on first read
+            let id = desktop_id();
+            if id.is_some() && id != last_vd {
+                last_vd = id;
+                unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_VDESK, WPARAM(0), LPARAM(0)); }
+            }
         }
         // Re-read: Settings can change the threshold at runtime
         if n % 20 == 0 { cpu_limit = cpu_cfg(); }
@@ -1150,8 +1190,21 @@ fn dl_thread() {
     let mut last: Option<(String, u64)> = None;
     let mut speed = 0.0f32;
     let mut was = false;
+    // Idle, it sleeps until something is created, renamed or written in Downloads; polls only mid-download
+    let watch = unsafe {
+        use windows::Win32::Storage::FileSystem::*;
+        FindFirstChangeNotificationW(&HSTRING::from(dir.as_str()), false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE).ok()
+    };
     loop {
-        std::thread::sleep(Duration::from_secs(1));
+        match watch {
+            Some(h) if !was => unsafe {
+                let _ = WaitForSingleObject(h, INFINITE);
+                // Let a burst of changes settle, then re-arm before looking
+                std::thread::sleep(Duration::from_millis(300));
+                let _ = windows::Win32::Storage::FileSystem::FindNextChangeNotification(h);
+            },
+            _ => std::thread::sleep(Duration::from_secs(1)),
+        }
         // Most recently modified, if within the last 8 s
         let best = std::fs::read_dir(&dir).ok().and_then(|rd| rd.flatten().filter_map(|e| {
             let n = e.file_name().to_string_lossy().to_string();
