@@ -1,6 +1,5 @@
-//! Screen color picker (like PowerToys or ColorSlurp). A near-invisible overlay over the virtual desktop
-//! takes the mouse; a per-pixel-alpha loupe sits on top. Both are excluded from capture
-//! (`WDA_EXCLUDEFROMCAPTURE`) so `BitBlt` of the screen sees what's underneath. Self-contained.
+//! Screen color picker: an overlay takes the mouse and a per-pixel-alpha loupe sits on top, both excluded
+//! from capture (`WDA_EXCLUDEFROMCAPTURE`) so `BitBlt` sees what's underneath.
 
 use std::cell::RefCell;
 use std::mem::ManuallyDrop;

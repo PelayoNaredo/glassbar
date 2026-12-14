@@ -1,9 +1,8 @@
 //! Floating drop basket (like Dropover): shaking the cursor while dragging files shows a card
 //! next to it; whatever is dropped goes to the island shelf.
 
-// Detection without global hooks: a thread polls the primary button every 25 ms and counts
-// horizontal direction changes. An OLE drag signal (SysDragImage or an ole32 drag cursor) is also
-// required so selecting text or moving windows doesn't trigger it; without one, a longer shake is needed.
+// No global hooks: a 25 ms thread counts horizontal direction changes of the held button and needs an OLE
+// drag signal (or a longer shake), so selecting text or moving windows doesn't trigger it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

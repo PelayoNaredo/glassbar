@@ -1,8 +1,5 @@
-//! "Arrange widgets": places every widget, keeping its size, on the 170 DIP grid (20 DIP gap) of its
-//! monitor's work area, without overlaps. Packing lives in `pack.rs`; the preview in `preview.rs`.
-//!
-//! Visual test: `MACBAR_ARRANGE=izquierda,mitad` arranges 2 s after start without writing widgets.ini;
-//! `MACBAR_ARRANGE_PREVIEW=1` shows the preview instead (`MACBAR_ARRANGE_ALT=n` picks option n).
+//! "Arrange widgets": every widget, keeping its size, on its monitor's grid without overlaps (packing in `pack.rs`).
+//! Visual test: `MACBAR_ARRANGE=izquierda,mitad`, or `MACBAR_ARRANGE_PREVIEW=1` (`MACBAR_ARRANGE_ALT=n`).
 
 use super::*;
 

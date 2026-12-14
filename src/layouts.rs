@@ -1,6 +1,5 @@
-//! Window layouts: save where each app is and restore it in one click. A layout per display set is
-//! also saved automatically and restored when displays change.
-//! File `disenos.txt`: "[name]" then one line per window "path|state|left,top,right,bottom".
+//! Window layouts: save and restore where each app is; one per display set is also saved and restored
+//! automatically. `disenos.txt`: "[name]" then "path|state|left,top,right,bottom" per window.
 
 use std::collections::HashMap;
 use std::sync::Mutex;

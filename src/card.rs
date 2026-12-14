@@ -1,7 +1,5 @@
 //! Island card: the island grows down into a card with controls (like the expanded Dynamic Island).
-//! Per-pixel-alpha window (Direct2D on a DIB + `UpdateLayeredWindow`), so transparent areas pass clicks.
-//! It is born with the island's exact shape; only once its first frame is on screen does the bar stop
-//! painting the island (`owns_island`). Closing does the reverse.
+//! Born with the island's exact shape; the bar stops painting the island once its first frame shows (`owns_island`).
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU32};
@@ -101,9 +99,8 @@ pub fn should_close(w: &Watch) -> Option<Why> {
     None
 }
 
-/// Window rect (screen px: left, top, right, bottom) and card position inside it. The card centres
-/// under the island (`isl`, px), fits the monitor with `edge` px margin and its bar-side edge matches
-/// the island's. `m` = shadow margin.
+/// Window rect (screen px) and card position inside it: centred under the island `isl`, inside the monitor
+/// with `edge` px margin, bar-side edge matching the island's. `m` = shadow margin.
 pub fn place(isl: (i32, i32, i32, i32), size: (i32, i32), m: i32, edge: i32, mon: (i32, i32, i32, i32), bottom: bool) -> ((i32, i32, i32, i32), (i32, i32)) {
     let (w, h) = size;
     let cx = (isl.0 + isl.2) / 2;
@@ -746,9 +743,8 @@ fn render() -> bool {
         let timer = live::timer_left();
         // Timer just finished (for "Repeat")
         let done = if timer.is_none() { (*live::LAST_DONE.lock().unwrap()).filter(|d| d.1.elapsed().as_secs() < 60) } else { None };
-        // The tab ran out of content: switch to the other if it has some
-        // Read the version BEFORE copying the shelf: if it changes in between, icons rebuild next frame
-        // (the other way round, stale icons would be marked current)
+        // The tab ran out of content: switch to the other if it has some (below).
+        // Version read BEFORE copying the shelf, so a change in between just rebuilds icons next frame.
         let sv = live::SHELF_VER.load(Ordering::Relaxed);
         let shelf: Vec<(String, Option<Arc<Vec<u8>>>)> = live::SHELF.lock().unwrap().clone();
         let call = live::CALL.lock().unwrap().clone();

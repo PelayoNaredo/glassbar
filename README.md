@@ -287,7 +287,7 @@ Like xbar or SwiftBar on the Mac. Put a script in `%APPDATA%\glassbar\scripts` (
 "--build: 2 min"
 ```
 
-`href=` opens web and mail links, `shell=` (with `param1=`, `param2=`…) runs a command without a window, `refresh=true` runs the script again afterwards, `disabled=true` greys an item out, and lines starting with `--` go into a submenu. Up to 8 scripts; each one gets 30 seconds. Glassbar only runs what you put in that folder.
+`href=` opens web and mail links, `shell=` or `bash=` (with `param1=`, `param2=`…) runs a command without a window, `refresh=true` runs the script again afterwards, `disabled=true` greys an item out, and lines starting with `--` go into a submenu. Other xbar parameters are ignored. Up to 8 scripts; each one gets 30 seconds. Glassbar only runs what you put in that folder.
 
 ### Theme gallery
 
@@ -342,7 +342,7 @@ Put a script named after a keyword in `%APPDATA%\glassbar\buscador` (*Configurac
 {"items": [{"title": "glassbar", "subtitle": "Rust · 12 stars", "arg": "https://github.com/PelayoNaredo/glassbar"}]}
 ```
 
-Pressing Enter on a result opens `arg` if it's a web or mail address and copies it otherwise (`"action": "copy"` forces a copy). This is Alfred's Script Filter format, so many existing ones work as they are. Each run gets 5 seconds.
+Pressing Enter on a result opens `arg` if it's a web or mail address and copies it otherwise (`"action": "copy"` forces a copy, `"action": "open"` forces opening a web or mail address). A bare array instead of `{"items": …}` also works. This is Alfred's Script Filter format, so many existing ones work as they are. Each run gets 5 seconds.
 ### Windows notifications in the island
 
 Turn on *Configuración → Isla y tarjeta → Notificaciones de Windows* and notifications from your apps also show briefly in the island, with the app's name and the text. Click it to open the notification's link (web or mail only) or the app. Do not disturb, full-screen apps and presentation mode are respected; phone notifications keep their own notice. Glassbar only reads Windows' notification store and never changes it. Replying or pressing a notification's buttons from the island isn't possible, because only the app that sent the notification can do that.
@@ -487,7 +487,7 @@ Spanish is the original and English ships in the code. Every other language is o
 "Calendario" = "Calendário";
 ```
 
-The left side is the Spanish text as it appears in the code; the `# en:` comment above gives the English. An empty translation falls back to English. Keep every `{}` (they are slots for numbers or names). To try your changes without building, copy the file to `%APPDATA%\glassbar\idiomas\` and pick the language in *Settings → General → More languages*. When new texts are added to the code, `cargo test -- --ignored plantillas_de_idiomas` updates all the files and keeps what is already translated; `cargo test` checks that every file is valid.
+The left side is the Spanish text as it appears in the code; the `# en:` comment above gives the English. An empty translation falls back to English. Inside the quotes, write `\"`, `\\` and `\n` for a quote, a backslash and a line break; lines starting with `#` or `//` are comments. Keep every `{}` (they are slots for numbers or names). To try your changes without building, copy the file to `%APPDATA%\glassbar\idiomas\` and pick the language in *Settings → General → More languages*. When new texts are added to the code, `cargo test -- --ignored language_templates` updates all the files and keeps what is already translated; `cargo test` checks that every file is valid.
 
 ## FAQ
 

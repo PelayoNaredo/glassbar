@@ -1,13 +1,5 @@
-//! UI language. Texts are written in Spanish in the code and `t("…")` returns the translation.
-//! With slots: `tf("ago {} min", &[&n])`.
-//!
-//! - English: the table in `i18n_tabla.rs` (Spanish -> English).
-//! - Others: one file per language in `idiomas/<code>.txt`, embedded in the exe; a file with the same name
-//!   in `%APPDATA%\glassbar\idiomas` overrides it. Missing entries fall back to English.
-//!
-//! Format (like Apple `.strings`): `"Calendario" = "Calendário";`, one per line, with `\"`, `\\` and `\n`;
-//! `#` or `//` start a comment; empty = untranslated. `"@meses"`, `"@meses_cortos"`, `"@days"`,
-//! `"@dias_cortos"` (comma separated) and `"@iniciales"` (space separated, from Monday) hold calendar names.
+//! UI language: texts are Spanish in the code; `t("…")` and `tf("ago {} min", &[&n])` translate them.
+//! English is in `i18n_table.rs`, other languages in `idiomas/<code>.txt` (format: README, "Translations").
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI8, Ordering};
@@ -170,11 +162,11 @@ fn table() -> Option<&'static Table> {
 pub fn coverage(i: usize) -> u32 {
     let Some(txt) = FILES.get(i) else { return 0 };
     let done = pairs(txt).iter().filter(|(k, v)| !v.is_empty() && !k.starts_with('@')).count();
-    let total = crate::i18n_tabla::EN.iter().map(|x| x.0).collect::<std::collections::HashSet<_>>().len();
+    let total = crate::i18n_table::EN.iter().map(|x| x.0).collect::<std::collections::HashSet<_>>().len();
     (done * 100 / total.max(1)).min(100) as u32
 }
 
-fn english(s: &'static str) -> &'static str { crate::i18n_tabla::EN.iter().find(|(es, _)| *es == s).map(|(_, e)| *e).unwrap_or(s) }
+fn english(s: &'static str) -> &'static str { crate::i18n_table::EN.iter().find(|(es, _)| *es == s).map(|(_, e)| *e).unwrap_or(s) }
 
 /// Translation of a fixed text (falls back to English, then Spanish).
 pub fn t(s: &'static str) -> &'static str {
@@ -285,7 +277,7 @@ pub fn template(code: &str, name: &str, current: &str) -> String {
     s += "\n";
     // The table has some duplicate keys: the first wins, as in `t`.
     let mut seen = std::collections::HashSet::new();
-    for (es, en) in crate::i18n_tabla::EN {
+    for (es, en) in crate::i18n_table::EN {
         if !seen.insert(*es) { continue; }
         s += &format!("# en: {}\n\"{}\" = \"{}\";\n", esc(en), esc(es), esc(&v(es)));
     }
@@ -309,21 +301,21 @@ mod tests {
 
     #[test]
     fn template_keeps_translations_and_rereads_equal() {
-        let (es, _) = crate::i18n_tabla::EN[5];
+        let (es, _) = crate::i18n_table::EN[5];
         let prev = format!("\"{}\" = \"XX\";\n\"ya no existe\" = \"YY\";\n\"@iniciales\" = \"S T Q Q S S D\";", esc(es));
         let p = template("pt", "Português", &prev);
         let m: HashMap<String, String> = pairs(&p).into_iter().collect();
         assert_eq!(m.get(es).map(String::as_str), Some("XX"));
         assert!(!m.contains_key("ya no existe"));
         assert_eq!(m.get("@iniciales").map(String::as_str), Some("S T Q Q S S D"));
-        let unique: std::collections::HashSet<&str> = crate::i18n_tabla::EN.iter().map(|x| x.0).collect();
+        let unique: std::collections::HashSet<&str> = crate::i18n_table::EN.iter().map(|x| x.0).collect();
         assert_eq!(m.len(), unique.len() + 10);
     }
 
     /// Each language file: existing keys, the same `{}` slots as the original and a full calendar.
     #[test]
     fn language_files_are_valid() {
-        let keys: std::collections::HashSet<&str> = crate::i18n_tabla::EN.iter().map(|x| x.0).collect();
+        let keys: std::collections::HashSet<&str> = crate::i18n_table::EN.iter().map(|x| x.0).collect();
         for (i, (code, ..)) in OTHERS.iter().enumerate() {
             let mut seen = std::collections::HashSet::new();
             for (k, v) in pairs(FILES[i]) {

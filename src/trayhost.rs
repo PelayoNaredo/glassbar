@@ -1,6 +1,5 @@
-//! Tray icon host (like RetroBar and other alternative bars). Apps send icons to the first
-//! "Shell_TrayWnd" they find; ours copies each icon and forwards everything to Explorer unchanged.
-//! If Glassbar exits, its window goes away and apps talk to Explorer only.
+//! Tray icon host (like RetroBar): apps send icons to the first "Shell_TrayWnd"; ours copies each and
+//! forwards everything to Explorer, so if Glassbar exits apps just talk to Explorer.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64};

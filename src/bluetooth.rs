@@ -1,8 +1,5 @@
 //! Bluetooth: bar icon, paired devices panel and island notice on connect/disconnect.
-//!
-//! Radio via Windows.Devices.Radios; paired devices (classic and LE) via Windows.Devices.Enumeration with
-//! a DeviceWatcher per kind; battery is DEVPKEY_Bluetooth_Battery on a PnP node, joined by container.
-//! Windows has no reliable public API to connect classic audio, so clicking a device opens Settings.
+//! No reliable public API connects classic audio, so clicking a device opens Settings.
 
 use super::*;
 use popup::{Content, Re, Ui};

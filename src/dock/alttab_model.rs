@@ -1,8 +1,5 @@
-//! Pure logic of the custom Alt+Tab (no Windows calls, fully tested): what to do with each key the
-//! keyboard hook sees, window order and initial pick, and panel layout by window count and screen width.
-//!
-//! Golden rule: outside Alt+Tab NOTHING is swallowed. Only Tab (and the key above it) with Alt down, and
-//! with the switcher open its control keys and their releases. Never Alt: Windows must see it released.
+//! Pure logic of the custom Alt+Tab: key handling, window order and panel layout.
+//! Golden rule: outside Alt+Tab nothing is swallowed, and never Alt (Windows must see it released).
 
 const VK_TAB: u32 = 0x09;
 const VK_RETURN: u32 = 0x0D;

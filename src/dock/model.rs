@@ -116,9 +116,8 @@ impl Edge {
     pub fn vertical(self) -> bool { self != Edge::Bottom }
 }
 
-/// Maps Dock coordinates to window coordinates (DIP). The Dock is always laid out as if at the bottom
-/// (x along the row, y toward the screen edge) and rotated here, so magnify, bounce, drag and hide
-/// work the same on all three edges. `w` is the window width.
+/// Dock to window coordinates (DIP): laid out as if at the bottom and rotated here, so all three edges
+/// behave alike. `w` is the window width.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct View { pub edge: Edge, pub w: f32 }
 
@@ -268,9 +267,8 @@ pub(crate) fn assign(pins: &[Ident], wins: &[Win], seen: &[String]) -> (Vec<Vec<
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Click { Launch, Activate(isize), Minimize(isize) }
 
-/// App windows (hwnd, minimized) in Z order and the foreground one. None: launch. One: bring to front,
-/// or minimize if already there. Several: if one is in front, the bottom one (so clicks cycle); else
-/// the most recent.
+/// App windows (Z order) and foreground one: none launches, one toggles front/minimized, several cycle
+/// from the bottom if one is in front, else the most recent.
 pub(crate) fn click(wins: &[(isize, bool)], fg: isize) -> Click {
     let Some(&(top, _)) = wins.first() else { return Click::Launch };
     let front = wins.iter().any(|(h, m)| *h == fg && !*m);
@@ -364,9 +362,8 @@ pub(crate) struct Spring { pub x: f32, pub v: f32 }
 
 impl Spring {
     pub fn at(x: f32) -> Self { Spring { x, v: 0.0 } }
-    /// Advances `dt` seconds toward `target`. false once at rest on it (then snaps exactly).
-    /// Uses the exact damped-oscillator solution (not stepping): same result at 60, 120 or 144 Hz, and
-    /// retargeting mid-way keeps position and velocity.
+    /// Advances `dt` s toward `target`; false once at rest (snapped). Exact damped-oscillator solution:
+    /// frame-rate independent, and retargeting keeps position and velocity.
     pub fn step(&mut self, target: f32, dt: f32, response: f32, damping: f32) -> bool {
         if dt <= 0.0 { return self.x != target || self.v != 0.0; }
         let w = std::f64::consts::TAU / response.max(0.01) as f64;
@@ -630,9 +627,8 @@ pub(crate) fn ease_in_out(t: f32) -> f32 {
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
 
-/// Magnification: each icon grows by mouse proximity (`amount` = extra size at center, 0.5 = 50 %;
-/// `reach` in DIP) and neighbours move apart, keeping the point under the mouse fixed.
-/// Returns (left, width, scale) per slot.
+/// Magnification by mouse proximity (`amount` = extra size at center, `reach` in DIP); neighbours move
+/// apart keeping the point under the mouse fixed. Returns (left, width, scale) per slot.
 pub(crate) fn magnify(rest: &[(f32, f32)], icons: &[bool], mx: Option<f32>, amount: f32, reach: f32) -> Vec<(f32, f32, f32)> {
     let Some(mx) = mx.filter(|_| amount > 0.0005 && reach > 1.0) else { return rest.iter().map(|&(l, w)| (l, w, 1.0)).collect() };
     let k: Vec<f32> = rest.iter().zip(icons).map(|(&(l, w), &ic)| if ic && w > 0.0 { 1.0 + amount * bell(((l + w / 2.0) - mx).abs() / reach) } else { 1.0 }).collect();

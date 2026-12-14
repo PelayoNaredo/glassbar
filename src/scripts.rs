@@ -1,18 +1,5 @@
-//! Bar scripts, like xbar/SwiftBar: each `name.<interval>.<ext>` in `%APPDATA%\glassbar\scripts` (e.g.
-//! `bitcoin.5m.ps1`) runs periodically; its first output line goes on the bar, lines after `---` in its menu.
-//!
-//! ```text
-//! 3 tareas
-//! ---
-//! Abrir el tablero | href=https://ejemplo.com
-//! Volver a lanzar | shell=C:\ruta\lanzar.cmd param1=--rapido refresh=true
-//! ---                       ← separator
-//! Detalles
-//! --Una línea dentro        ← "--" prefix: submenu of the previous line
-//! ```
-//!
-//! Supported params: `href=` (web or mailto), `shell=`/`bash=` with `param1=`…, `refresh=true`, `disabled=true`;
-//! other xbar params are ignored. Only files the user puts in that folder are ever run.
+//! Bar scripts, like xbar/SwiftBar: `%APPDATA%\glassbar\scripts\name.<interval>.<ext>` runs periodically.
+//! Output format: README, "Your own scripts in the bar". Only files the user puts there are ever run.
 
 use std::io::Read;
 use std::os::windows::process::CommandExt;

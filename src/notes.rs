@@ -1,8 +1,5 @@
-//! Floating note (like Raycast Notes): small dark topmost window with a native EDIT, excluded from
-//! screen capture. Text saved to `note.txt`, position to `note.ini`.
-//!
-//! The EDIT is always sized for the note's max height and the shorter window clips it, so it doesn't
-//! self-scroll while the window grows behind the text.
+//! Floating note (like Raycast Notes): topmost window with a native EDIT, excluded from capture.
+//! The EDIT is sized for the max height and clipped by the window, so it doesn't self-scroll as it grows.
 
 use std::cell::Cell;
 use std::path::PathBuf;

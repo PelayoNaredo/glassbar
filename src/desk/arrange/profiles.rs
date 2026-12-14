@@ -32,7 +32,7 @@ impl Profile {
     /// English name, so search works in both languages.
     fn name_en(&self) -> String {
         if !self.builtin { return self.name.clone(); }
-        crate::i18n_tabla::EN.iter().find(|(es, _)| *es == self.name).map(|(_, e)| e.to_string()).unwrap_or_else(|| self.name.clone())
+        crate::i18n_table::EN.iter().find(|(es, _)| *es == self.name).map(|(_, e)| e.to_string()).unwrap_or_else(|| self.name.clone())
     }
 }
 

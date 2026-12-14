@@ -568,9 +568,8 @@ fn formats(dw: &IDWriteFactory) -> Option<(IDWriteTextFormat, IDWriteTextFormat)
     }
 }
 
-/// Paints the card: glass plate (or, in clear style, nothing behind the tiles), and per tile the hover
-/// well, app icon, title, close button or active-window accent dot, and the image slot (DWM draws the
-/// live image on top; otherwise a large icon).
+/// Paints the card: glass plate (none in clear style) and per tile hover well, icon, title, close button
+/// or active dot, and image slot (DWM draws the live image on top; otherwise a large icon).
 pub(super) fn draw_card(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &CardScene, glass: Option<&ID2D1Brush>) {
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
     let dc: Option<ID2D1DeviceContext> = rt.cast().ok();

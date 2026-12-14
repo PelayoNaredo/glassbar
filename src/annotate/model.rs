@@ -115,7 +115,6 @@ pub fn arrow_head(a: P, b: P, width: f32) -> Option<ArrowHead> {
     })
 }
 
-// BGRA buffers
 /// Pixelates area `r` (clipped to the image) of a `w`x`h` BGRA buffer: each `block`x`block` cell takes the
 /// average of its pixels. Cells start at the area's corner.
 pub fn pixelate(px: &mut [u8], w: usize, h: usize, r: R, block: usize) {

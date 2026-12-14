@@ -454,9 +454,8 @@ pub fn toggle_kind(i: usize) {
     arrange::after_change();
 }
 
-// ---- Per-virtual-desktop widgets
-// With "Different on each virtual desktop", each desktop stores its removed widgets (`vd_<id> = …`,
-// like `ocultos`). Positions are shared across desktops.
+// ---- Per-virtual-desktop widgets: each desktop stores its removed widgets (`vd_<id> = …`, like
+// `ocultos`); positions are shared.
 
 /// Different on each virtual desktop? (default: same on all)
 pub fn per_desktop() -> bool { ini_get(&ini(), "por_escritorio").is_some_and(|v| v == "1") }
@@ -627,9 +626,8 @@ pub fn start() {
     arrange::env_start();
 }
 
-/// Creates a widget at its saved spot or, if never moved, at `default_spot`. Always sized to its
-/// monitor's grid and, with snapping on, snapped to it (old geometry migrates to the nearest corner).
-/// Never on top of another nor outside the work area.
+/// Creates a widget at its saved spot (or `default_spot`), sized to its monitor's grid and snapped to it
+/// if snapping is on. Never on top of another nor outside the work area.
 fn place(k: Kind, order: usize) {
     // Parked in a stack: no window (it enters when the stack flips)
     if stack::parked(k) { return; }
@@ -647,9 +645,8 @@ fn place(k: Kind, order: usize) {
     create(k, at.left, at.top, wpx, hpx, order);
 }
 
-/// Default corner (px) of a never-moved widget in work area `wa` at scale `s` (sizes from `sz_of`).
-/// Top-right groups from right to left (icons usually sit left); newer widgets in columns from the left,
-/// wrapping when they don't fit. Uses the grid margin and gap so each lands on the grid.
+/// Default corner (px) of a never-moved widget in work area `wa` at scale `s`: top-right group from right
+/// to left, newer widgets in columns from the left, all on the grid.
 pub(crate) fn default_spot(wa: RECT, s: f32, k: Kind, sz_of: impl Fn(Kind) -> Sz) -> (i32, i32) {
     const GROUPS: [&[Kind]; 4] = [&[Kind::Calendar, Kind::Storage], &[Kind::Music, Kind::Weather], &[Kind::System, Kind::Projects], &[Kind::Phone]];
     const LEFT: [Kind; 15] = [Kind::Photos, Kind::Visual, Kind::Clocks, Kind::Countdown, Kind::Todo, Kind::News, Kind::Stocks, Kind::Custom, Kind::Notes, Kind::Links, Kind::Habits, Kind::Batteries, Kind::Network, Kind::ScreenTime, Kind::GitHub];
@@ -779,9 +776,8 @@ impl Sz {
 pub const CELL: f32 = 170.0;
 pub const CELL_GAP: f32 = 20.0;
 
-/// Size a **responsive** widget (`Widget::layouts() == true`) paints at, via `desk::lay(Kind::X)`.
-/// One widget per kind, so size is per kind. Padding `Lay::PAD`; fonts and radii never scale: blocks are
-/// added or dropped per `sz`. Non-responsive widgets use `layout_size` and get scaled to fit.
+/// Size a responsive widget (`Widget::layouts() == true`) paints at, per kind. Fonts and radii never scale:
+/// blocks are added or dropped per `sz`; other widgets use `layout_size` and get scaled.
 #[allow(dead_code)] // API for responsive widgets
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Lay { pub w: f32, pub h: f32, pub sz: Sz }
@@ -1432,8 +1428,7 @@ fn make_ui<'a>(p: Painter<'a>, rt: &'a ID2D1RenderTarget, f: &'a popup::Fonts, w
 }
 
 // ---- Light or dark text
-/// Widget ink: 0 = auto (per widget background), 1 = dark (light backgrounds), 2 = light (dark
-/// backgrounds). -1 = not read yet.
+/// Widget ink: 0 = auto, 1 = dark (light backgrounds), 2 = light (dark backgrounds), -1 = not read yet.
 static INK_MODE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 pub fn ink_mode() -> i8 {
     let v = INK_MODE.load(Ordering::Relaxed);

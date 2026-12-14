@@ -73,7 +73,7 @@ mod faces;
 mod fileops;
 mod wallpaper;
 mod i18n;
-mod i18n_tabla;
+mod i18n_table;
 mod install;
 mod live;
 mod menus;
@@ -1108,8 +1108,7 @@ fn media_secs(playing: bool) -> Option<(f32, f32)> {
 }
 
 // ---------------------------------------------------------------- media thread
-/// Players with an open session: (app, title, playing?). Only filled with two or more. YouTube Music plays in
-/// the browser, so a playing session wins, then any browser one, then Windows' current session.
+/// Open player sessions (app, title, playing?), filled only with two or more; a playing one wins, then a browser's.
 pub(crate) static FONTS: Mutex<Vec<(String, String, bool)>> = Mutex::new(Vec::new());
 /// Player picked by hand in the island menu (wins while it stays open).
 pub(crate) static FONT_CHOICE: Mutex<Option<String>> = Mutex::new(None);
@@ -2081,8 +2080,7 @@ fn paint(hwnd: HWND) {
             let p = Painter { rt: &rt, dw: &g.dwrite, cache: &g.wcache, h, s: scale };
             let mut eq_rect = None;
             // ---- Palette (measured against the reference) ----
-            // Bar ink: white on dark backgrounds, near-black on light ones (crossfaded). The island is
-            // always white: its capsule is black.
+            // Bar ink: white on dark backgrounds, near-black on light ones (crossfaded); the island is always white.
             let bk = BAR_INK.with(|c| {
                 // With the solid bar (maximized window) the background is dark: white ink
                 let to = if BAR_LIGHT.load(Ordering::Relaxed) && !(MAXED.load(Ordering::Relaxed) && solid_bar()) { 1.0 } else { 0.0 };
@@ -2299,9 +2297,8 @@ fn paint(hwnd: HWND) {
                 if d.abs() > 0.2 && !reduced { g.desk_x += d * (1.0 - (-dt / 0.06).exp()); animating = true; } else { g.desk_x = tx; }
             } else if g.isl_prev.is_none() { g.desk_x = -1.0; }
 
-            // Island slot: the free center between the app name and the first right icon (measured last
-            // frame), with margin and camera/mic dots. On narrow or scaled screens the expanded island
-            // used to slide under the right icons
+            // Island slot: the free center between the app name and the first right icon (measured last frame),
+            // with margin and camera/mic dots, so the island doesn't slide under the right icons.
             let room = {
                 let dots = [live::CAM.load(Ordering::Relaxed), live::MIC.load(Ordering::Relaxed), live::focus().is_some()].iter().filter(|x| **x).count() as f32 * 10.0
                     + if live::RECORDING.lock().unwrap().is_some() { 46.0 } else { 0.0 };
@@ -2889,9 +2886,8 @@ fn paint(hwnd: HWND) {
 
             let (white, soft, dim, shadow) = (bar_white.clone(), bar_soft.clone(), bar_dim.clone(), bar_shadow.clone());
             let sh = Some(&shadow);
-            // ============ SIDES: what was put on each side and in what order (Settings → Menu bar) ============
-            // Each item has a width and a margin; between neighbours the larger margin applies (so the default
-            // order lands where it always did).
+            // ============ SIDES: what goes on each side, in order (Settings → Menu bar) ============
+            // Between neighbours the larger margin applies (so the default order lands where it always did).
             use baritems::Item as It;
             #[derive(Clone, Copy, PartialEq)]
             enum Slot { It(It), Caffeine }
@@ -3382,9 +3378,8 @@ fn paint(hwnd: HWND) {
             born.retain(|k, _| seen.contains(k));
             g.born = born;
             g.hits = hits;
-            // The fast equalizer repaint fills its box with opaque black, untransformed: only valid with the
-            // island still and whole. During the bar entrance or swipe nudge it showed a stray black box
-            // (still «visible»: with no box, the timer asks for a full paint)
+            // The fast equalizer repaint paints opaque black untransformed: only valid with the island still and
+            // whole (with no box, the timer asks for a full paint).
             g.eq_visible = eq_rect.is_some();
             if intro < 1.0 || pill_a < 1.0 || nudge != 0.0 || shake != 0.0 || pressed_k != 1.0 { eq_rect = None; }
             g.eq_rect = eq_rect;
@@ -4662,10 +4657,8 @@ unsafe fn new_gfx() -> Gfx {
     }
 }
 
-// ---------------------------------------------------------------- one bar per screen
-// The ACTIVE bar is on the screen being worked on (focused window or last click); the others are dimmed.
-// All share painting and logic: each keeps its `Gfx`, swapped into `GFX` while handling its messages
-// (`with_gfx`). Data-driven repaints echo to the others (`eco`, at most every 60 ms); animations don't.
+// ---- One bar per screen: the active one follows the screen being worked on, the rest are dimmed. Each
+// keeps its `Gfx`, swapped into `GFX` for its messages (`with_gfx`); data repaints echo (`eco`, ≤ 60 ms).
 
 const TIMER_ECO: usize = 15;
 /// The main bar (on its chosen screen; the one receiving Windows notifications).

@@ -1,10 +1,5 @@
-//! Bar quick settings: power mode, night light and VPN.
-//!
-//! - Power mode: the Windows 11 slider (overlays of the Balanced plan). `powrprof.dll` exports them
-//!   undocumented, so they are loaded by hand; if missing (or the plan isn't Balanced) the item is hidden.
-//! - Night light: a CloudStore blob Windows reacts to. Byte 18 = 0x15 on / 0x13 off, two extra bytes
-//!   (0x10 0x00 at 22-23) when on, and the timestamp (10-14) bumped so Windows notices.
-//! - VPN: Windows RAS entries. Connecting uses `rasdial` with saved credentials; otherwise Settings opens.
+//! Bar quick settings: power mode (undocumented `powrprof.dll` overlays), night light and VPN (`rasdial`).
+//! Night light blob: byte 18 = 0x15 on / 0x13 off, 0x10 0x00 at 22-23 when on, timestamp (10-14) bumped.
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::{GUID, PCWSTR};

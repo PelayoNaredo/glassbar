@@ -1,8 +1,5 @@
-//! Windows notifications shown on the island (`avisos_windows` option, off by default); a click opens
-//! the toast's link or the app.
-//!
-//! Unpackaged apps cannot listen to other apps' toasts (the API returns an empty list), so they are read
-//! from the notification center database, like `phone` does. Replying or pressing toast buttons is not possible.
+//! Windows notifications on the island (`avisos_windows`, off by default), read from the notification
+//! center database: unpackaged apps can't list other apps' toasts. No replies or toast buttons.
 
 use std::sync::Mutex;
 use std::time::Duration;

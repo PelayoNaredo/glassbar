@@ -513,7 +513,6 @@ pub fn uninstall_quiet() -> i32 {
 }
 
 
-// Test mode
 /// `--instance-test` (test mode only): a fake "running Glassbar" with a hidden bar-class window, to check
 /// that install, update and uninstall close it as Quit would. Writes `<root>\instancia_cerrada.txt` on close.
 pub fn test_instance() {

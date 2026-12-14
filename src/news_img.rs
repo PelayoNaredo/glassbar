@@ -1,8 +1,5 @@
-//! News widget images (see `news.rs`): each headline's photo and each outlet's icon, fetched on two
-//! threads with size/host limits, cached on disk (7 days, 40 MB) and in memory (32 MB, LRU).
-//!
-//! Google News RSS has no images and its links can't be resolved without JavaScript (EU consent wall),
-//! so those headlines get the outlet icon. Demo mode never touches network or disk.
+//! News widget images: headline photos and outlet icons, fetched on two threads and cached on disk
+//! (7 days, 40 MB) and in memory (32 MB, LRU). Google News headlines get the outlet icon.
 
 use super::*;
 use std::collections::VecDeque;

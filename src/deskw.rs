@@ -1654,10 +1654,8 @@ pub(crate) fn player_name(app: &str) -> String {
     s.to_string()
 }
 
-/// `disp`: displayed numbers (CPU, RAM, down, up) easing to the real value. `apps`: animated row per
-/// app. `graph`: cached curve image. `live`: data to paint the graph over the static layer.
-/// `rv`: ring/bar values (CPU, memory, disk, battery, 0..1) easing to real; `nums`: where counting
-/// numbers go in `paint_live` (x, y, `disp` index, big).
+/// Eased values: `disp` numbers (CPU, RAM, down, up), `rv` rings/bars (0..1), `apps` rows. `graph` is the
+/// cached curve, `live` the data painted over it, `nums` where `paint_live` draws counting numbers.
 #[derive(Default)]
 struct SystemW {
     disp: [f32; 4], apps: HashMap<String, (f32, f32, f32, f32)>, moving: bool,

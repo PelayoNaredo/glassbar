@@ -1,13 +1,5 @@
-//! Smart widget stacks (like iOS/macOS Smart Stack): same-size widgets share one desktop slot. Only the
-//! front one has a window; the rest are "parked" (neither removed nor windowed).
-//!
-//! - The mouse wheel switches: always over the dots (right edge), elsewhere only if the widget doesn't
-//!   use the wheel itself. Created from "Stack with…" or by dropping onto a same-size widget with Ctrl.
-//! - Smart rotation (`pilas_rotacion`, on by default) shows the most useful widget by time of day and
-//!   music (`pick`); manual choices hold until the rule's answer changes.
-//!
-//! widgets.ini: `pilas = calendario,*tiempo,musica; sistema,projects` (`*` marks the front one, else
-//! the first). Without the key there are no stacks, so older files load unchanged.
+//! Smart widget stacks (like iOS Smart Stack): same-size widgets share one slot; only the front one has a window.
+//! widgets.ini: `pilas = calendario,*tiempo,musica; sistema,projects` (`*` = front, else the first).
 
 use super::*;
 

@@ -284,8 +284,7 @@ pub fn win_title(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 // ---- Timer
-/// "5 min", "temporizador 10", "timer 90s", "1h 30m" → seconds. A bare number doesn't count (it
-/// clashes with the calculator): needs a unit or the timer keyword.
+/// "5 min", "timer 90s", "1h 30m" → seconds. A bare number needs a unit or the keyword (calculator clash).
 pub fn timer_secs(q: &str) -> Option<u32> {
     let q = q.trim().to_lowercase();
     let (kw, rest) = ["temporizador", "timer", "cuenta atrás", "alarma"].iter()
@@ -771,8 +770,7 @@ mod pinned_tests {
 }
 
 // ---- User keywords
-/// User keywords in `palabras.txt` ("key = target", one per line; "#" comments). The target is a URL,
-/// folder, file or program; "{}" is replaced by the text after the key ("wiki gato").
+/// `palabras.txt` lines "key = target" ("#" comments); "{}" in the target takes the text after the key.
 pub fn parse_keywords(s: &str) -> Vec<(String, String)> {
     s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
         .filter_map(|l| { let (k, v) = l.split_once('=')?; let (k, v) = (k.trim().to_lowercase(), v.trim().to_string()); (!k.is_empty() && !k.contains(' ') && !v.is_empty()).then_some((k, v)) })

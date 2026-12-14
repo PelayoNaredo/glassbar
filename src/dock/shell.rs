@@ -171,9 +171,8 @@ pub(super) fn name_of(t: &Target) -> String {
     }
 }
 
-/// Shell icon at `px` × `px` (premultiplied BGRA). The shell bitmap usually has STRAIGHT alpha despite
-/// the format; treating it as premultiplied left a light fringe. If any pixel has more color than alpha
-/// it's straight. Premultiply BEFORE scaling, or transparent pixels' color bleeds into halos.
+/// Shell icon at `px` × `px`, premultiplied BGRA. The bitmap is often straight alpha despite its format
+/// (color above alpha ⇒ straight); premultiply BEFORE scaling or transparent pixels bleed into halos.
 pub(crate) fn icon(parsing: &str, px: u32) -> Option<Vec<u8>> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -223,9 +222,8 @@ pub(super) fn activate(h: isize) { sys::activate(HWND(h as _)); }
 pub(super) fn minimize(h: isize) { sys::minimize(HWND(h as _)); }
 pub(super) fn close(h: isize) { sys::close(HWND(h as _)); }
 
-/// Raises a window above others without activating it (during a file drag, so it can be dropped on).
-/// Activating fails mid-drag and `HWND_TOP` is ignored when we're not foreground; toggling TOPMOST on and
-/// off is honoured. Windows already topmost are left alone.
+/// Raises a window without activating it (mid file drag): toggling TOPMOST on and off works where
+/// activating and `HWND_TOP` don't. Windows already topmost are left alone.
 pub(super) fn raise(h: isize) {
     let h = HWND(h as _);
     unsafe {

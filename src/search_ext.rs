@@ -1,12 +1,5 @@
 //! Search box script extensions: `%APPDATA%\glassbar\buscador\<word>.<ext>` runs on «word query» and its
-//! JSON output (Alfred Script Filter format) becomes the results:
-//!
-//! ```json
-//! {"items": [{"title": "glassbar", "subtitle": "Rust · 12 ★", "arg": "https://github.com/PelayoNaredo/glassbar"}]}
-//! ```
-//!
-//! A bare array also works. Enter opens `arg` if it is a web/mail address, otherwise copies it;
-//! `"action": "copy"` or `"open"` forces it (open only for web or mail).
+//! Alfred Script Filter JSON becomes the results (format: README, "Search extensions").
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};

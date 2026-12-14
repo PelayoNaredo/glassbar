@@ -1,17 +1,5 @@
-//! Pure packing for "Arrange widgets" (no Windows, just rects; tests below). Deterministic and fast
-//! (a few ms for 14 widgets at 4K).
-//!
-//! 1. **Zone**: work area minus `MARGIN`, then the used part (fit, a third, half or full) on the anchor
-//!    side; it grows one cell at a time until everything fits.
-//! 2. **Frame**: the grid of cells that fits in the zone, counted from the anchor corner (mirrored for
-//!    right/bottom). Pinned widgets occupy their cells.
-//! 3. **Candidates**: column-first, row-first, skyline and keep-previous-spot strategies, each with
-//!    several orderings (area, height, width).
-//! 4. **Score** (lower is better): interior holes, empty edge cells, ragged edges, aspect vs. the zone and
-//!    offset from the anchor corner. Stability only breaks ties within `STAB`; a layout that is already
-//!    a valid result stays as is.
-//! 5. **Pixels**: cell × pitch; in third/half/full zones spare space is spread evenly as extra gaps (up to
-//!    `STRETCH_MAX` pitches) so the longest row or column reaches the zone edge.
+//! Pure, deterministic packing for "Arrange widgets": grows the anchored zone until everything fits the grid,
+//! scores candidate layouts (holes, ragged edges, aspect, stability) and spreads spare space as gaps.
 
 use super::*;
 

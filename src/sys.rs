@@ -338,8 +338,7 @@ pub fn restart() { let _ = std::process::Command::new("shutdown").args(["/r", "/
 pub fn shutdown() { let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).spawn(); }
 
 // ---- Configuration
-/// Portable mode: with a `glassbar-data` folder next to the exe, config lives there (to carry on a USB)
-/// instead of `%APPDATA%`. Decided once at startup.
+/// Portable mode: with a `glassbar-data` folder next to the exe, config lives there instead of `%APPDATA%`.
 pub fn laptop() -> Option<&'static str> {
     static P: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     P.get_or_init(|| {

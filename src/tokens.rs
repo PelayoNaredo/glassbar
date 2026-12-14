@@ -1,8 +1,5 @@
-//! Assistant tokens per day and per project, from their own local logs (nothing leaves the PC):
-//! - Claude Code: `~/.claude/projects/<project>/*.jsonl`, the `usage` of each reply, deduplicated by message
-//!   id (one message is split over several lines). Counts input + cache writes + output; cache reads apart.
-//! - Codex: `~/.codex/sessions/YYYY/MM/DD/*.jsonl`, the last `total_token_usage` of each session.
-//! No prices: subscriptions are not billed per token, and API cost depends on the model.
+//! Assistant tokens per day and project from local logs: Claude Code `usage` (deduped by message id, cache
+//! reads apart) and Codex's last `total_token_usage` per session. No prices.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

@@ -100,8 +100,7 @@ mod tests {
     }
 }
 
-// ---- Per-app output
-// Uses the internal `IAudioPolicyConfigFactory` (as EarTrumpet does). Its IID changed in
+// ---- Per-app output: internal `IAudioPolicyConfigFactory` (as EarTrumpet), whose IID changed in
 // Windows 10 21H2 (build 19044). Windows persists the choice per executable.
 const RENDER_PRE: &str = r"\\?\SWD#MMDEVAPI#";
 const RENDER_POST: &str = "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";

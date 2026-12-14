@@ -1,6 +1,5 @@
-//! Offscreen render of our menus for review: `MACBAR_MENUSHOT=<dir>` (with `MACBAR_DEMO=1`) draws sample menus,
-//! dark/light at 1x/1.5x over the blurred wallpaper, into `<dir>\<menu>_<theme>_<scale>.png` plus `hoja_menus.png`.
-//! Separate process: creates no windows and does not touch the config.
+//! Offscreen menu render for review: `MACBAR_MENUSHOT=<dir>` (with `MACBAR_DEMO=1`) writes sample menus,
+//! dark/light at 1x/1.5x, as PNGs plus `hoja_menus.png`. No windows, config untouched.
 
 use super::*;
 use crate::desk::shot::{bitmap, device, primary_monitor, read_back, save_png};

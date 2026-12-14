@@ -961,10 +961,8 @@ impl Dock {
         let reduced = crate::deskv3::reduced();
         self.t += dt as f64;
         if rehearsal_on() { self.rehearse(); }
-        // The mouse moves in pixel jumps: x is low-pass filtered so the magnification center does not
-        // jitter, and kept on leave so zoom-out happens around the last point.
-        // (keep painting until it catches up, or it stalled mid-way; if the wave is invisible, snap to
-        // the mouse instead of sweeping from where it was)
+        // Mouse x is low-pass filtered so the magnification center doesn't jitter, kept on leave for the
+        // zoom-out, and snapped to the mouse when the wave is invisible.
         if let Some(pt) = self.mouse {
             let x = self.to_log(pt).0;
             let a = 1.0 - (-dt / 0.06f32).exp();
@@ -1281,9 +1279,8 @@ impl Dock {
         if it.kind == Kind::Launchpad { return Some(Box::new(crate::launchpad::toggle)); }
         if it.kind == Kind::Trash { return Some(Box::new(|| sys::open("shell:RecycleBinFolder"))); }
         let exe = it.id.exe.clone();
-        // An open unpinned app: the same target pinning would use (its "All apps" AUMID if any). With the
-        // bare .exe, packaged apps (WindowsApps blocks launching it) opened nothing and web apps opened
-        // the browser instead.
+        // Same target pinning would use (its AUMID if any): the bare .exe opened nothing for packaged apps
+        // and the browser for web apps.
         let t = match &it.target { Some(t) => t.clone(), None => shell::pin_target(exe.as_deref().unwrap_or(""), it.id.aumid.as_deref())? };
         if it.wins.is_empty() {
             it.launch = Some(Instant::now());
@@ -1866,7 +1863,6 @@ fn sync_preview() {
     preview::sync(info);
 }
 
-// Dropping files (from `dnd`)
 /// Files dragged over the Dock: it magnifies and highlights what is underneath, and its pill says what
 /// will happen. Returns the effect (DROPEFFECT) for the cursor.
 pub(crate) fn drop_over(pt: POINT, allowed: u32) -> u32 {
@@ -1911,9 +1907,8 @@ pub(crate) fn drop_leave() {
     if let Some(h) = hwnd() { unsafe { let _ = KillTimer(Some(h), TIMER_DROP); let _ = InvalidateRect(Some(h), None, false); } }
 }
 
-/// Files dropped: opened with the app underneath or sent to the Recycle Bin (on another thread). Returns
-/// the final effect. On the Bin it is "none" even if the cursor said "move": a source seeing "move"
-/// could delete its own copy (a real deletion, without the Bin).
+/// Files dropped: opened with the app underneath or sent to the Recycle Bin. On the Bin the effect is
+/// "none", so a source seeing "move" doesn't delete its own copy.
 pub(crate) fn drop_files(pt: POINT, allowed: u32, paths: Vec<String>) -> u32 {
     enum Job { Open(shell::Opener), Trash, Pin }
     let job = with(|d| {
@@ -2140,9 +2135,8 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     return LRESULT(0);
                 }
                 with(|d| {
-                    // Over the window's transparent part (off the plate and magnified icons) counts as gone:
-                    // otherwise the whole window kept the mouse and the bottom of a maximized window above
-                    // the Dock ignored clicks. (Not while pressed or dragging.)
+                    // The transparent part (off the plate and icons) counts as gone, or a maximized window
+                    // above the Dock ignored clicks. Not while pressed or dragging.
                     if d.drag.is_none() && d.pressed.is_none() && !d.over_pt(pt) {
                         d.mouse = None;
                         d.hover = None;
@@ -2312,9 +2306,8 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }) else { return LRESULT(0) };
                 let fg = GetForegroundWindow();
                 let chosen = popup_menu(&items, at);
-                // On close, the Dock follows the mouse wherever it is (it got no input with the menu open). If
-                // closed by a right click on another Dock app, its menu shows on release (like macOS); on the
-                // same one, it just closes.
+                // On close the Dock follows the mouse; a right click on another Dock app shows its menu on
+                // release (like macOS), on the same one it just closes.
                 let mut cur = POINT::default();
                 let _ = GetCursorPos(&mut cur);
                 let under = WindowFromPoint(cur) == h;

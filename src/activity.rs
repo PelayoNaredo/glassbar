@@ -1,12 +1,5 @@
-//! Activities: any script can show its progress on the island.
-//!
-//! `glassbar activity --title Build --progress 0.4`, `--done`, `--failed`, `--clear` (Spanish aliases too).
-//! The command finds the running Glassbar and sends it the text via `WM_COPYDATA`; exit 0 if received, 1 if not.
-//!
-//! `glassbar timer 5m [--name Té]`, `glassbar notify …` and `glassbar profile 2` from a script.
-//!
-//! `glassbar agent --name claude --event done|input`: called by AI assistant hooks when they finish or
-//! ask for permission. A click on the island goes to the terminal window that launched the command.
+//! `glassbar activity|timer|notify|profile|agent …` from scripts, sent to the running Glassbar via
+//! `WM_COPYDATA`: exit 0 if received, 1 if not. Usage in the README.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

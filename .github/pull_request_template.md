@@ -10,6 +10,6 @@
 ## Checklist
 
 - [ ] `cargo test --release` passes
-- [ ] New user-facing text goes through `i18n::t("…")` and has its English in `src/i18n_tabla.rs`
+- [ ] New user-facing text goes through `i18n::t("…")` and has its English in `src/i18n_table.rs`
 - [ ] Anything new that goes online is listed in `docs/PRIVACY.md`
 - [ ] The README mentions the feature, if it's one users would look for

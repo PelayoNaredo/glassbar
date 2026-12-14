@@ -1,16 +1,5 @@
-//! User widgets: each `%APPDATA%\glassbar\widgets\<name>.json` manifest names a source and interval:
-//!
-//! ```json
-//! {"titulo": "Compilaciones", "script": "ci.ps1", "cada": "1m"}
-//! {"titulo": "Mi servidor", "url": "https://ejemplo.com/estado.json", "cada": "5m"}
-//! ```
-//!
-//! The script (same folder) or URL returns JSON data; only `value` or `title` is required:
-//!
-//! ```json
-//! {"title": "Build", "value": "12/12", "subtitle": "hace 3 min", "progress": 0.8,
-//!  "link": "https://…", "items": [{"title": "tests", "value": "280"}]}
-//! ```
+//! User widgets: `%APPDATA%\glassbar\widgets\<name>.json` manifests (script or URL plus interval).
+//! Manifest and data format: README, "Custom widgets".
 
 use super::*;
 use desk::{DFonts, Kind};
