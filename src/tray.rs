@@ -49,7 +49,7 @@ static TJOBS: OnceLock<TrSender<TJob>> = OnceLock::new();
 
 struct Tr {
     hwnd: HWND,
-    target: Option<ID2D1HwndRenderTarget>,
+    target: Option<crate::canvas::GdiCanvas>,
     dw: IDWriteFactory,
     cache: RefCell<Caches>,
     f_lbl: IDWriteTextFormat, f_foot: IDWriteTextFormat, f_icon: IDWriteTextFormat,
@@ -380,11 +380,7 @@ fn paint(hwnd: HWND) {
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
             if t.target.is_none() {
-                let Some(fac) = popup::factory() else { return };
-                let props = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, ..Default::default() };
-                let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd, pixelSize: D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 }, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
-                t.target = fac.CreateHwndRenderTarget(&props, &hp).ok();
-                if let Some(rt) = &t.target { rt.SetDpi(96.0 * s, 96.0 * s); rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); }
+                t.target = popup::make_target(hwnd);
                 t.bmps.clear();
             }
             let Some(rt) = t.target.clone() else { return };
@@ -440,7 +436,7 @@ fn paint(hwnd: HWND) {
             rt.PopLayer();
             rt.SetTransform(&popup::IDENTITY);
             // Lost frame: retry with a new target (otherwise stale content stayed visible)
-            if rt.EndDraw(None, None).is_err() { t.target = None; t.bmps.clear(); let _ = InvalidateRect(Some(hwnd), None, false); }
+            if rt.end_to_window(hwnd).is_err() { t.target = None; t.bmps.clear(); let _ = InvalidateRect(Some(hwnd), None, false); }
         });
         let _ = EndPaint(hwnd, &ps);
     }

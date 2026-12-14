@@ -13,7 +13,6 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::IDataObject;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -464,10 +463,9 @@ impl Drop for Surface {
 
 struct Basket {
     hwnd: HWND,
-    fac: ID2D1Factory,
     dw: IDWriteFactory,
     family: Vec<u16>,
-    rt: Option<ID2D1DCRenderTarget>,
+    rt: Option<crate::canvas::GdiCanvas>,
     canvas: Option<Surface>,
     geo: Geo,
     text: Option<IDWriteTextFormat>,
@@ -500,7 +498,7 @@ impl Basket {
         };
         let now = Instant::now();
         Basket {
-            hwnd, fac, dw, family, rt: None, canvas: None, geo: Geo::new(1.0), text: None, icon: None, check: None, dash,
+            hwnd, dw, family, rt: None, canvas: None, geo: Geo::new(1.0), text: None, icon: None, check: None, dash,
             pos: POINT::default(), visible: false, t0: now, last: now, hover_k: 0.0, up_at: None, done_at: None, exit: None,
         }
     }
@@ -612,31 +610,14 @@ impl Basket {
         if ms_since(self.t0) < ENTER_MS + 30.0 || self.hover_k > 0.0 || self.exit.is_some() { self.render(); }
     }
 
-    fn make_rt(&self) -> Option<ID2D1DCRenderTarget> {
-        unsafe {
-            let props = D2D1_RENDER_TARGET_PROPERTIES {
-                r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
-                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                dpiX: 96.0, dpiY: 96.0,
-                ..Default::default()
-            };
-            let rt = self.fac.CreateDCRenderTarget(&props).ok()?;
-            // Paint in physical pixels; `Geo` applies the scale
-            rt.SetDpi(96.0, 96.0);
-            // ClearType leaves colored fringes on a transparent background
-            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            Some(rt)
-        }
-    }
-
     fn render(&mut self) {
-        if self.rt.is_none() { self.rt = self.make_rt(); }
+        if self.rt.is_none() { self.rt = crate::canvas::GdiCanvas::new(); }
         let (Some(rt), Some(c)) = (self.rt.clone(), self.canvas.as_ref()) else { return };
         let g = self.geo;
         let (sc, alpha) = self.anim();
         unsafe {
-            let rc = RECT { left: 0, top: 0, right: g.w, bottom: g.h };
-            if rt.BindDC(c.dc, &rc).is_err() { self.rt = None; return; }
+            // Paint in physical pixels (scale 1); `Geo` applies the scale
+            if !rt.fit(g.w as u32, g.h as u32, 1.0) { self.rt = None; return; }
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             let base = scale_about(sc, g.w as f32 / 2.0, g.h as f32 / 2.0);
@@ -644,7 +625,7 @@ impl Basket {
             let _ = self.draw(&rt, &base);
             rt.SetTransform(&scale_about(1.0, 0.0, 0.0));
             // If the frame fails, recreate the render target on the next one
-            if rt.EndDraw(None, None).is_err() { self.rt = None; return; }
+            if rt.end_into(c.dc).is_err() { self.rt = None; return; }
             let size = SIZE { cx: g.w, cy: g.h };
             let src = POINT::default();
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (alpha.clamp(0.0, 1.0) * 255.0).round() as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
@@ -653,7 +634,7 @@ impl Basket {
     }
 
     /// Draws the card in window physical pixels (`base` = overall scale transform).
-    fn draw(&self, rt: &ID2D1DCRenderTarget, base: &Matrix3x2) -> Option<()> {
+    fn draw(&self, rt: &ID2D1RenderTarget, base: &Matrix3x2) -> Option<()> {
         let g = &self.geo;
         let s = g.s;
         let hk = self.hover_k;

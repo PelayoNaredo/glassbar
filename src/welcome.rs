@@ -370,7 +370,7 @@ fn new_ui<'a>(p: Painter<'a>, rt: &'a ID2D1RenderTarget, f: &'a popup::Fonts, s:
 
 
 struct Win {
-    target: Option<ID2D1HwndRenderTarget>,
+    target: Option<crate::canvas::GdiCanvas>,
     dw: IDWriteFactory,
     cache: RefCell<Caches>,
     f: popup::Fonts,
@@ -482,7 +482,7 @@ fn paint(hwnd: HWND) {
             rt.SetTransform(&popup::IDENTITY);
             w.hits = std::mem::take(&mut ui.hits);
             drop(ui);
-            if rt.EndDraw(None, None).is_err() { w.target = None; let _ = InvalidateRect(Some(hwnd), None, false); }
+            if rt.end_to_window(hwnd).is_err() { w.target = None; let _ = InvalidateRect(Some(hwnd), None, false); }
         });
         let _ = EndPaint(hwnd, &ps);
     }
@@ -753,7 +753,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_SIZE => {
                 with_win(|w| if let Some(t) = &w.target {
                     let (cw, ch) = ((lp.0 & 0xFFFF) as u32, ((lp.0 >> 16) & 0xFFFF) as u32);
-                    if t.Resize(&D2D_SIZE_U { width: cw, height: ch }).is_err() { w.target = None; }
+                    if !t.resize(cw, ch) { w.target = None; }
                 });
                 LRESULT(0)
             }

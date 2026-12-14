@@ -276,7 +276,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 struct Card {
     hwnd: HWND,
     fac: ID2D1Factory,
-    rt: Option<ID2D1DCRenderTarget>,
+    rt: Option<crate::canvas::GdiCanvas>,
     surf: Option<Surface>,
     dw: IDWriteFactory,
     cache: RefCell<Caches>,
@@ -721,8 +721,7 @@ fn render() -> bool {
         let (sw, shh) = (surf.w, surf.h);
         let dc = surf.dc;
         if c.rt.is_none() {
-            let props = D2D1_RENDER_TARGET_PROPERTIES { r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT, pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
-            c.rt = unsafe { c.fac.CreateDCRenderTarget(&props).ok() };
+            c.rt = crate::canvas::GdiCanvas::new();
             c.art = None;
             c.shelf_bmps.0 = u64::MAX;
         }
@@ -842,7 +841,7 @@ fn render() -> bool {
         let mut hits: Vec<(D2D_RECT_F, u8)> = Vec::new();
         unsafe {
             let full = RECT { left: 0, top: 0, right: sw, bottom: shh };
-            if rt.BindDC(dc, &full).is_err() { c.rt = None; return true; }
+            if !rt.fit(full.right as u32, full.bottom as u32, s) { c.rt = None; return true; }
             rt.SetDpi(96.0 * s, 96.0 * s);
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             rt.BeginDraw();
@@ -1490,7 +1489,7 @@ fn render() -> bool {
                 }
             }            rt.PopAxisAlignedClip();
             rt.PopLayer();
-            let ok = rt.EndDraw(None, None).is_ok();
+            let ok = rt.end_into(dc).is_ok();
             if !ok { c.rt = None; c.art = None; c.shelf_bmps.0 = u64::MAX; moving = true; }
             // To the screen
             let dst = POINT { x: c.win.0, y: c.win.1 };
