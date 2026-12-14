@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn who_is_underneath() {
         let (wa, s) = (wa(), S);
-        let items = vec![cell(wa, s, 0, 0, Sz::Grande), cell(wa, s, 3, 0, Sz::Grande), cell(wa, s, 6, 0, Sz::Mediano)];
+        let items = vec![cell(wa, s, 0, 0, Sz::Large), cell(wa, s, 3, 0, Sz::Large), cell(wa, s, 6, 0, Sz::Medium)];
         // Centre inside the other
         assert_eq!(target_of(&items, 0, centre_on(&items[0].r, &items[1].r)), Some(1));
         // Merely touching does not count
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn same_size_swaps() {
         let (wa, s) = (wa(), S);
-        let items = vec![cell(wa, s, 0, 0, Sz::Mediano), cell(wa, s, 3, 1, Sz::Mediano), cell(wa, s, 0, 2, Sz::Grande)];
+        let items = vec![cell(wa, s, 0, 0, Sz::Medium), cell(wa, s, 3, 1, Sz::Medium), cell(wa, s, 0, 2, Sz::Large)];
         let p = plan_drop(wa, s, &items, 0, centre_on(&items[0].r, &items[1].r)).unwrap();
         assert!(p.swap && p.ok);
         assert_eq!(p.to[0], items[1].r);
@@ -207,7 +207,7 @@ mod tests {
     fn different_size_moves_minimum() {
         let (wa, s) = (wa(), S);
         // Row: large, medium, small, with a band below; drop the small one onto the large one
-        let items = vec![cell(wa, s, 0, 0, Sz::Grande), cell(wa, s, 2, 0, Sz::Mediano), cell(wa, s, 4, 0, Sz::Pequeno), cell(wa, s, 0, 3, Sz::Banda), cell(wa, s, 6, 3, Sz::Alto)];
+        let items = vec![cell(wa, s, 0, 0, Sz::Large), cell(wa, s, 2, 0, Sz::Medium), cell(wa, s, 4, 0, Sz::Small), cell(wa, s, 0, 3, Sz::Wide), cell(wa, s, 6, 3, Sz::Tall)];
         let drop = items[0].r;
         let now = r(drop.left + 10, drop.top + 12, items[2].r.right - items[2].r.left, items[2].r.bottom - items[2].r.top);
         let p = plan_drop(wa, s, &items, 2, now).unwrap();
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn drop_onto_pinned() {
         let (wa, s) = (wa(), S);
-        let mut items = vec![cell(wa, s, 0, 0, Sz::Grande), cell(wa, s, 4, 0, Sz::Mediano), cell(wa, s, 4, 1, Sz::Pequeno)];
+        let mut items = vec![cell(wa, s, 0, 0, Sz::Large), cell(wa, s, 4, 0, Sz::Medium), cell(wa, s, 4, 1, Sz::Small)];
         items[0].pin = true;
         // Medium onto a pinned large: nearest valid slot to the drop point, not its old place
         let now = centre_on(&items[1].r, &items[0].r);
@@ -243,8 +243,8 @@ mod tests {
         let s = ZOOM;
         let wa = r(0, 40, 1920, 1000);
         let items = vec![
-            cell(wa, s, 0, 0, Sz::Extragrande), cell(wa, s, 5, 0, Sz::Grande), cell(wa, s, 7, 0, Sz::Pequeno), cell(wa, s, 8, 0, Sz::Pequeno),
-            cell(wa, s, 7, 1, Sz::Mediano), cell(wa, s, 0, 3, Sz::Mediano), cell(wa, s, 2, 3, Sz::Alto), cell(wa, s, 9, 3, Sz::Pequeno),
+            cell(wa, s, 0, 0, Sz::ExtraLarge), cell(wa, s, 5, 0, Sz::Large), cell(wa, s, 7, 0, Sz::Small), cell(wa, s, 8, 0, Sz::Small),
+            cell(wa, s, 7, 1, Sz::Medium), cell(wa, s, 0, 3, Sz::Medium), cell(wa, s, 2, 3, Sz::Tall), cell(wa, s, 9, 3, Sz::Small),
         ];
         let now = r(items[1].r.left + 40, items[1].r.top + 30, items[0].r.right - items[0].r.left, items[0].r.bottom - items[0].r.top);
         let p = plan_drop(wa, s, &items, 0, now).unwrap();
@@ -259,7 +259,7 @@ mod tests {
     fn slot_lattice() {
         let s = ZOOM;
         let wa = r(0, 0, 1920, 1040);
-        let (w, h) = ((Sz::Grande.dims().0 * s) as i32, (Sz::Grande.dims().1 * s) as i32);
+        let (w, h) = ((Sz::Large.dims().0 * s) as i32, (Sz::Large.dims().1 * s) as i32);
         let l = lattice(wa, s, w, h);
         assert!(!l.is_empty());
         for (x, y) in &l { assert!(inside(&r(*x, *y, w, h), &wa)); }

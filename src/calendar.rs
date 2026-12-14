@@ -33,10 +33,10 @@ fn days_in(y: i32, m: u32) -> u32 {
 }
 
 /// `slide`: month change in progress (start, direction: +1 = next).
-pub struct Calendar { year: i32, month: u32, slide: Option<(Instant, f32)>, opened: Instant, ev: Vec<crate::events::Evento> }
+pub struct Calendar { year: i32, month: u32, slide: Option<(Instant, f32)>, opened: Instant, ev: Vec<crate::events::Event> }
 
 impl Calendar {
-    pub fn new() -> Self { let t = unsafe { GetLocalTime() }; let mut ev = crate::events::proximos(); ev.truncate(EV_MAX); Calendar { year: t.wYear as i32, month: t.wMonth as u32, slide: None, opened: Instant::now(), ev } }
+    pub fn new() -> Self { let t = unsafe { GetLocalTime() }; let mut ev = crate::events::upcoming(); ev.truncate(EV_MAX); Calendar { year: t.wYear as i32, month: t.wMonth as u32, slide: None, opened: Instant::now(), ev } }
     fn ev_h(&self) -> f32 { if self.ev.is_empty() { 0.0 } else { 12.0 + self.ev.len() as f32 * EV_H } }
     fn rows(&self) -> u32 {
         let first = (weekday(self.year, self.month, 1) + 6) % 7; // Monday = 0
@@ -64,7 +64,7 @@ impl Content for Calendar {
         let time = format!("{}:{:02}", now.wHour, now.wMinute);
         ui.text(&ui.f.big, &time, PAD + 2.0, y, 40.0, &ui.white);
         let (day, month) = (i18n::weekday(now.wDayOfWeek as usize), i18n::month((now.wMonth as usize + 11) % 12));
-        let date = i18n::fecha(i18n::Patron::Larga, day, now.wDay as u32, month, now.wYear as i32);
+        let date = i18n::date(i18n::DatePattern::Long, day, now.wDay as u32, month, now.wYear as i32);
         let mut f = date.chars();
         let date: String = f.next().map(|c| c.to_uppercase().collect::<String>() + f.as_str()).unwrap_or_default();
         ui.text(&ui.f.sub, &date, PAD + 3.0, y + 42.0, 18.0, &ui.dim);
@@ -75,16 +75,16 @@ impl Content for Calendar {
         if !self.ev.is_empty() {
             let be = popup::rise(rt, popup::stagger(since, 0.03, 0.32));
             ui.sep(y - 6.0);
-            let (_, now_s) = crate::events::ahora_local();
+            let (_, now_s) = crate::events::local_now();
             for (i, e) in self.ev.iter().enumerate() {
                 let yy = y + 4.0 + i as f32 * EV_H;
                 let has_button = e.unirse.is_some();
                 let width = W - PAD * 2.0 - 20.0 - if has_button { 86.0 } else { 0.0 };
                 // An accent bar in front: the block's only colour.
                 unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(PAD + 10.0, yy + 4.0, PAD + 13.0, yy + 36.0), 1.5), &ui.on); }
-                ui.text(&ui.f.lbl, &trunc_w(ui, &e.titulo, width), PAD + 22.0, yy, 20.0, &ui.white);
-                let h = e.ini.rem_euclid(86_400);
-                let info = format!("{}:{:02} · {}", h / 3600, h % 3600 / 60, crate::events::cuando(e, now_s));
+                ui.text(&ui.f.lbl, &trunc_w(ui, &e.title, width), PAD + 22.0, yy, 20.0, &ui.white);
+                let h = e.start.rem_euclid(86_400);
+                let info = format!("{}:{:02} · {}", h / 3600, h % 3600 / 60, crate::events::when_text(e, now_s));
                 ui.text(&ui.f.small, &info, PAD + 22.0, yy + 20.0, 18.0, &ui.dim);
                 if has_button {
                     let r = rect(W - PAD - 82.0, yy + 6.0, W - PAD - 4.0, yy + 34.0);

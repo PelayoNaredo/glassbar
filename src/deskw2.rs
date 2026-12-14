@@ -113,29 +113,29 @@ impl Widget for VisualW {
         };
         use desk::Sz::*;
         match l.sz {
-            Pequeno => {
+            Small => {
                 self.bars(ui, rect(PAD, PAD + 8.0, w - PAD, h - PAD + 4.0), tn);
                 if idle_msg { ui.text_c(&ui.f.sub, i18n::t("Sin sonido"), w / 2.0, h - 38.0, 18.0, &ui.dim); }
             }
-            Mediano | Banda => {
-                if l.sz == Banda {
+            Medium | Wide => {
+                if l.sz == Wide {
                     let right = m.as_ref().map(|m| trunc(&format!("{} · {}", m.title, m.artist), 70)).unwrap_or_default();
                     header(ui, d, i18n::t("Sonido"), &right, w);
                 } else { head(ui, 30); }
                 self.bars(ui, rect(PAD, 58.0, w - PAD, h - 14.0), tn);
                 if idle_msg { ui.text_c(&ui.f.sub, i18n::t("Pon algo de música"), w / 2.0, h - 36.0, 18.0, &ui.dim); }
             }
-            Alto => {
+            Tall => {
                 header(ui, d, i18n::t("Sonido"), "", w);
                 self.bars_side(ui, rect(PAD, 58.0, w - PAD, h - 62.0), 24, tn);
                 Self::song(ui, &ui.f.name, &m, PAD, h - PAD - 40.0, w - 2.0 * PAD, false);
             }
-            Grande => {
+            Large => {
                 header(ui, d, i18n::t("Sonido"), "", w);
                 self.bars(ui, rect(PAD, 62.0, w - PAD, h - 82.0), tn);
                 Self::song(ui, &d.title, &m, PAD, h - PAD - 44.0, w - 2.0 * PAD, false);
             }
-            Columna => {
+            Column => {
                 header(ui, d, i18n::t("Sonido"), "", w);
                 let side = w - 2.0 * PAD;
                 let (ax, ay) = (PAD, 58.0);
@@ -163,7 +163,7 @@ impl Widget for VisualW {
                 Self::song(ui, &d.title, &m, PAD, ty, w - 2.0 * PAD, true);
                 self.bars(ui, rect(PAD, ty + 54.0, w - PAD, h - 8.0), tn);
             }
-            Extragrande => {
+            ExtraLarge => {
                 header(ui, d, i18n::t("Sonido"), m.as_ref().map(|m| m.app.trim_end_matches(".exe")).unwrap_or(""), w);
                 self.bars(ui, rect(PAD, 62.0, w - PAD, h - 84.0), tn);
                 Self::song(ui, &d.big, &m, PAD, h - PAD - 46.0, w - 2.0 * PAD, true);
@@ -313,9 +313,9 @@ pub struct PhotosW { slots: Vec<Slot>, rt: crate::RtKey, used: u64, want: Option
 fn photo_slots(l: desk::Lay) -> (Vec<D2D_RECT_F>, f32) {
     let (w, h, g) = (l.w, l.h, 6.0);
     match l.sz {
-        desk::Sz::Banda => { let cw = (w - 3.0 * g) / 4.0; ((0..4).map(|i| rect(i as f32 * (cw + g), 0.0, i as f32 * (cw + g) + cw, h)).collect(), 14.0) }
-        desk::Sz::Columna => { let ch = (h - g) / 2.0; (vec![rect(0.0, 0.0, w, ch), rect(0.0, ch + g, w, h)], 14.0) }
-        desk::Sz::Extragrande => {
+        desk::Sz::Wide => { let cw = (w - 3.0 * g) / 4.0; ((0..4).map(|i| rect(i as f32 * (cw + g), 0.0, i as f32 * (cw + g) + cw, h)).collect(), 14.0) }
+        desk::Sz::Column => { let ch = (h - g) / 2.0; (vec![rect(0.0, 0.0, w, ch), rect(0.0, ch + g, w, h)], 14.0) }
+        desk::Sz::ExtraLarge => {
             // Big one on the left, a 2×2 grid on the right.
             let big = h;
             let (x0, cw, ch) = (big + g, (w - big - 2.0 * g) / 2.0, (h - g) / 2.0);
@@ -396,7 +396,7 @@ impl Widget for PhotosW {
         if self.slots.iter().all(|s| s.cur.is_none()) {
             unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(0.0, 0.0, w, h), 16.0), &ui.wa(0.06)); }
             ui.glyph(&ui.f.icon_xl, "\u{EB9F}", w / 2.0 - 20.0, h / 2.0 - 40.0, 40.0, 40.0, &ui.dim);
-            let msg = if l.sz == desk::Sz::Pequeno || l.sz == desk::Sz::Alto { i18n::t("Clic derecho: carpeta") } else { i18n::t("Clic derecho para elegir una carpeta de fotos") };
+            let msg = if l.sz == desk::Sz::Small || l.sz == desk::Sz::Tall { i18n::t("Clic derecho: carpeta") } else { i18n::t("Clic derecho para elegir una carpeta de fotos") };
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 8.0, 18.0, &ui.dim);
             ui.hit(rect(0.0, 0.0, w, h), 1);
             return;
@@ -456,7 +456,7 @@ mod tests {
         for sz in Sz::ALL {
             let (w, h) = sz.dims();
             let (v, _) = photo_slots(Lay { w, h, sz });
-            let n = match sz { Sz::Banda => 4, Sz::Columna => 2, Sz::Extragrande => 5, _ => 1 };
+            let n = match sz { Sz::Wide => 4, Sz::Column => 2, Sz::ExtraLarge => 5, _ => 1 };
             assert_eq!(v.len(), n, "{sz:?}");
             // Inside the widget, sized, not overlapping.
             for (i, a) in v.iter().enumerate() {

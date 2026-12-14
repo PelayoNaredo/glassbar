@@ -9,69 +9,69 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Sitio { pub exe: String, pub estado: u32, pub rc: RECT }
+pub struct Placement { pub exe: String, pub show_state: u32, pub rc: RECT }
 
 fn file() -> String { crate::sys::config_dir() + "\\disenos.txt" }
 
-pub fn leer_txt(s: &str) -> Vec<(String, Vec<Sitio>)> {
-    let mut v: Vec<(String, Vec<Sitio>)> = Vec::new();
+pub fn parse_txt(s: &str) -> Vec<(String, Vec<Placement>)> {
+    let mut v: Vec<(String, Vec<Placement>)> = Vec::new();
     for l in s.lines().map(str::trim).filter(|l| !l.is_empty()) {
         if let Some(n) = l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) { v.push((n.to_string(), Vec::new())); continue; }
         let mut p = l.rsplitn(3, '|');
         let (Some(r), Some(e), Some(exe)) = (p.next(), p.next(), p.next()) else { continue };
         let n: Vec<i32> = r.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-        let (Ok(estado), &[a, b, c, d]) = (e.parse(), &n[..]) else { continue };
-        if let Some(last) = v.last_mut() { last.1.push(Sitio { exe: exe.to_string(), estado, rc: RECT { left: a, top: b, right: c, bottom: d } }); }
+        let (Ok(show_state), &[a, b, c, d]) = (e.parse(), &n[..]) else { continue };
+        if let Some(last) = v.last_mut() { last.1.push(Placement { exe: exe.to_string(), show_state, rc: RECT { left: a, top: b, right: c, bottom: d } }); }
     }
     v
 }
 
-pub fn escribir_txt(v: &[(String, Vec<Sitio>)]) -> String {
+pub fn write_txt(v: &[(String, Vec<Placement>)]) -> String {
     let mut s = String::new();
     for (n, places) in v {
         s += &format!("[{n}]\n");
-        for x in places { s += &format!("{}|{}|{},{},{},{}\n", x.exe, x.estado, x.rc.left, x.rc.top, x.rc.right, x.rc.bottom); }
+        for x in places { s += &format!("{}|{}|{},{},{},{}\n", x.exe, x.show_state, x.rc.left, x.rc.top, x.rc.right, x.rc.bottom); }
     }
     s
 }
 
-static ALL: Mutex<Option<Vec<(String, Vec<Sitio>)>>> = Mutex::new(None);
+static ALL: Mutex<Option<Vec<(String, Vec<Placement>)>>> = Mutex::new(None);
 
-fn with<R>(f: impl FnOnce(&mut Vec<(String, Vec<Sitio>)>) -> R) -> R {
+fn with<R>(f: impl FnOnce(&mut Vec<(String, Vec<Placement>)>) -> R) -> R {
     let mut g = ALL.lock().unwrap();
-    let v = g.get_or_insert_with(|| std::fs::read_to_string(file()).map(|s| leer_txt(&s)).unwrap_or_default());
+    let v = g.get_or_insert_with(|| std::fs::read_to_string(file()).map(|s| parse_txt(&s)).unwrap_or_default());
     f(v)
 }
 
-fn save_file() { with(|v| { let _ = std::fs::write(file(), escribir_txt(v)); }); }
+fn save_file() { with(|v| { let _ = std::fs::write(file(), write_txt(v)); }); }
 
 /// Named layouts (automatic per-display ones start with "pantallas:" and are hidden).
-pub fn nombres() -> Vec<String> { with(|v| v.iter().filter(|x| !x.0.starts_with("pantallas:")).map(|x| x.0.clone()).collect()) }
+pub fn names() -> Vec<String> { with(|v| v.iter().filter(|x| !x.0.starts_with("pantallas:")).map(|x| x.0.clone()).collect()) }
 
 /// Current place of a window: normal position (work area coords) and min/max state.
-fn place_of(h: HWND) -> Option<Sitio> {
+fn place_of(h: HWND) -> Option<Placement> {
     let exe = crate::sys::process_path(crate::sys::real_pid(h))?;
     let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     unsafe { GetWindowPlacement(h, &mut wp).ok()? };
-    Some(Sitio { exe, estado: wp.showCmd, rc: wp.rcNormalPosition })
+    Some(Placement { exe, show_state: wp.showCmd, rc: wp.rcNormalPosition })
 }
 
-fn current_windows() -> Vec<(HWND, Sitio)> {
+fn current_windows() -> Vec<(HWND, Placement)> {
     crate::sys::app_windows().into_iter().filter_map(|h| Some((h, place_of(h)?))).collect()
 }
 
-pub fn guardar(name: &str) -> usize {
-    let s: Vec<Sitio> = current_windows().into_iter().map(|x| x.1).collect();
+pub fn save(name: &str) -> usize {
+    let s: Vec<Placement> = current_windows().into_iter().map(|x| x.1).collect();
     let n = s.len();
     with(|v| { v.retain(|x| x.0 != name); v.push((name.to_string(), s)); });
     save_file();
     n
 }
 
-pub fn borrar(name: &str) { with(|v| v.retain(|x| x.0 != name)); save_file(); }
+pub fn delete(name: &str) { with(|v| v.retain(|x| x.0 != name)); save_file(); }
 
 /// Matches saved places to current windows by program, in order.
-pub fn emparejar<'a, T: Clone>(saved: &'a [Sitio], now: &[(T, String)]) -> (Vec<(T, &'a Sitio)>, Vec<&'a Sitio>) {
+pub fn pair<'a, T: Clone>(saved: &'a [Placement], now: &[(T, String)]) -> (Vec<(T, &'a Placement)>, Vec<&'a Placement>) {
     let mut free: HashMap<String, Vec<T>> = HashMap::new();
     for (h, exe) in now { free.entry(exe.to_lowercase()).or_default().push(h.clone()); }
     let (mut pairs, mut missing) = (Vec::new(), Vec::new());
@@ -81,23 +81,23 @@ pub fn emparejar<'a, T: Clone>(saved: &'a [Sitio], now: &[(T, String)]) -> (Vec<
     (pairs, missing)
 }
 
-fn place(h: HWND, s: &Sitio) {
+fn place(h: HWND, s: &Placement) {
     let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     unsafe {
         if GetWindowPlacement(h, &mut wp).is_err() { return; }
         // Normal position first, then maximize, so it lands on the right display.
         wp.rcNormalPosition = s.rc;
-        wp.showCmd = if s.estado == SW_SHOWMINIMIZED.0 as u32 { SW_SHOWMINNOACTIVE.0 as u32 } else if s.estado == SW_SHOWMAXIMIZED.0 as u32 { SW_SHOWMAXIMIZED.0 as u32 } else { SW_SHOWNOACTIVATE.0 as u32 };
+        wp.showCmd = if s.show_state == SW_SHOWMINIMIZED.0 as u32 { SW_SHOWMINNOACTIVE.0 as u32 } else if s.show_state == SW_SHOWMAXIMIZED.0 as u32 { SW_SHOWMAXIMIZED.0 as u32 } else { SW_SHOWNOACTIVATE.0 as u32 };
         wp.flags = WINDOWPLACEMENT_FLAGS(0);
         let _ = SetWindowPlacement(h, &wp);
     }
 }
 
 /// Repositions windows; with `launch`, starts missing apps and places them when they appear (up to 10 s).
-pub fn aplicar(name: &str, launch: bool) -> bool {
+pub fn apply(name: &str, launch: bool) -> bool {
     let Some(g) = with(|v| v.iter().find(|x| x.0 == name).map(|x| x.1.clone())) else { return false };
     let now: Vec<(isize, String)> = current_windows().into_iter().map(|(h, s)| (h.0 as isize, s.exe)).collect();
-    let (pairs, missing) = emparejar(&g, &now);
+    let (pairs, missing) = pair(&g, &now);
     for (h, s) in pairs { place(HWND(h as _), s); }
     if launch {
         for s in missing.into_iter().filter(|s| !s.exe.to_lowercase().contains("\\windowsapps\\")).cloned() {
@@ -119,7 +119,7 @@ pub fn aplicar(name: &str, launch: bool) -> bool {
 }
 
 /// Signature of the connected displays: their sorted rectangles.
-pub fn firma() -> String {
+pub fn signature() -> String {
     unsafe extern "system" fn cb(m: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> windows::core::BOOL {
         unsafe {
             let v = &mut *(lp.0 as *mut Vec<RECT>);
@@ -139,23 +139,23 @@ static LAST: Mutex<String> = Mutex::new(String::new());
 
 /// Saves window places for the current display set every minute; when displays change, restores the
 /// last layout for the new set (after 3 s so Windows finishes rearranging).
-pub fn vigilar() {
+pub fn watch() {
     if crate::sys::config_value("recordar_ventanas").is_some_and(|v| v.trim() == "0") { return; }
     std::thread::Builder::new().name("disenos".into()).spawn(|| {
-        *LAST.lock().unwrap() = firma();
+        *LAST.lock().unwrap() = signature();
         let mut n = 0u32;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
-            let f = firma();
+            let f = signature();
             let before = std::mem::replace(&mut *LAST.lock().unwrap(), f.clone());
             if f != before {
                 std::thread::sleep(std::time::Duration::from_secs(3));
-                if firma() == f { aplicar(&format!("pantallas:{f}"), false); }
+                if signature() == f { apply(&format!("pantallas:{f}"), false); }
                 n = 0;
                 continue;
             }
             n += 1;
-            if n % 12 == 0 && !crate::fullscreen() { guardar(&format!("pantallas:{f}")); }
+            if n % 12 == 0 && !crate::fullscreen() { save(&format!("pantallas:{f}")); }
         }
     }).ok();
 }
@@ -165,14 +165,14 @@ mod tests {
     use super::*;
     #[test]
     fn file_roundtrip_and_matching() {
-        let a = Sitio { exe: "C:\\A\\code.exe".into(), estado: 1, rc: RECT { left: 0, top: 0, right: 800, bottom: 600 } };
-        let b = Sitio { exe: "C:\\A\\code.exe".into(), estado: 3, rc: RECT { left: -1280, top: 10, right: -200, bottom: 700 } };
-        let c = Sitio { exe: "C:\\B\\notas|raro.exe".into(), estado: 1, rc: RECT { left: 5, top: 6, right: 7, bottom: 8 } };
+        let a = Placement { exe: "C:\\A\\code.exe".into(), show_state: 1, rc: RECT { left: 0, top: 0, right: 800, bottom: 600 } };
+        let b = Placement { exe: "C:\\A\\code.exe".into(), show_state: 3, rc: RECT { left: -1280, top: 10, right: -200, bottom: 700 } };
+        let c = Placement { exe: "C:\\B\\notas|raro.exe".into(), show_state: 1, rc: RECT { left: 5, top: 6, right: 7, bottom: 8 } };
         let v = vec![("trabajo".to_string(), vec![a.clone(), b.clone(), c.clone()]), ("vacío".to_string(), vec![])];
-        assert_eq!(leer_txt(&escribir_txt(&v)), v);
+        assert_eq!(parse_txt(&write_txt(&v)), v);
         // Two code windows saved, one open: the second is missing, and so is c.
         let now = vec![(7, "c:\\a\\CODE.exe".to_string()), (9, "C:\\otra.exe".to_string())];
-        let (pairs, missing) = emparejar(&v[0].1, &now);
+        let (pairs, missing) = pair(&v[0].1, &now);
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[0].0, 7);
         assert_eq!(missing, vec![&b, &c]);

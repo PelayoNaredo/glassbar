@@ -107,8 +107,8 @@ const RENDER_PRE: &str = r"\\?\SWD#MMDEVAPI#";
 const RENDER_POST: &str = "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
 
 /// "{0.0.0.00000000}.{guid}" ⇄ the long form that interface uses.
-pub fn id_largo(id: &str) -> String { format!("{RENDER_PRE}{id}{RENDER_POST}") }
-pub fn id_corto(s: &str) -> String { s.strip_prefix(RENDER_PRE).unwrap_or(s).strip_suffix(RENDER_POST).unwrap_or(s.strip_prefix(RENDER_PRE).unwrap_or(s)).to_string() }
+pub fn long_id(id: &str) -> String { format!("{RENDER_PRE}{id}{RENDER_POST}") }
+pub fn short_id(s: &str) -> String { s.strip_prefix(RENDER_PRE).unwrap_or(s).strip_suffix(RENDER_POST).unwrap_or(s.strip_prefix(RENDER_PRE).unwrap_or(s)).to_string() }
 
 fn policy() -> Option<windows::core::IUnknown> {
     use windows::core::{GUID, IUnknown, Interface};
@@ -127,7 +127,7 @@ fn policy() -> Option<windows::core::IUnknown> {
 static LAST_HR: std::sync::Mutex<i32> = std::sync::Mutex::new(0);
 
 /// Output chosen for process `pid` (short id), or `None` if it uses the default.
-pub fn de_app(pid: u32) -> Option<String> {
+pub fn of_app(pid: u32) -> Option<String> {
     use windows::core::Interface;
     let f = policy()?;
     unsafe {
@@ -141,12 +141,12 @@ pub fn de_app(pid: u32) -> Option<String> {
         if hr.is_err() || h.is_null() { return None; }
         let s: HSTRING = std::mem::transmute(h);
         let s = s.to_string();
-        (!s.is_empty()).then(|| id_corto(&s))
+        (!s.is_empty()).then(|| short_id(&s))
     }
 }
 
 /// Routes the sound of `pids` to output `id` (`None`: default).
-pub fn poner_a_app(pids: &[u32], id: Option<&str>) -> bool {
+pub fn set_for_app(pids: &[u32], id: Option<&str>) -> bool {
     use windows::core::Interface;
     if sys::demo() { return true; }
     let Some(f) = policy() else { return false };
@@ -156,7 +156,7 @@ pub fn poner_a_app(pids: &[u32], id: Option<&str>) -> bool {
         type Set = unsafe extern "system" fn(*mut core::ffi::c_void, u32, EDataFlow, ERole, *mut core::ffi::c_void) -> windows::core::HRESULT;
         let vt = *(f.as_raw() as *const *const usize);
         let set: Set = std::mem::transmute(*vt.add(25));
-        let h = id.map(|i| HSTRING::from(id_largo(i)));
+        let h = id.map(|i| HSTRING::from(long_id(i)));
         let raw = h.as_ref().map(|h| std::mem::transmute_copy::<HSTRING, *mut core::ffi::c_void>(h)).unwrap_or(std::ptr::null_mut());
         for &pid in pids {
             for role in [eMultimedia, eConsole] { let hr = set(f.as_raw(), pid, eRender, role, raw); if hr.is_err() { *LAST_HR.lock().unwrap() = hr.0; } ok &= hr.is_ok(); }
@@ -170,14 +170,14 @@ mod output_id_tests {
     #[test]
     fn output_id_round_trip() {
         let id = "{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}";
-        assert_eq!(super::id_corto(&super::id_largo(id)), id);
-        assert_eq!(super::id_corto(id), id);
+        assert_eq!(super::short_id(&super::long_id(id)), id);
+        assert_eq!(super::short_id(id), id);
     }
 }
 
 /// `MACBAR_SALIDATEST=<pid>`: reads, sets to default, rereads and restores the process output;
 /// logs to `%TEMP%\glassbar_salida.txt`. Use a throwaway process.
-pub fn prueba_salida(pid: u32) {
+pub fn test_output(pid: u32) {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let mut log = String::new();
     if pid == 0 {
@@ -191,7 +191,7 @@ pub fn prueba_salida(pid: u32) {
                             let Ok(c2) = list.GetSession(i).and_then(|c| c.cast::<IAudioSessionControl2>()) else { continue };
                             let p = c2.GetProcessId().unwrap_or(0);
                             *LAST_HR.lock().unwrap() = 0;
-                            let r = de_app(p);
+                            let r = of_app(p);
                             log += &format!("pid {p}: {} hr={:#x}\n", r.is_some(), *LAST_HR.lock().unwrap());
                         }
                     }
@@ -202,16 +202,16 @@ pub fn prueba_salida(pid: u32) {
         return;
     }
     log += &format!("interfaz: {}\n", policy().is_some());
-    let before = de_app(pid);
+    let before = of_app(pid);
     log += &format!("antes: {before:?} hr={:#x}\n", *LAST_HR.lock().unwrap());
     let def = outputs().into_iter().find(|o| o.default).map(|o| o.id);
     log += &format!("predeterminada: {}\n", def.is_some());
     if let Some(d) = &def {
-        let set = std::env::var("MACBAR_DEMO").is_err() && poner_a_app(&[pid], Some(d));
+        let set = std::env::var("MACBAR_DEMO").is_err() && set_for_app(&[pid], Some(d));
         log += &format!("poner: {set} hr={:#x}\n", *LAST_HR.lock().unwrap());
-        log += &format!("leida: {}\n", de_app(pid).as_deref() == Some(d.as_str()));
-        poner_a_app(&[pid], before.as_deref());
-        log += &format!("despues: {:?}\n", de_app(pid));
+        log += &format!("leida: {}\n", of_app(pid).as_deref() == Some(d.as_str()));
+        set_for_app(&[pid], before.as_deref());
+        log += &format!("despues: {:?}\n", of_app(pid));
     }
     let _ = std::fs::write(std::env::temp_dir().join("glassbar_salida.txt"), log);
 }

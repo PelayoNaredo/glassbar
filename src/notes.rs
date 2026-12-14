@@ -1,5 +1,5 @@
 //! Floating note (like Raycast Notes): small dark topmost window with a native EDIT, excluded from
-//! screen capture. Text saved to `nota.txt`, position to `nota.ini`.
+//! screen capture. Text saved to `note.txt`, position to `note.ini`.
 //!
 //! The EDIT is always sized for the note's max height and the shorter window clips it, so it doesn't
 //! self-scroll while the window grows behind the text.
@@ -369,7 +369,7 @@ fn open() {
         RegisterClassW(&wc);
 
         // Saved position (if still visible) or top right of the primary.
-        let pr = crate::displays::barra().rc;
+        let pr = crate::displays::bar_display().rc;
         let (pwork, pmon, pdpi) = monitor_at(POINT { x: pr.left + 1, y: pr.top + 1 }, MONITOR_DEFAULTTOPRIMARY);
         let saved = load_pos();
         let mut dpi = match saved { Some((x, y)) => monitor_at(POINT { x, y }, MONITOR_DEFAULTTONEAREST).2, None => pdpi };

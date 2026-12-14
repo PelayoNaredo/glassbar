@@ -27,7 +27,7 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     DlStart,
     /// Desktop face: true = icons, false = widgets
     Face(bool),
-    /// Paired Bluetooth device connected (true) or disconnected, and its `bluetooth::Tipo`;
+    /// Paired Bluetooth device connected (true) or disconnected, and its `bluetooth::DeviceKind`;
     /// text in `bluetooth::NOTE`
     Bt(bool, u8),
     /// 0 = arranged (a click undoes), 1 = not all fit, 2 = undone, 3 = rearranged on drop,
@@ -37,39 +37,39 @@ pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(b
     Stock(bool),
     /// Weekly Codex usage crossed 50, 75 or 90 %
     Codex(u8),
-    /// New Glassbar version available (`updater::nueva`)
+    /// New Glassbar version available (`updater::newest`)
     Update,
     /// First launch of a new version: a click opens the release notes
-    Novedades,
-    /// A `glassbar activity` finished (true) or failed; title in `activity::FIN`
-    ActFin(bool),
-    /// Automation notice; text in `automations::AVISO`
+    WhatsNew,
+    /// A `glassbar activity` finished (true) or failed; title in `activity::FINISHED`
+    ActDone(bool),
+    /// Automation notice; text in `automations::NOTICE`
     Auto,
-    /// Named timer, alarm or stopwatch lap (`timers::AVISO`; 1 = stopwatch)
-    Reloj(u8),
+    /// Named timer, alarm or stopwatch lap (`timers::NOTICE`; 1 = stopwatch)
+    Clock(u8),
     /// An AI assistant (`assistants::Ia` as a number) finished (false) or asks for permission (true)
-    Agente(u8, bool),
-    /// Calendar event: starting now (true) or in 5 min, and whether it has a join link; in `events::AVISO`
-    Evento(bool, bool),
-    /// Windows app notification (text in `win_notifications::AVISO`)
-    AvisoWin,
+    Agent(u8, bool),
+    /// Calendar event: starting now (true) or in 5 min, and whether it has a join link; in `events::NOTICE`
+    Event(bool, bool),
+    /// Windows app notification (text in `win_notifications::NOTICE`)
+    WinNotice,
     /// An app starts recording or sharing the screen
-    Graba,
+    Recording,
     /// A document starts printing (true; name in `PRINT_DOC`) or all jobs finished (false)
     Print(bool),
-    /// GitHub Actions run finished (true = success); text in `ci::NOTA`
+    /// GitHub Actions run finished (true = success); text in `ci::NOTE`
     Ci(bool),
-    /// Translation done and copied (true; text in `translate::NOTA`) or failed
-    Traduce(bool),
-    /// Short notice with a glyph and text (in `NOTA`), used by one-off actions
-    Nota(&'static str) }
+    /// Translation done and copied (true; text in `translate::NOTE`) or failed
+    Translate(bool),
+    /// Short notice with a glyph and text (in `NOTE`), used by one-off actions
+    Note(&'static str) }
 
-/// Text for `Hud::Nota`.
-pub static NOTA: Mutex<String> = Mutex::new(String::new());
+/// Text for `Hud::Note`.
+pub static NOTE: Mutex<String> = Mutex::new(String::new());
 /// Shows a short island notice with a Segoe Fluent Icons glyph.
-pub fn nota(glyph: &'static str, text: &str) {
-    *NOTA.lock().unwrap() = text.to_string();
-    show(Hud::Nota(glyph), 2600);
+pub fn note(glyph: &'static str, text: &str) {
+    *NOTE.lock().unwrap() = text.to_string();
+    show(Hud::Note(glyph), 2600);
 }
 
 /// Last phone notification shown: (app, title)
@@ -96,7 +96,7 @@ pub static AUDIO_NAME: Mutex<String> = Mutex::new(String::new());
 pub static HUD: Mutex<Option<(Hud, Instant)>> = Mutex::new(None);
 
 /// Notice types that can be muted individually: (key in `avisos_off`, name).
-pub const CATEGORIAS: [(&str, &str); 14] = [
+pub const CATEGORIES: [(&str, &str); 14] = [
     ("volumen", "Volumen y brillo"), ("bateria", "Batería y carga"), ("red", "Red y Wi-Fi"),
     ("teclado", "Mayúsculas e idioma del teclado"), ("escritorios", "Cambio de escritorio"), ("copiado", "Copiado y colores"),
     ("dispositivos", "USB y salida de audio"), ("descargas", "Descargas y capturas"), ("camara", "Cámara y micrófono"),
@@ -104,7 +104,7 @@ pub const CATEGORIAS: [(&str, &str); 14] = [
 ];
 
 /// None: always shown (e.g. timer done).
-pub fn categoria(h: Hud) -> Option<usize> {
+pub fn category(h: Hud) -> Option<usize> {
     use Hud::*;
     Some(match h {
         Volume(..) | Bright(_) => 0,
@@ -115,11 +115,11 @@ pub fn categoria(h: Hud) -> Option<usize> {
         Copied | Color(_) => 5,
         Usb(_) | Audio | Print(_) => 6,
         Download | DlStart | Shot => 7,
-        CamOn | MicOn | Mic(_) | Graba => 8,
+        CamOn | MicOn | Mic(_) | Recording => 8,
         Cpu(_) | Mem(_) | Disk(_) => 9,
-        Claude(_) | Codex(_) | Agente(..) => 10,
+        Claude(_) | Codex(_) | Agent(..) => 10,
         Stock(_) => 11,
-        Evento(..) => 12,
+        Event(..) => 12,
         Ci(_) => 13,
         _ => return None,
     })
@@ -129,49 +129,49 @@ static MUTED: Mutex<Option<Vec<String>>> = Mutex::new(None);
 fn muted() -> Vec<String> {
     MUTED.lock().unwrap().get_or_insert_with(|| sys::config_value("avisos_off").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
 }
-pub fn categoria_on(i: usize) -> bool { !muted().iter().any(|k| k == CATEGORIAS[i].0) }
-pub fn set_categoria(i: usize, on: bool) {
+pub fn category_on(i: usize) -> bool { !muted().iter().any(|k| k == CATEGORIES[i].0) }
+pub fn set_category(i: usize, on: bool) {
     let mut v = muted();
-    v.retain(|k| k != CATEGORIAS[i].0);
-    if !on { v.push(CATEGORIAS[i].0.to_string()); }
+    v.retain(|k| k != CATEGORIES[i].0);
+    if !on { v.push(CATEGORIES[i].0.to_string()); }
     if v.is_empty() { sys::remove_config_value("avisos_off") } else { sys::set_config_value("avisos_off", &v.join(",")) }
     *MUTED.lock().unwrap() = None;
 }
 
 /// Whether it goes to the history: things worth looking at later (not volume or caps lock).
-pub fn en_historial(h: Hud) -> bool {
+pub fn in_history(h: Hud) -> bool {
     use Hud::*;
     matches!(h, TimerDone | Net(_) | LowBat(_) | Usb(_) | Download | Shot | Phone | Full | Saver(_) | Wifi | Disk(_) | Cpu(_) | Mem(_)
-        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_) | Ci(_) | Traduce(true) | Nota(_))
+        | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActDone(_) | Auto | Clock(_) | Agent(..) | Event(..) | WinNotice | CamOn | MicOn | FileOp(..) | Recording | Print(_) | Ci(_) | Translate(true) | Note(_))
 }
 
 /// System sound for notices that go to the history (`avisos_sonido = 1`). 0 = unread, 1 = on, 2 = off.
 static SOUND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-pub fn sonido_on() -> bool {
+pub fn sound_on() -> bool {
     let v = SOUND.load(Ordering::Relaxed);
     if v != 0 { return v == 1; }
     let on = sys::config_value("avisos_sonido").is_some_and(|v| v.trim() == "1");
     SOUND.store(if on { 1 } else { 2 }, Ordering::Relaxed);
     on
 }
-pub fn set_sonido(on: bool) {
+pub fn set_sound(on: bool) {
     SOUND.store(if on { 1 } else { 2 }, Ordering::Relaxed);
     if on { sys::set_config_value("avisos_sonido", "1") } else { sys::remove_config_value("avisos_sonido") }
-    if on { sonar(); }
+    if on { play_sound(); }
 }
 /// The user's Windows notification sound, async.
-pub fn sonar() {
+pub fn play_sound() {
     use windows::Win32::Media::Audio::*;
     unsafe { let _ = PlaySoundW(windows::core::w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT); }
 }
 
 /// Recent notices: (time "14:05", glyph, text), newest last.
-pub static HISTORIAL: Mutex<Vec<(String, &'static str, String)>> = Mutex::new(Vec::new());
+pub static HISTORY: Mutex<Vec<(String, &'static str, String)>> = Mutex::new(Vec::new());
 
-pub fn anotar(glyph: &'static str, text: String) {
+pub fn add_history(glyph: &'static str, text: String) {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     let time = format!("{}:{:02}", t.wHour, t.wMinute);
-    let mut h = HISTORIAL.lock().unwrap();
+    let mut h = HISTORY.lock().unwrap();
     // The same notice repeated within the same minute is logged once
     if h.last().is_some_and(|l| l.2 == text && l.0 == time) { return; }
     h.push((time, glyph, text));
@@ -185,7 +185,7 @@ static FOCUS: Mutex<Option<Option<u64>>> = Mutex::new(None);
 fn unix() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
 /// Minutes of focus left (None = off).
-pub fn enfoque() -> Option<u32> {
+pub fn focus() -> Option<u32> {
     let end = *FOCUS.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
     let end = end?;
     let now = unix();
@@ -193,7 +193,7 @@ pub fn enfoque() -> Option<u32> {
 }
 
 /// "45", "45 min", "1 h", "1,5 h", "90m" or empty (one hour) → minutes, between 1 and 24 h.
-pub fn minutos_de(s: &str) -> Option<u32> {
+pub fn minutes_of(s: &str) -> Option<u32> {
     let s = s.trim().replace(',', ".");
     if s.is_empty() { return Some(60); }
     let (num, hours) = if let Some(n) = s.strip_suffix("horas").or(s.strip_suffix("hora")).or(s.strip_suffix("h")) { (n.trim().to_string(), true) }
@@ -205,13 +205,13 @@ pub fn minutos_de(s: &str) -> Option<u32> {
 
 /// Turns focus on for `min` minutes (0 = off). If a focus profile is set, switches to it and remembers
 /// the current one to return to.
-pub fn set_enfoque(min: u32) {
+pub fn set_focus(min: u32) {
     let end = (min > 0).then(|| unix() + min as u64 * 60);
     match end { Some(f) => sys::set_config_value("enfoque_hasta", &f.to_string()), None => sys::remove_config_value("enfoque_hasta") }
     *FOCUS.lock().unwrap() = Some(end);
     if min > 0 {
         let cur = crate::profiles::active();
-        if let (Some(p), Some(a)) = (enfoque_perfil(), cur) {
+        if let (Some(p), Some(a)) = (focus_profile(), cur) {
             if p != a {
                 // Chained focus: keep the original profile to return to
                 if sys::config_value("enfoque_volver").is_none() { sys::set_config_value("enfoque_volver", &a.to_string()); }
@@ -226,10 +226,10 @@ pub fn set_enfoque(min: u32) {
 }
 
 /// Profile applied when focus starts (None = no change).
-pub fn enfoque_perfil() -> Option<usize> {
+pub fn focus_profile() -> Option<usize> {
     sys::config_value("enfoque_perfil").and_then(|v| v.trim().parse().ok()).filter(|i| *i < crate::profiles::NAMES.len())
 }
-pub fn set_enfoque_perfil(p: Option<usize>) {
+pub fn set_focus_profile(p: Option<usize>) {
     match p { Some(p) => sys::set_config_value("enfoque_perfil", &p.to_string()), None => sys::remove_config_value("enfoque_perfil") }
 }
 
@@ -241,7 +241,7 @@ fn leave_focus() {
 }
 
 /// On each clock tick: if focus expired, turn it fully off and restore the previous profile.
-pub fn enfoque_tick() {
+pub fn focus_tick() {
     let end = *FOCUS.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
     if end.is_some_and(|f| f <= unix()) {
         *FOCUS.lock().unwrap() = Some(None);
@@ -252,10 +252,10 @@ pub fn enfoque_tick() {
 }
 
 pub fn show(h: Hud, ms: u64) {
-    if categoria(h).is_some_and(|c| !categoria_on(c)) { return; }
-    if enfoque().is_some() && (categoria(h).is_some_and(|c| c != 1 || !matches!(h, Hud::LowBat(_))) || matches!(h, Hud::AvisoWin | Hud::Phone | Hud::Bt(..) | Hud::Auto)) { return; }
+    if category(h).is_some_and(|c| !category_on(c)) { return; }
+    if focus().is_some() && (category(h).is_some_and(|c| c != 1 || !matches!(h, Hud::LowBat(_))) || matches!(h, Hud::WinNotice | Hud::Phone | Hud::Bt(..) | Hud::Auto)) { return; }
     // Presentation mode: only essentials
-    if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::Reloj(_) | Hud::LowBat(_) | Hud::Present(_)) { return; }
+    if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::Clock(_) | Hud::LowBat(_) | Hud::Present(_)) { return; }
     *HUD.lock().unwrap() = Some((h, Instant::now() + Duration::from_millis(ms)));
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(0), LPARAM(0)); }
 }
@@ -324,12 +324,12 @@ fn pomo_count_one() {
     let mut t = POMO_TODAY.lock().unwrap();
     if t.0 != d { *t = (d, 0); }
     t.1 += 1;
-    crate::timers::pomo_anotar();
+    crate::timers::pomo_log();
 }
 
 fn timer_set(secs: u32) {
     *PAUSED.lock().unwrap() = None;
-    crate::timers::NOMBRE.lock().unwrap().clear();
+    crate::timers::NAME.lock().unwrap().clear();
     *LAST_DONE.lock().unwrap() = None;
     *TIMER.lock().unwrap() = Some((Instant::now() + Duration::from_secs(secs as u64), secs));
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); }
@@ -549,11 +549,11 @@ unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             }
             let m = wp.0 as u32;
             // Text snippets: real keys only (the expansion itself arrives injected)
-            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::snippets::tecla(k.vkCode, k.scanCode); }
+            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::snippets::on_key(k.vkCode, k.scanCode); }
             // Win+Alt+1…9: Dock app at that slot
             if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && (0x31..=0x39).contains(&k.vkCode)
                 && GetAsyncKeyState(VK_MENU.0 as i32) < 0 && (GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0)
-                && crate::dock::atajo_numero((k.vkCode - 0x31) as usize) {
+                && crate::dock::number_shortcut((k.vkCode - 0x31) as usize) {
                 // Dummy key so releasing Win doesn't open Start
                 let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), ..Default::default() } } };
                 let u = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: KEYEVENTF_KEYUP, ..Default::default() } } };
@@ -601,10 +601,10 @@ fn brightness_thread() {
             if o.Get(w!("Brightness"), 0, &mut v, None, None).is_ok() {
                 // Our own auto-brightness steps aren't user adjustments: no island, no learning
                 if let Ok(b) = VariantToInt32(&v) {
-                    if !crate::brightness::es_propio() {
+                    if !crate::brightness::is_own() {
                         let b = b as f32 / 100.0;
                         show(Hud::Bright(b), 1600);
-                        crate::brightness::aviso_externo(b);
+                        crate::brightness::external_change(b);
                     }
                 }
             }
@@ -679,9 +679,9 @@ fn net_thread() {
         if pc || cc { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); } }
         // Screen being recorded or shared: red dot with elapsed time next to the island
         let recording = if sys::demo() { std::env::var_os("MACBAR_GRABATEST").is_some() } else { screen_captured() };
-        let before = { let mut g = GRABA.lock().unwrap(); let before = g.is_some(); if recording != before { *g = recording.then(Instant::now); } before };
+        let before = { let mut g = RECORDING.lock().unwrap(); let before = g.is_some(); if recording != before { *g = recording.then(Instant::now); } before };
         if recording != before {
-            if recording && n > 0 { show(Hud::Graba, 2600); }
+            if recording && n > 0 { show(Hud::Recording, 2600); }
             unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); }
         }
         // Printing: every 6 s, local printers only
@@ -768,7 +768,7 @@ pub fn toggle_mic() {
 pub static MIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static CAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Since when an app records or shares the screen (None = nobody).
-pub static GRABA: Mutex<Option<Instant>> = Mutex::new(None);
+pub static RECORDING: Mutex<Option<Instant>> = Mutex::new(None);
 pub static PRINT_DOC: Mutex<String> = Mutex::new(String::new());
 
 /// Whether another app captures the screen via the Windows API; Windows logs it in the same
@@ -891,7 +891,7 @@ pub fn desktop_id() -> Option<String> {
 }
 
 /// Virtual desktops in order: (name, is current). Falls back to a single one.
-pub fn escritorios() -> Vec<(String, bool)> {
+pub fn desktops() -> Vec<(String, bool)> {
     const VD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
     let single = || vec![(crate::i18n::tf("Escritorio {}", &[&1]), true)];
     let (Some(cur), Some(ids)) = (reg_bin(VD, "CurrentVirtualDesktop"), reg_bin(VD, "VirtualDesktopIDs")) else { return single() };
@@ -918,7 +918,7 @@ fn desktop_now() -> Option<(u8, u8, String)> {
 
 /// (keyboard language code of the active window, (desktop index, count)), each only when there's more
 /// than one. Cached for 500 ms: registry reads aren't free at 60 fps.
-pub fn barra_contexto() -> (Option<String>, Option<(u8, u8)>) {
+pub fn bar_context() -> (Option<String>, Option<(u8, u8)>) {
     static C: Mutex<Option<(Instant, Option<String>, Option<(u8, u8)>)>> = Mutex::new(None);
     let mut g = C.lock().unwrap();
     if let Some((t, a, b)) = g.as_ref() { if t.elapsed() < Duration::from_millis(500) { return (a.clone(), *b); } }
@@ -1180,7 +1180,7 @@ fn dl_thread() {
 pub fn human_bytes(b: f64) -> String {
     let (v, u) = if b >= 1e9 { (b / 1e9, "GB") } else if b >= 1e6 { (b / 1e6, "MB") } else { (b / 1e3, "KB") };
     let s = if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {u}", if !crate::i18n::coma() { s } else { s.replace('.', ",") })
+    format!("{} {u}", if !crate::i18n::comma() { s } else { s.replace('.', ",") })
 }
 
 /// Mouse wheel over the notch: 2 % steps.
@@ -1317,7 +1317,7 @@ mod tests_dl {
 mod focus_tests {
     #[test]
     fn minutes() {
-        use super::minutos_de as m;
+        use super::minutes_of as m;
         assert_eq!(m(""), Some(60));
         assert_eq!(m("45"), Some(45));
         assert_eq!(m("45 min"), Some(45));

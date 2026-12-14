@@ -4,13 +4,13 @@
 use std::sync::Mutex;
 
 /// Last translation, shown by the island notice.
-pub static NOTA: Mutex<String> = Mutex::new(String::new());
+pub static NOTE: Mutex<String> = Mutex::new(String::new());
 
 /// Max length MyMemory accepts without an account.
 pub const MAX: usize = 500;
 
 /// Decodes a JSON string starting right after its opening quote (handles `\n`, `\"`, `\uXXXX`...).
-pub fn cadena_json(s: &str) -> String {
+pub fn json_string(s: &str) -> String {
     let mut out = String::new();
     let mut it = s.chars();
     while let Some(c) = it.next() {
@@ -40,8 +40,8 @@ pub fn cadena_json(s: &str) -> String {
 }
 
 /// (translation, detected language) from a MyMemory response.
-pub fn leer(json: &str) -> Option<(String, String)> {
-    let field = |k: &str| json.find(&format!("\"{k}\":\"")).map(|i| cadena_json(&json[i + k.len() + 4..]));
+pub fn parse(json: &str) -> Option<(String, String)> {
+    let field = |k: &str| json.find(&format!("\"{k}\":\"")).map(|i| json_string(&json[i + k.len() + 4..]));
     let t = field("translatedText")?;
     if t.trim().is_empty() || t.contains("MYMEMORY WARNING") { return None; }
     Some((t, field("detectedLanguage").unwrap_or_default()))
@@ -52,52 +52,52 @@ fn url_encode(s: &str) -> String {
 }
 
 /// Translates in the background, copies the result and shows it on the island.
-pub fn en_segundo_plano(text: String) {
+pub fn in_background(text: String) {
     std::thread::spawn(move || {
         let text: String = text.trim().chars().take(MAX).collect();
-        let target = crate::i18n::codigo();
+        let target = crate::i18n::code();
         let r = if crate::sys::demo() { Some(("La reunión se ha trasladado al jueves".to_string(), "en".to_string())) } else {
             crate::net::get(&format!("https://api.mymemory.translated.net/get?q={}&langpair=Autodetect|{target}", url_encode(&text)))
-                .and_then(|b| leer(&String::from_utf8_lossy(&b)))
+                .and_then(|b| parse(&String::from_utf8_lossy(&b)))
         };
         match r {
             Some((t, _)) => {
                 crate::deskw::copy_text(&t);
-                *NOTA.lock().unwrap() = t.replace('\n', " ");
-                crate::live::show(crate::live::Hud::Traduce(true), 6000);
+                *NOTE.lock().unwrap() = t.replace('\n', " ");
+                crate::live::show(crate::live::Hud::Translate(true), 6000);
             }
-            None => crate::live::show(crate::live::Hud::Traduce(false), 3000),
+            None => crate::live::show(crate::live::Hud::Translate(false), 3000),
         }
     });
 }
 
 /// Wikipedia in the Glassbar language (all seven have one).
 pub fn wiki_url(term: &str) -> String {
-    format!("https://{}.wikipedia.org/wiki/{}", crate::i18n::codigo(), url_encode(&term.trim().replace(' ', "_")))
+    format!("https://{}.wikipedia.org/wiki/{}", crate::i18n::code(), url_encode(&term.trim().replace(' ', "_")))
 }
 
 /// First paragraph of a Wikipedia summary ("extract"); disambiguation pages are rejected.
-pub fn leer_resumen(json: &str) -> Option<String> {
+pub fn parse_summary(json: &str) -> Option<String> {
     if json.contains("\"type\":\"disambiguation\"") { return None; }
     let i = json.find("\"extract\":\"")?;
-    let t = cadena_json(&json[i + 11..]);
+    let t = json_string(&json[i + 11..]);
     (!t.trim().is_empty()).then(|| t.trim().to_string())
 }
 
 /// Looks up a definition (only on Enter), copies it and shows it on the island.
-pub fn definir(term: String) {
+pub fn define(term: String) {
     std::thread::spawn(move || {
         let r = if crate::sys::demo() { Some("La fotosíntesis es la conversión de materia inorgánica en materia orgánica gracias a la energía de la luz.".to_string()) } else {
-            let url = format!("https://{}.wikipedia.org/api/rest_v1/page/summary/{}", crate::i18n::codigo(), url_encode(&term.trim().replace(' ', "_")));
-            crate::net::get(&url).and_then(|b| leer_resumen(&String::from_utf8_lossy(&b)))
+            let url = format!("https://{}.wikipedia.org/api/rest_v1/page/summary/{}", crate::i18n::code(), url_encode(&term.trim().replace(' ', "_")));
+            crate::net::get(&url).and_then(|b| parse_summary(&String::from_utf8_lossy(&b)))
         };
         match r {
             Some(t) => {
                 crate::deskw::copy_text(&t);
-                *NOTA.lock().unwrap() = t.replace('\n', " ");
-                crate::live::show(crate::live::Hud::Traduce(true), 8000);
+                *NOTE.lock().unwrap() = t.replace('\n', " ");
+                crate::live::show(crate::live::Hud::Translate(true), 8000);
             }
-            None => crate::live::nota("\u{E783}", &crate::i18n::tf("Sin definición de «{}»", &[&term])),
+            None => crate::live::note("\u{E783}", &crate::i18n::tf("Sin definición de «{}»", &[&term])),
         }
     });
 }
@@ -111,7 +111,7 @@ mod tests {
     #[ignore]
     fn live_summary() {
         let b = crate::net::get("https://es.wikipedia.org/api/rest_v1/page/summary/Fotos%C3%ADntesis").expect("red");
-        let t = leer_resumen(&String::from_utf8_lossy(&b)).expect("resumen");
+        let t = parse_summary(&String::from_utf8_lossy(&b)).expect("resumen");
         eprintln!("{}", &t.chars().take(90).collect::<String>());
         assert!(t.len() > 40);
     }
@@ -119,18 +119,18 @@ mod tests {
     #[test]
     fn summary() {
         let j = r#"{"type":"standard","title":"Gato","extract":"El gato doméstico (\"Felis catus\") es un mamífero.","lang":"es"}"#;
-        assert_eq!(leer_resumen(j).as_deref(), Some("El gato doméstico (\"Felis catus\") es un mamífero."));
-        assert!(leer_resumen(r#"{"type":"disambiguation","extract":"Mercurio puede referirse a:"}"#).is_none());
-        assert!(leer_resumen("{}").is_none());
+        assert_eq!(parse_summary(j).as_deref(), Some("El gato doméstico (\"Felis catus\") es un mamífero."));
+        assert!(parse_summary(r#"{"type":"disambiguation","extract":"Mercurio puede referirse a:"}"#).is_none());
+        assert!(parse_summary("{}").is_none());
     }
 
     #[test]
     fn response() {
         let j = r#"{"responseData":{"translatedText":"La reunión se ha trasladado al jueves \"ya\" 😀","match":0.85,"detectedLanguage":"en"},"quotaFinished":false}"#;
-        let (t, l) = leer(j).unwrap();
+        let (t, l) = parse(j).unwrap();
         assert_eq!(t, "La reunión se ha trasladado al jueves \"ya\" 😀");
         assert_eq!(l, "en");
-        assert!(leer(r#"{"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS"}}"#).is_none());
+        assert!(parse(r#"{"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS"}}"#).is_none());
         assert_eq!(url_encode("a b|ñ"), "a%20b%7C%C3%B1");
     }
 }

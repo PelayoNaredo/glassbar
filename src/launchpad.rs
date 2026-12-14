@@ -1,5 +1,5 @@
 //! Full-screen macOS-style Launchpad: every Start menu app in a paged, searchable grid.
-//! Layout, filtering and selection logic is window-free and tested; the Dock icon is drawn by `icono`.
+//! Layout, filtering and selection logic is window-free and tested; the Dock icon is drawn by `icon`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -51,44 +51,44 @@ const WM_LP_DATA: u32 = WM_APP + 0x3B1;
 
 /// Grid placement for a `w` × `h` DIP screen: per-page columns/rows, first cell corner and cell step.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Lay { pub cols: usize, pub filas: usize, pub x0: f32, pub y0: f32, pub dx: f32, pub dy: f32 }
+pub struct Lay { pub cols: usize, pub rows: usize, pub x0: f32, pub y0: f32, pub dx: f32, pub dy: f32 }
 
 impl Lay {
-    pub fn de(w: f32, h: f32) -> Lay {
+    pub fn for_size(w: f32, h: f32) -> Lay {
         let aw = (w * (1.0 - 2.0 * SIDE_MARGIN)).max(CELL_W);
         let ah = (h - TOP_SPACE - BOTTOM_SPACE).max(CELL_H);
         let cols = ((aw / CELL_W).floor() as usize).clamp(COLS.0, COLS.1);
-        let filas = ((ah / CELL_H).floor() as usize).clamp(ROWS.0, ROWS.1);
+        let rows = ((ah / CELL_H).floor() as usize).clamp(ROWS.0, ROWS.1);
         // Cells share the space without spreading too far on very large screens
         let dx = (aw / cols as f32).min(CELL_W * 1.7);
-        let dy = (ah / filas as f32).min(CELL_H * 1.35);
-        Lay { cols, filas, x0: (w - dx * cols as f32) / 2.0, y0: TOP_SPACE + (ah - dy * filas as f32) / 2.0, dx, dy }
+        let dy = (ah / rows as f32).min(CELL_H * 1.35);
+        Lay { cols, rows, x0: (w - dx * cols as f32) / 2.0, y0: TOP_SPACE + (ah - dy * rows as f32) / 2.0, dx, dy }
     }
-    pub fn por_pagina(&self) -> usize { (self.cols * self.filas).max(1) }
+    pub fn per_page(&self) -> usize { (self.cols * self.rows).max(1) }
     /// Icon centre of cell `k` within a page.
-    pub fn centro(&self, k: usize) -> (f32, f32) {
-        let k = k % self.por_pagina();
+    pub fn center_of(&self, k: usize) -> (f32, f32) {
+        let k = k % self.per_page();
         let (f, c) = (k / self.cols, k % self.cols);
         (self.x0 + self.dx * (c as f32 + 0.5), self.y0 + self.dy * f as f32 + self.dy * 0.42)
     }
     /// Cell under a point (icon and label only, not the padding around).
-    pub fn en(&self, x: f32, y: f32) -> Option<usize> {
+    pub fn at(&self, x: f32, y: f32) -> Option<usize> {
         if x < self.x0 || y < self.y0 { return None; }
         let (c, f) = (((x - self.x0) / self.dx) as usize, ((y - self.y0) / self.dy) as usize);
-        if c >= self.cols || f >= self.filas { return None; }
+        if c >= self.cols || f >= self.rows { return None; }
         let k = f * self.cols + c;
-        let (cx, cy) = self.centro(k);
+        let (cx, cy) = self.center_of(k);
         let half = (ICON_SIZE / 2.0 + 14.0).min(self.dx / 2.0);
         (x >= cx - half && x <= cx + half && y >= cy - ICON_SIZE / 2.0 - 8.0 && y <= cy + ICON_SIZE / 2.0 + 30.0).then_some(k)
     }
 }
 
 /// At least one, even when empty.
-pub fn paginas(n: usize, por: usize) -> usize { n.div_ceil(por.max(1)).max(1) }
+pub fn pages(n: usize, per: usize) -> usize { n.div_ceil(per.max(1)).max(1) }
 
 /// Indices matching `q`, best first like the search box; loose letter matches only if nothing better.
 /// `keys` are names already passed through `search::fold`.
-pub fn filtrar(keys: &[String], q: &str) -> Vec<usize> {
+pub fn filter(keys: &[String], q: &str) -> Vec<usize> {
     let fq = search::fold(q.trim());
     if fq.is_empty() { return (0..keys.len()).collect(); }
     let mut v: Vec<(i32, usize)> = keys.iter().enumerate().filter_map(|(i, k)| search::score(&fq, k).map(|s| (s, i))).collect();
@@ -98,23 +98,23 @@ pub fn filtrar(keys: &[String], q: &str) -> Vec<usize> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Dir { Izq, Der, Arriba, Abajo }
+pub enum Dir { Left, Right, Up, Down }
 
 /// Left/right follow the order (crossing pages); up/down move within the column on the same page.
-pub fn mover(sel: usize, n: usize, lay: &Lay, d: Dir) -> usize {
+pub fn move_sel(sel: usize, n: usize, lay: &Lay, d: Dir) -> usize {
     if n == 0 { return 0; }
     let sel = sel.min(n - 1);
-    let por = lay.por_pagina();
-    let (page, k) = (sel / por, sel % por);
+    let per = lay.per_page();
+    let (page, k) = (sel / per, sel % per);
     match d {
-        Dir::Izq => sel.saturating_sub(1),
-        Dir::Der => (sel + 1).min(n - 1),
-        Dir::Arriba => if k >= lay.cols { sel - lay.cols } else { sel },
-        Dir::Abajo => {
+        Dir::Left => sel.saturating_sub(1),
+        Dir::Right => (sel + 1).min(n - 1),
+        Dir::Up => if k >= lay.cols { sel - lay.cols } else { sel },
+        Dir::Down => {
             let to = sel + lay.cols;
-            if k + lay.cols < por && to < n { to }
+            if k + lay.cols < per && to < n { to }
             // Nothing directly below, but the next row has items: go to the last one
-            else if k + lay.cols < por && (page * por + (k / lay.cols + 1) * lay.cols) < n { n - 1 }
+            else if k + lay.cols < per && (page * per + (k / lay.cols + 1) * lay.cols) < n { n - 1 }
             else { sel }
         }
     }
@@ -122,7 +122,7 @@ pub fn mover(sel: usize, n: usize, lay: &Lay, d: Dir) -> usize {
 
 /// Accumulates wheel delta; each full notch (120) turns a page. Returns pages to move (positive =
 /// next) and keeps the remainder in `accum`.
-pub fn rueda(accum: &mut i32, delta: i32) -> i32 {
+pub fn wheel(accum: &mut i32, delta: i32) -> i32 {
     // Reset on direction change, or the old remainder eats the first notch
     if (*accum > 0 && delta < 0) || (*accum < 0 && delta > 0) { *accum = 0; }
     *accum += delta;
@@ -138,7 +138,7 @@ fn ease_out(p: f32) -> f32 { let q = 1.0 - p.clamp(0.0, 1.0); 1.0 - q * q * q }
 
 /// Dock icon (`px` × `px`, premultiplied BGRA): light plate with nine coloured squares, 4×4
 /// supersampled.
-pub fn icono(px: u32) -> Vec<u8> {
+pub fn icon(px: u32) -> Vec<u8> {
     let n = px.max(1) as usize;
     let side = n as f32;
     let m = side * 0.06;
@@ -229,8 +229,8 @@ fn demo_apps() -> Vec<(&'static str, String)> {
 
 /// Unless fresh icons at `px` are cached, a thread loads them and notifies the window.
 fn request(px: u32) {
-    let fresca = CACHE.lock().unwrap().as_ref().is_some_and(|c| c.px == px && c.done && c.at.elapsed() < Duration::from_secs(300));
-    if fresca || LOADING.swap(true, Ordering::SeqCst) { return; }
+    let fresh = CACHE.lock().unwrap().as_ref().is_some_and(|c| c.px == px && c.done && c.at.elapsed() < Duration::from_secs(300));
+    if fresh || LOADING.swap(true, Ordering::SeqCst) { return; }
     let ok = std::thread::Builder::new().name("launchpad-apps".into()).spawn(move || { load(px); LOADING.store(false, Ordering::SeqCst); notify(); });
     if ok.is_err() { LOADING.store(false, Ordering::SeqCst); }
 }
@@ -249,7 +249,7 @@ enum IconSource { Item(windows::Win32::UI::Shell::IShellItem), Path(String) }
 
 /// Detects Windows' "small icon inside a frame", returned when an app lacks a large icon: a thin
 /// opaque ring along the edge with transparency just inside.
-pub fn enmarcado(v: &[u8], n: usize) -> bool {
+pub fn framed(v: &[u8], n: usize) -> bool {
     if n < 24 || v.len() != n * n * 4 { return false; }
     let a = |x: usize, y: usize| v[(y * n + x) * 4 + 3];
     // Fraction of the ring `k` px from the edge that satisfies `f`
@@ -272,7 +272,7 @@ pub fn enmarcado(v: &[u8], n: usize) -> bool {
 fn icon_for(wic: &IWICImagingFactory, source: &IconSource, px: u32) -> Option<Vec<u8>> {
     let get = |p: u32| match source { IconSource::Item(it) => search::shell_icon_px(wic, it, p), IconSource::Path(r) => search::path_icon_px(wic, r, p) };
     let v = get(px)?;
-    if px > 48 && enmarcado(&v, px as usize) { return get(48).or(Some(v)); }
+    if px > 48 && framed(&v, px as usize) { return get(48).or(Some(v)); }
     Some(v)
 }
 
@@ -310,7 +310,7 @@ impl Res {
     fn new() -> Option<Res> {
         unsafe {
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
-            let fam = crate::tipografia();
+            let fam = crate::typeface();
             let f = |family: PCWSTR, t: f32, weight: DWRITE_FONT_WEIGHT, centered: bool| -> Option<IDWriteTextFormat> {
                 let f = dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
                 let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -454,10 +454,10 @@ fn paint_into(rt: &ID2D1RenderTarget, res: &Res, wallpaper: Option<&ID2D1Bitmap1
             rt.PopAxisAlignedClip();
         }
         // Grid
-        let lay = Lay::de(v.w, v.h);
-        let por = lay.por_pagina();
+        let lay = Lay::for_size(v.w, v.h);
+        let per = lay.per_page();
         let n = v.items.len();
-        let total = paginas(n, por);
+        let total = pages(n, per);
         if n == 0 {
             let t = if v.loading { i18n::t("Cargando las apps…") } else if v.text.trim().is_empty() { i18n::t("No hay apps") } else { i18n::t("Sin resultados") };
             if let Some(b) = brush(ink(v.light, 0.62)) { rt.DrawText(&utf16(t), &res.notice, &rc(0.0, v.h / 2.0 - 40.0, v.w, v.h / 2.0), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
@@ -468,8 +468,8 @@ fn paint_into(rt: &ID2D1RenderTarget, res: &Res, wallpaper: Option<&ID2D1Bitmap1
         for page in p0..=(p0 + 1).min(total - 1) {
             let dx = (page as f32 - v.off) * v.w;
             if dx.abs() >= v.w { continue; }
-            for (j, (name, bmp)) in v.items.iter().enumerate().skip(page * por).take(por) {
-                let (x, y) = lay.centro(j);
+            for (j, (name, bmp)) in v.items.iter().enumerate().skip(page * per).take(per) {
+                let (x, y) = lay.center_of(j);
                 let x = x + dx;
                 let ir = rc(x - ICON_SIZE / 2.0, y - ICON_SIZE / 2.0, x + ICON_SIZE / 2.0, y + ICON_SIZE / 2.0);
                 // Selected (keyboard) or hovered: soft box behind
@@ -548,10 +548,10 @@ thread_local! { static LP: RefCell<Option<Lp>> = const { RefCell::new(None) }; }
 
 fn with_lp<R>(f: impl FnOnce(&mut Lp) -> R) -> Option<R> { LP.with(|m| m.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f))) }
 
-pub fn abierto() -> bool { LP.with(|m| m.try_borrow().map(|g| g.is_some()).unwrap_or(true)) }
+pub fn is_open() -> bool { LP.with(|m| m.try_borrow().map(|g| g.is_some()).unwrap_or(true)) }
 
 /// Opens or closes the Launchpad (Dock icon, search box and hotkey).
-pub fn alternar() { if abierto() { close(None); } else { open(); } }
+pub fn toggle() { if is_open() { close(None); } else { open(); } }
 
 fn open() {
     let pm = crate::displays::dock();
@@ -591,7 +591,7 @@ fn open() {
         let _ = SetForegroundWindow(h);
         let _ = SetFocus(Some(h));
         // Keep the Dock on top, as in macOS, to launch another app or close the Launchpad
-        crate::dock::al_frente();
+        crate::dock::bring_to_front();
         SetTimer(Some(h), T_ANIM, 8, None);
         SetTimer(Some(h), T_CARET, 530, None);
     }
@@ -615,14 +615,14 @@ fn refresh_data() {
 fn refilter(lp: &mut Lp, reset: bool) {
     let keys: Vec<String> = lp.apps.iter().map(|a| a.key.clone()).collect();
     let prev = lp.sel.and_then(|i| lp.vis.get(i)).map(|&i| lp.apps.get(i).map(|a| a.target.clone())).flatten();
-    lp.vis = filtrar(&keys, &lp.field.text());
+    lp.vis = filter(&keys, &lp.field.text());
     let typed = !lp.field.text().trim().is_empty();
     if reset {
         lp.sel = (typed && !lp.vis.is_empty()).then_some(0);
         go_to(lp, 0);
     } else {
         lp.sel = prev.and_then(|a| lp.vis.iter().position(|&i| lp.apps[i].target == a)).or(if typed && !lp.vis.is_empty() { Some(0) } else { None });
-        let total = paginas(lp.vis.len(), Lay::de(lp.w, lp.h).por_pagina());
+        let total = pages(lp.vis.len(), Lay::for_size(lp.w, lp.h).per_page());
         if lp.page >= total { go_to(lp, total - 1); }
     }
     lp.hover = None;
@@ -630,7 +630,7 @@ fn refilter(lp: &mut Lp, reset: bool) {
 
 /// Slides unless animations are reduced.
 fn go_to(lp: &mut Lp, p: usize) {
-    let total = paginas(lp.vis.len(), Lay::de(lp.w, lp.h).por_pagina());
+    let total = pages(lp.vis.len(), Lay::for_size(lp.w, lp.h).per_page());
     lp.page = p.min(total - 1);
     if crate::deskv3::reduced() { lp.off = lp.page as f32; }
     lp.last = Instant::now();
@@ -661,11 +661,11 @@ fn finish() {
 }
 
 impl Lp {
-    fn lay(&self) -> Lay { Lay::de(self.w, self.h) }
+    fn lay(&self) -> Lay { Lay::for_size(self.w, self.h) }
     /// true while something moves.
     fn advance(&mut self) -> bool {
         let now = Instant::now();
-        let dt = crate::card::paso(now.duration_since(self.last).as_secs_f32().min(0.05));
+        let dt = crate::card::step(now.duration_since(self.last).as_secs_f32().min(0.05));
         self.last = now;
         let still = crate::deskv3::reduced();
         let dur = if still { 0.001 } else { DURATION };
@@ -683,14 +683,14 @@ impl Lp {
     fn app_at(&self, x: f32, y: f32) -> Option<usize> {
         if self.p < 1.0 || (self.off - self.page as f32).abs() > 0.05 { return None; }
         let lay = self.lay();
-        let k = lay.en(x, y)?;
-        let i = self.page * lay.por_pagina() + k;
+        let k = lay.at(x, y)?;
+        let i = self.page * lay.per_page() + k;
         (i < self.vis.len()).then_some(i)
     }
 
     /// Page dot under (x, y), with some slack.
     fn dot_at(&self, x: f32, y: f32) -> Option<usize> {
-        let total = paginas(self.vis.len(), self.lay().por_pagina());
+        let total = pages(self.vis.len(), self.lay().per_page());
         if total < 2 { return None; }
         dots(total, self.w, self.h).iter().position(|r| x >= r.left - 6.0 && x <= r.right + 6.0 && y >= r.top - 8.0 && y <= r.bottom + 8.0)
     }
@@ -705,7 +705,7 @@ impl Lp {
         if self.vis.is_empty() { return; }
         let i = i.min(self.vis.len() - 1);
         self.sel = Some(i);
-        let p = i / self.lay().por_pagina();
+        let p = i / self.lay().per_page();
         if p != self.page { go_to(self, p); }
     }
 }
@@ -718,9 +718,9 @@ fn paint(lp: &mut Lp) {
     if lp.backdrop.is_none() { lp.backdrop = render_backdrop(&g.dc, lp.wallpaper.as_ref(), w, h, s, lp.light); }
     // Upload missing icons for the visible pages only
     let lay = lp.lay();
-    let por = lay.por_pagina();
+    let per = lay.per_page();
     let p0 = lp.off.floor().max(0.0) as usize;
-    let range = (p0 * por)..((p0 + 2) * por).min(lp.vis.len());
+    let range = (p0 * per)..((p0 + 2) * per).min(lp.vis.len());
     for j in range {
         let a = &lp.apps[lp.vis[j]];
         if lp.bmps.contains_key(&a.target) { continue; }
@@ -797,8 +797,8 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         WM_LBUTTONUP => {
             let (x, y) = xy();
             // Only if pressed here; otherwise the click that opened it from the Dock would close it on release
-            let Some(Some((down, app, punto, field))) = with_lp(|l| l.down.take().map(|d| (d, l.app_at(x, y), l.dot_at(x, y), l.in_field(x, y)))) else { return LRESULT(0) };
-            match (down, app, punto) {
+            let Some(Some((down, app, point, field))) = with_lp(|l| l.down.take().map(|d| (d, l.app_at(x, y), l.dot_at(x, y), l.in_field(x, y)))) else { return LRESULT(0) };
+            match (down, app, point) {
                 (Some(a), Some(b), _) if a == b => open_app(b),
                 (_, _, Some(p)) => { with_lp(|l| go_to(l, p)); }
                 _ if field => {}
@@ -812,9 +812,9 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             // Horizontal wheel is inverted: right means next
             let d = if msg == WM_MOUSEWHEEL { d } else { -d };
             with_lp(|l| {
-                let step = rueda(&mut l.accum, d);
+                let step = wheel(&mut l.accum, d);
                 if step != 0 {
-                    let total = paginas(l.vis.len(), l.lay().por_pagina()) as i32;
+                    let total = pages(l.vis.len(), l.lay().per_page()) as i32;
                     let p = (l.page as i32 + step).clamp(0, total - 1) as usize;
                     if p != l.page { l.hover = None; go_to(l, p); }
                 }
@@ -838,21 +838,21 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                         match l.sel {
                             // Nothing selected: ← → turn pages and ↑ ↓ select the first visible app
                             None if matches!(vk, VK_LEFT | VK_RIGHT) => {
-                                let total = paginas(n, lay.por_pagina());
+                                let total = pages(n, lay.per_page());
                                 let p = if back { l.page.saturating_sub(1) } else { (l.page + 1).min(total - 1) };
                                 go_to(l, p);
                             }
-                            None => l.select(l.page * lay.por_pagina()),
+                            None => l.select(l.page * lay.per_page()),
                             Some(s) => {
-                                let d = match vk { VK_LEFT => Dir::Izq, VK_RIGHT => Dir::Der, VK_UP => Dir::Arriba, VK_DOWN => Dir::Abajo, _ if back => Dir::Izq, _ => Dir::Der };
-                                l.select(mover(s, n, &lay, d));
+                                let d = match vk { VK_LEFT => Dir::Left, VK_RIGHT => Dir::Right, VK_UP => Dir::Up, VK_DOWN => Dir::Down, _ if back => Dir::Left, _ => Dir::Right };
+                                l.select(move_sel(s, n, &lay, d));
                             }
                         }
                     });
                 }
                 VK_PRIOR | VK_NEXT => {
                     with_lp(|l| {
-                        let total = paginas(l.vis.len(), l.lay().por_pagina());
+                        let total = pages(l.vis.len(), l.lay().per_page());
                         let p = if vk == VK_PRIOR { l.page.saturating_sub(1) } else { (l.page + 1).min(total - 1) };
                         l.sel = None;
                         go_to(l, p);
@@ -900,7 +900,7 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
 
 
 /// `MACBAR_LAUNCHPADSHOT=<dir>`: renders the Launchpad offscreen over the primary monitor's wallpaper
-/// with demo apps, one PNG per state plus `icono_dock.png`. `MACBAR_LAUNCHPADSHOT_IDIOMA=en`: English.
+/// with demo apps, one PNG per state plus `icono_dock.png`. `MACBAR_LAUNCHPADSHOT_IDIOMA=at`: English.
 pub fn shot(dir: &str) -> i32 {
     use desk::shot::{bitmap, device, primary_monitor, read_back, save_png};
     let _ = std::fs::create_dir_all(dir);
@@ -945,7 +945,7 @@ pub fn shot(dir: &str) -> i32 {
     let mut failures = Vec::new();
     for e in &cases {
         let wallpaper = backdrops.entry(e.light).or_insert_with(|| render_backdrop(&dc, wall.as_ref(), w, h, S, e.light)).clone();
-        let vis = filtrar(&keys, e.q);
+        let vis = filter(&keys, e.q);
         let qn = e.q.chars().count();
         let v = View {
             w, h, k: e.k, off: e.off, light: e.light, text: e.q, caret: Some(qn), sel_txt: (0, 0),
@@ -985,7 +985,7 @@ pub fn shot(dir: &str) -> i32 {
         let mut x = 20.0;
         for t in sizes {
             let p = (t * S).round() as u32;
-            let v = icono(p);
+            let v = icon(p);
             let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
             let bm = rt.CreateBitmap(D2D_SIZE_U { width: p, height: p }, Some(v.as_ptr() as _), p * 4, &bp).ok()?;
             for y0 in [(ih / 2.0 - t) / 2.0, ih / 2.0 + (ih / 2.0 - t) / 2.0] {
@@ -999,9 +999,9 @@ pub fn shot(dir: &str) -> i32 {
         save_png(&format!("{dir}\\icono_dock.png"), (iw * S) as u32, (ih * S) as u32, &bytes)
     })();
     if ok.is_none() { failures.push("icono_dock"); }
-    let lay = Lay::de(w, h);
-    log(&format!("{} apps ({} sin icono), {} × {} por página, {} páginas; fondo: {}; fallos: {}", apps.len(), no_icon, lay.cols, lay.filas,
-        paginas(apps.len(), lay.por_pagina()), if wall.is_some() { "sí" } else { "no" }, if failures.is_empty() { "ninguno".into() } else { failures.join(", ") }));
+    let lay = Lay::for_size(w, h);
+    log(&format!("{} apps ({} sin icono), {} × {} por página, {} páginas; fondo: {}; fallos: {}", apps.len(), no_icon, lay.cols, lay.rows,
+        pages(apps.len(), lay.per_page()), if wall.is_some() { "sí" } else { "no" }, if failures.is_empty() { "ninguno".into() } else { failures.join(", ") }));
     if failures.is_empty() { 0 } else { 1 }
 }
 
@@ -1012,39 +1012,39 @@ mod tests {
     #[test]
     fn fits_per_page() {
         // 1920 × 1080 at 150 % (1280 × 720 DIP): 7 × 3
-        let l = Lay::de(1280.0, 720.0);
-        assert_eq!((l.cols, l.filas), (7, 3));
+        let l = Lay::for_size(1280.0, 720.0);
+        assert_eq!((l.cols, l.rows), (7, 3));
         // 1920 × 1080 at 100 %: the maximum, 7 × 5 (like macOS)
-        let l = Lay::de(1920.0, 1080.0);
-        assert_eq!((l.cols, l.filas), (7, 5));
-        assert_eq!(l.por_pagina(), 35);
+        let l = Lay::for_size(1920.0, 1080.0);
+        assert_eq!((l.cols, l.rows), (7, 5));
+        assert_eq!(l.per_page(), 35);
         // Small or narrow screens: never below 3 × 2
-        let l = Lay::de(500.0, 300.0);
-        assert_eq!((l.cols, l.filas), (3, 2));
+        let l = Lay::for_size(500.0, 300.0);
+        assert_eq!((l.cols, l.rows), (3, 2));
         // Portrait (1080 × 1920 at 100 %): few columns, all rows
-        let l = Lay::de(1080.0, 1920.0);
-        assert!(l.cols <= 7 && l.filas == 5);
+        let l = Lay::for_size(1080.0, 1920.0);
+        assert!(l.cols <= 7 && l.rows == 5);
         // The grid fits and leaves the top field and bottom dots free
         for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0), (800.0, 600.0)] {
-            let l = Lay::de(w, h);
+            let l = Lay::for_size(w, h);
             assert!(l.x0 >= 0.0 && l.x0 + l.dx * l.cols as f32 <= w + 0.01, "{w}×{h}");
-            assert!(l.y0 >= TOP_SPACE - 0.01 && l.y0 + l.dy * l.filas as f32 <= h - BOTTOM_SPACE + 0.01, "{w}×{h}");
+            assert!(l.y0 >= TOP_SPACE - 0.01 && l.y0 + l.dy * l.rows as f32 <= h - BOTTOM_SPACE + 0.01, "{w}×{h}");
             assert!(l.dx >= ICON_SIZE && l.dy >= ICON_SIZE + 20.0, "{w}×{h}: celdas demasiado pequeñas");
             // Every cell is found by its centre
-            for k in 0..l.por_pagina() { let (x, y) = l.centro(k); assert_eq!(l.en(x, y), Some(k)); }
+            for k in 0..l.per_page() { let (x, y) = l.center_of(k); assert_eq!(l.at(x, y), Some(k)); }
             // Between rows or outside the grid: nothing
-            assert_eq!(l.en(1.0, 1.0), None);
+            assert_eq!(l.at(1.0, 1.0), None);
         }
     }
 
     #[test]
     fn pages_per_app_count() {
-        assert_eq!(paginas(0, 35), 1);
-        assert_eq!(paginas(1, 35), 1);
-        assert_eq!(paginas(35, 35), 1);
-        assert_eq!(paginas(36, 35), 2);
-        assert_eq!(paginas(100, 21), 5);
-        assert_eq!(paginas(5, 0), 5);
+        assert_eq!(pages(0, 35), 1);
+        assert_eq!(pages(1, 35), 1);
+        assert_eq!(pages(35, 35), 1);
+        assert_eq!(pages(36, 35), 2);
+        assert_eq!(pages(100, 21), 5);
+        assert_eq!(pages(5, 0), 5);
     }
 
     #[test]
@@ -1054,63 +1054,63 @@ mod tests {
         keys.sort();
         let name = |i: usize| keys[i].clone();
         // Nothing typed: all, in order
-        assert_eq!(filtrar(&keys, "  "), (0..keys.len()).collect::<Vec<_>>());
+        assert_eq!(filter(&keys, "  "), (0..keys.len()).collect::<Vec<_>>());
         // Prefix matches first, ignoring accents and case
         // (between the two, like the search box: shorter first)
-        let v = filtrar(&keys, "CAL");
+        let v = filter(&keys, "CAL");
         assert_eq!(v.iter().map(|&i| name(i)).collect::<Vec<_>>(), vec!["calendario", "calculadora"]);
-        let v = filtrar(&keys, "configuracion");
+        let v = filter(&keys, "configuracion");
         assert_eq!(name(v[0]), "configuracion");
         // By words and initials
-        assert_eq!(name(filtrar(&keys, "edge")[0]), "microsoft edge");
-        assert_eq!(name(filtrar(&keys, "vsc")[0]), "visual studio code");
+        assert_eq!(name(filter(&keys, "edge")[0]), "microsoft edge");
+        assert_eq!(name(filter(&keys, "vsc")[0]), "visual studio code");
         // Loose letters in order only if nothing better
-        assert_eq!(name(filtrar(&keys, "vscode")[0]), "visual studio code");
-        assert!(filtrar(&keys, "co").iter().all(|&i| { let n = name(i); n.starts_with("co") || n.split(' ').any(|w| w.starts_with("co")) }));
+        assert_eq!(name(filter(&keys, "vscode")[0]), "visual studio code");
+        assert!(filter(&keys, "co").iter().all(|&i| { let n = name(i); n.starts_with("co") || n.split(' ').any(|w| w.starts_with("co")) }));
         // No match
-        assert!(filtrar(&keys, "zzz").is_empty());
+        assert!(filter(&keys, "zzz").is_empty());
     }
 
     #[test]
     fn selection_moves_through_grid() {
-        let l = Lay::de(1280.0, 720.0); // 7 × 3 = 21
-        assert_eq!(l.por_pagina(), 21);
+        let l = Lay::for_size(1280.0, 720.0); // 7 × 3 = 21
+        assert_eq!(l.per_page(), 21);
         let n = 30;
-        assert_eq!(mover(0, n, &l, Dir::Izq), 0);
-        assert_eq!(mover(0, n, &l, Dir::Der), 1);
+        assert_eq!(move_sel(0, n, &l, Dir::Left), 0);
+        assert_eq!(move_sel(0, n, &l, Dir::Right), 1);
         // From the end of a page to the next
-        assert_eq!(mover(20, n, &l, Dir::Der), 21);
-        assert_eq!(mover(21, n, &l, Dir::Izq), 20);
-        assert_eq!(mover(29, n, &l, Dir::Der), 29);
+        assert_eq!(move_sel(20, n, &l, Dir::Right), 21);
+        assert_eq!(move_sel(21, n, &l, Dir::Left), 20);
+        assert_eq!(move_sel(29, n, &l, Dir::Right), 29);
         // Up and down stay in the column and page
-        assert_eq!(mover(3, n, &l, Dir::Abajo), 10);
-        assert_eq!(mover(10, n, &l, Dir::Arriba), 3);
-        assert_eq!(mover(3, n, &l, Dir::Arriba), 3);
-        assert_eq!(mover(17, n, &l, Dir::Abajo), 17);
+        assert_eq!(move_sel(3, n, &l, Dir::Down), 10);
+        assert_eq!(move_sel(10, n, &l, Dir::Up), 3);
+        assert_eq!(move_sel(3, n, &l, Dir::Up), 3);
+        assert_eq!(move_sel(17, n, &l, Dir::Down), 17);
         // Nothing directly below but the next row has items: the last one
-        assert_eq!(mover(5, 9, &l, Dir::Abajo), 8);
-        assert_eq!(mover(0, 0, &l, Dir::Der), 0);
+        assert_eq!(move_sel(5, 9, &l, Dir::Down), 8);
+        assert_eq!(move_sel(0, 0, &l, Dir::Right), 0);
     }
 
     #[test]
     fn wheel_turns_pages_by_notch() {
         let mut a = 0;
-        assert_eq!(rueda(&mut a, -120), 1);
-        assert_eq!(rueda(&mut a, 120), -1);
+        assert_eq!(wheel(&mut a, -120), 1);
+        assert_eq!(wheel(&mut a, 120), -1);
         // A touchpad sends small deltas: turns once a notch accumulates
-        assert_eq!(rueda(&mut a, -40), 0);
-        assert_eq!(rueda(&mut a, -40), 0);
-        assert_eq!(rueda(&mut a, -40), 1);
+        assert_eq!(wheel(&mut a, -40), 0);
+        assert_eq!(wheel(&mut a, -40), 0);
+        assert_eq!(wheel(&mut a, -40), 1);
         assert_eq!(a, 0);
         // Changing direction forgets the remainder
-        assert_eq!(rueda(&mut a, -100), 0);
-        assert_eq!(rueda(&mut a, 120), -1);
+        assert_eq!(wheel(&mut a, -100), 0);
+        assert_eq!(wheel(&mut a, 120), -1);
     }
 
     #[test]
     fn dock_icon() {
         for px in [16u32, 48, 72, 120] {
-            let v = icono(px);
+            let v = icon(px);
             assert_eq!(v.len(), (px * px * 4) as usize);
             let a = |x: u32, y: u32| v[((y * px + x) * 4 + 3) as usize];
             // Transparent corners, opaque centre
@@ -1120,7 +1120,7 @@ mod tests {
             // Premultiplied: no channel above alpha
             assert!(v.chunks(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
         }
-        assert_eq!(icono(64), icono(64));
+        assert_eq!(icon(64), icon(64));
     }
 
     #[test]
@@ -1131,14 +1131,14 @@ mod tests {
         // Nearly transparent 1 px frame (as Windows returns it) with a 32 px icon in the middle
         for i in 0..n { set_alpha(i, 1, 48); set_alpha(i, n - 2, 48); set_alpha(1, i, 48); set_alpha(n - 2, i, 48); }
         for y in 38..70 { for x in 38..70 { set_alpha(x, y, 255); } }
-        assert!(enmarcado(&v, n));
+        assert!(framed(&v, n));
         // A real icon (filled almost to the edge, no frame) is not framed
         let mut w = vec![0u8; n * n * 4];
         for y in 6..n - 6 { for x in 6..n - 6 { w[(y * n + x) * 4 + 3] = 255; } }
-        assert!(!enmarcado(&w, n));
+        assert!(!framed(&w, n));
         // Neither is the Launchpad icon, an empty one, or a wrong size
-        assert!(!enmarcado(&icono(108), 108));
-        assert!(!enmarcado(&vec![0u8; n * n * 4], n));
-        assert!(!enmarcado(&v, 100));
+        assert!(!framed(&icon(108), 108));
+        assert!(!framed(&vec![0u8; n * n * 4], n));
+        assert!(!framed(&v, 100));
     }
 }

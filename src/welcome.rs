@@ -25,28 +25,28 @@ const WM_DONE: u32 = WM_APP + 61;
 
 /// What the window asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Vista {
-    Bienvenida, Mover, Actualizar { de: String }, MasVieja { instalada: String }, Desinstalar,
+pub enum View {
+    Welcome, Move, Update { from: String }, InstalledNewer { installed: String }, Uninstall,
     /// First run, after «Instalar» or «Probar sin instalar»: widgets, Dock and Windows taskbar, one step
-    /// each (the taskbar step only with the Dock). `eleccion`: what was chosen at each step.
-    Asistente { paso: u8, instalar: bool, arranque: bool, eleccion: [bool; 3] },
+    /// each (the taskbar step only with the Dock). `choices`: what was chosen at each step.
+    Wizard { step: u8, install: bool, autostart: bool, choices: [bool; 3] },
 }
 
 /// Defaults per wizard step: widgets on, Dock on, hide the Windows taskbar off.
 const DEFAULT_CHOICES: [bool; 3] = [true, true, false];
 
 /// Last step? (without the Dock there's no taskbar step)
-fn is_last_step(paso: u8, option: bool) -> bool { paso >= 2 || (paso == 1 && !option) }
+fn is_last_step(step: u8, option: bool) -> bool { step >= 2 || (step == 1 && !option) }
 
 /// What the program does next: start the bar (try without installing) or quit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Salida { Seguir, Salir }
+pub enum Outcome { Continue, Quit }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Phase { Ready, Working, Failed(String), Done }
 
 struct Model {
-    view: Vista,
+    view: View,
     phase: Phase,
     /// The switch: «Abrir al iniciar Windows» or «Borrar también mis ajustes».
     option: bool,
@@ -54,15 +54,15 @@ struct Model {
 }
 
 impl Model {
-    fn new(view: Vista, option: bool) -> Self { Model { view, phase: Phase::Ready, option, knob: Spring::at(if option { 1.0 } else { 0.0 }) } }
+    fn new(view: View, option: bool) -> Self { Model { view, phase: Phase::Ready, option, knob: Spring::at(if option { 1.0 } else { 0.0 }) } }
 }
 
 /// Initial switch value for each view.
-fn initial_option(v: &Vista) -> bool {
+fn initial_option(v: &View) -> bool {
     match v {
-        Vista::Bienvenida => true,
-        Vista::Mover => install::arranque_actual(),
-        Vista::Asistente { paso, eleccion, .. } => eleccion[(*paso as usize).min(2)],
+        View::Welcome => true,
+        View::Move => install::autostart_on(),
+        View::Wizard { step, choices, .. } => choices[(*step as usize).min(2)],
         _ => false,
     }
 }
@@ -87,7 +87,7 @@ fn texts(m: &Model) -> Texts {
         return Texts { title: t("Glassbar se ha desinstalado").into(), sub: sub.into(), option: None, note: String::new(), sec: None, prim: t("Cerrar").into(), working: "" };
     }
     let mut x = match &m.view {
-        Vista::Bienvenida => Texts {
+        View::Welcome => Texts {
             title: "Glassbar".into(),
             sub: t("Barra de menús, isla dinámica, widgets y Dock para Windows 11.").into(),
             option: Some((t("Abrir al iniciar Windows"), "")),
@@ -96,7 +96,7 @@ fn texts(m: &Model) -> Texts {
             prim: t("Instalar").into(),
             working: t("Instalando…"),
         },
-        Vista::Mover => Texts {
+        View::Move => Texts {
             title: t("Mueve Glassbar a su sitio").into(),
             sub: t("Tendrá su acceso en el menú Inicio y podrás desinstalarla desde Configuración de Windows.").into(),
             option: Some((t("Abrir al iniciar Windows"), "")),
@@ -105,28 +105,28 @@ fn texts(m: &Model) -> Texts {
             prim: t("Mover a su sitio").into(),
             working: t("Moviendo…"),
         },
-        Vista::Actualizar { de } => Texts {
+        View::Update { from } => Texts {
             title: t("Actualizar Glassbar").into(),
-            sub: if de == "?" { tf("Este archivo trae la versión {}.", &[&own]) } else { tf("Tienes la versión {} y este archivo trae la {}.", &[de, &own]) },
+            sub: if from == "?" { tf("Este archivo trae la versión {}.", &[&own]) } else { tf("Tienes la versión {} y este archivo trae la {}.", &[from, &own]) },
             option: None,
             note: t("Glassbar se closeá un momento y volverá a abrirse. Tus ajustes se quedan como están.").into(),
             sec: Some(t("Ahora no").into()),
             prim: tf("Actualizar a v{}", &[&own]),
             working: t("Actualizando…"),
         },
-        Vista::MasVieja { instalada } => Texts {
+        View::InstalledNewer { installed } => Texts {
             title: t("Ya tienes una versión más nueva").into(),
-            sub: tf("Instalada: v{} · Este archivo: v{}", &[instalada, &own]),
+            sub: tf("Instalada: v{} · Este archivo: v{}", &[installed, &own]),
             option: None,
             note: t("No se instala una versión anterior encima de una más nueva.").into(),
             sec: Some(t("Cerrar").into()),
-            prim: tf("Abrir la v{}", &[instalada]),
+            prim: tf("Abrir la v{}", &[installed]),
             working: t("Abriendo…"),
         },
-        Vista::Asistente { paso, instalar, .. } => {
-            let last = is_last_step(*paso, m.option);
-            let total = if *paso == 0 || !last || *paso == 2 { 3 } else { 2 };
-            let (title, sub, op) = match paso {
+        View::Wizard { step, install, .. } => {
+            let last = is_last_step(*step, m.option);
+            let total = if *step == 0 || !last || *step == 2 { 3 } else { 2 };
+            let (title, sub, op) = match step {
                 0 => (t("Widgets en el escritorio"), t("Reloj, tiempo, calendario, música y más. Luego eliges cuáles y dónde."), t("Poner widgets")),
                 1 => (t("Dock"), t("Tus apps ancladas y las ventanas abiertas, abajo y con aumento, como en macOS."), t("Usar el Dock")),
                 _ => (t("Barra de tareas de Windows"), t("Con el Dock, la barra de Windows sobra. Vuelve sola al close Glassbar."), t("Ocultarla")),
@@ -135,13 +135,13 @@ fn texts(m: &Model) -> Texts {
                 title: title.into(),
                 sub: sub.into(),
                 option: Some((op, "")),
-                note: tf("Paso {} de {} · Todo se changed luego en Configuración", &[&(paso + 1).to_string(), &total.to_string()]),
+                note: tf("Paso {} de {} · Todo se changed luego en Configuración", &[&(step + 1).to_string(), &total.to_string()]),
                 sec: Some(t("Atrás").into()),
-                prim: if !last { t("Siguiente").into() } else if *instalar { t("Instalar").into() } else { t("Empezar").into() },
+                prim: if !last { t("Siguiente").into() } else if *install { t("Instalar").into() } else { t("Empezar").into() },
                 working: t("Instalando…"),
             }
         }
-        Vista::Desinstalar => Texts {
+        View::Uninstall => Texts {
             title: t("Desinstalar Glassbar").into(),
             sub: t("Se quitan la app, su acceso en Inicio y el arranque con Windows.").into(),
             option: Some((t("Borrar también mis ajustes"), t("Widgets, perfiles y config.ini de %APPDATA%\\glassbar"))),
@@ -162,7 +162,7 @@ fn texts(m: &Model) -> Texts {
 struct Fx { title: IDWriteTextFormat, body: IDWriteTextFormat, note: IDWriteTextFormat }
 
 fn fx(dw: &IDWriteFactory) -> Fx {
-    let para = |size: f32| {
+    let for_query = |size: f32| {
         let f = make_format(dw, FONT, size, DWRITE_FONT_WEIGHT_NORMAL);
         unsafe {
             let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
@@ -170,7 +170,7 @@ fn fx(dw: &IDWriteFactory) -> Fx {
         }
         f
     };
-    Fx { title: make_format(dw, FONT, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), body: para(12.5), note: para(11.5) }
+    Fx { title: make_format(dw, FONT, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), body: for_query(12.5), note: for_query(11.5) }
 }
 
 /// Laid-out paragraph (centered, wrapped) and its height.
@@ -386,7 +386,7 @@ struct Win {
     closing: Option<Instant>,
     last: Instant,
     t0: Instant,
-    exit: Salida,
+    exit: Outcome,
     h: f32,
 }
 
@@ -397,7 +397,7 @@ static RESULT: Mutex<Option<Result<(), String>>> = Mutex::new(None);
 fn with_win<R>(f: impl FnOnce(&mut Win) -> R) -> Option<R> { WIN.with(|w| w.borrow_mut().as_mut().map(f)) }
 
 /// Shows the window and waits for it to close, doing what was chosen (install, update, uninstall…).
-pub fn mostrar(view: Vista) -> Salida {
+pub fn show(view: View) -> Outcome {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -415,7 +415,7 @@ pub fn mostrar(view: Vista) -> Salida {
         let (mut dx, mut dy) = (96u32, 96u32);
         let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
         let s = dx.max(96) as f32 / 96.0;
-        let Ok(dw) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else { return Salida::Salir };
+        let Ok(dw) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else { return Outcome::Quit };
         let fxs = fx(&dw);
         let option = initial_option(&view);
         let m = Model::new(view, option);
@@ -425,7 +425,7 @@ pub fn mostrar(view: Vista) -> Salida {
         let x = wa.left + (wa.right - wa.left - wpx) / 2;
         // Slightly above center (where people look)
         let y = wa.top + ((wa.bottom - wa.top - hpx) as f32 * 0.42) as i32;
-        let Ok(hwnd) = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, class, w!("Glassbar"), WS_POPUP | WS_SYSMENU, x, y, wpx, hpx, None, None, Some(hinst.into()), None) else { return Salida::Salir };
+        let Ok(hwnd) = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, class, w!("Glassbar"), WS_POPUP | WS_SYSMENU, x, y, wpx, hpx, None, None, Some(hinst.into()), None) else { return Outcome::Quit };
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
@@ -441,7 +441,7 @@ pub fn mostrar(view: Vista) -> Salida {
         WIN.with(|w| *w.borrow_mut() = Some(Win {
             target: None, f: popup::panel_fonts(&dw), dw, cache: RefCell::new(Caches::default()), fx: fxs, m,
             hits: Vec::new(), hover: None, pressed: None, glow: HashMap::new(),
-            entrance: Spring::at(if reduced { 1.0 } else { 0.0 }), alpha: 0.0, closing: None, last: Instant::now(), t0: Instant::now(), exit: Salida::Salir, h,
+            entrance: Spring::at(if reduced { 1.0 } else { 0.0 }), alpha: 0.0, closing: None, last: Instant::now(), t0: Instant::now(), exit: Outcome::Quit, h,
         }));
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
@@ -451,7 +451,7 @@ pub fn mostrar(view: Vista) -> Salida {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        WIN.with(|w| w.borrow_mut().take()).map(|w| w.exit).unwrap_or(Salida::Salir)
+        WIN.with(|w| w.borrow_mut().take()).map(|w| w.exit).unwrap_or(Outcome::Quit)
     }
 }
 
@@ -492,7 +492,7 @@ fn paint(hwnd: HWND) {
 fn tick(hwnd: HWND) -> (bool, bool) {
     let reduced = crate::deskv3::reduced();
     with_win(|w| {
-        let dt = crate::card::paso(w.last.elapsed().as_secs_f32().min(1.0 / 30.0));
+        let dt = crate::card::step(w.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         w.last = Instant::now();
         let mut more = false;
         let mut finished = false;
@@ -548,50 +548,50 @@ fn refit(hwnd: HWND) {
     }
 }
 
-fn close(hwnd: HWND, s: Salida) {
+fn close(hwnd: HWND, s: Outcome) {
     with_win(|w| { if w.closing.is_none() { w.exit = s; w.closing = Some(Instant::now()); } });
     request_frames(hwnd);
 }
 
-enum Action { Nothing, Close(Salida), Work(Box<dyn FnOnce() -> Result<(), String> + Send>) }
+enum Action { Nothing, Close(Outcome), Work(Box<dyn FnOnce() -> Result<(), String> + Send>) }
 
 /// The primary action (button or Enter).
 fn primary_action(w: &mut Win) -> Action {
     match (&w.m.phase, &w.m.view) {
         (Phase::Working, _) => Action::Nothing,
-        (Phase::Done, _) => Action::Close(Salida::Salir),
+        (Phase::Done, _) => Action::Close(Outcome::Quit),
         // Install: run the first-use wizard first
-        (_, Vista::Bienvenida) => { start_wizard(w, true); Action::Nothing }
-        (_, Vista::Asistente { paso, instalar: inst, arranque, eleccion }) => {
-            let (paso, inst, arranque, mut eleccion) = (*paso, *inst, *arranque, *eleccion);
-            eleccion[paso as usize] = w.m.option;
+        (_, View::Welcome) => { start_wizard(w, true); Action::Nothing }
+        (_, View::Wizard { step, install: inst, autostart, choices }) => {
+            let (step, inst, autostart, mut choices) = (*step, *inst, *autostart, *choices);
+            choices[step as usize] = w.m.option;
             w.m.phase = Phase::Ready;
-            if !is_last_step(paso, w.m.option) {
-                w.m.view = Vista::Asistente { paso: paso + 1, instalar: inst, arranque, eleccion };
-                w.m.option = eleccion[paso as usize + 1];
+            if !is_last_step(step, w.m.option) {
+                w.m.view = View::Wizard { step: step + 1, install: inst, autostart, choices };
+                w.m.option = choices[step as usize + 1];
                 return Action::Nothing;
             }
-            w.m.view = Vista::Asistente { paso, instalar: inst, arranque, eleccion };
-            apply_choices(eleccion);
-            if !inst { install::recordar_probar(); return Action::Close(Salida::Seguir); }
+            w.m.view = View::Wizard { step, install: inst, autostart, choices };
+            apply_choices(choices);
+            if !inst { install::remember_try(); return Action::Close(Outcome::Continue); }
             Action::Work(Box::new(move || {
-                let exe = install::instalar(Some(arranque))?;
-                if install::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
+                let exe = install::run_install(Some(autostart))?;
+                if install::launch(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
             }))
         }
-        (_, Vista::Mover) => {
+        (_, View::Move) => {
             let on = w.m.option;
             Action::Work(Box::new(move || {
-                let exe = install::instalar(Some(on))?;
-                if install::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
+                let exe = install::run_install(Some(on))?;
+                if install::launch(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
             }))
         }
-        (_, Vista::Actualizar { .. }) => Action::Work(Box::new(|| {
-            let exe = install::instalar(None)?;
-            if install::lanzar(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
+        (_, View::Update { .. }) => Action::Work(Box::new(|| {
+            let exe = install::run_install(None)?;
+            if install::launch(&exe, true) { Ok(()) } else { Err(crate::i18n::t("No se pudo abrir la copia instalada").into()) }
         })),
-        (_, Vista::MasVieja { .. }) => { install::lanzar(&install::rutas().exe, false); Action::Close(Salida::Salir) }
-        (_, Vista::Desinstalar) => { let b = w.m.option; Action::Work(Box::new(move || install::desinstalar(b))) }
+        (_, View::InstalledNewer { .. }) => { install::launch(&install::paths().exe, false); Action::Close(Outcome::Quit) }
+        (_, View::Uninstall) => { let b = w.m.option; Action::Work(Box::new(move || install::uninstall(b))) }
     }
 }
 
@@ -600,38 +600,38 @@ fn secondary_action(w: &mut Win) -> Action {
     match (&w.m.phase, &w.m.view) {
         (Phase::Working | Phase::Done, _) => Action::Nothing,
         // «Probar sin instalar» and «Ahora no» (move) are remembered: not asked again
-        (_, Vista::Bienvenida) => { start_wizard(w, false); Action::Nothing }
-        (_, Vista::Mover) => { install::recordar_probar(); Action::Close(Salida::Seguir) }
+        (_, View::Welcome) => { start_wizard(w, false); Action::Nothing }
+        (_, View::Move) => { install::remember_try(); Action::Close(Outcome::Continue) }
         // Back: previous step, or the welcome from the first one
-        (_, Vista::Asistente { paso, instalar: inst, arranque, eleccion }) => {
-            let (paso, inst, arranque, mut eleccion) = (*paso, *inst, *arranque, *eleccion);
-            eleccion[paso as usize] = w.m.option;
+        (_, View::Wizard { step, install: inst, autostart, choices }) => {
+            let (step, inst, autostart, mut choices) = (*step, *inst, *autostart, *choices);
+            choices[step as usize] = w.m.option;
             w.m.phase = Phase::Ready;
-            if paso == 0 {
-                w.m.view = Vista::Bienvenida;
-                w.m.option = arranque;
+            if step == 0 {
+                w.m.view = View::Welcome;
+                w.m.option = autostart;
             } else {
-                w.m.view = Vista::Asistente { paso: paso - 1, instalar: inst, arranque, eleccion };
-                w.m.option = eleccion[paso as usize - 1];
+                w.m.view = View::Wizard { step: step - 1, install: inst, autostart, choices };
+                w.m.option = choices[step as usize - 1];
             }
             Action::Nothing
         }
-        (_, Vista::Actualizar { .. }) => Action::Close(Salida::Seguir),
-        (_, Vista::MasVieja { .. } | Vista::Desinstalar) => Action::Close(Salida::Salir),
+        (_, View::Update { .. }) => Action::Close(Outcome::Continue),
+        (_, View::InstalledNewer { .. } | View::Uninstall) => Action::Close(Outcome::Quit),
     }
 }
 
 /// From the welcome to the wizard's first step (remembering «Abrir al iniciar Windows»).
-fn start_wizard(w: &mut Win, instalar: bool) {
-    w.m.view = Vista::Asistente { paso: 0, instalar, arranque: w.m.option, eleccion: DEFAULT_CHOICES };
+fn start_wizard(w: &mut Win, install: bool) {
+    w.m.view = View::Wizard { step: 0, install, autostart: w.m.option, choices: DEFAULT_CHOICES };
     w.m.option = DEFAULT_CHOICES[0];
 }
 
 /// Persists the choices before the bar starts (here or in the installed copy).
 fn apply_choices(e: [bool; 3]) {
     if sys::demo() { return; }
-    crate::desk::preparar(e[0]);
-    crate::dock::preparar(e[1], e[1] && e[2]);
+    crate::desk::prepare(e[0]);
+    crate::dock::prepare(e[1], e[1] && e[2]);
 }
 
 fn run_action(hwnd: HWND, a: Action) {
@@ -724,7 +724,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     VK_SPACE => press(hwnd, ID_OPTION),
                     VK_ESCAPE => {
                         let busy = with_win(|w| w.m.phase == Phase::Working).unwrap_or(false);
-                        if !busy { close(hwnd, Salida::Salir); }
+                        if !busy { close(hwnd, Outcome::Quit); }
                     }
                     _ => {}
                 }
@@ -732,14 +732,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_CLOSE => {
                 let busy = with_win(|w| w.m.phase == Phase::Working).unwrap_or(false);
-                if !busy { close(hwnd, Salida::Salir); }
+                if !busy { close(hwnd, Outcome::Quit); }
                 LRESULT(0)
             }
             WM_DONE => {
                 let r = RESULT.lock().unwrap().take();
                 let a = with_win(|w| match r {
-                    Some(Ok(())) if w.m.view == Vista::Desinstalar => { w.m.phase = Phase::Done; Action::Nothing }
-                    Some(Ok(())) => Action::Close(Salida::Salir),
+                    Some(Ok(())) if w.m.view == View::Uninstall => { w.m.phase = Phase::Done; Action::Nothing }
+                    Some(Ok(())) => Action::Close(Outcome::Quit),
                     Some(Err(e)) => { w.m.phase = Phase::Failed(e); Action::Nothing }
                     None => Action::Nothing,
                 }).unwrap_or(Action::Nothing);
@@ -799,17 +799,17 @@ pub mod shot {
         let fxs = fx(&dw);
         let mon = primary_monitor();
         let mut cases: Vec<(&str, Model)> = vec![
-            ("bienvenida", Model::new(Vista::Bienvenida, true)),
-            ("actualizar", Model::new(Vista::Actualizar { de: "0.7.2".into() }, false)),
-            ("mover", Model::new(Vista::Mover, true)),
-            ("desinstalar", Model::new(Vista::Desinstalar, false)),
+            ("bienvenida", Model::new(View::Welcome, true)),
+            ("actualizar", Model::new(View::Update { from: "0.7.2".into() }, false)),
+            ("mover", Model::new(View::Move, true)),
+            ("desinstalar", Model::new(View::Uninstall, false)),
         ];
-        let mut failure = Model::new(Vista::Bienvenida, false);
+        let mut failure = Model::new(View::Welcome, false);
         failure.phase = Phase::Failed(crate::i18n::tf("El archivo {} está en uso", &[&r"C:\Users\alex\AppData\Local\Programs\Glassbar\glassbar.exe"]));
         cases.push(("error", failure));
-        for paso in 0..3u8 {
-            let v = Vista::Asistente { paso, instalar: true, arranque: true, eleccion: DEFAULT_CHOICES };
-            cases.push((["asistente1", "asistente2", "asistente3"][paso as usize], Model::new(v.clone(), initial_option(&v))));
+        for step in 0..3u8 {
+            let v = View::Wizard { step, install: true, autostart: true, choices: DEFAULT_CHOICES };
+            cases.push((["asistente1", "asistente2", "asistente3"][step as usize], Model::new(v.clone(), initial_option(&v))));
         }
         let mut done = Vec::new();
         let mut shots = Vec::new();
@@ -922,28 +922,28 @@ mod tests {
     #[test]
     fn texts_per_view() {
         // Initial switch: launch-at-startup on when installing; delete settings off
-        assert!(initial_option(&Vista::Bienvenida));
-        assert!(!initial_option(&Vista::Desinstalar));
-        assert!(!initial_option(&Vista::MasVieja { instalada: "1.0.0".into() }));
+        assert!(initial_option(&View::Welcome));
+        assert!(!initial_option(&View::Uninstall));
+        assert!(!initial_option(&View::InstalledNewer { installed: "1.0.0".into() }));
         // Texts: each view has a primary button and, except when done, a secondary
-        let mut m = Model::new(Vista::Actualizar { de: "0.1.0".into() }, false);
+        let mut m = Model::new(View::Update { from: "0.1.0".into() }, false);
         let tx = texts(&m);
         assert!(tx.prim.contains(env!("CARGO_PKG_VERSION")));
         assert!(tx.sub.contains("0.1.0"));
         assert!(tx.option.is_none() && tx.sec.is_some());
         m.phase = Phase::Failed("x".into());
         assert!(texts(&m).note.contains('x'));
-        let mut d = Model::new(Vista::Desinstalar, false);
+        let mut d = Model::new(View::Uninstall, false);
         assert!(texts(&d).option.is_some());
         d.phase = Phase::Done;
         let t = texts(&d);
         assert!(t.sec.is_none() && t.option.is_none());
-        assert!(texts(&Model::new(Vista::Bienvenida, true)).option.is_some());
+        assert!(texts(&Model::new(View::Welcome, true)).option.is_some());
     }
 
     #[test]
     fn wizard_steps() {
-        let v = |paso| Vista::Asistente { paso, instalar: false, arranque: true, eleccion: DEFAULT_CHOICES };
+        let v = |step| View::Wizard { step, install: false, autostart: true, choices: DEFAULT_CHOICES };
         // Widgets and Dock checked; hiding the Windows taskbar not
         assert!(initial_option(&v(0)) && initial_option(&v(1)) && !initial_option(&v(2)));
         // Without the Dock, the second step is the last

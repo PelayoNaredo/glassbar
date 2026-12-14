@@ -20,21 +20,21 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 
 const PAD: f32 = 20.0;
 
-pub fn carpeta() -> String { sys::config_dir() + "\\widgets" }
+pub fn folder() -> String { sys::config_dir() + "\\widgets" }
 
 /// A parsed manifest.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Manifiesto { pub nombre: String, pub titulo: String, pub origen: Origen, pub cada: Duration }
+pub struct Manifest { pub name: String, pub title: String, pub source: Source, pub every: Duration }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Origen { Script(String), Url(String) }
+pub enum Source { Script(String), Url(String) }
 
 /// Data returned by a widget.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct Datos { pub title: String, pub value: String, pub subtitle: String, pub progress: Option<f32>, pub link: Option<String>, pub items: Vec<(String, String)> }
+pub struct Data { pub title: String, pub value: String, pub subtitle: String, pub progress: Option<f32>, pub link: Option<String>, pub items: Vec<(String, String)> }
 
 #[derive(Clone)]
-struct Card { m: Manifiesto, data: Option<Datos>, error: Option<String>, next_run: Instant }
+struct Card { m: Manifest, data: Option<Data>, error: Option<String>, next_run: Instant }
 
 static CARDS: Mutex<Vec<Card>> = Mutex::new(Vec::new());
 static VERSION: AtomicU64 = AtomicU64::new(0);
@@ -53,18 +53,18 @@ fn parse_every(s: Option<&str>) -> Duration {
 
 /// `name` is the file name without ".json". The script must live in the same folder (no paths, no
 /// "..\"); the URL must be http or https.
-pub fn leer_manifiesto(name: &str, json: &str) -> Option<Manifiesto> {
+pub fn parse_manifest(name: &str, json: &str) -> Option<Manifest> {
     let title = deskdata::jstr(json, "titulo").or_else(|| deskdata::jstr(json, "title")).unwrap_or_else(|| name.to_string());
     let source = if let Some(s) = deskdata::jstr(json, "script") {
         if s.is_empty() || s.contains(['\\', '/', ':']) || s.starts_with('.') { return None; }
-        Origen::Script(s)
+        Source::Script(s)
     } else {
         let u = deskdata::jstr(json, "url")?;
         let l = u.to_ascii_lowercase();
         if !(l.starts_with("https://") || l.starts_with("http://")) { return None; }
-        Origen::Url(u)
+        Source::Url(u)
     };
-    Some(Manifiesto { nombre: name.to_string(), titulo: title, origen: source, cada: parse_every(deskdata::jstr(json, "cada").or_else(|| deskdata::jstr(json, "every")).as_deref()) })
+    Some(Manifest { name: name.to_string(), title: title, source: source, every: parse_every(deskdata::jstr(json, "cada").or_else(|| deskdata::jstr(json, "every")).as_deref()) })
 }
 
 /// Splits out the `"items": […]` array so top-level fields aren't confused with nested ones.
@@ -93,9 +93,9 @@ fn text_field(obj: &str, key: &str) -> Option<String> {
     deskdata::jstr(obj, key).or_else(|| num(obj, key).map(|n| if n.fract() == 0.0 && n.abs() < 1e15 { format!("{}", n as i64) } else { format!("{n}") }))
 }
 
-pub fn leer_datos(json: &str) -> Option<Datos> {
+pub fn parse_data(json: &str) -> Option<Data> {
     let (outer, items) = split_items(json);
-    let d = Datos {
+    let d = Data {
         title: text_field(&outer, "title").unwrap_or_default(),
         value: text_field(&outer, "value").unwrap_or_default(),
         subtitle: text_field(&outer, "subtitle").unwrap_or_default(),
@@ -107,15 +107,15 @@ pub fn leer_datos(json: &str) -> Option<Datos> {
 }
 
 fn rescan(l: &mut Vec<Card>) -> bool {
-    let mut ms: Vec<Manifiesto> = std::fs::read_dir(carpeta()).map(|rd| rd.flatten().filter_map(|e| {
+    let mut ms: Vec<Manifest> = std::fs::read_dir(folder()).map(|rd| rd.flatten().filter_map(|e| {
         let n = e.file_name().to_string_lossy().to_string();
         let name = n.strip_suffix(".json")?.to_string();
         let txt = std::fs::read_to_string(e.path()).ok()?;
-        leer_manifiesto(&name, txt.trim_start_matches('\u{feff}'))
+        parse_manifest(&name, txt.trim_start_matches('\u{feff}'))
     }).collect()).unwrap_or_default();
-    ms.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+    ms.sort_by(|a, b| a.name.cmp(&b.name));
     ms.truncate(12);
-    let before: Vec<Manifiesto> = l.iter().map(|t| t.m.clone()).collect();
+    let before: Vec<Manifest> = l.iter().map(|t| t.m.clone()).collect();
     if before == ms { return false; }
     let old = std::mem::take(l);
     *l = ms.into_iter().map(|m| match old.iter().find(|t| t.m == m) {
@@ -125,19 +125,19 @@ fn rescan(l: &mut Vec<Card>) -> bool {
     true
 }
 
-fn fetch_data(m: &Manifiesto) -> Result<Datos, String> {
-    let txt = match &m.origen {
-        Origen::Script(s) => {
-            let path = format!("{}\\{s}", carpeta());
-            let (prog, args) = crate::scripts::orden(&path);
-            crate::scripts::ejecutar_con(&prog, &args, &carpeta(), 20)?
+fn fetch_data(m: &Manifest) -> Result<Data, String> {
+    let txt = match &m.source {
+        Source::Script(s) => {
+            let path = format!("{}\\{s}", folder());
+            let (prog, args) = crate::scripts::command(&path);
+            crate::scripts::run_with(&prog, &args, &folder(), 20)?
         }
-        Origen::Url(u) => String::from_utf8_lossy(&crate::net::fetch(u).map_err(|f| f.message())?).to_string(),
+        Source::Url(u) => String::from_utf8_lossy(&crate::net::fetch(u).map_err(|f| f.message())?).to_string(),
     };
-    leer_datos(&txt).ok_or_else(|| i18n::t("Sin «title» ni «value» en lo que devolvió").to_string())
+    parse_data(&txt).ok_or_else(|| i18n::t("Sin «title» ni «value» en lo que devolvió").to_string())
 }
 
-pub fn empezar() {
+pub fn start() {
     if STARTED.swap(true, Ordering::Relaxed) { return; }
     std::thread::spawn(|| {
         let mut tick = 0u32;
@@ -145,12 +145,12 @@ pub fn empezar() {
             let mut changed = false;
             if tick % 5 == 0 { changed |= rescan(&mut CARDS.lock().unwrap()); }
             tick = tick.wrapping_add(1);
-            let due: Vec<Manifiesto> = CARDS.lock().unwrap().iter().filter(|t| Instant::now() >= t.next_run).map(|t| t.m.clone()).collect();
+            let due: Vec<Manifest> = CARDS.lock().unwrap().iter().filter(|t| Instant::now() >= t.next_run).map(|t| t.m.clone()).collect();
             for m in due {
                 let r = fetch_data(&m);
                 let mut l = CARDS.lock().unwrap();
                 let Some(t) = l.iter_mut().find(|t| t.m == m) else { continue };
-                t.next_run = Instant::now() + m.cada;
+                t.next_run = Instant::now() + m.every;
                 match r { Ok(d) => { t.data = Some(d); t.error = None; } Err(e) => t.error = Some(e) }
                 changed = true;
             }
@@ -160,8 +160,8 @@ pub fn empezar() {
     });
 }
 
-pub fn abrir_carpeta() {
-    let c = carpeta();
+pub fn open_folder() {
+    let c = folder();
     if std::fs::create_dir_all(&c).is_ok() && std::fs::read_dir(&c).map(|mut d| d.next().is_none()).unwrap_or(false) {
         // A starter example (ignored while it ends in ".txt")
         let _ = std::fs::write(format!("{c}\\ejemplo.json.txt"), "{\"titulo\": \"Ejemplo\", \"script\": \"ejemplo.ps1\", \"cada\": \"30s\"}\r\n");
@@ -171,23 +171,23 @@ pub fn abrir_carpeta() {
 }
 
 #[derive(Default)]
-pub struct PropiosW { version: u64, cards: Vec<(String, Option<Datos>, Option<String>)>, page: usize, dot: f32, turned: Option<Instant>, hovering: bool }
+pub struct CustomW { version: u64, cards: Vec<(String, Option<Data>, Option<String>)>, page: usize, dot: f32, turned: Option<Instant>, hovering: bool }
 
-impl PropiosW {
+impl CustomW {
     fn sync(&mut self) -> bool {
         let v = VERSION.load(Ordering::Relaxed);
         if v == self.version && !self.cards.is_empty() { return false; }
         self.version = v;
-        self.cards = CARDS.lock().unwrap().iter().map(|t| (t.m.titulo.clone(), t.data.clone(), t.error.clone())).collect();
+        self.cards = CARDS.lock().unwrap().iter().map(|t| (t.m.title.clone(), t.data.clone(), t.error.clone())).collect();
         if self.page >= self.cards.len() { self.page = 0; }
         true
     }
     fn turn(&mut self, p: usize) { let n = self.cards.len().max(1); self.page = p % n; self.turned = Some(Instant::now()); }
 }
 
-impl Widget for PropiosW {
+impl Widget for CustomW {
     fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32) {
-        empezar();
+        start();
         self.sync();
         let l = desk::lay(Kind::Custom);
         let (w, h) = (l.w, l.h);
@@ -210,7 +210,7 @@ impl Widget for PropiosW {
                 let mut y = PAD + 30.0;
                 if !x.value.is_empty() {
                     let big = (w - 2.0 * PAD) / ui.p.width(&d.huge, &x.value).max(1.0);
-                    let sc = big.min(match l.sz { desk::Sz::Pequeno | desk::Sz::Alto => 1.0, desk::Sz::Extragrande => 2.0, _ => 1.4 });
+                    let sc = big.min(match l.sz { desk::Sz::Small | desk::Sz::Tall => 1.0, desk::Sz::ExtraLarge => 2.0, _ => 1.4 });
                     let base = deskw::cur_transform(ui);
                     let m = Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: PAD - PAD * sc, M32: y - y * sc };
                     unsafe { ui.rt.SetTransform(&deskw::mul(&m, &base)); }
@@ -262,7 +262,7 @@ impl Widget for PropiosW {
                 let link = self.cards.get(self.page)?.1.as_ref()?.link.clone()?;
                 Some(Box::new(move || sys::open(&link)))
             }
-            2 => Some(Box::new(abrir_carpeta)),
+            2 => Some(Box::new(open_folder)),
             i if i >= 10 => { self.turn((i - 10) as usize); None }
             _ => None,
         }
@@ -307,24 +307,24 @@ mod tests {
 
     #[test]
     fn manifest_parses_and_stays_in_folder() {
-        let m = leer_manifiesto("ci", r#"{"titulo": "Compilaciones", "script": "ci.ps1", "cada": "1m"}"#).unwrap();
-        assert_eq!((m.titulo.as_str(), &m.origen, m.cada), ("Compilaciones", &Origen::Script("ci.ps1".into()), Duration::from_secs(60)));
-        let m = leer_manifiesto("srv", r#"{"url": "https://ejemplo.com/e.json"}"#).unwrap();
-        assert_eq!((m.titulo.as_str(), m.cada), ("srv", Duration::from_secs(300)));
-        assert_eq!(leer_manifiesto("x", r#"{"script": "..\\otro.ps1"}"#), None);
-        assert_eq!(leer_manifiesto("x", r#"{"script": "C:/Windows/x.exe"}"#), None);
-        assert_eq!(leer_manifiesto("x", r#"{"url": "file:///C:/x"}"#), None);
-        assert_eq!(leer_manifiesto("x", r#"{"url": "https://e.com", "cada": "1s"}"#).unwrap().cada, Duration::from_secs(10));
+        let m = parse_manifest("ci", r#"{"titulo": "Compilaciones", "script": "ci.ps1", "cada": "1m"}"#).unwrap();
+        assert_eq!((m.title.as_str(), &m.source, m.every), ("Compilaciones", &Source::Script("ci.ps1".into()), Duration::from_secs(60)));
+        let m = parse_manifest("srv", r#"{"url": "https://ejemplo.com/e.json"}"#).unwrap();
+        assert_eq!((m.title.as_str(), m.every), ("srv", Duration::from_secs(300)));
+        assert_eq!(parse_manifest("x", r#"{"script": "..\\otro.ps1"}"#), None);
+        assert_eq!(parse_manifest("x", r#"{"script": "C:/Windows/x.exe"}"#), None);
+        assert_eq!(parse_manifest("x", r#"{"url": "file:///C:/x"}"#), None);
+        assert_eq!(parse_manifest("x", r#"{"url": "https://e.com", "cada": "1s"}"#).unwrap().every, Duration::from_secs(10));
     }
 
     #[test]
     fn nested_fields_dont_leak_to_top_level() {
-        let d = leer_datos(r#"{"items": [{"title": "tests", "value": 280}, {"title": "lint", "value": "ok"}], "title": "Build", "value": "12/12", "progress": 0.8, "link": "https://x.com/a", "subtitle": "hace 3 min"}"#).unwrap();
+        let d = parse_data(r#"{"items": [{"title": "tests", "value": 280}, {"title": "lint", "value": "ok"}], "title": "Build", "value": "12/12", "progress": 0.8, "link": "https://x.com/a", "subtitle": "hace 3 min"}"#).unwrap();
         assert_eq!((d.title.as_str(), d.value.as_str(), d.subtitle.as_str()), ("Build", "12/12", "hace 3 min"));
         assert_eq!(d.progress, Some(0.8));
         assert_eq!(d.link.as_deref(), Some("https://x.com/a"));
         assert_eq!(d.items, vec![("tests".into(), "280".into()), ("lint".into(), "ok".into())]);
-        assert_eq!(leer_datos(r#"{"value": 3.5, "link": "file:///C:/x.exe", "progress": 7}"#).map(|d| (d.value, d.link, d.progress)), Some(("3.5".into(), None, Some(1.0))));
-        assert_eq!(leer_datos(r#"{"subtitle": "solo"}"#), None);
+        assert_eq!(parse_data(r#"{"value": 3.5, "link": "file:///C:/x.exe", "progress": 7}"#).map(|d| (d.value, d.link, d.progress)), Some(("3.5".into(), None, Some(1.0))));
+        assert_eq!(parse_data(r#"{"subtitle": "solo"}"#), None);
     }
 }

@@ -25,9 +25,9 @@ const NO_WINDOW: u32 = 0x0800_0000;
 
 /// One menu line of a script.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct Linea {
+pub struct Line {
     pub texto: String,
-    pub nivel: u8,
+    pub level: u8,
     pub sep: bool,
     pub href: Option<String>,
     pub shell: Option<(String, Vec<String>)>,
@@ -37,18 +37,18 @@ pub struct Linea {
 
 /// A script's output: the title (first line) and its menu.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct Salida { pub titulo: String, pub menu: Vec<Linea> }
+pub struct Output { pub title: String, pub menu: Vec<Line> }
 
 #[derive(Clone, Debug)]
-pub struct Script { pub ruta: String, pub nombre: String, pub cada: Duration, pub salida: Option<Salida>, pub error: Option<String>, next_run: Instant }
+pub struct Script { pub path: String, pub name: String, pub every: Duration, pub output: Option<Output>, pub error: Option<String>, next_run: Instant }
 
 static SCRIPTS: Mutex<Vec<Script>> = Mutex::new(Vec::new());
 static RUN_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn carpeta() -> String { sys::config_dir() + "\\scripts" }
+pub fn folder() -> String { sys::config_dir() + "\\scripts" }
 
 /// "bitcoin.5m.ps1" → ("bitcoin", 5 min). No interval means every minute; never below 5 s.
-pub fn leer_nombre(file: &str) -> Option<(String, Duration)> {
+pub fn parse_name(file: &str) -> Option<(String, Duration)> {
     let parts: Vec<&str> = file.split('.').collect();
     if parts.len() < 2 { return None; }
     let ext = parts.last()?.to_ascii_lowercase();
@@ -84,18 +84,18 @@ fn parse_params(l: &str) -> (String, Vec<(String, String)>) {
     (t.trim_end().to_string(), out)
 }
 
-pub fn leer_salida(txt: &str) -> Salida {
-    let mut s = Salida::default();
+pub fn parse_output(txt: &str) -> Output {
+    let mut s = Output::default();
     let mut in_menu = false;
     for l in txt.lines() {
         let l = l.trim_end_matches('\r');
         if l.trim() == "---" {
-            if in_menu { s.menu.push(Linea { sep: true, ..Default::default() }); }
+            if in_menu { s.menu.push(Line { sep: true, ..Default::default() }); }
             in_menu = true;
             continue;
         }
         if !in_menu {
-            if s.titulo.is_empty() && !l.trim().is_empty() { s.titulo = parse_params(l).0.trim().to_string(); }
+            if s.title.is_empty() && !l.trim().is_empty() { s.title = parse_params(l).0.trim().to_string(); }
             continue;
         }
         let level = l.chars().take_while(|c| *c == '-').count() / 2;
@@ -108,8 +108,8 @@ pub fn leer_salida(txt: &str) -> Salida {
             args.sort_by_key(|a| a.0);
             (c, args.into_iter().map(|a| a.1).collect())
         });
-        s.menu.push(Linea {
-            texto: text.trim().to_string(), nivel: level.min(3) as u8, sep: false,
+        s.menu.push(Line {
+            texto: text.trim().to_string(), level: level.min(3) as u8, sep: false,
             href: get("href").filter(|h| { let h = h.to_ascii_lowercase(); h.starts_with("https://") || h.starts_with("http://") || h.starts_with("mailto:") }),
             shell, refresh: get("refresh").as_deref() == Some("true"), off: get("disabled").as_deref() == Some("true"),
         });
@@ -121,7 +121,7 @@ pub fn leer_salida(txt: &str) -> Salida {
 }
 
 /// Program and arguments to run a script, by extension.
-pub(crate) fn orden(path: &str) -> (String, Vec<String>) {
+pub(crate) fn command(path: &str) -> (String, Vec<String>) {
     let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
         "ps1" => ("powershell.exe".into(), vec!["-NoProfile".into(), "-ExecutionPolicy".into(), "Bypass".into(), "-File".into(), path.into()]),
@@ -133,10 +133,10 @@ pub(crate) fn orden(path: &str) -> (String, Vec<String>) {
 }
 
 /// Runs without a window and returns stdout (up to 64 KB, at most 30 s).
-pub(crate) fn ejecutar(prog: &str, args: &[String], dir: &str) -> Result<String, String> { ejecutar_con(prog, args, dir, 30) }
+pub(crate) fn run(prog: &str, args: &[String], dir: &str) -> Result<String, String> { run_with(prog, args, dir, 30) }
 
 /// Same, with a custom timeout in seconds.
-pub(crate) fn ejecutar_con(prog: &str, args: &[String], dir: &str, limit: u64) -> Result<String, String> {
+pub(crate) fn run_with(prog: &str, args: &[String], dir: &str, limit: u64) -> Result<String, String> {
     let mut c = std::process::Command::new(prog);
     c.args(args).current_dir(dir).creation_flags(NO_WINDOW)
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
@@ -157,27 +157,27 @@ pub(crate) fn ejecutar_con(prog: &str, args: &[String], dir: &str, limit: u64) -
 
 /// Rescans the folder: new scripts run right away, removed ones are dropped. Returns whether anything changed.
 fn rescan(list: &mut Vec<Script>) -> bool {
-    let mut seen: Vec<(String, String, Duration)> = std::fs::read_dir(carpeta()).map(|rd| rd.flatten().filter_map(|e| {
+    let mut seen: Vec<(String, String, Duration)> = std::fs::read_dir(folder()).map(|rd| rd.flatten().filter_map(|e| {
         let n = e.file_name().to_string_lossy().to_string();
         if !e.file_type().ok()?.is_file() { return None; }
-        let (name, every) = leer_nombre(&n)?;
+        let (name, every) = parse_name(&n)?;
         Some((e.path().to_string_lossy().to_string(), name, every))
     }).collect()).unwrap_or_default();
     seen.sort();
     seen.truncate(MAX);
     let before = list.len();
-    list.retain(|s| seen.iter().any(|v| v.0 == s.ruta && v.2 == s.cada));
+    list.retain(|s| seen.iter().any(|v| v.0 == s.path && v.2 == s.every));
     let mut changed = list.len() != before;
-    for (ruta, nombre, cada) in seen {
-        if list.iter().any(|s| s.ruta == ruta) { continue; }
-        list.push(Script { ruta, nombre, cada, salida: None, error: None, next_run: Instant::now() });
+    for (path, name, every) in seen {
+        if list.iter().any(|s| s.path == path) { continue; }
+        list.push(Script { path, name, every, output: None, error: None, next_run: Instant::now() });
         changed = true;
     }
-    list.sort_by(|a, b| a.ruta.cmp(&b.ruta));
+    list.sort_by(|a, b| a.path.cmp(&b.path));
     changed
 }
 
-pub fn empezar() {
+pub fn start() {
     std::thread::spawn(|| {
         let mut tick = 0u32;
         loop {
@@ -185,15 +185,15 @@ pub fn empezar() {
             let mut changed = false;
             if tick % 5 == 0 || now { changed |= rescan(&mut SCRIPTS.lock().unwrap()); }
             tick = tick.wrapping_add(1);
-            let due: Vec<(usize, String)> = SCRIPTS.lock().unwrap().iter().enumerate().filter(|(_, s)| now || Instant::now() >= s.next_run).map(|(i, s)| (i, s.ruta.clone())).collect();
+            let due: Vec<(usize, String)> = SCRIPTS.lock().unwrap().iter().enumerate().filter(|(_, s)| now || Instant::now() >= s.next_run).map(|(i, s)| (i, s.path.clone())).collect();
             for (i, path) in due {
-                let (prog, args) = orden(&path);
-                let r = ejecutar(&prog, &args, &carpeta());
+                let (prog, args) = command(&path);
+                let r = run(&prog, &args, &folder());
                 let mut l = SCRIPTS.lock().unwrap();
-                let Some(s) = l.get_mut(i).filter(|s| s.ruta == path) else { continue };
-                s.next_run = Instant::now() + s.cada;
+                let Some(s) = l.get_mut(i).filter(|s| s.path == path) else { continue };
+                s.next_run = Instant::now() + s.every;
                 match r {
-                    Ok(t) => { let n = leer_salida(&t); if s.salida.as_ref() != Some(&n) || s.error.is_some() { changed = true; } s.salida = Some(n); s.error = None; }
+                    Ok(t) => { let n = parse_output(&t); if s.output.as_ref() != Some(&n) || s.error.is_some() { changed = true; } s.output = Some(n); s.error = None; }
                     Err(e) => { if s.error.as_ref() != Some(&e) { changed = true; } s.error = Some(e); }
                 }
             }
@@ -204,10 +204,10 @@ pub fn empezar() {
 }
 
 /// Bar titles (empty without scripts). A failing script shows its name with a warning sign.
-pub fn titulos() -> Vec<String> {
-    SCRIPTS.lock().unwrap().iter().map(|s| match (&s.salida, &s.error) {
-        (_, Some(_)) => format!("⚠ {}", s.nombre),
-        (Some(o), _) if !o.titulo.is_empty() => o.titulo.chars().take(40).collect(),
+pub fn titles() -> Vec<String> {
+    SCRIPTS.lock().unwrap().iter().map(|s| match (&s.output, &s.error) {
+        (_, Some(_)) => format!("⚠ {}", s.name),
+        (Some(o), _) if !o.title.is_empty() => o.title.chars().take(40).collect(),
         (Some(_), _) => String::new(),
         (None, _) => "…".into(),
     }).collect()
@@ -217,16 +217,16 @@ pub fn titulos() -> Vec<String> {
 pub fn menu(i: usize, x: i32, y: i32, owner: windows::Win32::Foundation::HWND, right: bool) {
     use crate::popmenu::{Align, Opts, Pick, Place, Row};
     let Some(s) = SCRIPTS.lock().unwrap().get(i).cloned() else { return };
-    let lines = s.salida.as_ref().map(|o| o.menu.clone()).unwrap_or_default();
+    let lines = s.output.as_ref().map(|o| o.menu.clone()).unwrap_or_default();
     // Rows (submenus by level): id is the index in `lines`; fixed items start at 10 000
-    fn build_rows(l: &[Linea], from: usize, level: u8) -> (Vec<Row>, usize) {
+    fn build_rows(l: &[Line], from: usize, level: u8) -> (Vec<Row>, usize) {
         let mut out = Vec::new();
         let mut k = from;
-        while k < l.len() && l[k].nivel >= level {
-            if l[k].nivel > level { k += 1; continue; }
+        while k < l.len() && l[k].level >= level {
+            if l[k].level > level { k += 1; continue; }
             let x = &l[k];
             if x.sep { out.push(Row::Sep); k += 1; continue; }
-            let has_children = k + 1 < l.len() && l[k + 1].nivel > level;
+            let has_children = k + 1 < l.len() && l[k + 1].level > level;
             if has_children {
                 let (h, end) = build_rows(l, k + 1, level + 1);
                 let mut sub = Row::sub(&x.texto, h);
@@ -249,28 +249,28 @@ pub fn menu(i: usize, x: i32, y: i32, owner: windows::Win32::Foundation::HWND, r
     let at = Place { x, y, align: if right { Align::Right } else { Align::Left }, up: false, alt_y: None };
     let Pick::Id(id) = crate::popmenu::run(crate::popmenu::normalize(rows), Opts { at, ..Opts::at_point(owner, windows::Win32::Foundation::POINT { x, y }) }) else { return };
     match id {
-        10_000 => actualizar(),
-        10_001 => abrir_carpeta(),
+        10_000 => run_now(),
+        10_001 => open_folder(),
         k => if let Some(l) = lines.get(k) {
             if let Some(h) = &l.href { sys::open(h); }
             if let Some((c, a)) = &l.shell {
                 let (c, a, refresh) = (c.clone(), a.clone(), l.refresh);
-                std::thread::spawn(move || { let _ = ejecutar(&c, &a, &carpeta()); if refresh { actualizar(); } });
-            } else if l.refresh { actualizar(); }
+                std::thread::spawn(move || { let _ = run(&c, &a, &folder()); if refresh { run_now(); } });
+            } else if l.refresh { run_now(); }
         },
     }
 }
 
-pub fn actualizar() { RUN_NOW.store(true, std::sync::atomic::Ordering::Relaxed); }
+pub fn run_now() { RUN_NOW.store(true, std::sync::atomic::Ordering::Relaxed); }
 
-pub fn abrir_carpeta() {
-    let c = carpeta();
+pub fn open_folder() {
+    let c = folder();
     if std::fs::create_dir_all(&c).is_ok() && std::fs::read_dir(&c).map(|mut d| d.next().is_none()).unwrap_or(false) {
         // A starter example (not run: ends in ".txt")
         let _ = std::fs::write(format!("{c}\\ejemplo.10s.ps1.txt"), "# Quita el .txt del final para verlo en la barra\r\n\"$(Get-Date -Format HH:mm:ss)\"\r\n\"---\"\r\n\"Abrir Glassbar en GitHub | href=https://github.com/PelayoNaredo/glassbar\"\r\n\"Actualizar | refresh=true\"\r\n");
     }
     sys::open(&c);
-    actualizar();
+    run_now();
 }
 
 #[cfg(test)]
@@ -279,18 +279,18 @@ mod tests {
 
     #[test]
     fn name_sets_interval() {
-        assert_eq!(leer_nombre("bitcoin.5m.ps1"), Some(("bitcoin".into(), Duration::from_secs(300))));
-        assert_eq!(leer_nombre("build.30s.cmd"), Some(("build".into(), Duration::from_secs(30))));
-        assert_eq!(leer_nombre("x.1s.py"), Some(("x".into(), Duration::from_secs(5))));
-        assert_eq!(leer_nombre("sin.ps1"), Some(("sin".into(), Duration::from_secs(60))));
-        assert_eq!(leer_nombre("notas.txt"), None);
-        assert_eq!(leer_nombre("ejemplo.10s.ps1.txt"), None);
+        assert_eq!(parse_name("bitcoin.5m.ps1"), Some(("bitcoin".into(), Duration::from_secs(300))));
+        assert_eq!(parse_name("build.30s.cmd"), Some(("build".into(), Duration::from_secs(30))));
+        assert_eq!(parse_name("x.1s.py"), Some(("x".into(), Duration::from_secs(5))));
+        assert_eq!(parse_name("sin.ps1"), Some(("sin".into(), Duration::from_secs(60))));
+        assert_eq!(parse_name("notas.txt"), None);
+        assert_eq!(parse_name("ejemplo.10s.ps1.txt"), None);
     }
 
     #[test]
     fn output_parsed_like_xbar() {
-        let s = leer_salida("3 tareas | color=red\r\nsegunda línea del título\r\n---\r\nAbrir | href=https://ejemplo.com\r\nLanzar | shell=\"C:\\Mis cosas\\l.cmd\" param2=b param1=a refresh=true\r\nNo | href=file:///C:/x.exe\r\n---\r\n---\r\nDetalles\r\n--Dentro | disabled=true\r\n---\r\n");
-        assert_eq!(s.titulo, "3 tareas");
+        let s = parse_output("3 tareas | color=red\r\nsegunda línea del título\r\n---\r\nAbrir | href=https://ejemplo.com\r\nLanzar | shell=\"C:\\Mis cosas\\l.cmd\" param2=b param1=a refresh=true\r\nNo | href=file:///C:/x.exe\r\n---\r\n---\r\nDetalles\r\n--Dentro | disabled=true\r\n---\r\n");
+        assert_eq!(s.title, "3 tareas");
         assert_eq!(s.menu.len(), 6);
         assert_eq!(s.menu[0].href.as_deref(), Some("https://ejemplo.com"));
         assert_eq!(s.menu[1].shell, Some(("C:\\Mis cosas\\l.cmd".into(), vec!["a".into(), "b".into()])));
@@ -298,8 +298,8 @@ mod tests {
         // File links are never opened
         assert_eq!(s.menu[2].href, None);
         assert!(s.menu[3].sep);
-        assert_eq!((s.menu[5].texto.as_str(), s.menu[5].nivel, s.menu[5].off), ("Dentro", 1, true));
-        assert_eq!(leer_salida("solo título").titulo, "solo título");
+        assert_eq!((s.menu[5].texto.as_str(), s.menu[5].level, s.menu[5].off), ("Dentro", 1, true));
+        assert_eq!(parse_output("solo título").title, "solo título");
     }
 }
 

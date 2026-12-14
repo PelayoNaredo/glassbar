@@ -4,18 +4,18 @@
 //! - The mouse wheel switches: always over the dots (right edge), elsewhere only if the widget doesn't
 //!   use the wheel itself. Created from "Stack with…" or by dropping onto a same-size widget with Ctrl.
 //! - Smart rotation (`pilas_rotacion`, on by default) shows the most useful widget by time of day and
-//!   music (`elegir`); manual choices hold until the rule's answer changes.
+//!   music (`pick`); manual choices hold until the rule's answer changes.
 //!
-//! widgets.ini: `pilas = calendario,*tiempo,musica; sistema,proyectos` (`*` marks the front one, else
+//! widgets.ini: `pilas = calendario,*tiempo,musica; sistema,projects` (`*` marks the front one, else
 //! the first). Without the key there are no stacks, so older files load unchanged.
 
 use super::*;
 
 /// A stack: its widgets in order (top to bottom, like the dots) and which one shows.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Pila { pub kinds: Vec<Kind>, pub front: usize }
+pub(crate) struct Stack { pub kinds: Vec<Kind>, pub front: usize }
 
-impl Pila {
+impl Stack {
     pub fn front_kind(&self) -> Kind { self.kinds[self.front.min(self.kinds.len().saturating_sub(1))] }
 }
 
@@ -30,8 +30,8 @@ pub(crate) const SWAP_S: f32 = 0.40;
 fn kind_of(key: &str) -> Option<Kind> { ALL.iter().copied().find(|k| k.key() == key) }
 
 /// Parses `pilas` (drops duplicates, unknown keys and stacks of fewer than two).
-pub(crate) fn parse(s: &str) -> Vec<Pila> {
-    let mut out: Vec<Pila> = Vec::new();
+pub(crate) fn parse(s: &str) -> Vec<Stack> {
+    let mut out: Vec<Stack> = Vec::new();
     for part in s.split(';') {
         let (mut kinds, mut front) = (Vec::new(), 0);
         for it in part.split(',') {
@@ -42,20 +42,20 @@ pub(crate) fn parse(s: &str) -> Vec<Pila> {
             if star { front = kinds.len(); }
             kinds.push(k);
         }
-        if kinds.len() >= 2 { out.push(Pila { kinds, front }); }
+        if kinds.len() >= 2 { out.push(Stack { kinds, front }); }
     }
     out
 }
 
 /// Inverse of `parse`.
-pub(crate) fn format(v: &[Pila]) -> String {
+pub(crate) fn format(v: &[Stack]) -> String {
     v.iter().filter(|p| p.kinds.len() >= 2).map(|p| {
         p.kinds.iter().enumerate().map(|(i, k)| if i == p.front { format!("*{}", k.key()) } else { k.key().to_string() }).collect::<Vec<_>>().join(",")
     }).collect::<Vec<_>>().join("; ")
 }
 
 /// Without removed widgets (`ocultos`); a stack left with one stops being a stack.
-pub(crate) fn normalize(v: Vec<Pila>, hidden: &[Kind]) -> Vec<Pila> {
+pub(crate) fn normalize(v: Vec<Stack>, hidden: &[Kind]) -> Vec<Stack> {
     v.into_iter().filter_map(|mut p| {
         let fk = p.front_kind();
         p.kinds.retain(|k| !hidden.contains(k));
@@ -66,7 +66,7 @@ pub(crate) fn normalize(v: Vec<Pila>, hidden: &[Kind]) -> Vec<Pila> {
 }
 
 /// Without `k`. If it was in front, the next one (or the previous, if last) moves to the front.
-pub(crate) fn without(v: &[Pila], k: Kind) -> Vec<Pila> {
+pub(crate) fn without(v: &[Stack], k: Kind) -> Vec<Stack> {
     v.iter().cloned().filter_map(|mut p| {
         let Some(i) = p.kinds.iter().position(|x| *x == k) else { return Some(p) };
         let was_front = p.front == i;
@@ -80,24 +80,24 @@ pub(crate) fn without(v: &[Pila], k: Kind) -> Vec<Pila> {
 
 /// Drops `dropped` (with its stack, if any) onto `onto` (or its stack): one stack, `onto`'s widgets
 /// first and `dropped` in front.
-pub(crate) fn join(v: &[Pila], onto: Kind, dropped: Kind) -> Vec<Pila> {
+pub(crate) fn join(v: &[Stack], onto: Kind, dropped: Kind) -> Vec<Stack> {
     let take = |k: Kind| v.iter().find(|p| p.kinds.contains(&k)).map(|p| p.kinds.clone()).unwrap_or_else(|| vec![k]);
     let mut kinds = take(onto);
     for k in take(dropped) { if !kinds.contains(&k) { kinds.push(k); } }
-    let mut out: Vec<Pila> = v.iter().filter(|p| !p.kinds.contains(&onto) && !p.kinds.contains(&dropped)).cloned().collect();
+    let mut out: Vec<Stack> = v.iter().filter(|p| !p.kinds.contains(&onto) && !p.kinds.contains(&dropped)).cloned().collect();
     if kinds.len() >= 2 {
         let front = kinds.iter().position(|k| *k == dropped).unwrap_or(0);
-        out.push(Pila { kinds, front });
+        out.push(Stack { kinds, front });
     }
     out
 }
 
 /// Stack containing `k`.
-pub(crate) fn find(v: &[Pila], k: Kind) -> Option<usize> { v.iter().position(|p| p.kinds.contains(&k)) }
+pub(crate) fn find(v: &[Stack], k: Kind) -> Option<usize> { v.iter().position(|p| p.kinds.contains(&k)) }
 
 /// Most useful widget now (index into `kinds`) by fixed rules: music (or visualizer) while playing,
 /// otherwise by time of day. `None` if nothing matches the time slot.
-pub(crate) fn elegir(kinds: &[Kind], hour: u32, playing: bool) -> Option<usize> {
+pub(crate) fn pick(kinds: &[Kind], hour: u32, playing: bool) -> Option<usize> {
     use Kind::*;
     let pos = |k: &Kind| kinds.iter().position(|x| x == k);
     if playing { if let Some(i) = [Music, Visual].iter().find_map(pos) { return Some(i); } }
@@ -156,7 +156,7 @@ pub(crate) fn target_at(c: POINT, cands: &[(RECT, Sz)], mine: Sz) -> Option<usiz
 
 thread_local! {
     /// Stacks read from widgets.ini (dropped on write: `forget_cache`).
-    static CACHE: RefCell<Option<Vec<Pila>>> = const { RefCell::new(None) };
+    static CACHE: RefCell<Option<Vec<Stack>>> = const { RefCell::new(None) };
     /// Rotation's last pick per stack (keyed by its widgets): only acts when the pick changes.
     static AUTO: RefCell<HashMap<String, Kind>> = RefCell::new(HashMap::new());
 }
@@ -164,7 +164,7 @@ thread_local! {
 pub(crate) fn forget_cache() { CACHE.with(|c| *c.borrow_mut() = None); }
 
 /// Saved stacks, without removed widgets.
-pub(crate) fn load() -> Vec<Pila> {
+pub(crate) fn load() -> Vec<Stack> {
     if let Some(v) = CACHE.with(|c| c.borrow().clone()) { return v; }
     let txt = ini();
     let hidden: Vec<Kind> = ALL.iter().copied().filter(|k| is_hidden_in(&txt, *k)).collect();
@@ -173,7 +173,7 @@ pub(crate) fn load() -> Vec<Pila> {
     v
 }
 
-fn store(v: Vec<Pila>) {
+fn store(v: Vec<Stack>) {
     set_ini_value("pilas", &format(&v));
     CACHE.with(|c| *c.borrow_mut() = Some(v));
     // Repaint every widget's dots.
@@ -286,7 +286,7 @@ pub(crate) fn auto_tick(h: HWND) {
     let Some(p) = v.iter().find(|p| p.front_kind() == k && p.kinds.contains(&k)) else { return };
     let now = local_now();
     let playing = crate::MEDIA.lock().map(|m| m.as_ref().is_some_and(|m| m.playing)).unwrap_or(false);
-    let Some(i) = elegir(&p.kinds, now.wHour as u32, playing) else { return };
+    let Some(i) = pick(&p.kinds, now.wHour as u32, playing) else { return };
     let want = p.kinds[i];
     let mut keys: Vec<&str> = p.kinds.iter().map(|k| k.key()).collect();
     keys.sort();
@@ -423,13 +423,13 @@ mod tests {
 
     #[test]
     fn save_and_load() {
-        let v = vec![Pila { kinds: vec![Calendar, Weather, Music], front: 1 }, Pila { kinds: vec![System, Projects], front: 0 }];
+        let v = vec![Stack { kinds: vec![Calendar, Weather, Music], front: 1 }, Stack { kinds: vec![System, Projects], front: 0 }];
         let s = format(&v);
         assert_eq!(s, "calendario,*tiempo,musica; *sistema,proyectos");
         assert_eq!(parse(&s), v);
         // No star means the first; spaces, unknown keys, duplicates and single stacks are ignored.
-        assert_eq!(parse(" tiempo , musica "), vec![Pila { kinds: vec![Weather, Music], front: 0 }]);
-        assert_eq!(parse("tiempo,nada,tiempo,*musica;musica,sistema;bolsa"), vec![Pila { kinds: vec![Weather, Music], front: 1 }]);
+        assert_eq!(parse(" tiempo , musica "), vec![Stack { kinds: vec![Weather, Music], front: 0 }]);
+        assert_eq!(parse("tiempo,nada,tiempo,*musica;musica,sistema;bolsa"), vec![Stack { kinds: vec![Weather, Music], front: 1 }]);
         assert_eq!(parse(""), vec![]);
         assert_eq!(format(&[]), "");
     }
@@ -449,7 +449,7 @@ mod tests {
     fn removals_and_changes() {
         let v = parse("calendario,*tiempo,musica; sistema,proyectos");
         let n = normalize(v.clone(), &[Weather, Projects]);
-        assert_eq!(n, vec![Pila { kinds: vec![Calendar, Music], front: 0 }]);
+        assert_eq!(n, vec![Stack { kinds: vec![Calendar, Music], front: 0 }]);
         // Removing the front one: the next (or previous if last) takes over.
         assert_eq!(format(&without(&v, Weather)), "calendario,*musica; *sistema,proyectos");
         assert_eq!(format(&without(&parse("tiempo,*musica,calendario"), Calendar)), "tiempo,*musica");
@@ -466,21 +466,21 @@ mod tests {
     #[test]
     fn rotation_by_hour() {
         let k = [Calendar, Weather, Music, Projects];
-        assert_eq!(elegir(&k, 8, false), Some(0)); // morning: calendar
-        assert_eq!(elegir(&k, 12, false), Some(1)); // midday: weather
-        assert_eq!(elegir(&k, 17, false), Some(3)); // afternoon: projects
-        assert_eq!(elegir(&k, 22, false), Some(2)); // night: music
-        assert_eq!(elegir(&k, 3, false), Some(2));
+        assert_eq!(pick(&k, 8, false), Some(0)); // morning: calendar
+        assert_eq!(pick(&k, 12, false), Some(1)); // midday: weather
+        assert_eq!(pick(&k, 17, false), Some(3)); // afternoon: projects
+        assert_eq!(pick(&k, 22, false), Some(2)); // night: music
+        assert_eq!(pick(&k, 3, false), Some(2));
         // While playing, music at any hour (or the visualizer if no music widget).
-        assert_eq!(elegir(&k, 8, true), Some(2));
-        assert_eq!(elegir(&[Calendar, Visual], 8, true), Some(1));
-        assert_eq!(elegir(&[Storage, Phone], 12, false), None);
+        assert_eq!(pick(&k, 8, true), Some(2));
+        assert_eq!(pick(&[Calendar, Visual], 8, true), Some(1));
+        assert_eq!(pick(&[Storage, Phone], 12, false), None);
         // Deterministic, and the edges of each slot.
-        assert_eq!(elegir(&[Weather, Calendar], 10, false), Some(1));
-        assert_eq!(elegir(&[Weather, Calendar], 11, false), Some(0));
-        assert_eq!(elegir(&[Weather, Calendar], 6, false), Some(1));
-        assert_eq!(elegir(&[Weather, Calendar], 5, false), Some(0));
-        assert_eq!(elegir(&k, 24 + 8, false), elegir(&k, 8, false));
+        assert_eq!(pick(&[Weather, Calendar], 10, false), Some(1));
+        assert_eq!(pick(&[Weather, Calendar], 11, false), Some(0));
+        assert_eq!(pick(&[Weather, Calendar], 6, false), Some(1));
+        assert_eq!(pick(&[Weather, Calendar], 5, false), Some(0));
+        assert_eq!(pick(&k, 24 + 8, false), pick(&k, 8, false));
     }
 
     #[test]
@@ -500,10 +500,10 @@ mod tests {
         assert_eq!(x, 352.0);
         assert_eq!(ys, vec![75.0, 85.0, 95.0]);
         // Ctrl+drop: only onto a same-size widget with the cursor inside.
-        let c = [(RECT { left: 0, top: 0, right: 100, bottom: 100 }, Sz::Grande), (RECT { left: 200, top: 0, right: 300, bottom: 100 }, Sz::Mediano)];
-        assert_eq!(target_at(POINT { x: 50, y: 50 }, &c, Sz::Grande), Some(0));
-        assert_eq!(target_at(POINT { x: 250, y: 50 }, &c, Sz::Grande), None);
-        assert_eq!(target_at(POINT { x: 250, y: 50 }, &c, Sz::Mediano), Some(1));
-        assert_eq!(target_at(POINT { x: 150, y: 50 }, &c, Sz::Grande), None);
+        let c = [(RECT { left: 0, top: 0, right: 100, bottom: 100 }, Sz::Large), (RECT { left: 200, top: 0, right: 300, bottom: 100 }, Sz::Medium)];
+        assert_eq!(target_at(POINT { x: 50, y: 50 }, &c, Sz::Large), Some(0));
+        assert_eq!(target_at(POINT { x: 250, y: 50 }, &c, Sz::Large), None);
+        assert_eq!(target_at(POINT { x: 250, y: 50 }, &c, Sz::Medium), Some(1));
+        assert_eq!(target_at(POINT { x: 150, y: 50 }, &c, Sz::Large), None);
     }
 }

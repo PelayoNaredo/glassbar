@@ -945,14 +945,14 @@ fn ensure_started() {
 /// "Headlines per page" may show fewer (`NewsW::grid`).
 pub(crate) fn news_grid(s: desk::Sz) -> (usize, usize) {
     use desk::Sz::*;
-    match s { Pequeno => (1, 1), Mediano => (2, 1), Banda => (3, 1), Alto => (1, 3), Grande => (1, 4), Columna => (1, 7), Extragrande => (2, 4) }
+    match s { Small => (1, 1), Medium => (2, 1), Wide => (3, 1), Tall => (1, 3), Large => (1, 4), Column => (1, 7), ExtraLarge => (2, 4) }
 }
 
 /// Photo layout (if any headline has a photo): per page and whether one is featured with a large photo.
 /// Small: photo background; Medium/Strip: left of each; Tall: above; large sizes: featured + thumbnails.
 pub(crate) fn rich_grid(s: desk::Sz) -> (usize, bool) {
     use desk::Sz::*;
-    match s { Pequeno => (1, false), Mediano => (1, false), Banda => (2, false), Alto => (2, false), Grande => (3, true), Columna => (5, true), Extragrande => (5, true) }
+    match s { Small => (1, false), Medium => (1, false), Wide => (2, false), Tall => (2, false), Large => (3, true), Column => (5, true), ExtraLarge => (5, true) }
 }
 
 /// Where a list headline's photo goes: none, right (side), left (width, height) or above (height).
@@ -1025,13 +1025,13 @@ pub(crate) fn plan_page(sz: desk::Sz, w: f32, h: f32, idx: &[usize], photo: &dyn
     let full = w - 2.0 * PAD;
     let none = |_: usize| Pic::None;
     match sz {
-        Pequeno => {
+        Small => {
             if let Some(&i) = idx.first() {
                 if photo(i) { slots.push((i, Slot::Back)); } else { column(&mut slots, &mut seps, &idx[..1], PAD, full, LIST_TOP, bottom, &none); }
             }
         }
-        Mediano => column(&mut slots, &mut seps, &idx[..idx.len().min(1)], PAD, full, LIST_TOP, bottom, &|i| if photo(i) { Pic::Left(112.0, 80.0) } else { Pic::None }),
-        Banda => {
+        Medium => column(&mut slots, &mut seps, &idx[..idx.len().min(1)], PAD, full, LIST_TOP, bottom, &|i| if photo(i) { Pic::Left(112.0, 80.0) } else { Pic::None }),
+        Wide => {
             let cw = (full - 2.0 * PAD) / 2.0;
             for (c, &i) in idx.iter().take(2).enumerate() {
                 let x = PAD + c as f32 * (cw + 2.0 * PAD);
@@ -1039,20 +1039,20 @@ pub(crate) fn plan_page(sz: desk::Sz, w: f32, h: f32, idx: &[usize], photo: &dyn
             }
             if idx.len() > 1 { let lx = PAD + cw + PAD; seps.push(rect(lx, LIST_TOP, lx, bottom - 12.0)); }
         }
-        Alto => column(&mut slots, &mut seps, idx, PAD, full, LIST_TOP, bottom, &|i| if photo(i) { Pic::Top(66.0) } else { Pic::None }),
-        Grande | Columna | Extragrande => {
+        Tall => column(&mut slots, &mut seps, idx, PAD, full, LIST_TOP, bottom, &|i| if photo(i) { Pic::Top(66.0) } else { Pic::None }),
+        Large | Column | ExtraLarge => {
             // Featured: the first headline on the page with a photo
             let hero = idx.iter().copied().find(|&i| photo(i));
             let rest: Vec<usize> = idx.iter().copied().filter(|&i| Some(i) != hero).collect();
             let thumb = |s: f32| move |i: usize| if photo(i) { Pic::Right(s) } else { Pic::None };
             match (sz, hero) {
-                (Extragrande, Some(hi)) => {
+                (ExtraLarge, Some(hi)) => {
                     let split = PAD + 340.0;
                     slots.push((hi, Slot::Hero { r: rect(PAD, LIST_TOP, split, bottom), lines: 3 }));
                     seps.push(rect(split + PAD, LIST_TOP, split + PAD, bottom - 12.0));
                     column(&mut slots, &mut seps, &rest, split + 2.0 * PAD, w - PAD - split - 2.0 * PAD, LIST_TOP - 2.0, bottom, &thumb(52.0));
                 }
-                (Extragrande, None) => {
+                (ExtraLarge, None) => {
                     let cw = (full - 2.0 * PAD) / 2.0;
                     let half = idx.len().div_ceil(2);
                     column(&mut slots, &mut seps, &idx[..half], PAD, cw, LIST_TOP, bottom, &none);
@@ -1060,9 +1060,9 @@ pub(crate) fn plan_page(sz: desk::Sz, w: f32, h: f32, idx: &[usize], photo: &dyn
                     if idx.len() > half { let lx = PAD + cw + PAD; seps.push(rect(lx, LIST_TOP, lx, bottom - 12.0)); }
                 }
                 (_, Some(hi)) => {
-                    let hh = if sz == Columna { 180.0 } else { 140.0 };
+                    let hh = if sz == Column { 180.0 } else { 140.0 };
                     slots.push((hi, Slot::Hero { r: rect(PAD, LIST_TOP, w - PAD, LIST_TOP + hh), lines: 2 }));
-                    column(&mut slots, &mut seps, &rest, PAD, full, LIST_TOP + hh + 10.0, bottom, &thumb(if sz == Columna { 54.0 } else { 46.0 }));
+                    column(&mut slots, &mut seps, &rest, PAD, full, LIST_TOP + hh + 10.0, bottom, &thumb(if sz == Column { 54.0 } else { 46.0 }));
                 }
                 (_, None) => column(&mut slots, &mut seps, idx, PAD, full, LIST_TOP, bottom, &none),
             }
@@ -1603,9 +1603,9 @@ mod tests {
     fn headlines_per_size() {
         // Every size shows at least one and a page never asks for more than are kept for display
         for s in desk::Sz::ALL { let (c, r) = news_grid(s); assert!(c * r >= 1 && c * r <= SHOW, "{s:?}"); }
-        assert_eq!(news_grid(desk::Sz::Pequeno), (1, 1));
-        assert_eq!(news_grid(desk::Sz::Columna), (1, 7));
-        assert_eq!(news_grid(desk::Sz::Extragrande), (2, 4));
+        assert_eq!(news_grid(desk::Sz::Small), (1, 1));
+        assert_eq!(news_grid(desk::Sz::Column), (1, 7));
+        assert_eq!(news_grid(desk::Sz::ExtraLarge), (2, 4));
     }
 
     #[test]
@@ -1858,7 +1858,7 @@ mod tests {
             let (w, h) = s.dims();
             let (per, hero) = rich_grid(s);
             assert!(per >= 1 && per <= SHOW);
-            assert_eq!(hero, matches!(s, Grande | Columna | Extragrande));
+            assert_eq!(hero, matches!(s, Large | Column | ExtraLarge));
             for (rich, ph) in [(true, &photo_all as &dyn Fn(usize) -> bool), (true, &photo_none), (true, &photo_odd), (false, &photo_none)] {
                 let n = if rich { per } else { news_grid(s).0 * news_grid(s).1 };
                 let idx: Vec<usize> = (0..n).collect();
@@ -1875,7 +1875,7 @@ mod tests {
                             rect(x, y, x + cw, y + bh)
                         }
                         Slot::Hero { r, .. } => { assert!(ph(*i)); r }
-                        Slot::Back => { assert!(ph(*i) && s == Pequeno); rect(0.0, 0.0, w, h) }
+                        Slot::Back => { assert!(ph(*i) && s == Small); rect(0.0, 0.0, w, h) }
                     };
                     assert!(r.left >= 0.0 && r.right <= w + 0.01 && r.top >= 0.0, "{s:?} {r:?}");
                     if !matches!(sl, Slot::Back) { assert!(r.bottom <= h - 20.0, "{s:?} rich={rich} {r:?} pisa los puntos"); }
@@ -1889,13 +1889,13 @@ mod tests {
             }
         }
         // Large: featured is the first with a photo; the rest listed with a thumbnail on the right
-        let p = plan_page(Grande, 360.0, 360.0, &[3, 4, 5], &|i| i != 3, META_H, true, (1, 4));
+        let p = plan_page(Large, 360.0, 360.0, &[3, 4, 5], &|i| i != 3, META_H, true, (1, 4));
         assert!(matches!(p.slots[0], (4, Slot::Hero { .. })));
         assert!(matches!(p.slots[1], (3, Slot::Row { pic: Pic::None, lines: 2, .. })));
         assert!(matches!(p.slots[2], (5, Slot::Row { pic: Pic::Right(_), lines: 2, .. })));
         // Small with photo: background; Medium: on the left
-        assert_eq!(plan_page(Pequeno, 170.0, 170.0, &[0], &photo_all, META_H, true, (1, 1)).slots, vec![(0, Slot::Back)]);
-        assert!(matches!(plan_page(Mediano, 360.0, 170.0, &[0], &photo_all, META_H, true, (2, 1)).slots[0].1, Slot::Row { pic: Pic::Left(..), lines: 3, .. }));
+        assert_eq!(plan_page(Small, 170.0, 170.0, &[0], &photo_all, META_H, true, (1, 1)).slots, vec![(0, Slot::Back)]);
+        assert!(matches!(plan_page(Medium, 360.0, 170.0, &[0], &photo_all, META_H, true, (2, 1)).slots[0].1, Slot::Row { pic: Pic::Left(..), lines: 3, .. }));
     }
 
     fn ini(pairs: Vec<(&'static str, String)>) -> impl Fn(&str) -> Option<String> {
@@ -2021,7 +2021,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod tests_url_segura {
+mod safe_url_tests {
     #[test]
     fn url_with_breaks_or_bar_rejected() {
         assert!(super::is_web_url("https://example.com/feed.xml"));

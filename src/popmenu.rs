@@ -762,7 +762,7 @@ impl St {
     /// One frame: entry (fade and scale) and highlights; paints what changed. true while something moves.
     fn frame(&mut self) -> bool {
         let now = Instant::now();
-        let dt = crate::card::paso((now - self.last).as_secs_f32().clamp(0.0, 0.05));
+        let dt = crate::card::step((now - self.last).as_secs_f32().clamp(0.0, 0.05));
         self.last = now;
         let force = REPAINT.with(|r| r.replace(false));
         let open_rows: Vec<Option<usize>> = (0..self.levels.len()).map(|i| self.levels.get(i + 1).and_then(|c| c.parent_row)).collect();

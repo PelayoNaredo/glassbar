@@ -1,5 +1,5 @@
 //! Mission Control: a fullscreen layer where every window flies into a grid (live DWM thumbnails) under
-//! a strip of virtual desktops. Layout logic lives in `rejilla`, window-free and tested.
+//! a strip of virtual desktops. Layout logic lives in `grid`, window-free and tested.
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -18,7 +18,7 @@ use windows_numerics::Vector2;
 use crate::{desk, i18n, popup, sys};
 
 /// (x, y, width, height)
-pub type Caja = [f32; 4];
+pub type Area = [f32; 4];
 
 /// Open/close duration (s).
 const DURATION: f32 = 0.30;
@@ -34,7 +34,7 @@ const T_TEST: usize = 2;
 
 /// Lays out windows of real size `sizes` in `area`: tries every row count and keeps the one giving the
 /// largest thumbnails (never larger than the window). The last row is centered. `footer`: gap below each.
-pub fn rejilla(sizes: &[(f32, f32)], area: Caja, gap: f32, footer: f32) -> Vec<Caja> {
+pub fn grid(sizes: &[(f32, f32)], area: Area, gap: f32, footer: f32) -> Vec<Area> {
     let n = sizes.len();
     if n == 0 { return Vec::new(); }
     let cell = |rows: usize| {
@@ -69,7 +69,7 @@ pub fn rejilla(sizes: &[(f32, f32)], area: Caja, gap: f32, footer: f32) -> Vec<C
 /// Ease-out cubic (reversed when closing).
 fn ease(p: f32) -> f32 { let q = 1.0 - p.clamp(0.0, 1.0); 1.0 - q * q * q }
 
-fn lerp_box(a: Caja, b: Caja, k: f32) -> Caja { [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k] }
+fn lerp_box(a: Area, b: Area, k: f32) -> Area { [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k] }
 
 struct Win {
     hwnd: HWND,
@@ -78,8 +78,8 @@ struct Win {
     /// Thumbnail source crop (without the Windows 11 invisible border)
     src: Option<RECT>,
     /// Where the window is and where it goes (layer px)
-    from: Caja,
-    to: Caja,
+    from: Area,
+    to: Area,
 }
 
 /// What to do once closing finishes.
@@ -95,7 +95,7 @@ struct Mc {
     wins: Vec<Win>,
     desktops: Vec<(String, bool)>,
     /// Box of each desktop chip plus the "+" (DIP)
-    chips: Vec<Caja>,
+    chips: Vec<Area>,
     /// Progress 0..1 and direction
     p: f32,
     opening: bool,
@@ -115,13 +115,13 @@ thread_local! { static MC: RefCell<Option<Mc>> = const { RefCell::new(None) }; }
 
 fn with<R>(f: impl FnOnce(&mut Mc) -> R) -> Option<R> { MC.with(|m| m.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f))) }
 
-pub fn abierto() -> bool { with(|_| ()).is_some() }
+pub fn is_open() -> bool { with(|_| ()).is_some() }
 
 /// The hotkey: open, or close if already open.
-pub fn alternar() { if abierto() { close(Then::Nothing); } else { open(); } }
+pub fn toggle() { if is_open() { close(Then::Nothing); } else { open(); } }
 
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { r, g, b, a } }
-fn rect(c: Caja) -> D2D_RECT_F { D2D_RECT_F { left: c[0], top: c[1], right: c[0] + c[2], bottom: c[1] + c[3] } }
+fn rect(c: Area) -> D2D_RECT_F { D2D_RECT_F { left: c[0], top: c[1], right: c[0] + c[2], bottom: c[1] + c[3] } }
 
 /// Visible window rect (without its invisible border) and the thumbnail crop.
 fn frame(h: HWND, id: isize) -> (RECT, Option<RECT>) {
@@ -169,12 +169,12 @@ fn open() {
         // Grid in the space below the desktops strip
         let area = [MARGIN * s, (STRIP + MARGIN * 0.6) * s, size.0 - 2.0 * MARGIN * s, size.1 - (STRIP + MARGIN * 1.4) * s];
         let sizes: Vec<(f32, f32)> = wins.iter().map(|v| (v.from[2], v.from[3])).collect();
-        for (v, c) in wins.iter_mut().zip(rejilla(&sizes, area, GAP * s, TITLE_H * s)) { v.to = c; }
+        for (v, c) in wins.iter_mut().zip(grid(&sizes, area, GAP * s, TITLE_H * s)) { v.to = c; }
         let gpu = desk::make_target_s(h, s);
         let dw: Option<IDWriteFactory> = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok();
         let fonts = dw.as_ref().and_then(|dw| {
             let f = |t: f32, weight| -> Option<IDWriteTextFormat> {
-                let f = dw.CreateTextFormat(&crate::tipografia(), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
+                let f = dw.CreateTextFormat(&crate::typeface(), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
                 let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -184,7 +184,7 @@ fn open() {
             };
             Some((f(13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?, f(12.5, DWRITE_FONT_WEIGHT_MEDIUM)?))
         });
-        let desktops = crate::live::escritorios();
+        let desktops = crate::live::desktops();
         let chips = chips(&desktops, size.0 / s);
         MC.with(|c| *c.borrow_mut() = Some(Mc {
             hwnd: h, gpu, s, size, wins, desktops, chips, p: 0.0, opening: true, last: Instant::now(),
@@ -200,7 +200,7 @@ fn open() {
 }
 
 /// Desktop chips (plus "+") centered at the top (DIP).
-fn chips(desktops: &[(String, bool)], width: f32) -> Vec<Caja> {
+fn chips(desktops: &[(String, bool)], width: f32) -> Vec<Area> {
     let (w, h, gap) = (150.0f32, 34.0f32, 10.0f32);
     let n = desktops.len() + 1;
     let widths: Vec<f32> = (0..n).map(|i| if i + 1 == n { h } else { w }).collect();
@@ -250,7 +250,7 @@ fn finish() {
 }
 
 /// Switches to the adjacent virtual desktop (`-1` = left).
-pub fn escritorio(d: i32) { send_keys(&[VK_CONTROL, VK_LWIN, if d < 0 { VK_LEFT } else { VK_RIGHT }]); }
+pub fn switch_desktop(d: i32) { send_keys(&[VK_CONTROL, VK_LWIN, if d < 0 { VK_LEFT } else { VK_RIGHT }]); }
 
 /// Presses a key combo (in order, released in reverse): how Windows switches desktops.
 fn send_keys(vk: &[VIRTUAL_KEY]) {
@@ -265,11 +265,11 @@ fn send_keys(vk: &[VIRTUAL_KEY]) {
 impl Mc {
     fn k(&self) -> f32 { ease(self.p) }
     /// Current thumbnail box (px).
-    fn current_box(&self, v: &Win) -> Caja { lerp_box(v.from, v.to, self.k()) }
+    fn current_box(&self, v: &Win) -> Area { lerp_box(v.from, v.to, self.k()) }
 
     fn advance(&mut self) -> bool {
         let now = Instant::now();
-        let dt = crate::card::paso(now.duration_since(self.last).as_secs_f32().min(0.05));
+        let dt = crate::card::step(now.duration_since(self.last).as_secs_f32().min(0.05));
         self.last = now;
         let dur = if crate::deskv3::reduced() { 0.001 } else { DURATION };
         let before = self.p;
@@ -430,7 +430,7 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
 
 /// `MACBAR_MISIONTEST=1`: opens Mission Control, fakes a hover at 2.5 s and closes at 4.5 s, then exits.
 /// Doesn't touch the real mouse or keyboard.
-pub fn prueba() {
+pub fn self_test() {
     // (launched from a console it can't take foreground, so losing focus must not close it)
     TEST.store(true, std::sync::atomic::Ordering::Relaxed);
     open();
@@ -438,7 +438,7 @@ pub fn prueba() {
     unsafe {
         SetTimer(Some(h), T_TEST, 2500, None);
         let mut msg = MSG::default();
-        while abierto() && GetMessageW(&mut msg, None, 0, 0).as_bool() { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
+        while is_open() && GetMessageW(&mut msg, None, 0, 0).as_bool() { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
 }
 
@@ -451,7 +451,7 @@ mod tests {
         let area = [0.0, 0.0, 1920.0, 1000.0];
         for n in 1..=20 {
             let sizes: Vec<(f32, f32)> = (0..n).map(|i| if i % 3 == 0 { (1600.0, 900.0) } else if i % 3 == 1 { (800.0, 1000.0) } else { (300.0, 200.0) }).collect();
-            let r = rejilla(&sizes, area, 20.0, 30.0);
+            let r = grid(&sizes, area, 20.0, 30.0);
             assert_eq!(r.len(), n);
             for (i, c) in r.iter().enumerate() {
                 assert!(c[0] >= -0.01 && c[1] >= -0.01 && c[0] + c[2] <= 1920.01 && c[1] + c[3] <= 1000.01, "n={n} {i} outside: {c:?}");
@@ -469,14 +469,14 @@ mod tests {
     #[test]
     fn grid_picks_row_count() {
         // Four wide windows on a wide screen: two rows of two
-        let r = rejilla(&[(1600.0, 900.0); 4], [0.0, 0.0, 1920.0, 1080.0], 20.0, 0.0);
+        let r = grid(&[(1600.0, 900.0); 4], [0.0, 0.0, 1920.0, 1080.0], 20.0, 0.0);
         let rows: std::collections::BTreeSet<i32> = r.iter().map(|c| c[1] as i32).collect();
         assert_eq!(rows.len(), 2);
         // A single one: centered, not upscaled
-        let r = rejilla(&[(400.0, 300.0)], [0.0, 0.0, 1000.0, 800.0], 20.0, 0.0);
+        let r = grid(&[(400.0, 300.0)], [0.0, 0.0, 1000.0, 800.0], 20.0, 0.0);
         assert_eq!(r[0], [300.0, 250.0, 400.0, 300.0]);
         // Last row centered
-        let r = rejilla(&[(1000.0, 1000.0); 3], [0.0, 0.0, 1000.0, 1000.0], 0.0, 0.0);
+        let r = grid(&[(1000.0, 1000.0); 3], [0.0, 0.0, 1000.0, 1000.0], 0.0, 0.0);
         if r[2][1] > r[0][1] { assert!((r[2][0] + r[2][2] / 2.0 - 500.0).abs() < 0.5); }
     }
 }

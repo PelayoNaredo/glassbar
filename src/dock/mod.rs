@@ -28,7 +28,7 @@ const TIMER_FOLLOW: usize = 9;
 const TIMER_POKE: usize = 5;
 /// With a file over an open app's icon: bring its window to front.
 const TIMER_DROP: usize = 6;
-/// Preview stress test (`MACBAR_DOCK_PRUEBA=vista`): open and close nonstop.
+/// Preview stress test (`MACBAR_DOCK_PRUEBA=view`): open and close nonstop.
 const TIMER_TEST: usize = 7;
 const WM_DOCK_APPBAR: u32 = WM_USER + 60;
 const WM_DOCK_BADGES: u32 = WM_USER + 61;
@@ -80,7 +80,7 @@ fn active(o: &Opts) -> bool { o.on || forced() }
 
 /// `MACBAR_DOCK_REGISTRO=<file>` (with `MACBAR_DEMO=1`): one line per painted frame (Dock and preview)
 /// with the time, the step and what moves, to measure smoothness.
-pub(super) fn registro(line: impl FnOnce() -> String) {
+pub(super) fn dock_log(line: impl FnOnce() -> String) {
     use std::io::Write;
     static F: std::sync::OnceLock<Option<(Mutex<std::fs::File>, Instant)>> = std::sync::OnceLock::new();
     let f = F.get_or_init(|| {
@@ -94,7 +94,7 @@ pub(super) fn registro(line: impl FnOnce() -> String) {
 }
 
 /// First run (install wizard): on and Windows taskbar choice, before the bar starts.
-pub(crate) fn preparar(on: bool, hide_taskbar: bool) {
+pub(crate) fn prepare(on: bool, hide_taskbar: bool) {
     let mut o = load().0;
     o.on = on;
     o.hide_taskbar = hide_taskbar;
@@ -116,7 +116,7 @@ fn save(o: &Opts, pins: Option<&[Target]>) {
 pub(crate) enum Set { Edge(Edge), MagSize(u8), Dots(bool), Bounce(bool), On(bool), Taskbar(bool), Magnify(bool), Auto(bool), Size(u8), Running(bool), Trash(bool), Clear(bool), Align(u8), Smart(bool), Group(bool), Recent(bool), WinKeys(bool), Px(u8), Launchpad(bool), MinFx(MinFx) }
 
 /// To the Recycle Bin (recoverable), with the Windows progress window.
-pub(crate) fn a_papelera(paths: Vec<String>) { shell::recycle(paths); }
+pub(crate) fn to_recycle_bin(paths: Vec<String>) { shell::recycle(paths); }
 
 /// Folders Settings offers to put on the Dock: 0 Downloads, 1 Documents.
 pub(crate) fn folder(which: u8) -> Option<String> {
@@ -126,7 +126,7 @@ pub(crate) fn folder(which: u8) -> Option<String> {
 
 /// Is that folder on the Dock? (with the Dock off, no)
 /// App name by its AUMID (Start's), for Windows notifications.
-pub(crate) fn nombre_de_app(aumid: &str) -> Option<String> { shell::display_name(&format!("shell:AppsFolder\\{aumid}")) }
+pub(crate) fn app_name(aumid: &str) -> Option<String> { shell::display_name(&format!("shell:AppsFolder\\{aumid}")) }
 
 pub(crate) fn has_folder(which: u8) -> bool {
     let Some(p) = folder(which) else { return false };
@@ -206,7 +206,7 @@ static DOCK_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsiz
 const WM_DOCK_NUM: u32 = WM_APP + 0x3A1;
 
 /// Win+Alt+number (called by the keyboard hook): true if the Dock handles it (and swallows the key).
-pub(crate) fn atajo_numero(n: usize) -> bool {
+pub(crate) fn number_shortcut(n: usize) -> bool {
     let h = DOCK_HWND.load(std::sync::atomic::Ordering::Relaxed);
     if h == 0 || !opts().winkeys { return false; }
     unsafe { PostMessageW(Some(HWND(h as _)), WM_DOCK_NUM, WPARAM(n), LPARAM(0)).is_ok() }
@@ -445,16 +445,16 @@ fn with<R>(f: impl FnOnce(&mut Dock) -> R) -> Option<R> {
 fn primary() -> RECT { crate::displays::dock().rc }
 
 /// Moves the Dock to its screen (closes and reopens it there).
-pub fn pantalla_cambiada() {
+pub fn display_changed() {
     if hwnd().is_some() { close(); }
     if active(&opts()) { open(); }
 }
 
 /// After connecting or disconnecting screens: if the Dock is no longer on its own, move it.
-pub fn revisar_pantalla() {
+pub fn check_display() {
     let Some(h) = hwnd() else { return };
     let hm = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
-    if hm.0 as isize != crate::displays::dock().hm { pantalla_cambiada(); }
+    if hm.0 as isize != crate::displays::dock().hm { display_changed(); }
 }
 
 /// Demo pins (apps every Windows 11 ships, nothing personal).
@@ -495,7 +495,7 @@ impl Item {
         Item { key: "papelera".into(), kind: Kind::Trash, target: None, id: Ident::default(), name: i18n::t("Papelera").into(), src: shell::TRASH.into(), src2: None,
             wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, called: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
     }
-    /// The Launchpad (all apps): goes first and Glassbar paints its icon (`launchpad::icono`).
+    /// The Launchpad (all apps): goes first and Glassbar paints its icon (`launchpad::icon`).
     fn launchpad() -> Item {
         Item { key: "launchpad".into(), kind: Kind::Launchpad, target: None, id: Ident::default(), name: i18n::t("Launchpad").into(), src: String::new(), src2: None,
             wins: Vec::new(), appear: 0.0, appear_v: 0.0, leaving: false, launch: None, hops: None, called: None, badge: 0, press: 0.0, well: 0.0, an: Anim::default() }
@@ -1119,7 +1119,7 @@ impl Dock {
             if self.bmps.get(&it.key).is_some_and(fits) || self.missing.get(&it.key).is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { continue; }
             if done >= 3 { left = true; break; }
             done += 1;
-            let get = |px: u32| if it.kind == Kind::Launchpad { upload(crate::launchpad::icono(px), px) } else { shell::icon(&it.src, px).or_else(|| it.src2.as_deref().and_then(|s| shell::icon(s, px))).and_then(|v| upload(v, px)) };
+            let get = |px: u32| if it.kind == Kind::Launchpad { upload(crate::launchpad::icon(px), px) } else { shell::icon(&it.src, px).or_else(|| it.src2.as_deref().and_then(|s| shell::icon(s, px))).and_then(|v| upload(v, px)) };
             match get(px) {
                 Some(b) => { let big = big.and_then(get); self.bmps.insert(it.key.clone(), Icons { base: b, big }); self.missing.remove(&it.key); }
                 None => { self.missing.insert(it.key.clone(), Instant::now()); }
@@ -1192,7 +1192,7 @@ impl Dock {
     /// something moves.
     fn advance(&mut self, dt: f32) -> bool {
         let moving = self.step(dt);
-        registro(|| format!("dock dt={:.3} mag={:.4} magx={:.2} tip={:.3} tipx={:.2} slide={:.3}", dt * 1000.0, self.mag.x, self.mag_x.unwrap_or(-1.0), self.tip.alpha, self.tip.x.x, self.shown.x));
+        dock_log(|| format!("dock dt={:.3} mag={:.4} magx={:.2} tip={:.3} tipx={:.2} slide={:.3}", dt * 1000.0, self.mag.x, self.mag_x.unwrap_or(-1.0), self.tip.alpha, self.tip.x.x, self.shown.x));
         moving
     }
 
@@ -1240,7 +1240,7 @@ impl Dock {
         let (now, reduced) = (self.now(), crate::deskv3::reduced());
         let it = self.items.get_mut(i)?;
         if it.deco().is_some() { return None; }
-        if it.kind == Kind::Launchpad { return Some(Box::new(crate::launchpad::alternar)); }
+        if it.kind == Kind::Launchpad { return Some(Box::new(crate::launchpad::toggle)); }
         // The Recycle Bin: last deleted items, undo the last deletion, open it or empty it
         if it.kind == Kind::Trash { let at = self.menu_point(i); return Some(Box::new(move || open_trash(at))); }
         // A folder: shows its latest contents above its icon
@@ -1278,7 +1278,7 @@ impl Dock {
         let (now, reduced) = (self.now(), crate::deskv3::reduced());
         let it = self.items.get_mut(i)?;
         if it.deco().is_some() { return None; }
-        if it.kind == Kind::Launchpad { return Some(Box::new(crate::launchpad::alternar)); }
+        if it.kind == Kind::Launchpad { return Some(Box::new(crate::launchpad::toggle)); }
         if it.kind == Kind::Trash { return Some(Box::new(|| sys::open("shell:RecycleBinFolder"))); }
         let exe = it.id.exe.clone();
         // An open unpinned app: the same target pinning would use (its "All apps" AUMID if any). With the
@@ -1479,16 +1479,16 @@ fn stack_items(dir: &str, name: &str) -> Vec<(String, bool, bool, Option<MAct>)>
         let secs = md.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
         Some((e.file_name().to_string_lossy().into_owned(), secs, md.is_dir()))
     }).collect()).unwrap_or_default();
-    let (pick, fuera) = model::stack_pick(entries, model::STACK_MAX);
+    let (pick, outside) = model::stack_pick(entries, model::STACK_MAX);
     let base = dir.trim_end_matches('\\');
     let mut v = vec![(name.to_string(), false, false, None)];
     v.push((String::new(), false, false, None));
     if pick.is_empty() { v.push((t("Carpeta vacía"), false, false, None)); }
-    for (n, es_dir) in pick {
-        let label = if es_dir { format!("{}  ›", crate::trunc(&n, 46)) } else { crate::trunc(&n, 48) };
+    for (n, is_dir) in pick {
+        let label = if is_dir { format!("{}  ›", crate::trunc(&n, 46)) } else { crate::trunc(&n, 48) };
         v.push((label, false, true, Some(MAct::Open(format!("{base}\\{n}")))));
     }
-    if fuera > 0 { v.push((i18n::tf("y {} más", &[&fuera]), false, false, None)); }
+    if outside > 0 { v.push((i18n::tf("y {} más", &[&outside]), false, false, None)); }
     v.push((String::new(), false, false, None));
     v.push((t("Abrir en el Explorador"), false, true, Some(MAct::Open(dir.to_string()))));
     v
@@ -1522,7 +1522,7 @@ fn open_trash(at: POINT) {
     let chosen = popup_menu(&v, at);
     with(|d| { d.busy = false; d.mouse = None; d.hover = None; });
     match chosen {
-        Some(MAct::Undelete) => { if let Some(name) = shell::restore_last() { crate::live::nota("\u{E7A7}", &i18n::tf("Recuperado: {}", &[&crate::trunc(&name, 30)])); } }
+        Some(MAct::Undelete) => { if let Some(name) = shell::restore_last() { crate::live::note("\u{E7A7}", &i18n::tf("Recuperado: {}", &[&crate::trunc(&name, 30)])); } }
         Some(MAct::OpenTrash) => sys::open("shell:RecycleBinFolder"),
         Some(MAct::EmptyTrash) => shell::empty_trash(),
         _ => crate::give_back_focus(bar_hwnd(), fg),
@@ -1605,7 +1605,7 @@ fn open() {
         SetTimer(Some(h), TIMER_REFRESH, 1000, None);
         if o.hides() { SetTimer(Some(h), TIMER_PEEK, 120, None); }
         if preview_test() { SetTimer(Some(h), TIMER_TEST, 700, None); }
-        if crate::displays::sigue() && crate::displays::todas().len() > 1 { SetTimer(Some(h), TIMER_FOLLOW, 150, None); }
+        if crate::displays::follows() && crate::displays::all().len() > 1 { SetTimer(Some(h), TIMER_FOLLOW, 150, None); }
         if drop_test_file().is_some() { SetTimer(Some(h), TIMER_TEST, 2500, None); }
         sync_visible();
         start_badges(h);
@@ -1666,7 +1666,7 @@ pub fn stop() {
 pub fn on_crash() { taskbar::restore(); }
 
 /// Repaints the Dock (the glass changed: tint, edge, corners or shadow).
-pub fn repintar() {
+pub fn repaint() {
     if let Some(h) = hwnd() { unsafe { let _ = InvalidateRect(Some(h), None, false); } }
 }
 
@@ -1676,7 +1676,7 @@ pub fn poke() {
 }
 
 /// The Dock above another always-on-top window (the Launchpad: like macOS, it follows by hand).
-pub fn al_frente() {
+pub fn bring_to_front() {
     if let Some(h) = hwnd() { unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 }
 
@@ -1815,7 +1815,7 @@ fn paint(h: HWND) {
 fn frame(_h: HWND) {
     let (t, period) = frames::took();
     if !is_open() { return; }
-    let dt = crate::card::paso(CLOCK.with(|c| { let mut c = c.borrow_mut(); c.period = period; c.tick(t) }));
+    let dt = crate::card::step(CLOCK.with(|c| { let mut c = c.borrow_mut(); c.period = period; c.tick(t) }));
     let moving = with(|d| d.advance(dt)).unwrap_or(false);
     // (the window, before painting: if it resizes, the frame already uses the new size)
     sync_window();
@@ -1949,14 +1949,14 @@ pub(crate) fn drop_files(pt: POINT, allowed: u32, paths: Vec<String>) -> u32 {
     }
 }
 
-/// `MACBAR_DOCK_PRUEBA=vista` (with `MACBAR_DEMO=1`): the preview opens and closes nonstop across apps
+/// `MACBAR_DOCK_PRUEBA=view` (with `MACBAR_DEMO=1`): the preview opens and closes nonstop across apps
 /// with windows (to check no memory or handle leaks). `MACBAR_DOCK_PRUEBA_EXE=<exe>` limits it to that exe.
 fn preview_test() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| sys::demo() && std::env::var("MACBAR_DOCK_PRUEBA").is_ok_and(|v| v == "vista"))
 }
 
-/// `MACBAR_DOCK_PRUEBA=soltar` (with `MACBAR_DEMO=1`) and `MACBAR_DOCK_PRUEBA_ARCHIVO=<path>`: after 2.5 s,
+/// `MACBAR_DOCK_PRUEBA=drop_at` (with `MACBAR_DEMO=1`) and `MACBAR_DOCK_PRUEBA_ARCHIVO=<path>`: after 2.5 s,
 /// does what the OLE target would with that file, without a mouse, and logs to `prueba_soltar.txt`.
 fn drop_test_file() -> Option<String> {
     (sys::demo() && std::env::var("MACBAR_DOCK_PRUEBA").is_ok_and(|v| v == "soltar")).then(|| std::env::var("MACBAR_DOCK_PRUEBA_ARCHIVO").unwrap_or_default())
@@ -2012,9 +2012,9 @@ fn follow() -> Option<String> {
     let edge = match opts().edge { Edge::Left => 0, Edge::Bottom => 1, Edge::Right => 2 };
     let current = crate::displays::dock().hm;
     let mut d = SINCE.lock().unwrap();
-    let Some(p) = crate::displays::todas().into_iter().find(|p| p.hm != current && crate::displays::al_borde(p.rc, pt.x, pt.y, edge)) else { *d = None; return None };
+    let Some(p) = crate::displays::all().into_iter().find(|p| p.hm != current && crate::displays::at_edge(p.rc, pt.x, pt.y, edge)) else { *d = None; return None };
     match *d {
-        Some((hm, t)) if hm == p.hm => { if t.elapsed() >= Duration::from_millis(350) { *d = None; return Some(p.nombre); } }
+        Some((hm, t)) if hm == p.hm => { if t.elapsed() >= Duration::from_millis(350) { *d = None; return Some(p.name); } }
         _ => *d = Some((p.hm, Instant::now())),
     }
     None
@@ -2105,7 +2105,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         if before != after { let _ = InvalidateRect(Some(h), None, false); }
                     }
                     TIMER_PEEK => peek(),
-                    TIMER_FOLLOW => { if let Some(n) = follow() { let _ = KillTimer(Some(h), TIMER_FOLLOW); crate::displays::llevar_dock(&n); return LRESULT(0); } }
+                    TIMER_FOLLOW => { if let Some(n) = follow() { let _ = KillTimer(Some(h), TIMER_FOLLOW); crate::displays::move_dock(&n); return LRESULT(0); } }
                     TIMER_DROP => {
                         // The file is still over the same open app: its top window to front
                         let _ = KillTimer(Some(h), TIMER_DROP);
@@ -2332,7 +2332,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 sync_window();
                 let refocus = !matches!(chosen, Some(MAct::Win(_)) | Some(MAct::New(_)) | Some(MAct::Open(_)) | Some(MAct::OpenTrash) | Some(MAct::Settings) | Some(MAct::Launchpad));
                 match chosen {
-                    Some(MAct::Launchpad) => crate::launchpad::alternar(),
+                    Some(MAct::Launchpad) => crate::launchpad::toggle(),
                     Some(MAct::NoLaunchpad) => set(Set::Launchpad(false)),
                     Some(MAct::Min(_) | MAct::Max(_) | MAct::Shut(_)) => {}
                     Some(MAct::Deco(sep)) => add_deco(sep),

@@ -58,11 +58,11 @@ fn handler_for(path: &str) -> Option<GUID> {
         let s = String::from_utf16_lossy(&buf[..n.saturating_sub(1) as usize]);
         if let Ok(g) = GUID::try_from(s.trim_matches(|c| c == '{' || c == '}')) { return Some(g); }
     }
-    parece_texto(path).then_some(TEXT_HANDLER)
+    looks_like_text(path).then_some(TEXT_HANDLER)
 }
 
 /// The first 4 KB are valid UTF-8 with no NUL bytes.
-pub fn parece_texto(path: &str) -> bool {
+pub fn looks_like_text(path: &str) -> bool {
     use std::io::Read;
     let Ok(mut f) = std::fs::File::open(path) else { return false };
     let mut b = vec![0u8; 4096];
@@ -72,18 +72,18 @@ pub fn parece_texto(path: &str) -> bool {
 }
 
 /// Mark-of-the-Web zone (ZoneId in the Zone.Identifier stream): 3 internet, 4 restricted.
-pub fn zona(path: &str) -> u32 {
-    std::fs::read_to_string(format!("{path}:Zone.Identifier")).ok().and_then(|s| zona_txt(&s)).unwrap_or(0)
+pub fn zone(path: &str) -> u32 {
+    std::fs::read_to_string(format!("{path}:Zone.Identifier")).ok().and_then(|s| zone_txt(&s)).unwrap_or(0)
 }
 
-pub fn zona_txt(s: &str) -> Option<u32> {
+pub fn zone_txt(s: &str) -> Option<u32> {
     s.lines().find_map(|l| l.trim().strip_prefix("ZoneId=")).and_then(|z| z.trim().parse().ok())
 }
 
 fn load(hwnd: HWND, path: &str) -> Option<IPreviewHandler> {
     // Downloaded files skip handlers (as Explorer does: a crafted document could leak network
     // credentials when opened); they get the thumbnail only
-    if zona(path) >= 3 { return None; }
+    if zone(path) >= 3 { return None; }
     let clsid = handler_for(path)?;
     unsafe {
         // Out of process (prevhost) when possible: a crashing handler won't take Glassbar down
@@ -108,12 +108,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 V.with(|v| if let Some(c) = v.borrow().as_ref().and_then(|v| v.ctl.clone()) { let mut rc = RECT::default(); let _ = GetClientRect(h, &mut rc); let _ = c.SetRect(&rc); });
                 LRESULT(0)
             }
-            WM_KEYDOWN if wp.0 as u16 == 0x1B || wp.0 as u16 == 0x20 => { cerrar(); LRESULT(0) }
-            WM_CLOSE => { cerrar(); LRESULT(0) }
+            WM_KEYDOWN if wp.0 as u16 == 0x1B || wp.0 as u16 == 0x20 => { close(); LRESULT(0) }
+            WM_CLOSE => { close(); LRESULT(0) }
             // The search preview closes along with search
             WM_TIMER => {
                 let still = crate::popup::hwnd_of(crate::popup::Kind::Search).is_some_and(crate::popup::shown);
-                if !still { cerrar(); }
+                if !still { close(); }
                 LRESULT(0)
             }
             WM_ERASEBKGND => {
@@ -137,13 +137,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
 }
 
 /// The file currently previewed, if any.
-pub fn abierta() -> Option<String> { V.with(|v| v.borrow().as_ref().map(|v| v.path.clone())) }
+pub fn open_path() -> Option<String> { V.with(|v| v.borrow().as_ref().map(|v| v.path.clone())) }
 
 /// Opens (or switches) the preview at that screen rect. `activate`: standalone Quick Look takes focus
 /// (Esc or Space close it); the search preview does not.
-pub fn mostrar(path: &str, rc: RECT, activate: bool) -> bool {
-    if abierta().as_deref() == Some(path) { return true; }
-    cerrar();
+pub fn show(path: &str, rc: RECT, activate: bool) -> bool {
+    if open_path().as_deref() == Some(path) { return true; }
+    close();
     unsafe {
         let wc = WNDCLASSW { lpfnWndProc: Some(proc_), lpszClassName: w!("GlassbarVistazo"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&wc);
@@ -167,7 +167,7 @@ pub fn mostrar(path: &str, rc: RECT, activate: bool) -> bool {
     }
 }
 
-pub fn cerrar() {
+pub fn close() {
     let Some(v) = V.with(|v| v.borrow_mut().take()) else { return };
     unsafe {
         if let Some(c) = v.ctl { let _ = c.Unload(); }
@@ -177,15 +177,15 @@ pub fn cerrar() {
 }
 
 /// Standalone Quick Look (from the tray or the search menu), centered on the mouse's monitor.
-pub fn rapida(path: &str) {
+pub fn peek(path: &str) {
     let mut pt = POINT::default();
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt); let _ = GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi); }
     let w = mi.rcWork;
     let (ww, hh) = ((w.right - w.left) * 3 / 5, (w.bottom - w.top) * 7 / 10);
     let (x, y) = (w.left + (w.right - w.left - ww) / 2, w.top + (w.bottom - w.top - hh) / 2);
-    if !mostrar(path, RECT { left: x, top: y, right: x + ww, bottom: y + hh }, true) {
-        crate::live::nota("\u{E783}", crate::i18n::t("Este tipo de archivo no tiene vista previa"));
+    if !show(path, RECT { left: x, top: y, right: x + ww, bottom: y + hh }, true) {
+        crate::live::note("\u{E783}", crate::i18n::t("Este tipo de archivo no tiene vista previa"));
     }
 }
 
@@ -207,16 +207,16 @@ mod tests {
         let rc = windows::Win32::Foundation::RECT { left: -3000, top: -3000, right: -2400, bottom: -2500 };
         for f in [&txt, &rs, &png] {
             let p = f.to_string_lossy().to_string();
-            eprintln!("{} handler {:?} → {}", f.extension().unwrap().to_string_lossy(), super::handler_for(&p).is_some(), super::mostrar(&p, rc, false));
-            super::cerrar();
+            eprintln!("{} handler {:?} → {}", f.extension().unwrap().to_string_lossy(), super::handler_for(&p).is_some(), super::show(&p, rc, false));
+            super::close();
         }
         for f in [txt, rs, png] { let _ = std::fs::remove_file(f); }
     }
 
     #[test]
     fn mark_of_the_web() {
-        assert_eq!(super::zona_txt("[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://x\r\n"), Some(3));
-        assert_eq!(super::zona_txt("[ZoneTransfer]\nHostUrl=about:internet\n"), None);
+        assert_eq!(super::zone_txt("[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://x\r\n"), Some(3));
+        assert_eq!(super::zone_txt("[ZoneTransfer]\nHostUrl=about:internet\n"), None);
     }
 
     #[test]
@@ -225,8 +225,8 @@ mod tests {
         let (a, b) = (d.join(format!("gb_vista_{}.rs", std::process::id())), d.join(format!("gb_vista_{}.bin", std::process::id())));
         std::fs::write(&a, "fn main() { println!(\"¡hola!\"); }\n").unwrap();
         std::fs::write(&b, [0u8, 1, 2, 3, 255]).unwrap();
-        assert!(super::parece_texto(&a.to_string_lossy()));
-        assert!(!super::parece_texto(&b.to_string_lossy()));
+        assert!(super::looks_like_text(&a.to_string_lossy()));
+        assert!(!super::looks_like_text(&b.to_string_lossy()));
         let _ = (std::fs::remove_file(a), std::fs::remove_file(b));
     }
 }

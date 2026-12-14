@@ -52,7 +52,7 @@ fn city(s: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// Current time in a city: (name, hour, minute).
-pub fn hora_de(c: &str) -> Option<(&'static str, u16, u16)> {
+pub fn time_of(c: &str) -> Option<(&'static str, u16, u16)> {
     let (n, key) = city(&c.to_lowercase())?;
     let utc = unsafe { windows::Win32::System::SystemInformation::GetSystemTime() };
     let l = to_local(&utc, Some(&zone(key)?))?;
@@ -118,7 +118,7 @@ fn parse_time(s: &str) -> Option<(u16, u16)> {
 }
 
 /// (title, subtitle) for "hora en tokio" or "15:00 [madrid] en tokio".
-pub fn hora_en(q: &str) -> Option<(String, String)> {
+pub fn time_in(q: &str) -> Option<(String, String)> {
     let l = q.trim().to_lowercase();
     if let Some(c) = ["hora en ", "qué hora es en ", "que hora es en ", "time in ", "what time is it in "].iter().find_map(|k| l.strip_prefix(k)) {
         let (name, key) = city(c)?;
@@ -179,7 +179,7 @@ static FETCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 fn rates_file() -> String { sys::config_dir() + "\\divisas.txt" }
 
 /// Parses `<Cube time='2026-12-12'>` and `<Cube currency='USD' rate='1.0512'/>`.
-pub fn leer_bce(xml: &str) -> Option<(String, Vec<(String, f64)>)> {
+pub fn parse_ecb(xml: &str) -> Option<(String, Vec<(String, f64)>)> {
     let attr = |s: &str, k: &str| -> Option<String> { let i = s.find(&format!("{k}='"))? + k.len() + 2; Some(s[i..i + s[i..].find('\'')?].to_string()) };
     let date = attr(xml, "time")?;
     let mut v = vec![("EUR".to_string(), 1.0)];
@@ -199,7 +199,7 @@ fn rates() -> Option<(String, Vec<(String, f64)>)> {
     if stale && !FETCHING.swap(true, std::sync::atomic::Ordering::Relaxed) {
         std::thread::spawn(|| {
             if let Some(x) = crate::net::get("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml").and_then(|b| String::from_utf8(b).ok()) {
-                if let Some(c) = leer_bce(&x) {
+                if let Some(c) = parse_ecb(&x) {
                     let _ = std::fs::write(rates_file(), x);
                     *RATES.lock().unwrap() = Some(c);
                 }
@@ -208,13 +208,13 @@ fn rates() -> Option<(String, Vec<(String, f64)>)> {
         });
     }
     let mut g = RATES.lock().unwrap();
-    if g.is_none() { *g = std::fs::read_to_string(&p).ok().and_then(|x| leer_bce(&x)); }
+    if g.is_none() { *g = std::fs::read_to_string(&p).ok().and_then(|x| parse_ecb(&x)); }
     g.clone()
 }
 
 /// "100 usd en eur", "50 € a dólares", "20 libras" → (amount, from, to). Default target is
 /// EUR, or USD when the source is EUR.
-pub fn pedir_cambio(q: &str) -> Option<(f64, &'static str, &'static str)> {
+pub fn parse_exchange(q: &str) -> Option<(f64, &'static str, &'static str)> {
     let l = q.trim().to_lowercase();
     let (left, dest) = match [" en ", " a ", " to ", " in "].iter().find_map(|k| l.rsplit_once(k)) {
         Some((a, b)) => (a.to_string(), Some(currency(b)?)),
@@ -235,14 +235,14 @@ pub fn pedir_cambio(q: &str) -> Option<(f64, &'static str, &'static str)> {
 }
 
 /// (title, subtitle, text to copy) for search. Says so while rates aren't loaded yet.
-pub fn convertir(q: &str) -> Option<(String, String, String)> {
-    let (n, from, to) = pedir_cambio(q)?;
+pub fn convert(q: &str) -> Option<(String, String, String)> {
+    let (n, from, to) = parse_exchange(q)?;
     let Some((date, table)) = rates() else {
         return Some((i18n::t("Buscando el cambio del día…").into(), i18n::t("Del Banco Central Europeo").into(), String::new()));
     };
     let r = |c: &str| table.iter().find(|x| x.0 == c).map(|x| x.1);
     let v = n / r(from)? * r(to)?;
-    let num = |x: f64| -> String { let s = if x >= 1000.0 { format!("{x:.0}") } else if x >= 1.0 { format!("{x:.2}") } else { format!("{x:.4}") }; if i18n::coma() { s.replace('.', ",") } else { s } };
+    let num = |x: f64| -> String { let s = if x >= 1000.0 { format!("{x:.0}") } else if x >= 1.0 { format!("{x:.2}") } else { format!("{x:.4}") }; if i18n::comma() { s.replace('.', ",") } else { s } };
     let res = num(v);
     // "2026-12-11" → "11/12/2026" (kept as is in English)
     let date = match date.split('-').collect::<Vec<_>>()[..] { [y, m, d] if !i18n::en() => format!("{d}/{m}/{y}"), _ => date };
@@ -255,20 +255,20 @@ mod tests {
 
     #[test]
     fn parses_conversion_queries() {
-        assert_eq!(pedir_cambio("100 usd en eur"), Some((100.0, "USD", "EUR")));
-        assert_eq!(pedir_cambio("50 € a dólares"), Some((50.0, "EUR", "USD")));
-        assert_eq!(pedir_cambio("$20 to gbp"), Some((20.0, "USD", "GBP")));
-        assert_eq!(pedir_cambio("20 libras"), Some((20.0, "GBP", "EUR")));
-        assert_eq!(pedir_cambio("1.234,5 eur en yenes").map(|x| x.0), Some(1234.5));
-        assert_eq!(pedir_cambio("12,5 euros"), Some((12.5, "EUR", "USD")));
-        assert_eq!(pedir_cambio("100 km en millas"), None);
-        assert_eq!(pedir_cambio("hola"), None);
+        assert_eq!(parse_exchange("100 usd en eur"), Some((100.0, "USD", "EUR")));
+        assert_eq!(parse_exchange("50 € a dólares"), Some((50.0, "EUR", "USD")));
+        assert_eq!(parse_exchange("$20 to gbp"), Some((20.0, "USD", "GBP")));
+        assert_eq!(parse_exchange("20 libras"), Some((20.0, "GBP", "EUR")));
+        assert_eq!(parse_exchange("1.234,5 eur en yenes").map(|x| x.0), Some(1234.5));
+        assert_eq!(parse_exchange("12,5 euros"), Some((12.5, "EUR", "USD")));
+        assert_eq!(parse_exchange("100 km en millas"), None);
+        assert_eq!(parse_exchange("hola"), None);
     }
 
     #[test]
     fn reads_ecb_xml() {
         let x = "<gesmes:Envelope><Cube><Cube time='2026-12-12'><Cube currency='USD' rate='1.0512'/><Cube currency='JPY' rate='161.2'/><Cube currency='GBP' rate='0.83'/><Cube currency='CHF' rate='0.93'/><Cube currency='SEK' rate='11.5'/><Cube currency='NOK' rate='11.7'/><Cube currency='DKK' rate='7.46'/><Cube currency='PLN' rate='4.3'/><Cube currency='CZK' rate='25.1'/><Cube currency='HUF' rate='400'/></Cube></Cube></gesmes:Envelope>";
-        let (f, v) = leer_bce(x).unwrap();
+        let (f, v) = parse_ecb(x).unwrap();
         assert_eq!(f, "2026-12-12");
         assert_eq!(v.iter().find(|c| c.0 == "USD").map(|c| c.1), Some(1.0512));
     }
@@ -284,10 +284,10 @@ mod tests {
         assert_eq!(offset_text(0), i18n::t("la misma hora que aquí"));
         // Real Windows zones
         assert!(zone("Tokyo Standard Time").is_some());
-        let (t, _) = hora_en("hora en tokio").unwrap();
+        let (t, _) = time_in("hora en tokio").unwrap();
         // The name follows the UI language (English on the GitHub runner)
         assert!(t.contains("Tokio") || t.contains("Tokyo"), "{t}");
-        let (t, _) = hora_en("12:00 utc en tokio").unwrap();
+        let (t, _) = time_in("12:00 utc en tokio").unwrap();
         assert!(t.starts_with("21:00"), "{t}");
     }
 }

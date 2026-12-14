@@ -7,11 +7,11 @@ use crate::{i18n, sys};
 
 /// A placed event: start and end (local seconds), title, all-day flag and join link.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Evento { pub ini: i64, pub fin: i64, pub titulo: String, pub dia: bool, pub unirse: Option<String> }
+pub struct Event { pub start: i64, pub end: i64, pub title: String, pub all_day: bool, pub unirse: Option<String> }
 
 // ---- Dates (pure)
 /// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
-pub fn dias(y: i64, m: u32, d: u32) -> i64 {
+pub fn days_since_epoch(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -38,12 +38,12 @@ fn weekday(z: i64) -> u32 { ((z + 3).rem_euclid(7)) as u32 }
 
 /// "20261212", "20261212T093000" or "...Z" → (local seconds, date only).
 /// `offset`: seconds to add to UTC to get local time.
-pub fn leer_fecha(v: &str, offset: i64) -> Option<(i64, bool)> {
+pub fn parse_date(v: &str, offset: i64) -> Option<(i64, bool)> {
     let v = v.trim();
     let n = |a: usize, b: usize| v.get(a..b)?.parse::<i64>().ok();
     let (y, m, d) = (n(0, 4)?, n(4, 6)? as u32, n(6, 8)? as u32);
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) { return None; }
-    let base = dias(y, m, d) * 86_400;
+    let base = days_since_epoch(y, m, d) * 86_400;
     if v.len() == 8 { return Some((base, true)); }
     if v.as_bytes().get(8) != Some(&b'T') { return None; }
     let s = n(9, 11)? * 3600 + n(11, 13)? * 60 + n(13, 15).unwrap_or(0);
@@ -73,7 +73,7 @@ fn parse_duration(v: &str) -> Option<i64> {
 
 // ---- Join links (pure)
 /// First meeting link (Teams, Meet, Zoom, Webex) in the text.
-pub fn enlace_reunion(text: &str) -> Option<String> {
+pub fn meeting_link(text: &str) -> Option<String> {
     // (domain, subdomains allowed?, path prefix). The host must match EXACTLY, so
     // "https://bad.com/?meet.google.com/" or "https://meet.google.com@bad.com/" don't count.
     const SITES: [(&str, bool, &str); 5] = [
@@ -127,7 +127,7 @@ fn expand(start: i64, rule: &str, exdate: &[i64], from: i64, to: i64, offset: i6
             "FREQ" => freq = match v.to_ascii_uppercase().as_str() { "DAILY" => "d", "WEEKLY" => "w", "MONTHLY" => "m", "YEARLY" => "y", _ => "" },
             "INTERVAL" => interval = v.parse().unwrap_or(1).max(1),
             "COUNT" => count = v.parse().ok(),
-            "UNTIL" => until = leer_fecha(v, offset).map(|(t, date_only)| if date_only { t + 86_399 } else { t }),
+            "UNTIL" => until = parse_date(v, offset).map(|(t, date_only)| if date_only { t + 86_399 } else { t }),
             "BYDAY" => byday = v.split(',').filter_map(|d| {
                 let d = d.trim_start_matches(|c: char| c == '+' || c == '-' || c.is_ascii_digit()).to_ascii_uppercase();
                 ["MO", "TU", "WE", "TH", "FR", "SA", "SU"].iter().position(|x| *x == d).map(|i| i as u32)
@@ -169,9 +169,9 @@ fn expand(start: i64, rule: &str, exdate: &[i64], from: i64, to: i64, offset: i6
             loop {
                 let (y, m) = if freq == "m" { let t = (m0 as i64 - 1) + k * interval; (y0 + t.div_euclid(12), (t.rem_euclid(12) + 1) as u32) } else { (y0 + k * interval, m0) };
                 // A 31st in a month without one is skipped, as calendars do
-                if civil(dias(y, m, dd0)).2 == dd0 && !push(dias(y, m, dd0) * 86_400 + time, &mut out) { break; }
+                if civil(days_since_epoch(y, m, dd0)).2 == dd0 && !push(days_since_epoch(y, m, dd0) * 86_400 + time, &mut out) { break; }
                 k += 1;
-                if k > 2400 || dias(y, m, 1) * 86_400 > last { break; }
+                if k > 2400 || days_since_epoch(y, m, 1) * 86_400 > last { break; }
             }
         }
         _ => {}
@@ -180,7 +180,7 @@ fn expand(start: i64, rule: &str, exdate: &[i64], from: i64, to: i64, offset: i6
 }
 
 /// Events in an .ics that start or are still running between `from` and `to`, sorted by start.
-pub fn leer_ics(txt: &str, from: i64, to: i64, offset: i64) -> Vec<Evento> {
+pub fn parse_ics(txt: &str, from: i64, to: i64, offset: i64) -> Vec<Event> {
     // Folded lines: a leading space or tab continues the previous line
     let mut lines: Vec<String> = Vec::new();
     for l in txt.split('\n') {
@@ -205,14 +205,14 @@ pub fn leer_ics(txt: &str, from: i64, to: i64, offset: i64) -> Vec<Evento> {
         let _ = params;
         match name.as_str() {
             "UID" => c.uid = val.trim().to_string(),
-            "DTSTART" => c.start = leer_fecha(val, offset),
-            "DTEND" => c.end = leer_fecha(val, offset).map(|x| x.0),
+            "DTSTART" => c.start = parse_date(val, offset),
+            "DTEND" => c.end = parse_date(val, offset).map(|x| x.0),
             "DURATION" => c.dur = parse_duration(val.trim()),
             "SUMMARY" => c.title = unescape(val),
             "LOCATION" | "DESCRIPTION" | "URL" | "X-GOOGLE-CONFERENCE" => { c.text.push(' '); c.text.push_str(val); }
             "RRULE" => c.rrule = Some(val.trim().to_string()),
-            "EXDATE" => c.exdate.extend(val.split(',').filter_map(|v| leer_fecha(v, offset).map(|x| x.0))),
-            "RECURRENCE-ID" => c.recurrence_id = leer_fecha(val, offset).map(|x| x.0),
+            "EXDATE" => c.exdate.extend(val.split(',').filter_map(|v| parse_date(v, offset).map(|x| x.0))),
+            "RECURRENCE-ID" => c.recurrence_id = parse_date(val, offset).map(|x| x.0),
             "STATUS" => c.cancelled = val.trim().eq_ignore_ascii_case("CANCELLED"),
             _ => {}
         }
@@ -224,7 +224,7 @@ pub fn leer_ics(txt: &str, from: i64, to: i64, offset: i64) -> Vec<Evento> {
         let Some((start, all_day)) = c.start else { continue };
         if c.cancelled { continue; }
         let len = c.end.map(|f| f - start).or(c.dur).unwrap_or(if all_day { 86_400 } else { 3600 }).max(0);
-        let join = enlace_reunion(&c.text);
+        let join = meeting_link(&c.text);
         let title = if c.title.is_empty() { i18n::t("(Sin título)").to_string() } else { c.title.clone() };
         let starts = match (&c.rrule, c.recurrence_id) {
             (Some(r), None) => {
@@ -235,26 +235,26 @@ pub fn leer_ics(txt: &str, from: i64, to: i64, offset: i64) -> Vec<Evento> {
             _ => vec![start],
         };
         for t in starts {
-            if t + len > from && t < to { out.push(Evento { ini: t, fin: t + len, titulo: title.clone(), dia: all_day, unirse: join.clone() }); }
+            if t + len > from && t < to { out.push(Event { start: t, end: t + len, title: title.clone(), all_day: all_day, unirse: join.clone() }); }
         }
     }
-    out.sort_by_key(|e| e.ini);
+    out.sort_by_key(|e| e.start);
     out
 }
 
 // ---- State and download
-static EVENTS: Mutex<Vec<Evento>> = Mutex::new(Vec::new());
+static EVENTS: Mutex<Vec<Event>> = Mutex::new(Vec::new());
 /// Last fetch error (empty if fine) and how many events it brought.
 static STATUS: Mutex<(String, usize)> = Mutex::new((String::new(), 0));
 /// Alerts already shown: (event start, 0 = 5 min before, 1 = at start).
 static NOTIFIED: Mutex<Vec<(i64, u8)>> = Mutex::new(Vec::new());
 /// Event of the last alert (for the click).
-pub static AVISO: Mutex<Option<Evento>> = Mutex::new(None);
+pub static NOTICE: Mutex<Option<Event>> = Mutex::new(None);
 
 /// (seconds to add to UTC for local time, local time now in local seconds).
-pub fn ahora_local() -> (i64, i64) {
+pub fn local_now() -> (i64, i64) {
     let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    let local = dias(st.wYear as i64, st.wMonth as u32, st.wDay as u32) * 86_400 + st.wHour as i64 * 3600 + st.wMinute as i64 * 60 + st.wSecond as i64;
+    let local = days_since_epoch(st.wYear as i64, st.wMonth as u32, st.wDay as u32) * 86_400 + st.wHour as i64 * 3600 + st.wMinute as i64 * 60 + st.wSecond as i64;
     let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     // Rounded to a quarter hour, as real offsets are
     let offset = ((local - utc) as f64 / 900.0).round() as i64 * 900;
@@ -262,27 +262,27 @@ pub fn ahora_local() -> (i64, i64) {
 }
 
 /// Configured link (webcal:// counts as https://).
-pub fn enlace() -> Option<String> {
+pub fn link() -> Option<String> {
     let v = sys::config_value("calendario_ics")?;
     let v = v.trim();
     let v = v.strip_prefix("webcal://").map(|r| format!("https://{r}")).unwrap_or_else(|| v.to_string());
     v.starts_with("https://").then_some(v)
 }
 
-pub fn parece_enlace(s: &str) -> bool {
+pub fn looks_like_link(s: &str) -> bool {
     let s = s.trim();
     (s.starts_with("https://") || s.starts_with("webcal://")) && !s.contains(char::is_whitespace) && s.len() < 2000
 }
 
 /// Settings "Paste link": uses the clipboard if it looks like one.
-pub fn pegar() {
-    match crate::search::read_clipboard().filter(|s| parece_enlace(s)) {
-        Some(u) => set_enlace(Some(&u)),
+pub fn paste() {
+    match crate::search::read_clipboard().filter(|s| looks_like_link(s)) {
+        Some(u) => set_link(Some(&u)),
         None => *STATUS.lock().unwrap() = (i18n::t("Copia antes el enlace iCal de tu calendario").into(), 0),
     }
 }
 
-pub fn set_enlace(v: Option<&str>) {
+pub fn set_link(v: Option<&str>) {
     sys::set_config_value("calendario_ics", v.map(str::trim).unwrap_or(""));
     EVENTS.lock().unwrap().clear();
     *STATUS.lock().unwrap() = (String::new(), 0);
@@ -292,8 +292,8 @@ pub fn set_enlace(v: Option<&str>) {
 static REQUEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Status text for Settings.
-pub fn estado() -> String {
-    if enlace().is_none() { return i18n::t("Pega el enlace iCal privado de Google Calendar u Outlook").into(); }
+pub fn status() -> String {
+    if link().is_none() { return i18n::t("Pega el enlace iCal privado de Google Calendar u Outlook").into(); }
     let e = STATUS.lock().unwrap().clone();
     if !e.0.is_empty() { return e.0; }
     if REQUEST.load(std::sync::atomic::Ordering::Relaxed) { return i18n::t("Leyendo el calendario…").into(); }
@@ -301,47 +301,47 @@ pub fn estado() -> String {
 }
 
 /// `MACBAR_ICS_PRUEBA=<file.ics>` (only with `MACBAR_DEMO=1`): events from a local file for testing.
-fn test_events() -> Option<Vec<Evento>> {
+fn test_events() -> Option<Vec<Event>> {
     let p = std::env::var("MACBAR_ICS_PRUEBA").ok().filter(|_| sys::demo())?;
     let txt = std::fs::read_to_string(p).ok()?;
-    let (offset, now) = ahora_local();
-    Some(leer_ics(&txt, now - 86_400, now + 3 * 86_400, offset))
+    let (offset, now) = local_now();
+    Some(parse_ics(&txt, now - 86_400, now + 3 * 86_400, offset))
 }
 
 /// Upcoming timed (not all-day) events that haven't ended yet.
-pub fn proximos() -> Vec<Evento> {
-    let (_, now) = ahora_local();
-    if let Some(v) = test_events() { return v.into_iter().filter(|e| !e.dia && e.fin > now).collect(); }
-    EVENTS.lock().unwrap().iter().filter(|e| !e.dia && e.fin > now).cloned().collect()
+pub fn upcoming() -> Vec<Event> {
+    let (_, now) = local_now();
+    if let Some(v) = test_events() { return v.into_iter().filter(|e| !e.all_day && e.end > now).collect(); }
+    EVENTS.lock().unwrap().iter().filter(|e| !e.all_day && e.end > now).cloned().collect()
 }
 
 /// "in 25 min", "now", "in 2 h 10 min", "tomorrow 9:30".
-pub fn cuando(e: &Evento, now: i64) -> String {
-    let left = e.ini - now;
+pub fn when_text(e: &Event, now: i64) -> String {
+    let left = e.start - now;
     if left <= 0 { return i18n::t("en curso").into(); }
     let min = (left + 59) / 60;
-    if e.ini.div_euclid(86_400) != now.div_euclid(86_400) {
-        let h = e.ini.rem_euclid(86_400);
+    if e.start.div_euclid(86_400) != now.div_euclid(86_400) {
+        let h = e.start.rem_euclid(86_400);
         let time = format!("{}:{:02}", h / 3600, h % 3600 / 60);
-        return if e.ini.div_euclid(86_400) == now.div_euclid(86_400) + 1 { i18n::tf("mañana {}", &[&time]) } else { time };
+        return if e.start.div_euclid(86_400) == now.div_euclid(86_400) + 1 { i18n::tf("mañana {}", &[&time]) } else { time };
     }
     if min < 60 { i18n::tf("en {} min", &[&min]) } else if min % 60 == 0 { i18n::tf("en {} h", &[&(min / 60)]) } else { i18n::tf("en {} h {} min", &[&(min / 60), &(min % 60)]) }
 }
 
 /// Thread: fetches the calendar every 10 minutes and checks alerts every 15 s.
-pub fn empezar() {
+pub fn start() {
     std::thread::spawn(|| {
         let mut last: Option<std::time::Instant> = None;
         loop {
             let due = REQUEST.swap(false, std::sync::atomic::Ordering::Relaxed) || last.is_none_or(|t| t.elapsed() > Duration::from_secs(600));
             if due {
-                if let Some(url) = enlace() {
+                if let Some(url) = link() {
                     last = Some(std::time::Instant::now());
                     match crate::net::fetch(&url) {
                         Ok(b) => {
-                            let (offset, now) = ahora_local();
-                            let v = leer_ics(&String::from_utf8_lossy(&b), now - 86_400, now + 3 * 86_400, offset);
-                            *STATUS.lock().unwrap() = (String::new(), v.iter().filter(|e| e.fin > now).count());
+                            let (offset, now) = local_now();
+                            let v = parse_ics(&String::from_utf8_lossy(&b), now - 86_400, now + 3 * 86_400, offset);
+                            *STATUS.lock().unwrap() = (String::new(), v.iter().filter(|e| e.end > now).count());
                             *EVENTS.lock().unwrap() = v;
                         }
                         Err(f) => *STATUS.lock().unwrap() = (f.message(), 0),
@@ -359,19 +359,19 @@ pub fn empezar() {
 
 /// Alerts 5 minutes before and at start, once each.
 fn notify() {
-    let (_, now) = ahora_local();
-    for e in proximos() {
-        let left = e.ini - now;
+    let (_, now) = local_now();
+    for e in upcoming() {
+        let left = e.start - now;
         let which = if (240..=300).contains(&left) { 0 } else if (-60..=0).contains(&left) { 1 } else { continue };
         let mut notified = NOTIFIED.lock().unwrap();
-        if notified.contains(&(e.ini, which)) { continue; }
-        notified.push((e.ini, which));
+        if notified.contains(&(e.start, which)) { continue; }
+        notified.push((e.start, which));
         notified.retain(|a| a.0 > now - 86_400);
         drop(notified);
         if crate::profiles::presenting() { continue; }
         let has_join = e.unirse.is_some();
-        *AVISO.lock().unwrap() = Some(e);
-        crate::live::show(crate::live::Hud::Evento(which == 1, has_join), if which == 1 { 15_000 } else { 9_000 });
+        *NOTICE.lock().unwrap() = Some(e);
+        crate::live::show(crate::live::Hud::Event(which == 1, has_join), if which == 1 { 15_000 } else { 9_000 });
     }
 }
 
@@ -381,45 +381,45 @@ mod tests {
 
     #[test]
     fn dates_round_trip() {
-        assert_eq!(dias(1970, 1, 1), 0);
-        assert_eq!(civil(dias(2026, 12, 12)), (2026, 12, 12));
-        assert_eq!(civil(dias(2028, 2, 29)), (2028, 2, 29));
-        assert_eq!(weekday(dias(2026, 12, 12)), 5); // Saturday
-        assert_eq!(leer_fecha("20261212", 0), Some((dias(2026, 12, 12) * 86_400, true)));
-        assert_eq!(leer_fecha("20261212T093000", 3600), Some((dias(2026, 12, 12) * 86_400 + 9 * 3600 + 1800, false)));
-        assert_eq!(leer_fecha("20261212T093000Z", 3600), Some((dias(2026, 12, 12) * 86_400 + 10 * 3600 + 1800, false)));
+        assert_eq!(days_since_epoch(1970, 1, 1), 0);
+        assert_eq!(civil(days_since_epoch(2026, 12, 12)), (2026, 12, 12));
+        assert_eq!(civil(days_since_epoch(2028, 2, 29)), (2028, 2, 29));
+        assert_eq!(weekday(days_since_epoch(2026, 12, 12)), 5); // Saturday
+        assert_eq!(parse_date("20261212", 0), Some((days_since_epoch(2026, 12, 12) * 86_400, true)));
+        assert_eq!(parse_date("20261212T093000", 3600), Some((days_since_epoch(2026, 12, 12) * 86_400 + 9 * 3600 + 1800, false)));
+        assert_eq!(parse_date("20261212T093000Z", 3600), Some((days_since_epoch(2026, 12, 12) * 86_400 + 10 * 3600 + 1800, false)));
         assert_eq!(parse_duration("PT1H30M"), Some(5400));
         assert_eq!(parse_duration("P1D"), Some(86_400));
     }
 
     #[test]
     fn meeting_link_is_found() {
-        assert_eq!(enlace_reunion("Únete: https://meet.google.com/abc-defg-hij\\nOtra cosa").as_deref(), Some("https://meet.google.com/abc-defg-hij"));
-        assert_eq!(enlace_reunion("<https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=y>").as_deref(), Some("https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=y"));
-        assert_eq!(enlace_reunion("Mapa https://maps.google.com/x y luego https://us02web.zoom.us/j/123?pwd=z.").as_deref(), Some("https://us02web.zoom.us/j/123?pwd=z"));
+        assert_eq!(meeting_link("Únete: https://meet.google.com/abc-defg-hij\\nOtra cosa").as_deref(), Some("https://meet.google.com/abc-defg-hij"));
+        assert_eq!(meeting_link("<https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=y>").as_deref(), Some("https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=y"));
+        assert_eq!(meeting_link("Mapa https://maps.google.com/x y luego https://us02web.zoom.us/j/123?pwd=z.").as_deref(), Some("https://us02web.zoom.us/j/123?pwd=z"));
         // zoom.us only in the path doesn't count
-        assert_eq!(enlace_reunion("https://ejemplo.com/zoom.us/j/1"), None);
+        assert_eq!(meeting_link("https://ejemplo.com/zoom.us/j/1"), None);
         // Nor in the query, after a userinfo, or as a mere suffix of the domain
-        assert_eq!(enlace_reunion("https://malo.com/?meet.google.com/abc"), None);
-        assert_eq!(enlace_reunion("https://meet.google.com@malo.com/abc"), None);
-        assert_eq!(enlace_reunion("https://malozoom.us/j/1"), None);
-        assert_eq!(enlace_reunion("https://meet.google.com.malo.com/abc"), None);
-        assert_eq!(enlace_reunion("https://teams.microsoft.com/otra/cosa"), None);
-        assert_eq!(enlace_reunion(r"https://malo.com\meet.google.com/abc"), None);
-        assert_eq!(enlace_reunion("https://meet.google.com%2emalo.com/abc"), None);
-        assert_eq!(enlace_reunion("Sala 3, segunda planta"), None);
+        assert_eq!(meeting_link("https://malo.com/?meet.google.com/abc"), None);
+        assert_eq!(meeting_link("https://meet.google.com@malo.com/abc"), None);
+        assert_eq!(meeting_link("https://malozoom.us/j/1"), None);
+        assert_eq!(meeting_link("https://meet.google.com.malo.com/abc"), None);
+        assert_eq!(meeting_link("https://teams.microsoft.com/otra/cosa"), None);
+        assert_eq!(meeting_link(r"https://malo.com\meet.google.com/abc"), None);
+        assert_eq!(meeting_link("https://meet.google.com%2emalo.com/abc"), None);
+        assert_eq!(meeting_link("Sala 3, segunda planta"), None);
     }
 
     #[test]
     fn ics_is_read_with_recurrences_and_exceptions() {
-        let d = dias(2026, 12, 14); // Monday
+        let d = days_since_epoch(2026, 12, 14); // Monday
         let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;TZID=Europe/Madrid:20261214T093000\r\nDTEND;TZID=Europe/Madrid:20261214T094500\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=6\r\nEXDATE;TZID=Europe/Madrid:20261216T093000\r\nSUMMARY:Daily\\, equipo\r\nDESCRIPTION:Unirse: https://meet.google.com/aaa-bbbb-ccc\r\n  más texto\r\nBEGIN:VALARM\r\nSUMMARY:no es el título\r\nEND:VALARM\r\nEND:VEVENT\r\n\
 BEGIN:VEVENT\r\nUID:a\r\nRECURRENCE-ID;TZID=Europe/Madrid:20261218T093000\r\nDTSTART;TZID=Europe/Madrid:20261218T120000\r\nDTEND;TZID=Europe/Madrid:20261218T121500\r\nSUMMARY:Daily movida\r\nEND:VEVENT\r\n\
 BEGIN:VEVENT\r\nUID:b\r\nDTSTART;VALUE=DATE:20261215\r\nDTEND;VALUE=DATE:20261216\r\nSUMMARY:Vacaciones\r\nEND:VEVENT\r\n\
 BEGIN:VEVENT\r\nUID:c\r\nDTSTART:20261215T150000Z\r\nDURATION:PT30M\r\nSUMMARY:Cancelada\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        let v = leer_ics(ics, d * 86_400, (d + 14) * 86_400, 3600);
+        let v = parse_ics(ics, d * 86_400, (d + 14) * 86_400, 3600);
         let t = |dd: i64, h: i64, m: i64| (d + dd) * 86_400 + h * 3600 + m * 60;
-        let summary: Vec<(i64, &str, bool)> = v.iter().map(|e| (e.ini, e.titulo.as_str(), e.dia)).collect();
+        let summary: Vec<(i64, &str, bool)> = v.iter().map(|e| (e.start, e.title.as_str(), e.all_day)).collect();
         assert_eq!(summary, vec![
             (t(0, 9, 30), "Daily, equipo", false),
             (t(1, 0, 0), "Vacaciones", true),
@@ -428,15 +428,15 @@ BEGIN:VEVENT\r\nUID:c\r\nDTSTART:20261215T150000Z\r\nDURATION:PT30M\r\nSUMMARY:C
             (t(9, 9, 30), "Daily, equipo", false),
             (t(11, 9, 30), "Daily, equipo", false),
         ]);
-        assert_eq!(v[0].fin - v[0].ini, 15 * 60);
+        assert_eq!(v[0].end - v[0].start, 15 * 60);
         assert_eq!(v[0].unirse.as_deref(), Some("https://meet.google.com/aaa-bbbb-ccc"));
     }
 
     #[test]
     fn monthly_daily_and_bounded_recurrences() {
-        let start = dias(2026, 1, 31) * 86_400 + 10 * 3600;
+        let start = days_since_epoch(2026, 1, 31) * 86_400 + 10 * 3600;
         // The 31st only in months that have one
-        let v = expand(start, "FREQ=MONTHLY", &[], 0, dias(2026, 6, 1) * 86_400, 0);
+        let v = expand(start, "FREQ=MONTHLY", &[], 0, days_since_epoch(2026, 6, 1) * 86_400, 0);
         assert_eq!(v.iter().map(|t| civil(t.div_euclid(86_400)).1).collect::<Vec<_>>(), vec![1, 3, 5]);
         let v = expand(start, "FREQ=DAILY;INTERVAL=2;UNTIL=20260206", &[], 0, i64::MAX / 2, 0);
         assert_eq!(v.len(), 4);
@@ -447,11 +447,11 @@ BEGIN:VEVENT\r\nUID:c\r\nDTSTART:20261215T150000Z\r\nDURATION:PT30M\r\nSUMMARY:C
 
     #[test]
     fn countdown_reads_right() {
-        let base = dias(2026, 12, 14) * 86_400;
-        let e = |ini: i64| Evento { ini, fin: ini + 1800, titulo: String::new(), dia: false, unirse: None };
+        let base = days_since_epoch(2026, 12, 14) * 86_400;
+        let e = |start: i64| Event { start, end: start + 1800, title: String::new(), all_day: false, unirse: None };
         let now = base + 9 * 3600;
-        assert_eq!(cuando(&e(now + 25 * 60), now), i18n::tf("en {} min", &[&25]));
-        assert_eq!(cuando(&e(now - 60), now), i18n::t("en curso"));
-        assert_eq!(cuando(&e(base + 86_400 + 9 * 3600 + 1800), now), i18n::tf("mañana {}", &[&"9:30"]));
+        assert_eq!(when_text(&e(now + 25 * 60), now), i18n::tf("en {} min", &[&25]));
+        assert_eq!(when_text(&e(now - 60), now), i18n::t("en curso"));
+        assert_eq!(when_text(&e(base + 86_400 + 9 * 3600 + 1800), now), i18n::tf("mañana {}", &[&"9:30"]));
     }
 }

@@ -91,7 +91,7 @@ impl Glass {
         let (pw, ph) = ((w * s).ceil() as u32, (h * s).ceil() as u32);
         let key = (unk, pw, ph, (s * 1000.0) as u32);
         let slab_h = slab.bottom - slab.top;
-        let lens = crate::glass_theme::actual().lente();
+        let lens = crate::glass_theme::current().lens();
         let shape = ((slab_h * 100.0) as u32, (radius * 100.0) as u32, (lens * 100.0) as u32);
         if self.res.as_ref().is_none_or(|r| r.key != key || r.shape != shape) {
             self.res = Self::build(rt, s, w, h, slab_h, radius, lens, key);

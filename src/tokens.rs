@@ -10,14 +10,14 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Uso {
+pub struct Usage {
     /// Claude tokens per day (0 = today ... 6 = six days ago).
     pub claude: [u64; 7],
     pub codex: [u64; 7],
     /// Claude cache reads today.
-    pub cache_hoy: u64,
+    pub cache_today: u64,
     /// Today's Claude projects, largest first.
-    pub proyectos: Vec<(String, u64)>,
+    pub projects: Vec<(String, u64)>,
 }
 
 /// Number following `"key":` in `s`.
@@ -42,7 +42,7 @@ fn day_index(iso: &str, today: i64, offset: i64) -> Option<usize> {
 }
 
 /// One Claude Code line -> (message id, day, tokens, cache read, project).
-pub fn linea_claude(l: &str, today: i64, offset: i64) -> Option<(String, usize, u64, u64, String)> {
+pub fn claude_line(l: &str, today: i64, offset: i64) -> Option<(String, usize, u64, u64, String)> {
     let u = l.find("\"usage\":{")?;
     if !l.contains("\"type\":\"assistant\"") { return None; }
     let us = &l[u..(u + 600).min(l.len())];
@@ -74,13 +74,13 @@ fn utc_offset() -> i64 {
     -(bias as i64) * 60
 }
 
-fn read_usage() -> Uso {
+fn read_usage() -> Usage {
     let home = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default());
     let now = crate::deskdata::now_unix() as i64;
     let offset = utc_offset();
     let today = (now + offset).div_euclid(86_400);
     let since = SystemTime::now() - Duration::from_secs(8 * 86_400);
-    let mut usage = Uso::default();
+    let mut usage = Usage::default();
     let mut seen = HashSet::new();
     let mut per_project: HashMap<String, u64> = HashMap::new();
     let mut fs = Vec::new();
@@ -88,10 +88,10 @@ fn read_usage() -> Uso {
     for f in fs {
         let Ok(t) = std::fs::read_to_string(&f) else { continue };
         for l in t.lines() {
-            let Some((id, d, n, cache, p)) = linea_claude(l, today, offset) else { continue };
+            let Some((id, d, n, cache, p)) = claude_line(l, today, offset) else { continue };
             if !id.is_empty() && !seen.insert(id) { continue; }
             usage.claude[d] += n;
-            if d == 0 { usage.cache_hoy += cache; *per_project.entry(p).or_default() += n; }
+            if d == 0 { usage.cache_today += cache; *per_project.entry(p).or_default() += n; }
         }
     }
     let mut fs = Vec::new();
@@ -106,19 +106,19 @@ fn read_usage() -> Uso {
     let mut v: Vec<(String, u64)> = per_project.into_iter().filter(|(_, n)| *n > 0).collect();
     v.sort_by(|a, b| b.1.cmp(&a.1));
     v.truncate(5);
-    usage.proyectos = v;
+    usage.projects = v;
     usage
 }
 
-static CACHE: Mutex<Option<(Instant, Uso)>> = Mutex::new(None);
+static CACHE: Mutex<Option<(Instant, Usage)>> = Mutex::new(None);
 static READING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Last reading, at most a minute old; otherwise re-reads on a thread (a week of logs takes seconds)
 /// and repaints the search box when done. None until the first reading finishes.
-pub fn uso() -> Option<Uso> {
+pub fn usage() -> Option<Usage> {
     if crate::sys::demo() {
-        return Uso { claude: [1_840_000, 2_300_000, 950_000, 0, 3_100_000, 1_200_000, 600_000], codex: [420_000, 0, 180_000, 0, 0, 90_000, 0], cache_hoy: 24_000_000,
-            proyectos: vec![("web".into(), 1_100_000), ("api".into(), 740_000)] }.into();
+        return Usage { claude: [1_840_000, 2_300_000, 950_000, 0, 3_100_000, 1_200_000, 600_000], codex: [420_000, 0, 180_000, 0, 0, 90_000, 0], cache_today: 24_000_000,
+            projects: vec![("web".into(), 1_100_000), ("api".into(), 740_000)] }.into();
     }
     let c = CACHE.lock().unwrap().clone();
     let stale = c.as_ref().is_none_or(|(t, _)| t.elapsed() >= Duration::from_secs(60));
@@ -135,22 +135,22 @@ pub fn uso() -> Option<Uso> {
 
 /// Running Claude Code session: folder, last tool used and seconds since it last wrote.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Sesion { pub carpeta: String, pub herramienta: Option<String>, pub hace: u64 }
+pub struct Session { pub folder: String, pub tool: Option<String>, pub ago: u64 }
 
 /// From the tail of a log: the folder (`cwd`) and the last tool (`"type":"tool_use",...,"name":"X"`).
-pub fn de_la_cola(tail: &str) -> (Option<String>, Option<String>) {
+pub fn from_tail(tail: &str) -> (Option<String>, Option<String>) {
     let cwd = tail.rmatch_indices("\"cwd\":\"").next().and_then(|(i, _)| str_field(&tail[i..], "cwd")).map(|c| c.replace("\\\\", "\\"));
     let h = tail.rmatch_indices("\"type\":\"tool_use\"").next().and_then(|(i, _)| str_field(&tail[i..(i + 300).min(tail.len())], "name")).map(str::to_string);
     (cwd, h)
 }
 
 /// Claude Code logs written in the last five minutes.
-pub fn sesiones() -> Vec<Sesion> {
-    if crate::sys::demo() { return vec![Sesion { carpeta: "C:\\Proyectos\\web".into(), herramienta: Some("Edit".into()), hace: 12 }]; }
+pub fn sessions() -> Vec<Session> {
+    if crate::sys::demo() { return vec![Session { folder: "C:\\Proyectos\\web".into(), tool: Some("Edit".into()), ago: 12 }]; }
     let home = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default());
     let mut fs = Vec::new();
     recent_jsonl(&home.join(".claude").join("projects"), 2, SystemTime::now() - Duration::from_secs(300), &mut fs);
-    let mut v: Vec<Sesion> = fs.iter().filter_map(|f| {
+    let mut v: Vec<Session> = fs.iter().filter_map(|f| {
         use std::io::{Read, Seek, SeekFrom};
         let age = std::fs::metadata(f).and_then(|m| m.modified()).ok()?.elapsed().map(|d| d.as_secs()).unwrap_or(0);
         let mut a = std::fs::File::open(f).ok()?;
@@ -158,18 +158,18 @@ pub fn sesiones() -> Vec<Sesion> {
         a.seek(SeekFrom::Start(n.saturating_sub(64 * 1024))).ok()?;
         let mut b = Vec::new();
         a.read_to_end(&mut b).ok()?;
-        let (cwd, tool) = de_la_cola(&String::from_utf8_lossy(&b));
-        Some(Sesion { carpeta: cwd?, herramienta: tool, hace: age })
+        let (cwd, tool) = from_tail(&String::from_utf8_lossy(&b));
+        Some(Session { folder: cwd?, tool: tool, ago: age })
     }).collect();
-    v.sort_by_key(|s| s.hace);
+    v.sort_by_key(|s| s.ago);
     // One per folder (subagents write to other files in the same one)
     let mut seen = HashSet::new();
-    v.retain(|s| seen.insert(s.carpeta.to_lowercase()));
+    v.retain(|s| seen.insert(s.folder.to_lowercase()));
     v
 }
 
 /// Seven text bars, from six days ago to today.
-pub fn grafico(days: &[u64; 7]) -> String {
+pub fn chart(days: &[u64; 7]) -> String {
     const B: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     let max = *days.iter().max().unwrap_or(&0);
     days.iter().rev().map(|&d| if max == 0 || d == 0 { '·' } else { B[((d * 7 + max / 2) / max).min(7) as usize] }).collect()
@@ -182,23 +182,23 @@ mod tests {
         // Midday UTC, offset 0
         let today = 1_765_627_200 / 86_400;
         let l = r#"{"parentUuid":"x","cwd":"C:\\Proyectos\\web","type":"assistant","message":{"id":"msg_01A","usage":{"input_tokens":10,"cache_creation_input_tokens":200,"cache_read_input_tokens":5000,"output_tokens":30,"output_tokens_details":{"thinking_tokens":5}}},"timestamp":"2025-12-13T12:00:00.000Z"}"#;
-        let (id, d, n, cache, p) = super::linea_claude(l, today, 0).unwrap();
+        let (id, d, n, cache, p) = super::claude_line(l, today, 0).unwrap();
         assert_eq!((id.as_str(), d, n, cache, p.as_str()), ("msg_01A", 0, 240, 5000, "web"));
         // User lines (no usage) and lines older than a week do not count
-        assert!(super::linea_claude(r#"{"type":"user","timestamp":"2025-12-13T12:00:00Z"}"#, today, 0).is_none());
-        assert!(super::linea_claude(&l.replace("2025-12-13", "2025-11-01"), today, 0).is_none());
-        assert_eq!(super::grafico(&[8, 4, 0, 0, 0, 0, 1]), "▂····▅█");
+        assert!(super::claude_line(r#"{"type":"user","timestamp":"2025-12-13T12:00:00Z"}"#, today, 0).is_none());
+        assert!(super::claude_line(&l.replace("2025-12-13", "2025-11-01"), today, 0).is_none());
+        assert_eq!(super::chart(&[8, 4, 0, 0, 0, 0, 1]), "▂····▅█");
         let tail = r#"{"cwd":"C:\\A"}
 {"cwd":"C:\\Proyectos\\web","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Edit","input":{}}]}}"#;
-        assert_eq!(super::de_la_cola(tail), (Some("C:\\Proyectos\\web".into()), Some("Edit".into())));
+        assert_eq!(super::from_tail(tail), (Some("C:\\Proyectos\\web".into()), Some("Edit".into())));
     }
 
     /// Live: only reads the local logs.
     #[test]
     #[ignore]
-    fn live_sessions() { eprintln!("sesiones {:?}", super::sesiones().iter().map(|s| (s.herramienta.clone(), s.hace)).collect::<Vec<_>>()); }
+    fn live_sessions() { eprintln!("sesiones {:?}", super::sessions().iter().map(|s| (s.tool.clone(), s.ago)).collect::<Vec<_>>()); }
 
     #[test]
     #[ignore]
-    fn live_usage() { let u = super::read_usage(); eprintln!("claude {:?} codex {:?} cache {} proyectos {}", u.claude, u.codex, u.cache_hoy, u.proyectos.len()); }
+    fn live_usage() { let u = super::read_usage(); eprintln!("claude {:?} codex {:?} cache {} proyectos {}", u.claude, u.codex, u.cache_today, u.projects.len()); }
 }

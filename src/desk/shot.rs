@@ -27,7 +27,7 @@ pub fn run(dir: &str) -> i32 {
     let env = |k: &str| std::env::var(k).unwrap_or_default().to_lowercase();
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     profiles::load_accent();
-    i18n::force_codigo(&env("MACBAR_WIDGETSHOT_IDIOMA"));
+    i18n::force_code(&env("MACBAR_WIDGETSHOT_IDIOMA"));
     let fl = env("MACBAR_WIDGETSHOT_ESTILO") != "tarjeta";
     FLOAT.store(fl as i8, Ordering::Relaxed);
     let ink = if env("MACBAR_WIDGETSHOT_TINTA") == "oscura" { 1.0 } else { 0.0 };
@@ -126,7 +126,7 @@ fn seed() {
     let rain = (0..25).map(|i| [0.0, 5.0, 10.0, 20.0, 45.0, 70.0, 60.0, 30.0, 10.0, 0.0][(i / 3) % 10]).collect();
     let dow = now.wDayOfWeek as u32;
     let days = (0..6).map(|i| ((dow + i) % 7, [0, 2, 61, 3, 1, 0][i as usize], 9.0 + i as f32 * 0.5, 18.0 - (i % 3) as f32)).collect();
-    *weather::FORECAST.lock().unwrap() = Some(weather::Forecast { hours, days, rain, sun: Some(("08:12".into(), "17:53".into())), uv: Some(2.0), aire: Some(24.0), lluvia15: Vec::new(), at: Instant::now() });
+    *weather::FORECAST.lock().unwrap() = Some(weather::Forecast { hours, days, rain, sun: Some(("08:12".into(), "17:53".into())), uv: Some(2.0), air: Some(24.0), rain15: Vec::new(), at: Instant::now() });
 }
 
 /// Direct3D (hardware, or WARP as fallback) with a Direct2D context: same path as on screen, so
@@ -324,7 +324,7 @@ fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, s
 /// `MACBAR_WIDGETSHOT_PILA`: a widget stack with each one in front, plus mid-slide from first to second.
 #[allow(clippy::too_many_arguments)]
 fn stack_shots(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, spec: &str, px_s: f32, mon: wallpaper::R, fl: bool, ink: f32) -> i32 {
-    let s = std::env::var("MACBAR_WIDGETSHOT_PILA_TAM").ok().and_then(|v| Sz::from_key(&v)).unwrap_or(Sz::Grande);
+    let s = std::env::var("MACBAR_WIDGETSHOT_PILA_TAM").ok().and_then(|v| Sz::from_key(&v)).unwrap_or(Sz::Large);
     // Widgets supporting that size (first compatible variant), no duplicates
     let (mut kinds, mut vs) = (Vec::new(), Vec::new());
     for key in spec.split(',') {
@@ -458,9 +458,9 @@ const ARRANGE_KINDS: [Kind; 10] = [Kind::Calendar, Kind::Weather, Kind::Music, K
 /// Hand-dropped sample with the magnet (widget, size, column, row); the Banda under the first row
 /// must be as wide as the Grande + Pequeño + Alto above it.
 const SAMPLE: [(Kind, Sz, u32, u32); 9] = [
-    (Kind::Calendar, Sz::Grande, 0, 0), (Kind::Clocks, Sz::Pequeno, 2, 0), (Kind::Countdown, Sz::Pequeno, 2, 1),
-    (Kind::Todo, Sz::Alto, 3, 0), (Kind::Music, Sz::Banda, 0, 2), (Kind::Weather, Sz::Mediano, 0, 3),
-    (Kind::System, Sz::Pequeno, 2, 3), (Kind::Storage, Sz::Pequeno, 3, 3), (Kind::Stocks, Sz::Banda, 0, 4),
+    (Kind::Calendar, Sz::Large, 0, 0), (Kind::Clocks, Sz::Small, 2, 0), (Kind::Countdown, Sz::Small, 2, 1),
+    (Kind::Todo, Sz::Tall, 3, 0), (Kind::Music, Sz::Wide, 0, 2), (Kind::Weather, Sz::Medium, 0, 3),
+    (Kind::System, Sz::Small, 2, 3), (Kind::Storage, Sz::Small, 3, 3), (Kind::Stocks, Sz::Wide, 0, 4),
 ];
 
 /// A measured gap between neighbours: (horizontal, pixels, guide x0, y0, x1, y1).
@@ -647,10 +647,10 @@ const DESK_MON: (i32, i32) = (2600, 1320);
 const DESK_OUT: (u32, u32) = (1600, 812);
 /// Layout (widget, size, column, row).
 const DESK_LAYOUT: [(Kind, Sz, i32, i32); 7] = [
-    (Kind::System, Sz::Grande, 0, 0), (Kind::Projects, Sz::Grande, 0, 2),
-    (Kind::Music, Sz::Extragrande, 2, 0), (Kind::Weather, Sz::Extragrande, 2, 2),
-    (Kind::Phone, Sz::Columna, 6, 0),
-    (Kind::Calendar, Sz::Grande, 8, 0), (Kind::Storage, Sz::Grande, 8, 2),
+    (Kind::System, Sz::Large, 0, 0), (Kind::Projects, Sz::Large, 0, 2),
+    (Kind::Music, Sz::ExtraLarge, 2, 0), (Kind::Weather, Sz::ExtraLarge, 2, 2),
+    (Kind::Phone, Sz::Column, 6, 0),
+    (Kind::Calendar, Sz::Large, 8, 0), (Kind::Storage, Sz::Large, 8, 2),
 ];
 
 #[allow(clippy::too_many_arguments)]

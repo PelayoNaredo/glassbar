@@ -166,7 +166,7 @@ fn parse_zones(s: &str) -> Vec<(String, String)> {
 /// Clocks per size as (columns, rows). Tall shows them as a list (dial with text beside it).
 fn clock_grid(s: desk::Sz) -> (usize, usize) {
     use desk::Sz::*;
-    match s { Pequeno => (1, 1), Mediano => (2, 1), Banda => (4, 1), Alto => (1, 3), Grande => (2, 2), Columna => (2, 3), Extragrande => (4, 2) }
+    match s { Small => (1, 1), Medium => (2, 1), Wide => (4, 1), Tall => (1, 3), Large => (2, 2), Column => (2, 3), ExtraLarge => (4, 2) }
 }
 
 /// Minute difference between two wall times [year, month, day, hour, minute, …].
@@ -291,7 +291,7 @@ impl Widget for ClocksW {
         self.update();
         // Those that fit this size (fewer cities share the space)
         let (gc, gr) = clock_grid(l.sz);
-        let list = l.sz == desk::Sz::Alto;
+        let list = l.sz == desk::Sz::Tall;
         let n = self.zones.len().min(gc * gr).max(1);
         let cols = if list { 1 } else { n.min(gc) };
         let rows = n.div_ceil(cols);
@@ -304,7 +304,7 @@ impl Widget for ClocksW {
         let jump = (self.sec - self.sec_prev).rem_euclid(60) as f32;
         let sec = self.sec_prev as f32 + jump * crate::ease_back(kt);
         if self.zones.is_empty() {
-            let msg = if l.sz == desk::Sz::Pequeno || list { i18n::t("Clic derecho: ciudades") } else { i18n::t("Clic derecho para elegir ciudades") };
+            let msg = if l.sz == desk::Sz::Small || list { i18n::t("Clic derecho: ciudades") } else { i18n::t("Clic derecho para elegir ciudades") };
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 - 9.0, 18.0, &ui.dim);
         }
         let local = self.local;
@@ -477,7 +477,7 @@ impl Widget for TodoW {
         let (done, total) = (live.iter().filter(|tk| tk.done).count(), live.len());
         let frac = if total > 0 { done as f32 / total as f32 } else { 0.0 };
         moving |= approach(&mut self.prog, frac, dt, 0.25);
-        if l.sz == desk::Sz::Pequeno {
+        if l.sz == desk::Sz::Small {
             // Small: remaining count, large, plus the first pending task (checkable from here)
             let pending = total - done;
             ui.text(&d.title, i18n::t("Tareas"), PAD, PAD - 4.0, 22.0, &ui.white);
@@ -551,7 +551,7 @@ impl Widget for TodoW {
         ui.hit(rect(bx - br - 3.0, by - br - 3.0, bx + br + 3.0, by + br + 3.0), 2);
 
         // List (scrolls if needed). Strip and Extra large use columns (row-major: 1 2 / 3 4)
-        let cols = match l.sz { desk::Sz::Banda => 3, desk::Sz::Extragrande => 2, _ => 1 };
+        let cols = match l.sz { desk::Sz::Wide => 3, desk::Sz::ExtraLarge => 2, _ => 1 };
         let colw = (w - 2.0 * PAD - (cols - 1) as f32 * 2.0 * PAD) / cols as f32;
         // The list end falls between rows (no half row at the bottom)
         let (top, bottom) = (LIST_TOP, LIST_TOP + ((h - 10.0 - LIST_TOP) / RH).floor() * RH);
@@ -891,8 +891,8 @@ pub(crate) fn countdown_edit() {
 /// "20 dic" (with the year if not the current one).
 fn fmt_date_short(days: i64, today: i64) -> String {
     let (y, m, d) = civil_from_days(days);
-    let mes = i18n::month_short((m - 1) as usize);
-    let base = i18n::fecha(i18n::Patron::Corta, "", d as u32, mes, 0);
+    let month = i18n::month_short((m - 1) as usize);
+    let base = i18n::date(i18n::DatePattern::Short, "", d as u32, month, 0);
     if y != civil_from_days(today).0 { format!("{base} {y}") } else { base }
 }
 
@@ -1033,9 +1033,9 @@ const CD_FEAT: f32 = 170.0;
 fn cd_grid(l: desk::Lay) -> Option<Vec<D2D_RECT_F>> {
     let (w, h) = (l.w, l.h);
     match l.sz {
-        desk::Sz::Banda => { let cw = (w - 2.0 * PAD - 3.0 * 28.0) / 4.0; Some((0..4).map(|i| { let x = PAD + i as f32 * (cw + 28.0); rect(x, PAD - 4.0, x + cw, h - 34.0) }).collect()) }
-        desk::Sz::Alto => { let ch = (h - 2.0 * PAD - 30.0 - 24.0) / 2.0; Some((0..2).map(|i| { let y = PAD - 4.0 + i as f32 * (ch + 24.0); rect(PAD, y, w - PAD, y + ch) }).collect()) }
-        desk::Sz::Extragrande => {
+        desk::Sz::Wide => { let cw = (w - 2.0 * PAD - 3.0 * 28.0) / 4.0; Some((0..4).map(|i| { let x = PAD + i as f32 * (cw + 28.0); rect(x, PAD - 4.0, x + cw, h - 34.0) }).collect()) }
+        desk::Sz::Tall => { let ch = (h - 2.0 * PAD - 30.0 - 24.0) / 2.0; Some((0..2).map(|i| { let y = PAD - 4.0 + i as f32 * (ch + 24.0); rect(PAD, y, w - PAD, y + ch) }).collect()) }
+        desk::Sz::ExtraLarge => {
             let (cw, ch) = ((w - 2.0 * PAD - 40.0) / 2.0, (h - 2.0 * PAD - 30.0 - 28.0) / 2.0);
             Some((0..4).map(|i| { let (x, y) = (PAD + (i % 2) as f32 * (cw + 40.0), PAD - 4.0 + (i / 2) as f32 * (ch + 28.0)); rect(x, y, x + cw, y + ch) }).collect())
         }
@@ -1052,7 +1052,7 @@ impl Widget for CountdownW {
         let up = upcoming(&self.items, self.today);
         if up.is_empty() {
             header(ui, d, i18n::t("Cuenta atrás"), "", w);
-            let small = l.sz == desk::Sz::Pequeno || l.sz == desk::Sz::Alto;
+            let small = l.sz == desk::Sz::Small || l.sz == desk::Sz::Tall;
             let msg = if self.items.is_empty() { if small { i18n::t("Clic derecho: añadir") } else { i18n::t("Clic derecho para añadir una fecha") } } else { i18n::t("No quedan fechas por llegar") };
             ui.glyph(&d.glyph_l, "\u{E787}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
@@ -1257,11 +1257,11 @@ mod tests {
             let (w, h) = sz.dims();
             match cd_grid(Lay { w, h, sz }) {
                 Some(v) => {
-                    assert_eq!(v.len(), match sz { Sz::Alto => 2, _ => 4 }, "{sz:?}");
+                    assert_eq!(v.len(), match sz { Sz::Tall => 2, _ => 4 }, "{sz:?}");
                     for a in &v { assert!(a.left >= PAD - 0.01 && a.right <= w - PAD + 0.01 && a.top >= 0.0 && a.bottom <= h - 20.0 && a.bottom - a.top >= 110.0, "{sz:?}"); }
                 }
                 // Featured on top (with the list below if it fits)
-                None => assert!(matches!(sz, Sz::Pequeno | Sz::Mediano | Sz::Grande | Sz::Columna), "{sz:?}"),
+                None => assert!(matches!(sz, Sz::Small | Sz::Medium | Sz::Large | Sz::Column), "{sz:?}"),
             }
         }
     }

@@ -184,7 +184,7 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
         Kind::Countdown => Box::new(crate::deskw3::CountdownW::default()),
         Kind::News => Box::new(crate::news::NewsW::default()),
         Kind::Stocks => Box::new(crate::stocks::StocksW::default()),
-        Kind::Custom => Box::new(crate::custom_widgets::PropiosW::default()),
+        Kind::Custom => Box::new(crate::custom_widgets::CustomW::default()),
         Kind::Notes if desk::variant(k) == 1 => Box::new(crate::deskw4::QuoteW::default()),
         Kind::Notes => Box::new(crate::deskw4::NotesW::default()),
         Kind::Links => Box::new(crate::deskw4::LinksW::default()),
@@ -404,7 +404,7 @@ fn date_short(day: i64) -> String {
     let (y, m, d) = crate::deskw3::civil_from_days(day);
     let wd = i18n::weekday_short(calendar::weekday(y, m, d) as usize);
     let mon = i18n::month_short((m - 1) as usize);
-    format!("{wd} {}", i18n::fecha(i18n::Patron::Corta, "", d as u32, mon, 0))
+    format!("{wd} {}", i18n::date(i18n::DatePattern::Short, "", d as u32, mon, 0))
 }
 
 impl CalendarW {
@@ -512,7 +512,7 @@ impl CalendarW {
         // Date and time roll when they change
         let white = ui.white.clone();
         let mon = i18n::month((tm - 1) as usize);
-        let date_s = i18n::fecha(i18n::Patron::DiaMes, "", td as u32, mon, 0);
+        let date_s = i18n::date(i18n::DatePattern::DayMonth, "", td as u32, mon, 0);
         self.r_date.draw(ui, &d.big, &date_s, x0, PAD + 16.0, 34.0, &white, false);
         self.r_time.draw(ui, &d.big, &format!("{:02}:{:02}", now.wHour, now.wMinute), x1, PAD + 16.0, 34.0, &white, true);
         ui.text_r(&ui.f.sub, &i18n::tf("Semana {}", &[&iso_week(ty, tm, td)]), x1, PAD - 4.0, 18.0, &ui.dim);
@@ -652,7 +652,7 @@ impl Widget for CalendarW {
         let today = crate::deskw3::today();
         match l.sz {
             // Big day and the next date
-            Sz::Pequeno => {
+            Sz::Small => {
                 self.day_block(ui, d, PAD, PAD, t);
                 match self.events.first() {
                     Some((n, day)) => {
@@ -665,7 +665,7 @@ impl Widget for CalendarW {
                 }
             }
             // Big day and the next three dates
-            Sz::Mediano => {
+            Sz::Medium => {
                 self.day_block(ui, d, PAD, PAD, t);
                 ui.text(&ui.f.sub, &week_no, PAD, H - PAD - 16.0, 16.0, &ui.faint);
                 vline(ui, 166.0, PAD, H - PAD);
@@ -673,7 +673,7 @@ impl Widget for CalendarW {
                 self.agenda(ui, 186.0, W - PAD, PAD + 20.0, 3, 37.0, t);
             }
             // Big day, the week with its dates, and what comes next
-            Sz::Banda => {
+            Sz::Wide => {
                 self.day_block(ui, d, PAD, PAD, t);
                 ui.text(&ui.f.sub, &week_no, PAD, H - PAD - 16.0, 16.0, &ui.faint);
                 vline(ui, 166.0, PAD, H - PAD);
@@ -714,10 +714,10 @@ impl Widget for CalendarW {
                 }
             }
             // Small month and the next two dates
-            Sz::Alto => {
+            Sz::Tall => {
                 let red = ui.brush(rgba(1.0, 0.42, 0.40, 1.0));
                 ui.text(&ui.f.lbl, &i18n::weekday(now.wDayOfWeek as usize).to_uppercase(), PAD, PAD - 4.0, 18.0, &red);
-                let date_s = i18n::fecha(i18n::Patron::Corta, "", now.wDay as u32, i18n::month_short((now.wMonth - 1) as usize), 0);
+                let date_s = i18n::date(i18n::DatePattern::Short, "", now.wDay as u32, i18n::month_short((now.wMonth - 1) as usize), 0);
                 let white = ui.white.clone();
                 self.r_date.draw(ui, &d.big, &date_s, PAD, PAD + 14.0, 34.0, &white, false);
                 self.month(ui, t, PAD, W - PAD, 76.0, 22.0, true, false);
@@ -725,13 +725,13 @@ impl Widget for CalendarW {
                 self.agenda(ui, PAD, W - PAD, 272.0, 2, 36.0, t);
             }
             // Full month with marked dates and the focus timer
-            Sz::Grande => {
+            Sz::Large => {
                 self.header(ui, d, PAD, W - PAD);
                 self.month(ui, t, PAD, W - PAD, 92.0, 25.0, false, true);
                 self.timer(ui, d, dt, PAD, W - PAD, H - PAD - 34.0);
             }
             // Month, upcoming dates and timer
-            Sz::Columna => {
+            Sz::Column => {
                 self.header(ui, d, PAD, W - PAD);
                 self.month(ui, t, PAD, W - PAD, 92.0, 25.0, false, true);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 300.0);
@@ -740,7 +740,7 @@ impl Widget for CalendarW {
                 self.timer(ui, d, dt, PAD, W - PAD, H - PAD - 34.0);
             }
             // Month on the left; week, upcoming dates and timer on the right
-            Sz::Extragrande => {
+            Sz::ExtraLarge => {
                 let mx = 340.0;
                 self.header(ui, d, PAD, mx);
                 self.month(ui, t, PAD, mx, 92.0, 25.0, false, true);
@@ -778,7 +778,7 @@ impl Widget for CalendarW {
     }
     // Wheel changes month wherever a month is shown
     fn wheel(&mut self, d: i32) -> bool {
-        if matches!(desk::lay(Kind::Calendar).sz, Sz::Pequeno | Sz::Mediano | Sz::Banda) { return false; }
+        if matches!(desk::lay(Kind::Calendar).sz, Sz::Small | Sz::Medium | Sz::Wide) { return false; }
         self.go(if d < 0 { 1 } else { -1 });
         true
     }
@@ -1079,7 +1079,7 @@ fn weather_tiles(ui: &Ui, d: &DFonts, f: &weather::Forecast, rs: &[D2D_RECT_F], 
     let rain_now = f.rain.first().copied().unwrap_or(0.0);
     let rain_max = f.rain.iter().take(12).cloned().fold(0.0f32, f32::max);
     // If rain starts or stops within 2 h, that; otherwise the 12 h max
-    let sub = weather::texto_lluvia(&f.lluvia15).unwrap_or_else(|| i18n::tf("Hasta {} % en 12 h", &[&format!("{rain_max:.0}")]));
+    let sub = weather::rain_text(&f.rain15).unwrap_or_else(|| i18n::tf("Hasta {} % en 12 h", &[&format!("{rain_max:.0}")]));
     tiles.push((i18n::t("LLUVIA").into(), format!("{rain_now:.0} %"), sub));
     // Today's max UV index, if available
     if let Some((rise, set)) = &f.sun {
@@ -1087,8 +1087,8 @@ fn weather_tiles(ui: &Ui, d: &DFonts, f: &weather::Forecast, rs: &[D2D_RECT_F], 
         tiles.push((i18n::t("SOL").into(), rise.clone(), sub));
     }
     // Air quality if available (tomorrow already appears in the day columns); otherwise tomorrow
-    if let Some(a) = f.aire {
-        tiles.push((i18n::t("AIRE").into(), i18n::t(weather::banda_aire(a)).into(), i18n::tf("Índice europeo {}", &[&format!("{a:.0}")])));
+    if let Some(a) = f.air {
+        tiles.push((i18n::t("AIRE").into(), i18n::t(weather::air_band(a)).into(), i18n::tf("Índice europeo {}", &[&format!("{a:.0}")])));
     } else if let Some(d1) = f.days.get(1) { tiles.push((i18n::t("MAÑANA").into(), format!("{:.0}° / {:.0}°", d1.3, d1.2), weather_desc(d1.1).to_string())); }
     let n = f.hours.len().min(25);
     if n >= 2 {
@@ -1119,17 +1119,17 @@ impl Widget for WeatherW {
             return;
         };
         // Small (or no forecast yet): city, temperature with icon, sky and max/min
-        let Some(f) = fc.as_ref().filter(|_| l.sz != Sz::Pequeno) else {
-            self.compact(ui, d, &cur, fc.as_ref(), &city, t, PAD, if l.sz == Sz::Pequeno { W - PAD } else { 150.0 });
+        let Some(f) = fc.as_ref().filter(|_| l.sz != Sz::Small) else {
+            self.compact(ui, d, &cur, fc.as_ref(), &city, t, PAD, if l.sz == Sz::Small { W - PAD } else { 150.0 });
             // No forecast on a large size: say so instead of leaving a blank area
-            if l.sz != Sz::Pequeno {
+            if l.sz != Sz::Small {
                 // (beside it on Mediano and Banda; below, full width, on tall sizes)
-                let beside = matches!(l.sz, Sz::Mediano | Sz::Banda);
+                let beside = matches!(l.sz, Sz::Medium | Sz::Wide);
                 let (x0, y0) = if beside { (180.0, PAD) } else { (PAD, 150.0) };
                 let (cx, cy) = ((x0 + W - PAD) / 2.0, (y0 + H - PAD) / 2.0);
                 let k = ez(t, 0.2, 0.5);
                 popup::push_alpha(ui.rt, k);
-                let narrow = l.sz == Sz::Alto;
+                let narrow = l.sz == Sz::Tall;
                 let f1 = if narrow { &ui.f.sub } else { &ui.f.lbl };
                 ui.text_c(f1, &fit(ui, f1, i18n::t("Sin previsión por ahora"), W - PAD - x0), cx, cy - 18.0, 18.0, &ui.dim);
                 if !narrow { ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, i18n::t("Se vuelve a pedir en unos minutos"), W - PAD - x0), cx, cy + 2.0, 18.0, &ui.faint); }
@@ -1139,27 +1139,27 @@ impl Widget for WeatherW {
         };
         match (l.sz, Some(f)) {
             // Same, plus upcoming hours beside it (4 on Mediano, 12 on Banda)
-            (Sz::Mediano | Sz::Banda, Some(f)) => {
+            (Sz::Medium | Sz::Wide, Some(f)) => {
                 self.compact(ui, d, &cur, Some(f), &city, t, PAD, 150.0);
                 vline(ui, 170.0, PAD + 4.0, H - PAD - 4.0);
-                let n = if l.sz == Sz::Mediano { 4 } else { 12 };
+                let n = if l.sz == Sz::Medium { 4 } else { 12 };
                 hour_cols(ui, f, 180.0, W - PAD + 6.0, PAD + 26.0, n, t);
             }
             // Temperature on top and the next 5 days in rows
-            (Sz::Alto, Some(f)) => {
+            (Sz::Tall, Some(f)) => {
                 self.compact(ui, d, &cur, Some(f), &city, t, PAD, W - PAD);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 160.0);
                 day_rows(ui, f, PAD, W - PAD, 166.0, 5, 34.8, t);
             }
             // Header, 24 h curve and 5 days
-            (Sz::Grande, Some(f)) => {
+            (Sz::Large, Some(f)) => {
                 self.top(ui, d, &cur, f, &city, t, PAD, W - PAD);
                 self.curve(ui, f, t, dt, PAD, W - PAD, 112.0, 206.0);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 232.0);
                 day_cols(ui, f, PAD, W - PAD, 240.0, 5, t);
             }
             // Grande content with all days and the details below
-            (Sz::Columna, Some(f)) => {
+            (Sz::Column, Some(f)) => {
                 self.top(ui, d, &cur, f, &city, t, PAD, W - PAD);
                 self.curve(ui, f, t, dt, PAD, W - PAD, 112.0, 206.0);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 232.0);
@@ -1170,7 +1170,7 @@ impl Widget for WeatherW {
                 weather_tiles(ui, d, f, &rs, t);
             }
             // Header, curve and days on the left; details in a column on the right
-            (Sz::Extragrande, Some(f)) => {
+            (Sz::ExtraLarge, Some(f)) => {
                 let x1 = 460.0;
                 self.top(ui, d, &cur, f, &city, t, PAD, x1);
                 self.curve(ui, f, t, dt, PAD, x1, 112.0, 206.0);
@@ -1496,14 +1496,14 @@ impl Widget for MusicW {
 
         match l.sz {
             // Full cover with the play button on top
-            Sz::Pequeno => {
+            Sz::Small => {
                 let s = W - PAD * 2.0;
                 self.cover(ui, d, PAD, PAD, s);
                 unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(PAD, PAD + s * 0.55, PAD + s, PAD + s), 14.0), &ui.p.vgrad(PAD + s * 0.55, PAD + s, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.35))); }
                 self.play_btn(ui, d, dt, PAD + s - 24.0, PAD + s - 24.0, 18.0);
             }
             // Cover, song and controls
-            Sz::Mediano => {
+            Sz::Medium => {
                 let s = H - PAD * 2.0;
                 self.cover(ui, d, PAD, PAD, s);
                 let lx = PAD + s + 20.0;
@@ -1511,7 +1511,7 @@ impl Widget for MusicW {
                 self.controls(ui, d, dt, lx + (W - PAD - lx) / 2.0, H - PAD - 20.0, false);
             }
             // Cover, song with controls and progress, queue on the right
-            Sz::Banda => {
+            Sz::Wide => {
                 let s = H - PAD * 2.0;
                 self.cover(ui, d, PAD, PAD, s);
                 let (lx, x1) = (PAD + s + 22.0, 440.0);
@@ -1522,7 +1522,7 @@ impl Widget for MusicW {
                 self.queue(ui, d, &m, secs, since, 490.0, W - PAD, PAD - 6.0, H - PAD + 4.0);
             }
             // Cover on top, song, progress and controls
-            Sz::Alto => {
+            Sz::Tall => {
                 let s = W - PAD * 2.0;
                 self.cover(ui, d, PAD, PAD, s);
                 self.song(ui, d, &m, since, PAD, s, PAD + s + 14.0, false, &accent);
@@ -1530,7 +1530,7 @@ impl Widget for MusicW {
                 self.controls(ui, d, dt, W / 2.0, H - PAD - 22.0, false);
             }
             // Cover and song, progress, controls and the next track
-            Sz::Grande | Sz::Columna => {
+            Sz::Large | Sz::Column => {
                 let s = 150.0;
                 self.cover(ui, d, PAD, PAD, s);
                 let lx = PAD + s + 20.0;
@@ -1546,7 +1546,7 @@ impl Widget for MusicW {
                 let rows = upcoming(&m.title).len();
                 let used = if rows == 0 { 130.0 } else { 24.0 + rows as f32 * 38.0 };
                 let spare = H - PAD - (top + used);
-                if l.sz == Sz::Columna && spare >= 70.0 {
+                if l.sz == Sz::Column && spare >= 70.0 {
                     let sh = (spare - 26.0).min(90.0);
                     self.queue(ui, d, &m, secs, since, PAD, W - PAD, top, H - PAD - sh - 18.0);
                     self.spectrum(ui, PAD, W - PAD, H - PAD - sh, H - PAD, t, dt);
@@ -1556,7 +1556,7 @@ impl Widget for MusicW {
                 }
             }
             // Classic layout: big cover, song and queue, spectrum, then progress and controls
-            Sz::Extragrande => {
+            Sz::ExtraLarge => {
                 let asz = H - PAD - 92.0;
                 self.cover(ui, d, PAD, PAD, asz);
                 let lx = PAD + asz + 24.0;
@@ -1838,22 +1838,22 @@ impl Widget for SystemW {
         let bat = pc_battery();
         match l.sz {
             // CPU ring
-            Sz::Pequeno => {
+            Sz::Small => {
                 let v = self.rv[0];
                 ring_stat(ui, d, W / 2.0, PAD + 52.0, 46.0, v, &format!("{:.0}%", v * 100.0), "");
                 ui.text_c(&ui.f.small, i18n::t("Procesador"), W / 2.0, H - PAD - 14.0, 16.0, &ui.dim);
             }
             // CPU, memory and disk
-            Sz::Mediano => self.rings(ui, d, PAD - 6.0, W - PAD + 6.0, PAD + 50.0, 38.0, 3),
+            Sz::Medium => self.rings(ui, d, PAD - 6.0, W - PAD + 6.0, PAD + 50.0, 38.0, 3),
             // Rings and network
-            Sz::Banda => {
+            Sz::Wide => {
                 self.rings(ui, d, PAD - 6.0, 400.0, PAD + 50.0, 38.0, 4);
                 vline(ui, 420.0, PAD, H - PAD);
                 self.net(ui, d, &s, 444.0, W - PAD, PAD - 2.0, H - PAD - 22.0, 150.0);
                 if !up.is_empty() { ui.text(&ui.f.small, &up, 444.0, H - PAD - 16.0, 16.0, &ui.faint); }
             }
             // Three vertical bars: CPU, memory and disk
-            Sz::Alto => {
+            Sz::Tall => {
                 header(ui, d, i18n::t("Sistema"), "", W);
                 if !up.is_empty() { ui.text(&ui.f.small, &fit(ui, &ui.f.small, &up, W - PAD * 2.0), PAD, PAD + 22.0, 16.0, &ui.faint); }
                 let labels = ["CPU", "RAM", i18n::t("Disco")];
@@ -1877,7 +1877,7 @@ impl Widget for SystemW {
                 }
             }
             // Rings (with battery), network and top apps
-            Sz::Grande => {
+            Sz::Large => {
                 header(ui, d, i18n::t("Sistema"), &up, W);
                 self.rings(ui, d, PAD - 6.0, W - PAD + 6.0, PAD + 76.0, 30.0, 4);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 160.0);
@@ -1886,7 +1886,7 @@ impl Widget for SystemW {
                 self.top_apps(ui, &s, PAD, W - PAD, 258.0, 3, dt);
             }
             // Grande content plus the last-minute graph
-            Sz::Columna => {
+            Sz::Column => {
                 header(ui, d, i18n::t("Sistema"), &up, W);
                 self.rings(ui, d, PAD - 6.0, W - PAD + 6.0, PAD + 76.0, 30.0, 4);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 160.0);
@@ -1897,7 +1897,7 @@ impl Widget for SystemW {
                 self.top_apps(ui, &s, PAD, W - PAD, 426.0, 3, dt);
             }
             // Everything: big numbers, graph, network and top apps
-            Sz::Extragrande => {
+            Sz::ExtraLarge => {
                 let right = match bat { Some((p, _)) if !up.is_empty() => format!("{up}  ·  {}", i18n::tf("Batería {} %", &[&p])), _ => up.clone() };
                 header(ui, d, i18n::t("Sistema"), &right, W);
                 // Labels go in the static layer; counting numbers are painted each frame in `paint_live`.
@@ -2213,11 +2213,11 @@ impl Widget for StorageW {
         let drives: Vec<Drive> = st.drives.iter().take(nd).cloned().collect();
         match l.sz {
             // Main disk as a ring
-            Sz::Pequeno => {
+            Sz::Small => {
                 if let Some(dr) = drives.first() { self.drive_ring(ui, d, 0, dr, W / 2.0, PAD + 42.0, 40.0, W - PAD * 2.0); }
             }
             // Two disks (or one disk and the bin)
-            Sz::Mediano => {
+            Sz::Medium => {
                 let cw = (W - PAD * 2.0) / 2.0;
                 for (i, dr) in drives.iter().take(2).enumerate() {
                     self.drive_ring(ui, d, i, dr, PAD + cw * (i as f32 + 0.5), PAD + 38.0, 36.0, cw - 12.0);
@@ -2225,7 +2225,7 @@ impl Widget for StorageW {
                 if drives.len() == 1 { self.bin(ui, d, &st, PAD + cw + 10.0, W - PAD, H / 2.0 - 26.0, false); }
             }
             // All disks in a row and the bin with its buttons
-            Sz::Banda => {
+            Sz::Wide => {
                 let slots = drives.len() as f32 + 1.2;
                 let cw = (W - PAD * 2.0) / slots;
                 for (i, dr) in drives.iter().enumerate() {
@@ -2248,7 +2248,7 @@ impl Widget for StorageW {
                 self.bin_buttons(ui, &st, bx, W - PAD, H - PAD - 36.0);
             }
             // All disks in a column and the bin below
-            Sz::Alto => {
+            Sz::Tall => {
                 header(ui, d, i18n::t("Almacenamiento"), "", W);
                 let mut y = PAD + 36.0;
                 // With few drives, more spacing (otherwise a gap was left above the bin)
@@ -2270,9 +2270,9 @@ impl Widget for StorageW {
                 self.bin_buttons(ui, &st, PAD, W - PAD, H - PAD - 30.0);
             }
             // Classic layout: disks with sizes, bin, largest items and free up space
-            Sz::Grande | Sz::Columna => {
+            Sz::Large | Sz::Column => {
                 header(ui, d, i18n::t("Almacenamiento"), &count, W);
-                let used = l.sz == Sz::Columna;
+                let used = l.sz == Sz::Column;
                 // Spread leftover height across the blocks (otherwise a gap appeared above the total)
                 let row = if used { 76.0 } else { 56.0 };
                 let big_h = if st.bin_big.is_empty() { 0.0 } else { 32.0 + 20.0 * st.bin_big.len() as f32 };
@@ -2297,7 +2297,7 @@ impl Widget for StorageW {
                 }
             }
             // Rings and total on the left; bin, largest items and free up space on the right
-            Sz::Extragrande => {
+            Sz::ExtraLarge => {
                 header(ui, d, i18n::t("Almacenamiento"), &count, 360.0);
                 let n = drives.len().max(1) as f32;
                 let cw = (340.0 - PAD) / n;
@@ -2500,7 +2500,7 @@ impl Widget for ProjectsW {
         let (loc, gh) = (local_rows(&p), gh_rows(&p));
         match l.sz {
             // Most recently worked-on project
-            Sz::Pequeno => {
+            Sz::Small => {
                 caption(ui, i18n::t("PROYECTOS"), PAD, PAD - 4.0);
                 match p.local.first() {
                     Some(r) => self.card(ui, d, r, 0, rect(PAD - 8.0, PAD + 14.0, W - PAD + 8.0, H - PAD + 10.0), t, 0.05),
@@ -2508,13 +2508,13 @@ impl Widget for ProjectsW {
                 }
             }
             // 3 most recent
-            Sz::Mediano => {
+            Sz::Medium => {
                 header(ui, d, i18n::t("Proyectos"), i18n::t("En local"), W);
                 if loc.is_empty() { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, empty_msg(&p, false), W - PAD * 2.0), PAD, PAD + 50.0, 20.0, &ui.dim); }
                 self.rows(ui, &loc, false, 0, 3, PAD, W - PAD, PAD + 22.0, 37.0, t);
             }
             // 4 most recent, as cards
-            Sz::Banda => {
+            Sz::Wide => {
                 header(ui, d, i18n::t("Proyectos"), i18n::t("En local"), W);
                 if loc.is_empty() { ui.text(&ui.f.sub, empty_msg(&p, false), PAD, PAD + 50.0, 20.0, &ui.dim); }
                 let gap = 14.0;
@@ -2525,13 +2525,13 @@ impl Widget for ProjectsW {
                 }
             }
             // 5 most recent, in narrow rows
-            Sz::Alto => {
+            Sz::Tall => {
                 header(ui, d, i18n::t("Proyectos"), "", W);
                 if loc.is_empty() { let (a, b) = wrap2(ui, &ui.f.sub, empty_msg(&p, false), W - PAD * 2.0); ui.text(&ui.f.sub, &a, PAD, PAD + 40.0, 18.0, &ui.dim); ui.text(&ui.f.sub, &b, PAD, PAD + 58.0, 18.0, &ui.dim); }
                 self.rows(ui, &loc, false, 0, 5, PAD, W - PAD, PAD + 32.0, 58.0, t);
             }
             // Classic layout: local / GitHub tabs with branch, changes and stars
-            Sz::Grande => {
+            Sz::Large => {
                 let ROWS = ((H - PAD - 34.0 - 40.0) / ROW_H) as usize;
                 ui.text(&d.title, i18n::t("Proyectos"), PAD, PAD - 2.0, 22.0, &ui.white);
                 // Tabs: highlight slides between them
@@ -2569,15 +2569,15 @@ impl Widget for ProjectsW {
                 if !desk::shot() { ui.text_r(&ui.f.small, i18n::t("Clic derecho: más opciones"), W - PAD, H - PAD - 14.0, 16.0, &ui.faint); }
             }
             // Both lists at once: local on top and GitHub below (Columna) or side by side (Extragrande)
-            Sz::Columna | Sz::Extragrande => {
+            Sz::Column | Sz::ExtraLarge => {
                 ui.text(&d.title, i18n::t("Proyectos"), PAD, PAD - 2.0, 22.0, &ui.white);
                 if !desk::shot() { ui.text_r(&ui.f.small, i18n::t("Clic derecho: más opciones"), W - PAD, PAD, 18.0, &ui.faint); }
-                let sections: [(f32, f32, f32, f32, bool); 2] = if l.sz == Sz::Columna {
+                let sections: [(f32, f32, f32, f32, bool); 2] = if l.sz == Sz::Column {
                     [(PAD, W - PAD, PAD + 36.0, 300.0, false), (PAD, W - PAD, 312.0, H - PAD, true)]
                 } else {
                     [(PAD, 350.0, PAD + 36.0, H - PAD, false), (390.0, W - PAD, PAD + 36.0, H - PAD, true)]
                 };
-                if l.sz == Sz::Columna { hline(ui, PAD - 4.0, W - PAD + 4.0, 302.0); } else { vline(ui, 370.0, PAD + 36.0, H - PAD); }
+                if l.sz == Sz::Column { hline(ui, PAD - 4.0, W - PAD + 4.0, 302.0); } else { vline(ui, 370.0, PAD + 36.0, H - PAD); }
                 for (x0, x1, y0, y1, isgh) in sections {
                     let rows = if isgh { &gh } else { &loc };
                     caption(ui, if isgh { "GITHUB" } else { i18n::t("EN LOCAL") }, x0, y0);
@@ -2658,7 +2658,7 @@ impl Widget for ProjectsW {
     }
     // Wheel scrolls only the tabbed list (other sizes show everything that fits)
     fn wheel(&mut self, d: i32) -> bool {
-        if desk::lay(Kind::Projects).sz != Sz::Grande { return false; }
+        if desk::lay(Kind::Projects).sz != Sz::Large { return false; }
         if d < 0 { self.scroll += 1; } else { self.scroll = self.scroll.saturating_sub(1); }
         true
     }
@@ -2903,7 +2903,7 @@ impl Widget for PhoneW {
         self.moving = false;
         match l.sz {
             // Battery and connection
-            Sz::Pequeno => {
+            Sz::Small => {
                 let k = ez(t, 0.05, 0.45);
                 popup::push_alpha(ui.rt, k);
                 let name = if st.name.is_empty() { i18n::t("Tu móvil").to_string() } else { st.name.clone() };
@@ -2924,14 +2924,14 @@ impl Widget for PhoneW {
                 ui.hit(rect(0.0, 0.0, W, H), 12);
             }
             // Phone with wallpaper, status and notification count
-            Sz::Mediano => {
+            Sz::Medium => {
                 let fh: f32 = H - PAD * 2.0;
                 let fw = (fh * 0.48).round();
                 self.frame(ui, &st, PAD, PAD, fw, fh, t);
                 self.status(ui, d, &st, PAD + fw + 18.0, W - PAD, PAD, t);
             }
             // Phone, status and shortcuts in a grid
-            Sz::Alto => {
+            Sz::Tall => {
                 let k1 = ez(t, 0.08, 0.45);
                 popup::push_alpha(ui.rt, k1);
                 let name = if st.name.is_empty() { i18n::t("Tu móvil").to_string() } else { st.name.clone() };
@@ -2955,8 +2955,8 @@ impl Widget for PhoneW {
                 self.access(ui, PAD, W - PAD, H - PAD - 84.0, 2, 38.0, t);
             }
             // Mediano content, shortcuts and recent photos
-            Sz::Grande | Sz::Columna => {
-                let big = l.sz == Sz::Columna;
+            Sz::Large | Sz::Column => {
+                let big = l.sz == Sz::Column;
                 let fh: f32 = if big { 138.0 } else { 124.0 };
                 let fw = (fh * 0.48).round();
                 self.frame(ui, &st, PAD, PAD, fw, fh, t);
@@ -3008,7 +3008,7 @@ impl Widget for PhoneW {
                     }
                 }
             }
-            Sz::Banda | Sz::Extragrande => {}
+            Sz::Wide | Sz::ExtraLarge => {}
         }
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {

@@ -246,11 +246,11 @@ fn vinyl_lay(l: desk::Lay) -> VinylLay {
     let (w, h) = (l.w, l.h);
     match l.sz {
         // Disc on top, slightly left (arm on its right), song below at full width
-        Sz::Grande => { let r = 92.0; VinylLay { cx: w / 2.0 - 22.0, cy: 18.0 + r, r, x0: 20.0, maxw: w - 40.0, ty: 222.0, py: 278.0, bcx: w / 2.0, bcy: h - 32.0, album: false } }
+        Sz::Large => { let r = 92.0; VinylLay { cx: w / 2.0 - 22.0, cy: 18.0 + r, r, x0: 20.0, maxw: w - 40.0, ty: 222.0, py: 278.0, bcx: w / 2.0, bcy: h - 32.0, album: false } }
         // Large disc on the left; song, album and progress, controls below
-        Sz::Extragrande => { let r = h / 2.0 - 20.0; VinylLay { cx: 20.0 + r, cy: h / 2.0, r, x0: 2.0 * r + 92.0, maxw: w - 24.0 - (2.0 * r + 92.0), ty: 92.0, py: 196.0, bcx: (2.0 * r + 92.0 + w - 24.0) / 2.0, bcy: 266.0, album: true } }
+        Sz::ExtraLarge => { let r = h / 2.0 - 20.0; VinylLay { cx: 20.0 + r, cy: h / 2.0, r, x0: 2.0 * r + 92.0, maxw: w - 24.0 - (2.0 * r + 92.0), ty: 92.0, py: 196.0, bcx: (2.0 * r + 92.0 + w - 24.0) / 2.0, bcy: 266.0, album: true } }
         // Strip: song in the middle, controls on the right at mid height
-        Sz::Banda => { let r = h / 2.0 - 12.0; VinylLay { cx: 12.0 + r, cy: h / 2.0, r, x0: 2.0 * r + 44.0, maxw: w - 230.0 - (2.0 * r + 44.0), ty: 30.0, py: 108.0, bcx: w - 112.0, bcy: h / 2.0, album: true } }
+        Sz::Wide => { let r = h / 2.0 - 12.0; VinylLay { cx: 12.0 + r, cy: h / 2.0, r, x0: 2.0 * r + 44.0, maxw: w - 230.0 - (2.0 * r + 44.0), ty: 30.0, py: 108.0, bcx: w - 112.0, bcy: h / 2.0, album: true } }
         // Medium (default)
         _ => { let r = h / 2.0 - 12.0; VinylLay { cx: 12.0 + r, cy: h / 2.0, r, x0: 2.0 * r + 44.0, maxw: w - 18.0 - (2.0 * r + 44.0), ty: 22.0, py: 88.0, bcx: (2.0 * r + 44.0 + w - 18.0) / 2.0, bcy: h - 30.0, album: false } }
     }
@@ -404,12 +404,12 @@ impl Widget for PosterW {
         let x = 14.0;
         // Top of the number box per size; the number is ~124 tall (in Small it drops just enough to clear
         // the weekday and month)
-        let (wy, ny) = match l.sz { Sz::Pequeno => (10.0, 18.0), Sz::Mediano => (54.0, 6.0), _ => (14.0, 30.0) };
+        let (wy, ny) = match l.sz { Sz::Small => (10.0, 18.0), Sz::Medium => (54.0, 6.0), _ => (14.0, 30.0) };
         let wd = spaced(&i18n::weekday(now.wDayOfWeek as usize).to_uppercase());
         let day = now.wDay.to_string();
         let dw = ui.p.width(&f.day, &day);
         // In Medium, weekday, month and year sit right of the number
-        let xr = if l.sz == Sz::Mediano { x + dw + 14.0 } else { x };
+        let xr = if l.sz == Sz::Medium { x + dw + 14.0 } else { x };
         let k0 = ez(t, 0.0, 0.5);
         popup::push_alpha(ui.rt, k0);
         ui.text(&f.spaced, &wd, xr + 2.0, wy, 18.0, &ui.brush(acc));
@@ -425,18 +425,18 @@ impl Widget for PosterW {
         let year = now.wYear.to_string();
         let mw = ui.p.width(&f.word, month);
         match l.sz {
-            Sz::Pequeno => {
+            Sz::Small => {
                 // Month at the bottom; year if it fits
                 let my = h - 35.0 + 6.0 * (1.0 - k2);
                 ui.text(&f.word, month, x + 1.0, my, 28.0, &ui.white);
                 if x + mw + 60.0 < w { ui.text(&f.word, &year, x + mw + 10.0, my, 28.0, &ui.dim); }
             }
-            Sz::Mediano => {
+            Sz::Medium => {
                 let my = wy + 24.0 + 6.0 * (1.0 - k2);
                 ui.text(&f.word, month, xr + 1.0, my, 28.0, &ui.white);
                 ui.text(&f.word, &year, xr + 1.0, my + 30.0, 28.0, &ui.dim);
             }
-            Sz::Alto => {
+            Sz::Tall => {
                 // Month and year stacked; week and day of year at the bottom
                 let my = 158.0 + 6.0 * (1.0 - k2);
                 ui.text(&f.word, &fit(ui, &f.word, month, w - 2.0 * x), x + 1.0, my, 28.0, &ui.white);
@@ -499,9 +499,9 @@ fn polaroid_slots(l: desk::Lay) -> (Vec<(f32, f32, f32)>, Pc) {
     let (w, h) = (l.w, l.h);
     match l.sz {
         // Stacked vertically, each with its own tilt
-        Sz::Alto => (vec![(w / 2.0 - 2.0, 262.0, TILT), (w / 2.0 + 3.0, 96.0, 4.0)], Pc { w: 140.0, h: 164.0, b: 8.0, strip: 30.0 }),
+        Sz::Tall => (vec![(w / 2.0 - 2.0, 262.0, TILT), (w / 2.0 + 3.0, 96.0, 4.0)], Pc { w: 140.0, h: 164.0, b: 8.0, strip: 30.0 }),
         // A small pile: new one in front, two older peeking behind
-        Sz::Grande => (vec![(w / 2.0 + 16.0, h / 2.0 + 14.0, TILT), (w / 2.0 - 38.0, h / 2.0 - 10.0, 5.0), (w / 2.0 + 34.0, h / 2.0 - 28.0, -9.0)], Pc { w: 200.0, h: 236.0, b: 10.0, strip: 40.0 }),
+        Sz::Large => (vec![(w / 2.0 + 16.0, h / 2.0 + 14.0, TILT), (w / 2.0 - 38.0, h / 2.0 - 10.0, 5.0), (w / 2.0 + 34.0, h / 2.0 - 28.0, -9.0)], Pc { w: 200.0, h: 236.0, b: 10.0, strip: 40.0 }),
         _ => (vec![(w / 2.0, h / 2.0 + 1.0, TILT)], Pc { w: 132.0, h: 154.0, b: 8.0, strip: 30.0 }),
     }
 }
@@ -523,7 +523,7 @@ fn drop_pose(e: f32) -> (f32, f32, f32, f32) {
 /// "14 marzo 2025" / "March 14, 2025".
 fn fmt_photo_date(y: i32, m: u32, d: u32) -> String {
     let month = i18n::month(m.saturating_sub(1) as usize);
-    i18n::fecha(i18n::Patron::ConAnio, "", d, month, y)
+    i18n::date(i18n::DatePattern::WithYear, "", d, month, y)
 }
 
 /// Minutes local time is ahead of UTC (rounded to the quarter hour).
@@ -541,7 +541,7 @@ fn photo_date(path: &str) -> (String, String) {
     let Some(s) = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) else { return (String::new(), String::new()) };
     let (y, m, d) = local_ymd(s.as_secs() as i64, local_offset_min());
     let month = i18n::month_short(m.saturating_sub(1) as usize);
-    (fmt_photo_date(y, m, d), i18n::fecha(i18n::Patron::ConAnio, "", d, month, y))
+    (fmt_photo_date(y, m, d), i18n::date(i18n::DatePattern::WithYear, "", d, month, y))
 }
 
 struct Snap { ver: u64, bmp: ID2D1Bitmap, w: f32, h: f32, path: String, date: (String, String), at: Instant }
@@ -732,14 +732,14 @@ impl Widget for RadialW {
         let tn = deskw2::tint();
         // Artwork circle and rays: on the left in Medium (song beside it)
         let side = w.min(h);
-        let (cx, cy) = if l.sz == Sz::Mediano { (side / 2.0, h / 2.0) } else { (w / 2.0, h / 2.0) };
-        let (inner, sw) = match l.sz { Sz::Grande => (INNER * 1.45, 4.0), Sz::Pequeno | Sz::Mediano => (INNER * 0.62, 2.4), _ => (INNER, 3.0) };
+        let (cx, cy) = if l.sz == Sz::Medium { (side / 2.0, h / 2.0) } else { (w / 2.0, h / 2.0) };
+        let (inner, sw) = match l.sz { Sz::Large => (INNER * 1.45, 4.0), Sz::Small | Sz::Medium => (INNER * 0.62, 2.4), _ => (INNER, 3.0) };
         let ki = ez(t, 0.0, 0.8);
         let spin = now * 0.06 - 0.6 * (1.0 - ki);
         let r0 = inner + 5.0;
         let maxl = side / 2.0 - r0 - 6.0;
         let st = round_stroke(ui.rt);
-        if l.sz == Sz::Mediano {
+        if l.sz == Sz::Medium {
             // Song in white and grey, with a bar in the artwork colour
             let x0 = side + 6.0;
             let maxw = w - 20.0 - x0;
@@ -916,7 +916,7 @@ impl Widget for FlipW {
         self.sel %= self.dates.len();
         let (name, date) = self.dates[self.sel].clone();
         // Flaps always take a 360-wide block (on the left in the strip)
-        let bw = desk::Sz::Mediano.dims().0;
+        let bw = desk::Sz::Medium.dims().0;
         let x0 = 18.0;
         let k0 = ez(t, 0.0, 0.5);
         popup::push_alpha(ui.rt, k0);
@@ -928,7 +928,7 @@ impl Widget for FlipW {
         ui.text_r(&ui.f.sub, &right, bw - x0, 14.0, 20.0, &rb);
         unsafe { ui.rt.PopLayer(); }
         // In the strip, other dates on the right (clicking one shows it on the flaps)
-        if l.sz == Sz::Banda {
+        if l.sz == Sz::Wide {
             let xl = bw + 10.0;
             unsafe { ui.rt.FillRectangle(&rect(xl, 22.0, xl + 1.0 / ui.s.max(0.5), h - 22.0), &ui.card_edge); }
             let (x1, x2) = (xl + 26.0, w - x0);

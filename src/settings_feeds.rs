@@ -931,7 +931,7 @@ impl Settings {
     }
 
     /// Visual test (MACBAR_SETTINGSTEST): `bolsa`, `bolsa_buscar`, `bolsa_abajo`, `bolsa_arrastre`, `noticias`,
-    /// `noticias_medio`, `noticias_abajo`, `escritorio`, `acerca`, `atajos`, `perfiles`.
+    /// `noticias_medio`, `noticias_abajo`, `desktop`, `acerca`, `atajos`, `profiles`.
     pub(super) fn feeds_test_hook(&mut self) {
         static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let Ok(v) = std::env::var("MACBAR_SETTINGSTEST") else { return };

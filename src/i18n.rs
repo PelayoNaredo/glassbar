@@ -1,12 +1,12 @@
 //! UI language. Texts are written in Spanish in the code and `t("…")` returns the translation.
-//! With slots: `tf("hace {} min", &[&n])`.
+//! With slots: `tf("ago {} min", &[&n])`.
 //!
 //! - English: the table in `i18n_tabla.rs` (Spanish -> English).
 //! - Others: one file per language in `idiomas/<code>.txt`, embedded in the exe; a file with the same name
 //!   in `%APPDATA%\glassbar\idiomas` overrides it. Missing entries fall back to English.
 //!
 //! Format (like Apple `.strings`): `"Calendario" = "Calendário";`, one per line, with `\"`, `\\` and `\n`;
-//! `#` or `//` start a comment; empty = untranslated. `"@meses"`, `"@meses_cortos"`, `"@dias"`,
+//! `#` or `//` start a comment; empty = untranslated. `"@meses"`, `"@meses_cortos"`, `"@days"`,
 //! `"@dias_cortos"` (comma separated) and `"@iniciales"` (space separated, from Monday) hold calendar names.
 
 use std::collections::HashMap;
@@ -14,15 +14,15 @@ use std::sync::atomic::{AtomicI8, Ordering};
 use std::sync::OnceLock;
 
 /// File-based languages: (code, native name, Windows primary language id).
-pub const OTROS: [(&str, &str, u16); 5] = [("pt", "Português", 0x16), ("fr", "Français", 0x0C), ("de", "Deutsch", 0x07), ("zh", "中文", 0x04), ("ja", "日本語", 0x11)];
+pub const OTHERS: [(&str, &str, u16); 5] = [("pt", "Português", 0x16), ("fr", "Français", 0x0C), ("de", "Deutsch", 0x07), ("zh", "中文", 0x04), ("ja", "日本語", 0x11)];
 const FILES: [&str; 5] = [
     include_str!("../idiomas/pt.txt"), include_str!("../idiomas/fr.txt"), include_str!("../idiomas/de.txt"),
     include_str!("../idiomas/zh.txt"), include_str!("../idiomas/ja.txt"),
 ];
 
-/// Saved choice: 0 = auto (Windows), 1 = Spanish, 2 = English, 3.. = `OTROS[n - 3]`. -1 = not read yet.
+/// Saved choice: 0 = auto (Windows), 1 = Spanish, 2 = English, 3.. = `OTHERS[n - 3]`. -1 = not read yet.
 static MODE: AtomicI8 = AtomicI8::new(-1);
-/// Language in use: 0 = Spanish, 1 = English, 2.. = `OTROS[n - 2]`. -1 = not computed yet.
+/// Language in use: 0 = Spanish, 1 = English, 2.. = `OTHERS[n - 2]`. -1 = not computed yet.
 static LANG: AtomicI8 = AtomicI8::new(-1);
 
 fn from_code(c: &str) -> Option<i8> {
@@ -30,7 +30,7 @@ fn from_code(c: &str) -> Option<i8> {
         "es" | "español" | "espanol" => Some(1),
         "en" | "english" | "inglés" | "ingles" => Some(2),
         "auto" | "" => Some(0),
-        o => OTROS.iter().position(|x| x.0 == o).map(|i| i as i8 + 3),
+        o => OTHERS.iter().position(|x| x.0 == o).map(|i| i as i8 + 3),
     }
 }
 
@@ -50,7 +50,7 @@ pub fn lang() -> i8 {
         0 => {
             // Auto: Windows' language if available, else English.
             let p = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF;
-            if p == 0x0A { 0 } else { OTROS.iter().position(|x| x.2 == p).map(|i| i as i8 + 2).unwrap_or(1) }
+            if p == 0x0A { 0 } else { OTHERS.iter().position(|x| x.2 == p).map(|i| i as i8 + 2).unwrap_or(1) }
         }
         m => m - 1,
     };
@@ -62,8 +62,8 @@ pub fn lang() -> i8 {
 pub fn en() -> bool { lang() != 0 }
 
 /// Code of the language in use ("es", "en", "pt"…).
-pub fn codigo() -> &'static str {
-    match lang() { 0 => "es", 1 => "en", l => OTROS.get(l as usize - 2).map(|x| x.0).unwrap_or("en") }
+pub fn code() -> &'static str {
+    match lang() { 0 => "es", 1 => "en", l => OTHERS.get(l as usize - 2).map(|x| x.0).unwrap_or("en") }
 }
 
 /// Sets the language in memory only, without saving (offscreen widget renders).
@@ -73,7 +73,7 @@ pub fn force(en: bool) {
 }
 
 /// Like `force`, with any code (unknown means Spanish). For renders.
-pub fn force_codigo(c: &str) {
+pub fn force_code(c: &str) {
     let m = from_code(c).filter(|m| *m != 0).unwrap_or(1);
     MODE.store(m, Ordering::Relaxed);
     LANG.store(m - 1, Ordering::Relaxed);
@@ -86,14 +86,14 @@ pub fn set_mode(m: i8) {
     let cfg = crate::sys::config_path();
     let old = std::fs::read_to_string(&cfg).unwrap_or_default();
     let mut lines: Vec<String> = old.lines().filter(|l| !l.trim_start().starts_with("idioma")).map(str::to_string).collect();
-    let c = match m { 1 => "es", 2 => "en", m if m >= 3 => OTROS.get(m as usize - 3).map(|x| x.0).unwrap_or("auto"), _ => "auto" };
+    let c = match m { 1 => "es", 2 => "en", m if m >= 3 => OTHERS.get(m as usize - 3).map(|x| x.0).unwrap_or("auto"), _ => "auto" };
     lines.push(format!("idioma = {c}"));
     let _ = std::fs::create_dir_all(crate::sys::config_dir());
     let _ = std::fs::write(&cfg, lines.join("\n") + "\n");
 }
 
 #[derive(Default)]
-pub struct Tabla {
+pub struct Table {
     t: HashMap<String, &'static str>,
     months: Option<[&'static str; 12]>,
     months_short: Option<[&'static str; 12]>,
@@ -120,7 +120,7 @@ fn quoted(s: &str) -> Option<(String, &str)> {
 }
 
 /// (key, value) pairs of a file in order, empty ones included (they mean untranslated).
-pub fn pares(txt: &str) -> Vec<(String, String)> {
+pub fn pairs(txt: &str) -> Vec<(String, String)> {
     txt.lines().filter_map(|l| {
         let l = l.trim();
         if !l.starts_with('"') { return None; }
@@ -136,9 +136,9 @@ fn list<const N: usize>(v: &str, sep: char) -> Option<[&'static str; N]> {
     p.try_into().ok()
 }
 
-pub fn leer(txt: &str) -> Tabla {
-    let mut tb = Tabla::default();
-    for (k, v) in pares(txt) {
+pub fn parse(txt: &str) -> Table {
+    let mut tb = Table::default();
+    for (k, v) in pairs(txt) {
         if v.is_empty() { continue; }
         match k.as_str() {
             "@meses" => tb.months = list(&v, ','),
@@ -154,22 +154,22 @@ pub fn leer(txt: &str) -> Tabla {
     tb
 }
 
-static TABLES: [OnceLock<Tabla>; 5] = [const { OnceLock::new() }; 5];
+static TABLES: [OnceLock<Table>; 5] = [const { OnceLock::new() }; 5];
 
 /// Table of the file-based language in use (None for Spanish or English).
-fn table() -> Option<&'static Tabla> {
+fn table() -> Option<&'static Table> {
     let i = lang().checked_sub(2)? as usize;
-    let (code, ..) = OTROS.get(i)?;
+    let (code, ..) = OTHERS.get(i)?;
     Some(TABLES[i].get_or_init(|| {
         let own = std::fs::read_to_string(format!("{}\\idiomas\\{code}.txt", crate::sys::config_dir())).ok();
-        leer(own.as_deref().unwrap_or(FILES[i]))
+        parse(own.as_deref().unwrap_or(FILES[i]))
     }))
 }
 
 /// How much of each file-based language is translated (0..=100), shown when choosing.
-pub fn cobertura(i: usize) -> u32 {
+pub fn coverage(i: usize) -> u32 {
     let Some(txt) = FILES.get(i) else { return 0 };
-    let done = pares(txt).iter().filter(|(k, v)| !v.is_empty() && !k.starts_with('@')).count();
+    let done = pairs(txt).iter().filter(|(k, v)| !v.is_empty() && !k.starts_with('@')).count();
     let total = crate::i18n_tabla::EN.iter().map(|x| x.0).collect::<std::collections::HashSet<_>>().len();
     (done * 100 / total.max(1)).min(100) as u32
 }
@@ -229,21 +229,21 @@ pub fn weekday_letters() -> [&'static str; 7] {
     if en() { ["M", "T", "W", "T", "F", "S", "S"] } else { ["L", "M", "X", "J", "V", "S", "D"] }
 }
 /// "18 nov" / "Nov 18" (0-based month).
-pub fn day_month_short(day: u32, m: usize) -> String { fecha(Patron::Corta, "", day, month_short(m), 0) }
+pub fn day_month_short(day: u32, m: usize) -> String { date(DatePattern::Short, "", day, month_short(m), 0) }
 
-/// Date forms. Slots: `{dia}` weekday, `{d}` day of month, `{mes}` month, `{a}` year.
+/// Date forms. Slots: `{day}` weekday, `{d}` day of month, `{month}` month, `{a}` year.
 #[derive(Clone, Copy)]
-pub enum Patron {
+pub enum DatePattern {
     /// "miércoles, 18 de noviembre de 2026" (long month)
-    Larga,
+    Long,
     /// "18 de noviembre" (long month)
-    DiaMes,
+    DayMonth,
     /// "18 nov" (short month)
-    Corta,
+    Short,
     /// "18 noviembre 2026" or "18 nov 2026" (whichever month is given)
-    ConAnio,
+    WithYear,
 }
-/// (file key, Spanish, English), in `Patron` order.
+/// (file key, Spanish, English), in `DatePattern` order.
 const DATE_PATTERNS: [(&str, &str, &str); 4] = [
     ("@fecha_larga", "{dia}, {d} de {mes} de {a}", "{dia}, {mes} {d}, {a}"),
     ("@fecha_dia_mes", "{d} de {mes}", "{mes} {d}"),
@@ -252,14 +252,14 @@ const DATE_PATTERNS: [(&str, &str, &str); 4] = [
 ];
 
 /// A date in the UI language.
-pub fn fecha(p: Patron, day_name: &str, d: u32, month_name: &str, year: i32) -> String {
+pub fn date(p: DatePattern, day_name: &str, d: u32, month_name: &str, year: i32) -> String {
     let (_, es, en_) = DATE_PATTERNS[p as usize];
     let pat = table().and_then(|t| t.dates[p as usize]).unwrap_or(if en() { en_ } else { es });
     pat.replace("{dia}", day_name).replace("{d}", &d.to_string()).replace("{mes}", month_name).replace("{a}", &year.to_string())
 }
 
 /// Decimal comma? (Spanish and whatever the language file says; English uses a dot)
-pub fn coma() -> bool {
+pub fn comma() -> bool {
     match lang() { 0 => true, 1 => false, _ => table().and_then(|t| t.comma).unwrap_or(false) }
 }
 
@@ -268,8 +268,8 @@ fn esc(s: &str) -> String { s.replace('\\', "\\\\").replace('"', "\\\"").replace
 
 /// A language file synced with the table: each text with its English in a comment and any existing
 /// translation (empty otherwise). Keys no longer in the code are dropped.
-pub fn plantilla(code: &str, name: &str, current: &str) -> String {
-    let before: HashMap<String, String> = pares(current).into_iter().collect();
+pub fn template(code: &str, name: &str, current: &str) -> String {
+    let before: HashMap<String, String> = pairs(current).into_iter().collect();
     let v = |k: &str| before.get(k).cloned().unwrap_or_default();
     let mut s = format!(
         "# Glassbar · {name} ({code})\n#\n# One line per text: \"Spanish original\" = \"your translation\";  The comment above each line is the English.\n\
@@ -298,9 +298,9 @@ mod tests {
 
     #[test]
     fn format_parses_spaces_quotes_and_escapes() {
-        let p = pares("# comentario\n\" · limpio\" = \" · limpo\";\n\"Di \\\"hola\\\"\" = \"Diga \\\"olá\\\"\"\n\"Vacío\" = \"\";\n// otro\nbasura\n");
+        let p = pairs("# comentario\n\" · limpio\" = \" · limpo\";\n\"Di \\\"hola\\\"\" = \"Diga \\\"olá\\\"\"\n\"Vacío\" = \"\";\n// otro\nbasura\n");
         assert_eq!(p, vec![(" · limpio".into(), " · limpo".into()), ("Di \"hola\"".into(), "Diga \"olá\"".into()), ("Vacío".into(), "".into())]);
-        let tb = leer("\"@meses\" = \"a, b, c, d, e, f, g, h, i, j, k, l\";\n\"@dias\" = \"1, 2\";\n\"Hoy\" = \"Hoje\";\n\"Ayer\" = \"\";");
+        let tb = parse("\"@meses\" = \"a, b, c, d, e, f, g, h, i, j, k, l\";\n\"@dias\" = \"1, 2\";\n\"Hoy\" = \"Hoje\";\n\"Ayer\" = \"\";");
         assert_eq!(tb.months.unwrap()[11], "l");
         assert!(tb.days.is_none(), "fewer than 7 days is ignored");
         assert_eq!(tb.t.get("Hoy").copied(), Some("Hoje"));
@@ -311,8 +311,8 @@ mod tests {
     fn template_keeps_translations_and_rereads_equal() {
         let (es, _) = crate::i18n_tabla::EN[5];
         let prev = format!("\"{}\" = \"XX\";\n\"ya no existe\" = \"YY\";\n\"@iniciales\" = \"S T Q Q S S D\";", esc(es));
-        let p = plantilla("pt", "Português", &prev);
-        let m: HashMap<String, String> = pares(&p).into_iter().collect();
+        let p = template("pt", "Português", &prev);
+        let m: HashMap<String, String> = pairs(&p).into_iter().collect();
         assert_eq!(m.get(es).map(String::as_str), Some("XX"));
         assert!(!m.contains_key("ya no existe"));
         assert_eq!(m.get("@iniciales").map(String::as_str), Some("S T Q Q S S D"));
@@ -324,9 +324,9 @@ mod tests {
     #[test]
     fn language_files_are_valid() {
         let keys: std::collections::HashSet<&str> = crate::i18n_tabla::EN.iter().map(|x| x.0).collect();
-        for (i, (code, ..)) in OTROS.iter().enumerate() {
+        for (i, (code, ..)) in OTHERS.iter().enumerate() {
             let mut seen = std::collections::HashSet::new();
-            for (k, v) in pares(FILES[i]) {
+            for (k, v) in pairs(FILES[i]) {
                 assert!(seen.insert(k.clone()), "{code}: «{k}» repetida");
                 if v.is_empty() { continue; }
                 if k.starts_with("@fecha_") {
@@ -351,13 +351,13 @@ mod tests {
     /// Name kept: CONTRIBUTING, README and the language files refer to it.
     #[test]
     #[ignore]
-    fn plantillas_de_idiomas() {
+    fn language_templates() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/idiomas");
         let _ = std::fs::create_dir_all(dir);
-        for (code, name, _) in OTROS {
+        for (code, name, _) in OTHERS {
             let path = format!("{dir}/{code}.txt");
             let current = std::fs::read_to_string(&path).unwrap_or_default();
-            std::fs::write(&path, plantilla(code, name, &current)).unwrap();
+            std::fs::write(&path, template(code, name, &current)).unwrap();
         }
     }
 }

@@ -159,9 +159,9 @@ impl Widget for NotesW {
         if self.text.is_empty() {
             let k = ez(t, 0.05, 0.5);
             popup::push_alpha(ui.rt, k);
-            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Notas"), "", w); }
+            if l.sz != Sz::Small { header(ui, d, i18n::t("Notas"), "", w); }
             ui.glyph(&d.glyph_l, "\u{E70B}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
-            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Clic: escribir") } else { i18n::t("Clic para escribir una nota") };
+            let msg = if matches!(l.sz, Sz::Small | Sz::Tall) { i18n::t("Clic: escribir") } else { i18n::t("Clic para escribir una nota") };
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
             unsafe { ui.rt.PopLayer(); }
             ui.hit(rect(0.0, 0.0, w, h), 1);
@@ -175,7 +175,7 @@ impl Widget for NotesW {
         let mut colw = w - 2.0 * PAD;
         let mut rows = note_rows(ui, &d.title, &nf.body, &self.text, colw);
         let mut total: f32 = rows.iter().map(|r| row_h(r.0)).sum();
-        if total > bottom - top && matches!(l.sz, Sz::Banda | Sz::Extragrande) {
+        if total > bottom - top && matches!(l.sz, Sz::Wide | Sz::ExtraLarge) {
             cols = 2;
             colw = (w - 2.0 * PAD - gapc) / 2.0;
             rows = note_rows(ui, &d.title, &nf.body, &self.text, colw);
@@ -354,7 +354,7 @@ fn links_example() -> String {
 /// Size of each shortcut (icon plate) and its cell for each widget size.
 fn link_cell(sz: Sz) -> (f32, f32, f32) {
     // (plate side, cell width, cell height)
-    match sz { Sz::Pequeno => (44.0, 62.0, 64.0), _ => (52.0, 80.0, 80.0) }
+    match sz { Sz::Small => (44.0, 62.0, 64.0), _ => (52.0, 80.0, 80.0) }
 }
 
 #[derive(Default)]
@@ -379,15 +379,15 @@ impl Widget for LinksW {
         if !self.loaded { self.load(); }
         if self.rt.fresh(ui.rt) { self.bmps.clear(); }
         if self.links.is_empty() {
-            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Enlaces"), "", w); }
+            if l.sz != Sz::Small { header(ui, d, i18n::t("Enlaces"), "", w); }
             ui.glyph(&d.glyph_l, "\u{E71B}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
-            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir enlaces y carpetas") };
+            let msg = if matches!(l.sz, Sz::Small | Sz::Tall) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir enlaces y carpetas") };
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
             ui.hit(rect(0.0, 0.0, w, h), 1);
             return;
         }
         let (plate, cw, ch) = link_cell(l.sz);
-        let pad = if l.sz == Sz::Pequeno { 12.0 } else { 16.0 };
+        let pad = if l.sz == Sz::Small { 12.0 } else { 16.0 };
         let cols = (((w - 2.0 * pad) / cw).floor() as usize).max(1);
         let rows = (((h - 2.0 * pad) / ch).floor() as usize).max(1);
         // Spread across width and height (like a phone home screen)
@@ -504,7 +504,7 @@ impl Widget for QuoteW {
         let nf = nfonts(ui);
         let t = self.at.map(|a| a.elapsed().as_secs_f32()).unwrap_or(t);
         let (text, who) = quote_of(crate::deskw3::today(), self.extra);
-        let small = l.sz == Sz::Pequeno;
+        let small = l.sz == Sz::Small;
         let pad = if small { 16.0 } else { PAD + 4.0 };
         // Large faint quote marks at the top left
         let km = ez(t, 0.0, 0.6);
@@ -575,7 +575,7 @@ impl Widget for AnalogW {
         let sec = self.sec_prev as f32 + jump * crate::ease_back(self.tic_k());
         let (hh, mm) = (n.wHour as f32, n.wMinute as f32);
         let ang = (((hh % 12.0) + mm / 60.0) / 12.0 * std::f32::consts::TAU, (mm + sec / 60.0) / 60.0 * std::f32::consts::TAU, Some(sec / 60.0 * std::f32::consts::TAU));
-        let big = l.sz != Sz::Pequeno;
+        let big = l.sz != Sz::Small;
         let r = if big { (h - 2.0 * PAD - 44.0) / 2.0 } else { w.min(h) / 2.0 - 12.0 };
         let (cx, cy) = (w / 2.0, if big { PAD + r } else { h / 2.0 });
         let k = ez(t, 0.05, 0.8);
@@ -611,8 +611,8 @@ impl Widget for FlipClockW {
         let l = desk::lay(Kind::Clocks);
         let (w, h) = (l.w, l.h);
         let n = desk::local_now();
-        let hour = match crate::baritems::hora() { crate::baritems::Hora::H12 => (n.wHour + 11) % 12 + 1, _ => n.wHour };
-        let secs = l.sz == Sz::Banda;
+        let hour = match crate::baritems::hour_format() { crate::baritems::HourFormat::H12 => (n.wHour + 11) % 12 + 1, _ => n.wHour };
+        let secs = l.sz == Sz::Wide;
         let vals = [format!("{hour:02}"), format!("{:02}", n.wMinute), format!("{:02}", n.wSecond)];
         // When several change at once they flip in cascade (seconds to hours)
         for (i, v) in vals.into_iter().enumerate() { self.flaps[i].set(v, (2 - i) as f32 * 0.06); }
@@ -620,9 +620,9 @@ impl Widget for FlipClockW {
         let nc = if secs { 3 } else { 2 };
         let gap = 12.0;
         // Flap block: on the left in Banda (date on the right); otherwise on top
-        let (bw, ch) = match l.sz { Sz::Banda => (430.0, h - 2.0 * PAD - 10.0), Sz::Grande => (w - 2.0 * PAD, 150.0), _ => (w - 2.0 * PAD, h - 2.0 * PAD - 26.0) };
+        let (bw, ch) = match l.sz { Sz::Wide => (430.0, h - 2.0 * PAD - 10.0), Sz::Large => (w - 2.0 * PAD, 150.0), _ => (w - 2.0 * PAD, h - 2.0 * PAD - 26.0) };
         let cw = ((bw - (nc - 1) as f32 * gap) / nc as f32).floor();
-        let y0 = PAD + if l.sz == Sz::Banda { 5.0 } else { 0.0 };
+        let y0 = PAD + if l.sz == Sz::Wide { 5.0 } else { 0.0 };
         // Flap font is 46: on large flaps it grows with them
         let fs = (ch / 80.0).clamp(1.0, 1.9);
         let halo = ui.shadow.take();
@@ -643,7 +643,7 @@ impl Widget for FlipClockW {
         popup::push_alpha(ui.rt, kd);
         let date = long_date(&n);
         match l.sz {
-            Sz::Banda => {
+            Sz::Wide => {
                 let x = PAD + bw + 28.0;
                 let wd = i18n::weekday(n.wDayOfWeek as usize);
                 let mut cap = wd.chars();
@@ -651,7 +651,7 @@ impl Widget for FlipClockW {
                 ui.text(&d.big, &fit(ui, &d.big, &wd, w - PAD - x), x, h / 2.0 - 30.0, 32.0, &ui.white);
                 ui.text(&ui.f.name, &fit(ui, &ui.f.name, &i18n::day_month_short(n.wDay as u32, n.wMonth as usize - 1), w - PAD - x), x, h / 2.0 + 4.0, 22.0, &ui.dim);
             }
-            Sz::Grande => {
+            Sz::Large => {
                 ui.text(&d.title, &fit(ui, &d.title, &date, w - 2.0 * PAD), PAD, y0 + ch + 22.0, 24.0, &ui.white);
                 ui.text(&ui.f.sub, &format!("{:02}:{:02}:{:02}", n.wHour, n.wMinute, n.wSecond), PAD, y0 + ch + 48.0, 20.0, &ui.dim);
             }
@@ -757,9 +757,9 @@ impl Widget for HabitsW {
         if !self.loaded { self.load(); }
         let mut moving = false;
         if self.list.is_empty() {
-            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Hábitos"), "", w); }
+            if l.sz != Sz::Small { header(ui, d, i18n::t("Hábitos"), "", w); }
             ui.glyph(&d.glyph_l, "\u{E73E}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
-            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir hábitos") };
+            let msg = if matches!(l.sz, Sz::Small | Sz::Tall) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir hábitos") };
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
             ui.hit(rect(0.0, 0.0, w, h), 1);
             self.moving = false;
@@ -768,7 +768,7 @@ impl Widget for HabitsW {
         let n = self.list.len();
         let done = self.list.iter().filter(|x| self.done_today(x)).count();
         moving |= approach(&mut self.prog, done as f32 / n as f32, dt, 0.25);
-        if l.sz == Sz::Pequeno {
+        if l.sz == Sz::Small {
             // Today's ring with the count and the best streak below
             let (cx, cy, r) = (w / 2.0, h / 2.0 - 10.0, 46.0);
             let k = ez(t, 0.05, 0.8);
@@ -787,7 +787,7 @@ impl Widget for HabitsW {
             ui.rt.FillRoundedRectangle(&rrect(rect(x0, y, x1, y + 3.0), 1.5), &ui.track);
             if self.prog > 0.005 { ui.rt.FillRoundedRectangle(&rrect(rect(x0, y, x0 + ((x1 - x0) * self.prog).max(3.0), y + 3.0), 1.5), &ui.on); }
         }
-        let cols = match l.sz { Sz::Banda | Sz::Extragrande => 2, _ => 1 };
+        let cols = match l.sz { Sz::Wide | Sz::ExtraLarge => 2, _ => 1 };
         let gapc = 2.0 * PAD;
         let colw = (w - 2.0 * PAD - (cols - 1) as f32 * gapc) / cols as f32;
         let top = 56.0;
@@ -902,10 +902,10 @@ fn battery_cells() -> Vec<Cell> {
     if desk::shot_empty() { return Vec::new(); }
     let mut v = Vec::new();
     if let Some((p, plug)) = deskw::pc_battery() {
-        v.push(Cell { glyph: crate::bluetooth::Tipo::Ordenador.glyph(), name: i18n::t("Este equipo").to_string(), pct: p.min(100), charging: plug && p < 100 });
+        v.push(Cell { glyph: crate::bluetooth::DeviceKind::Computer.glyph(), name: i18n::t("Este equipo").to_string(), pct: p.min(100), charging: plug && p < 100 });
     }
     let mut bt: Vec<Cell> = crate::bluetooth::devs().into_iter().filter(|d| d.connected)
-        .filter_map(|d| d.battery.map(|b| Cell { glyph: d.tipo.glyph(), name: d.name.clone(), pct: b.min(100), charging: false })).collect();
+        .filter_map(|d| d.battery.map(|b| Cell { glyph: d.kind.glyph(), name: d.name.clone(), pct: b.min(100), charging: false })).collect();
         // Lowest first: those are the ones to charge
     bt.sort_by_key(|c| c.pct);
     v.extend(bt);
@@ -960,29 +960,29 @@ impl Widget for BatteryW {
         for (i, c) in self.cells.iter().enumerate() { moving |= approach(&mut self.shown[i], c.pct as f32 / 100.0 * ez(t, 0.1 + 0.06 * i as f32, 0.6), dt, 0.3); }
         self.moving = moving;
         if n == 0 {
-            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Baterías"), "", w); }
+            if l.sz != Sz::Small { header(ui, d, i18n::t("Baterías"), "", w); }
             ui.glyph(&d.glyph_l, "\u{E996}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
-            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Sin baterías") } else { i18n::t("Sin dispositivos con batería") };
+            let msg = if matches!(l.sz, Sz::Small | Sz::Tall) { i18n::t("Sin baterías") } else { i18n::t("Sin dispositivos con batería") };
             ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, msg, w - 2.0 * PAD), w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
             return;
         }
         match l.sz {
             // Rings: 2×2 in Pequeno, in a row on short wide sizes
-            Sz::Pequeno | Sz::Mediano | Sz::Banda => {
-                let (cols, rows) = match l.sz { Sz::Pequeno => (2, 2), Sz::Mediano => (4, 1), _ => (n.clamp(5, 8), 1) };
+            Sz::Small | Sz::Medium | Sz::Wide => {
+                let (cols, rows) = match l.sz { Sz::Small => (2, 2), Sz::Medium => (4, 1), _ => (n.clamp(5, 8), 1) };
                 let slots = cols * rows;
                 let (cw, ch) = ((w - 2.0 * PAD + 12.0) / cols as f32, (h - 2.0 * PAD + 8.0) / rows as f32);
-                let r = if l.sz == Sz::Pequeno { 26.0 } else { 30.0 };
+                let r = if l.sz == Sz::Small { 26.0 } else { 30.0 };
                 for i in 0..slots {
-                    let (cx, cy) = (PAD - 6.0 + cw * ((i % cols) as f32 + 0.5), PAD - 4.0 + ch * ((i / cols) as f32 + 0.5) - if l.sz == Sz::Pequeno { 0.0 } else { 14.0 });
+                    let (cx, cy) = (PAD - 6.0 + cw * ((i % cols) as f32 + 0.5), PAD - 4.0 + ch * ((i / cols) as f32 + 0.5) - if l.sz == Sz::Small { 0.0 } else { 14.0 });
                     let k = ez(t, 0.05 + 0.05 * i as f32, 0.5);
                     popup::push_alpha(ui.rt, k);
                     match self.cells.get(i) {
                         Some(c) => {
                             Self::ring_cell(ui, d, c, cx, cy, r, self.shown[i]);
-                            if l.sz != Sz::Pequeno {
+                            if l.sz != Sz::Small {
                                 ui.text_c(&ui.f.lbl, &format!("{} %", c.pct), cx, cy + r + 8.0, 20.0, &ui.white);
-                                if l.sz == Sz::Banda { ui.text_c(&ui.f.small, &fit(ui, &ui.f.small, &c.name, cw - 8.0), cx, cy + r + 28.0, 16.0, &ui.dim); }
+                                if l.sz == Sz::Wide { ui.text_c(&ui.f.small, &fit(ui, &ui.f.small, &c.name, cw - 8.0), cx, cy + r + 28.0, 16.0, &ui.dim); }
                             }
                         }
                         // Empty slots, like iOS
@@ -996,7 +996,7 @@ impl Widget for BatteryW {
                 header(ui, d, i18n::t("Baterías"), "", w);
                 let rh = 58.0;
                 let fit_rows = ((h - 52.0 - 8.0) / rh).floor().max(1.0) as usize;
-                let cols = if l.sz == Sz::Extragrande && n > fit_rows { 2 } else { 1 };
+                let cols = if l.sz == Sz::ExtraLarge && n > fit_rows { 2 } else { 1 };
                 let gapc = 2.0 * PAD;
                 let colw = (w - 2.0 * PAD - (cols - 1) as f32 * gapc) / cols as f32;
                 let top = 52.0;
@@ -1129,7 +1129,7 @@ impl Widget for NetW {
         let (pub_txt, pub_ok) = probe_text(&pubp, i18n::t("Clic para ver"), i18n::t("Buscando"));
         let (spd_txt, spd_ok) = probe_text(&spd, i18n::t("Clic para medir"), i18n::t("Midiendo"));
         let ip = self.ip.clone().unwrap_or_else(|| "—".into());
-        if l.sz == Sz::Pequeno {
+        if l.sz == Sz::Small {
             // Connection on top and speed large: a click measures it
             let k = ez(t, 0.05, 0.5);
             popup::push_alpha(ui.rt, k);
@@ -1149,7 +1149,7 @@ impl Widget for NetW {
         }
         header(ui, d, i18n::t("Red"), "", w);
         // Rows: connection, local IP, public IP (click) and, without the big box, speed (click)
-        let wide = matches!(l.sz, Sz::Banda | Sz::Extragrande);
+        let wide = matches!(l.sz, Sz::Wide | Sz::ExtraLarge);
         let narrow = w < 250.0;
         let x1 = if wide { w / 2.0 - PAD } else { w - PAD };
         let rh = if narrow { 46.0 } else if h < 200.0 { 28.0 } else { 40.0 };
@@ -1390,30 +1390,30 @@ impl Widget for ScreenW {
         self.moving = approach(&mut self.grow, ez(t, 0.1, 0.7), dt, 0.25);
         let total = fmt_dur(self.snap.total);
         if self.snap.total == 0 {
-            if l.sz != Sz::Pequeno { header(ui, d, i18n::t("Tiempo de pantalla"), "", w); }
+            if l.sz != Sz::Small { header(ui, d, i18n::t("Tiempo de pantalla"), "", w); }
             ui.glyph(&d.glyph_l, "\u{E916}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
-            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Contando…") } else { i18n::t("Contando el tiempo de cada app…") };
+            let msg = if matches!(l.sz, Sz::Small | Sz::Tall) { i18n::t("Contando…") } else { i18n::t("Contando el tiempo de cada app…") };
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
             return;
         }
         match l.sz {
-            Sz::Pequeno => {
+            Sz::Small => {
                 // Today's total and the week bars
                 ui.text(&ui.f.sub, i18n::t("Hoy"), PAD, PAD - 4.0, 20.0, &ui.dim);
                 ui.text(&d.title, &fit(ui, &d.title, &total, w - 2.0 * PAD), PAD, PAD + 16.0, 28.0, &ui.white);
                 self.week(ui, PAD, PAD + 58.0, w - PAD, h - PAD + 6.0);
             }
-            Sz::Mediano => {
+            Sz::Medium => {
                 header(ui, d, i18n::t("Tiempo de pantalla"), &total, w);
                 self.rows(ui, t, PAD, w - PAD, 46.0, h - PAD + 4.0, 34.0);
             }
-            Sz::Banda | Sz::Extragrande => {
+            Sz::Wide | Sz::ExtraLarge => {
                 header(ui, d, i18n::t("Tiempo de pantalla"), &i18n::tf("Hoy: {}", &[&total]), w);
-                let mid = if l.sz == Sz::Banda { 300.0 } else { w / 2.0 };
-                self.week(ui, PAD, if l.sz == Sz::Banda { 52.0 } else { h - PAD - 190.0 }, mid - PAD, h - PAD + 6.0);
+                let mid = if l.sz == Sz::Wide { 300.0 } else { w / 2.0 };
+                self.week(ui, PAD, if l.sz == Sz::Wide { 52.0 } else { h - PAD - 190.0 }, mid - PAD, h - PAD + 6.0);
                 self.rows(ui, t, mid + PAD, w - PAD, 46.0, h - PAD + 4.0, 34.0);
             }
-            Sz::Grande => {
+            Sz::Large => {
                 header(ui, d, i18n::t("Tiempo de pantalla"), &i18n::tf("Hoy: {}", &[&total]), w);
                 self.week(ui, PAD, 52.0, w - PAD, 150.0);
                 self.rows(ui, t, PAD, w - PAD, 164.0, h - PAD + 4.0, 38.0);
@@ -1421,7 +1421,7 @@ impl Widget for ScreenW {
             _ => {
                 header(ui, d, i18n::t("Tiempo de pantalla"), "", w);
                 ui.text(&d.big, &fit(ui, &d.big, &total, w - 2.0 * PAD), PAD, 44.0, 38.0, &ui.white);
-                let y = if l.sz == Sz::Columna { self.week(ui, PAD, 92.0, w - PAD, 200.0); 214.0 } else { 94.0 };
+                let y = if l.sz == Sz::Column { self.week(ui, PAD, 92.0, w - PAD, 200.0); 214.0 } else { 94.0 };
                 self.rows(ui, t, PAD, w - PAD, y, h - PAD + 4.0, 38.0);
             }
         }
@@ -1577,20 +1577,20 @@ impl Widget for GitHubW {
         if !self.loaded { self.load(); }
         if self.t0.is_none() { self.t0 = Some(Instant::now()); }
         if self.repos.is_empty() {
-            if l.sz != Sz::Pequeno { header(ui, d, "GitHub", "", w); }
+            if l.sz != Sz::Small { header(ui, d, "GitHub", "", w); }
             ui.glyph(&d.glyph_l, "\u{E943}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
-            let msg = if matches!(l.sz, Sz::Pequeno | Sz::Alto) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir un repositorio") };
+            let msg = if matches!(l.sz, Sz::Small | Sz::Tall) { i18n::t("Clic: añadir") } else { i18n::t("Clic para añadir un repositorio") };
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
             ui.hit(rect(0.0, 0.0, w, h), 1);
             return;
         }
         if self.infos.is_empty() {
-            if l.sz != Sz::Pequeno { header(ui, d, "GitHub", "", w); }
+            if l.sz != Sz::Small { header(ui, d, "GitHub", "", w); }
             ui.text_c(&ui.f.sub, i18n::t("Consultando GitHub…"), w / 2.0, h / 2.0 - 10.0, 20.0, &ui.dim);
             return;
         }
         let split = |r: &str| { let (o, n) = r.split_once('/').unwrap_or(("", r)); (o.to_string(), n.to_string()) };
-        if l.sz == Sz::Pequeno {
+        if l.sz == Sz::Small {
             let i = &self.infos[0];
             let (o, n) = split(&i.repo);
             ui.text(&ui.f.name, &fit(ui, &ui.f.name, &n, w - 2.0 * PAD), PAD, PAD - 4.0, 24.0, &ui.white);
@@ -1607,7 +1607,7 @@ impl Widget for GitHubW {
             return;
         }
         header(ui, d, "GitHub", "", w);
-        if l.sz == Sz::Banda {
+        if l.sz == Sz::Wide {
             // One column per repo
             let n = self.infos.len().max(1);
             let cw = (w - 2.0 * PAD) / n as f32;

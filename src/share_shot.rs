@@ -9,13 +9,13 @@ use windows::Win32::System::Memory::*;
 use windows::Win32::UI::Shell::FOLDERID_Pictures;
 
 /// Delayed so the search box or menu that triggered it has time to close.
-pub fn capturar() {
+pub fn capture() {
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_millis(450));
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
         match take() {
-            Some(path) => crate::live::nota("\u{E722}", &crate::i18n::tf("Captura copiada · {}", &[&path.rsplit('\\').next().unwrap_or("")])),
-            None => crate::live::nota("\u{E783}", crate::i18n::t("No se pudo hacer la captura")),
+            Some(path) => crate::live::note("\u{E722}", &crate::i18n::tf("Captura copiada · {}", &[&path.rsplit('\\').next().unwrap_or("")])),
+            None => crate::live::note("\u{E783}", crate::i18n::t("No se pudo hacer la captura")),
         }
     });
 }
@@ -27,20 +27,20 @@ fn watermark_rect(w: i32, h: i32, s: f32) -> RECT {
 }
 
 fn take() -> Option<String> {
-    let pm = crate::displays::barra();
+    let pm = crate::displays::bar_display();
     let (x0, y0, w, h) = (pm.rc.left, pm.rc.top, pm.rc.right - pm.rc.left, pm.rc.bottom - pm.rc.top);
     if w < 64 || h < 64 { return None; }
     let s = crate::scale_of(crate::bar_hwnd()).max(1.0);
-    let px = pantalla(x0, y0, w, h, |dc| unsafe { watermark(dc, watermark_rect(w, h, s), s) })?;
-    let path = ruta_nueva()?;
+    let px = grab_screen(x0, y0, w, h, |dc| unsafe { watermark(dc, watermark_rect(w, h, s), s) })?;
+    let path = new_path()?;
     crate::desk::shot::save_png(&path, w as u32, h as u32, &px)?;
-    copiar(w, h, &px);
+    copy_image(w, h, &px);
     Some(path)
 }
 
 /// Grabs the `w`×`h` screen area at (`x0`, `y0`) (physical pixels) as opaque BGRA.
 /// `overlay` may paint with GDI on the copy before it is read.
-pub(crate) fn pantalla(x0: i32, y0: i32, w: i32, h: i32, overlay: impl FnOnce(HDC)) -> Option<Vec<u8>> {
+pub(crate) fn grab_screen(x0: i32, y0: i32, w: i32, h: i32, overlay: impl FnOnce(HDC)) -> Option<Vec<u8>> {
     if w <= 0 || h <= 0 { return None; }
     let mut px = unsafe {
         let sdc = GetDC(None);
@@ -68,7 +68,7 @@ pub(crate) fn pantalla(x0: i32, y0: i32, w: i32, h: i32, overlay: impl FnOnce(HD
 }
 
 /// Free path for a new screenshot in `Pictures\Glassbar` (creates the folder).
-pub(crate) fn ruta_nueva() -> Option<String> {
+pub(crate) fn new_path() -> Option<String> {
     let dir = crate::live::known_folder(&FOLDERID_Pictures)? + "\\Glassbar";
     let _ = std::fs::create_dir_all(&dir);
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
@@ -99,7 +99,7 @@ unsafe fn watermark(dc: HDC, r: RECT, s: f32) {
 }
 
 /// Copies the image to the clipboard as bottom-up CF_DIB, the most widely understood format.
-pub(crate) fn copiar(w: i32, h: i32, px: &[u8]) {
+pub(crate) fn copy_image(w: i32, h: i32, px: &[u8]) {
     unsafe {
         let header = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: h, biPlanes: 1, biBitCount: 32, biSizeImage: (w * h * 4) as u32, ..Default::default() };
         let n = size_of::<BITMAPINFOHEADER>() + px.len();

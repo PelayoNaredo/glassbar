@@ -22,7 +22,7 @@ const ID_ZONE: u32 = 20;
 const ID_PPREV: u32 = 4;
 const ID_PNEXT: u32 = 5;
 
-/// What is previewed: an arrangement or a widget profile (index in `perfiles`, count, name and the full
+/// What is previewed: an arrangement or a widget profile (index in `profiles`, count, name and the full
 /// layout it would leave).
 enum Mode { Arrange, Profile { k: usize, n: usize, name: String, targets: Vec<profiles::Target> } }
 

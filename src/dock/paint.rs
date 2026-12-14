@@ -123,8 +123,8 @@ pub(super) fn plate(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, ra
     let rr = rrect(r, rad);
     let px = 1.0 / s;
     // Chosen glass style: shadow, tint and light edge (all ×1 by default)
-    let cr = crate::glass_theme::actual();
-    let (k_shadow, k_tint, k_edge) = (cr.sombra(), cr.tinte(), cr.borde());
+    let cr = crate::glass_theme::current();
+    let (k_shadow, k_tint, k_edge) = (cr.shadow(), cr.tint(), cr.border());
     unsafe {
         // Shadow: very soft and short, a bit stronger below (rings outside the slab so the glass is never
         // darkened from inside)
@@ -229,7 +229,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
     let vp = |x: f32, y: f32| { let (a, b) = v.pt(x, y); Vector2 { X: a, Y: b } };
     // Slab radius: metric radius times the glass style's (rounder, never above half the slab)
     let rad = {
-        let (q, f) = (vr(sc.slab), crate::glass_theme::actual().radio());
+        let (q, f) = (vr(sc.slab), crate::glass_theme::current().radius());
         if f > 1.0 { (sc.m.radius * f).min((q.right - q.left).min(q.bottom - q.top) / 2.0).max(sc.m.radius) } else { sc.m.radius * f }
     };
     let glass = res.glass.brush(rt, s, w, h, vr(sc.slab), rad, if sc.covered { None } else { wall });

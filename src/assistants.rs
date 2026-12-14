@@ -17,7 +17,7 @@ impl Ia {
 
 /// Which assistant a process belongs to. `exe`: full path; `cmd`: its command line (only needed for
 /// Node and Bun, which can run anything).
-pub fn clasificar(exe: &str, cmd: &str) -> Option<Ia> {
+pub fn classify(exe: &str, cmd: &str) -> Option<Ia> {
     let exe = exe.replace('/', "\\").to_lowercase();
     let name = exe.rsplit('\\').next().unwrap_or(&exe);
     match name {
@@ -39,7 +39,7 @@ pub fn clasificar(exe: &str, cmd: &str) -> Option<Ia> {
 
 /// A Codex usage window: percent used, length (minutes) and reset time (Unix, if known).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Ventana { pub pct: f32, pub minutos: u32, pub reinicio: Option<u64> }
+pub struct Window { pub pct: f32, pub minutes: u32, pub reset_at: Option<u64> }
 
 /// The `{…}` object after `"key":` (None if missing or `null`).
 fn json_object<'a>(s: &'a str, key: &str) -> Option<&'a str> {
@@ -73,26 +73,26 @@ fn json_number(s: &str, key: &str) -> Option<f64> {
     rest[..end].parse().ok()
 }
 
-fn parse_window(obj: &str, file_time: u64) -> Option<Ventana> {
+fn parse_window(obj: &str, file_time: u64) -> Option<Window> {
     let pct = json_number(obj, "used_percent")? as f32;
     let minutes = json_number(obj, "window_minutes").unwrap_or(0.0) as u32;
     let reset = json_number(obj, "resets_at").map(|v| v as u64)
         .or_else(|| json_number(obj, "resets_in_seconds").map(|v| file_time + v as u64));
-    Some(Ventana { pct: pct.clamp(0.0, 100.0), minutos: minutes, reinicio: reset })
+    Some(Window { pct: pct.clamp(0.0, 100.0), minutes: minutes, reset_at: reset })
 }
 
 /// Latest limits Codex logged in a session: (weekly, 5 h). `mtime`: file time (Unix), for the relative
 /// `resets_in_seconds` of older versions.
-pub fn limites(text: &str, mtime: u64) -> Option<(Option<Ventana>, Option<Ventana>)> {
+pub fn limits(text: &str, mtime: u64) -> Option<(Option<Window>, Option<Window>)> {
     let mut end = text.len();
     while let Some(p) = text[..end].rfind("\"rate_limits\"") {
         let s = &text[p..];
         if let Some(rl) = json_object(s, "rate_limits") {
-            let vs: Vec<Ventana> = ["primary", "secondary"].iter().filter_map(|k| json_object(rl, k).and_then(|o| parse_window(o, mtime))).collect();
+            let vs: Vec<Window> = ["primary", "secondary"].iter().filter_map(|k| json_object(rl, k).and_then(|o| parse_window(o, mtime))).collect();
             if !vs.is_empty() {
                 // The 7-day one is weekly; the other is 5 h (without a length: primary = 5 h)
-                let weekly = vs.iter().copied().find(|v| v.minutos >= 24 * 60);
-                let short = vs.iter().copied().find(|v| v.minutos > 0 && v.minutos < 24 * 60)
+                let weekly = vs.iter().copied().find(|v| v.minutes >= 24 * 60);
+                let short = vs.iter().copied().find(|v| v.minutes > 0 && v.minutes < 24 * 60)
                     .or_else(|| if vs.len() == 1 && weekly.is_none() { Some(vs[0]) } else { None });
                 return Some((weekly, short));
             }
@@ -109,56 +109,56 @@ pub fn tokens_opencode(json: &str) -> Option<u64> {
 }
 
 /// 950 → "950"; 12 400 → "12k"; 1 340 000 → "1,3M" (with the language's decimal separator).
-pub fn compacto(n: u64) -> String {
-    let dec = |x: f64| { let s = format!("{x:.1}"); let s = s.trim_end_matches(".0").to_string(); if !crate::i18n::coma() { s } else { s.replace('.', ",") } };
+pub fn compact(n: u64) -> String {
+    let dec = |x: f64| { let s = format!("{x:.1}"); let s = s.trim_end_matches(".0").to_string(); if !crate::i18n::comma() { s } else { s.replace('.', ",") } };
     if n < 1000 { n.to_string() } else if n < 1_000_000 { format!("{}k", (n as f64 / 1000.0).round() as u64) } else { format!("{}M", dec(n as f64 / 1_000_000.0)) }
 }
 
 /// Which figure is shown next to Codex.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CodexCifra { Semana, CincoHoras, Nada }
+pub enum CodexFigure { Week, FiveHours, Nothing }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Opciones {
+pub struct Options {
     /// Weekly % next to Claude
-    pub claude_uso: bool,
-    pub codex: CodexCifra,
+    pub claude_usage: bool,
+    pub codex: CodexFigure,
     /// Today's tokens next to OpenCode (its CLI takes seconds: without this it never runs)
     pub opencode_tokens: bool,
     /// Island notices when crossing 50, 75 and 90 % (Claude and Codex)
-    pub avisos: bool,
+    pub notices: bool,
 }
 
 /// Options packed in a byte (read every frame without disk access): bit 7 = loaded.
 static OPTIONS: AtomicU8 = AtomicU8::new(0);
 
-fn to_byte(o: Opciones) -> u8 {
-    0x80 | o.claude_uso as u8 | (o.opencode_tokens as u8) << 1 | (o.avisos as u8) << 2
-        | (match o.codex { CodexCifra::Semana => 0, CodexCifra::CincoHoras => 1, CodexCifra::Nada => 2 }) << 3
+fn to_byte(o: Options) -> u8 {
+    0x80 | o.claude_usage as u8 | (o.opencode_tokens as u8) << 1 | (o.notices as u8) << 2
+        | (match o.codex { CodexFigure::Week => 0, CodexFigure::FiveHours => 1, CodexFigure::Nothing => 2 }) << 3
 }
 
-pub fn opciones() -> Opciones {
+pub fn options() -> Options {
     let mut b = OPTIONS.load(Ordering::Relaxed);
     if b & 0x80 == 0 {
         let no = |k: &str| crate::sys::config_value(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("no"));
         let codex = match crate::sys::config_value("ia_codex_cifra").as_deref().map(str::trim) {
-            Some("5h") => CodexCifra::CincoHoras, Some("nada") => CodexCifra::Nada, _ => CodexCifra::Semana,
+            Some("5h") => CodexFigure::FiveHours, Some("nada") => CodexFigure::Nothing, _ => CodexFigure::Week,
         };
-        b = to_byte(Opciones { claude_uso: !no("ia_claude_uso"), codex, opencode_tokens: !no("ia_opencode_tokens"), avisos: !no("ia_avisos_uso") });
+        b = to_byte(Options { claude_usage: !no("ia_claude_uso"), codex, opencode_tokens: !no("ia_opencode_tokens"), notices: !no("ia_avisos_uso") });
         OPTIONS.store(b, Ordering::Relaxed);
     }
-    Opciones {
-        claude_uso: b & 1 != 0, opencode_tokens: b & 2 != 0, avisos: b & 4 != 0,
-        codex: match (b >> 3) & 3 { 1 => CodexCifra::CincoHoras, 2 => CodexCifra::Nada, _ => CodexCifra::Semana },
+    Options {
+        claude_usage: b & 1 != 0, opencode_tokens: b & 2 != 0, notices: b & 4 != 0,
+        codex: match (b >> 3) & 3 { 1 => CodexFigure::FiveHours, 2 => CodexFigure::Nothing, _ => CodexFigure::Week },
     }
 }
 
-pub fn set_opciones(o: Opciones) {
+pub fn set_options(o: Options) {
     let sw = |k: &str, on: bool| if on { crate::sys::remove_config_value(k) } else { crate::sys::set_config_value(k, "no") };
-    sw("ia_claude_uso", o.claude_uso);
+    sw("ia_claude_uso", o.claude_usage);
     sw("ia_opencode_tokens", o.opencode_tokens);
-    sw("ia_avisos_uso", o.avisos);
-    match o.codex { CodexCifra::Semana => crate::sys::remove_config_value("ia_codex_cifra"), CodexCifra::CincoHoras => crate::sys::set_config_value("ia_codex_cifra", "5h"), CodexCifra::Nada => crate::sys::set_config_value("ia_codex_cifra", "nada") }
+    sw("ia_avisos_uso", o.notices);
+    match o.codex { CodexFigure::Week => crate::sys::remove_config_value("ia_codex_cifra"), CodexFigure::FiveHours => crate::sys::set_config_value("ia_codex_cifra", "5h"), CodexFigure::Nothing => crate::sys::set_config_value("ia_codex_cifra", "nada") }
     OPTIONS.store(to_byte(o), Ordering::Relaxed);
     // Tokens just enabled: read them now
     OPENCODE_REQUEST.store(true, Ordering::Relaxed);
@@ -182,31 +182,31 @@ static OPEN: AtomicU8 = AtomicU8::new(0);
 /// Each assistant's processes on the last scan (for clicks).
 static PROCS: Mutex<Vec<(Ia, u32)>> = Mutex::new(Vec::new());
 /// Codex: (weekly, 5 h).
-static CODEX: Mutex<Option<(Option<Ventana>, Option<Ventana>)>> = Mutex::new(None);
+static CODEX: Mutex<Option<(Option<Window>, Option<Window>)>> = Mutex::new(None);
 /// OpenCode: today's tokens.
 static OPENCODE: Mutex<Option<u64>> = Mutex::new(None);
 
-pub fn abierto(ia: Ia) -> bool { OPEN.load(Ordering::Relaxed) & ia.bit() != 0 }
+pub fn is_open(ia: Ia) -> bool { OPEN.load(Ordering::Relaxed) & ia.bit() != 0 }
 
 fn now_secs() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
 /// Codex weekly usage (or 5 h if no weekly; the reverse with "5 horas" in Settings). 0 once the
 /// window has reset; None without data.
-pub fn uso_codex() -> Option<f32> {
+pub fn codex_usage() -> Option<f32> {
     let (s, c) = (*CODEX.lock().unwrap())?;
-    let valid = |v: Ventana| if v.reinicio.is_some_and(|r| r < now_secs()) { Some(0.0) } else { Some(v.pct) };
-    match opciones().codex {
-        CodexCifra::CincoHoras => c.and_then(valid).or_else(|| s.and_then(valid)),
+    let valid = |v: Window| if v.reset_at.is_some_and(|r| r < now_secs()) { Some(0.0) } else { Some(v.pct) };
+    match options().codex {
+        CodexFigure::FiveHours => c.and_then(valid).or_else(|| s.and_then(valid)),
         _ => s.and_then(valid).or_else(|| c.and_then(valid)),
     }
 }
 
 /// Text next to the icon: Codex % or OpenCode's tokens today (per Settings).
 pub fn texto(ia: Ia) -> Option<String> {
-    let o = opciones();
+    let o = options();
     match ia {
-        Ia::Codex if o.codex != CodexCifra::Nada => uso_codex().map(|p| format!("{}%", p.round() as i32)),
-        Ia::OpenCode if o.opencode_tokens => OPENCODE.lock().unwrap().filter(|n| *n > 0).map(compacto),
+        Ia::Codex if o.codex != CodexFigure::Nothing => codex_usage().map(|p| format!("{}%", p.round() as i32)),
+        Ia::OpenCode if o.opencode_tokens => OPENCODE.lock().unwrap().filter(|n| *n > 0).map(compact),
         _ => None,
     }
 }
@@ -274,7 +274,7 @@ fn scan(cache: &mut HashMap<u32, (String, Option<Ia>)>) -> Vec<(Ia, u32)> {
                         _ => {
                             let exe = crate::sys::process_path(pid).unwrap_or_else(|| name.clone());
                             let cmd = if matches!(name.as_str(), "claude.exe" | "codex.exe" | "gemini.exe") { String::new() } else { command_line(pid).unwrap_or_default() };
-                            let ia = clasificar(&exe, &cmd);
+                            let ia = classify(&exe, &cmd);
                             cache.insert(pid, (name.clone(), ia));
                             ia
                         }
@@ -296,7 +296,7 @@ fn scan(cache: &mut HashMap<u32, (String, Option<Ia>)>) -> Vec<(Ia, u32)> {
 fn is_service(cmd: &str) -> bool { cmd.split_whitespace().any(|a| a.trim_matches('"') == "serve") }
 
 /// Parent of each process (fresh snapshot; only needed on click).
-pub(crate) fn padres() -> HashMap<u32, u32> {
+pub(crate) fn parents() -> HashMap<u32, u32> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     let mut out = HashMap::new();
@@ -354,10 +354,10 @@ fn tail(p: &Path, n: u64) -> Option<String> {
     Some(if start > 0 { s.split_once('\n').map(|x| x.1.to_string()).unwrap_or_default() } else { s })
 }
 
-fn read_codex() -> Option<(Option<Ventana>, Option<Ventana>)> {
+fn read_codex() -> Option<(Option<Window>, Option<Window>)> {
     let (p, m) = latest_session()?;
     let mtime = m.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    limites(&tail(&p, 1 << 20)?, mtime)
+    limits(&tail(&p, 1 << 20)?, mtime)
 }
 
 /// OpenCode CLI: the running process's, or the one bundled in the desktop app.
@@ -398,7 +398,7 @@ static OPENCODE_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 
 /// Watches which assistants are open and reads their data. Cost: a process snapshot every 4 s, nothing
 /// when no assistant is on the bar; Codex sessions every 12 s, OpenCode CLI every 10 min, only when visible.
-pub fn empezar() {
+pub fn start() {
     std::thread::spawn(|| {
         let mut last_codex: Option<SystemTime> = None;
         let mut last_opencode: Option<Instant> = None;
@@ -418,7 +418,7 @@ pub fn empezar() {
             let mut changed = OPEN.swap(bits, Ordering::Relaxed) != bits;
             let opencode_pids: Vec<u32> = ias.iter().filter(|x| x.0 == Ia::OpenCode).map(|x| x.1).collect();
             *PROCS.lock().unwrap() = ias;
-            let o = opciones();
+            let o = options();
 
             // Codex: reread when its newest session changes (right away when just opened)
             let codex = bits & Ia::Codex.bit() != 0 && on_bar(Ia::Codex);
@@ -426,13 +426,13 @@ pub fn empezar() {
                 let m = latest_session().map(|x| x.1);
                 if m.is_some() && m != last_codex {
                     last_codex = m;
-                    let before = uso_codex();
+                    let before = codex_usage();
                     if let Some(new) = read_codex() {
                         *CODEX.lock().unwrap() = Some(new);
                         changed = true;
                         // Crossing 50, 75 or 90 %: notify on the island (as with Claude)
-                        if o.avisos && o.codex != CodexCifra::Nada {
-                            if let (Some(a), Some(n)) = (before, uso_codex()) {
+                        if o.notices && o.codex != CodexFigure::Nothing {
+                            if let (Some(a), Some(n)) = (before, codex_usage()) {
                                 if [90.0f32, 75.0, 50.0].into_iter().any(|t| a < t && n >= t) {
                                     crate::live::show(crate::live::Hud::Codex(n.round() as u8), 3500);
                                 }
@@ -465,9 +465,9 @@ pub fn empezar() {
 }
 
 /// Brings the assistant to front: its window, or the terminal/editor hosting the CLI. True if found.
-pub fn traer(ia: Ia) -> bool {
+pub fn raise(ia: Ia) -> bool {
     let ias = PROCS.lock().unwrap().clone();
-    let parents = padres();
+    let parents = parents();
     let pids: Vec<u32> = ias.into_iter().filter(|x| x.0 == ia).map(|x| x.1).collect();
     // First a process with its own window (apps); then walk up the parents (terminals)
     for pid in &pids {
@@ -486,10 +486,10 @@ pub fn traer(ia: Ia) -> bool {
 }
 
 /// A logo piece: its path, fill or stroke (width), and opacity.
-pub struct Pieza { pub geo: windows::Win32::Graphics::Direct2D::ID2D1PathGeometry, pub trazo: Option<f32>, pub alfa: f32 }
+pub struct Piece { pub geo: windows::Win32::Graphics::Direct2D::ID2D1PathGeometry, pub stroke: Option<f32>, pub alpha: f32 }
 
 /// Simple drawn logos in a 127 × 125 box centered at (63.5, 62.5), like Claude's.
-pub fn logo(f: &windows::Win32::Graphics::Direct2D::ID2D1Factory, ia: Ia) -> Vec<Pieza> {
+pub fn logo(f: &windows::Win32::Graphics::Direct2D::ID2D1Factory, ia: Ia) -> Vec<Piece> {
     use windows::Win32::Graphics::Direct2D::Common::*;
     use windows::Win32::Graphics::Direct2D::*;
     use windows_numerics::Vector2;
@@ -502,7 +502,7 @@ pub fn logo(f: &windows::Win32::Graphics::Direct2D::ID2D1Factory, ia: Ia) -> Vec
             let Ok(s) = geo.Open() else { return };
             s.SetFillMode(D2D1_FILL_MODE_WINDING);
             draw(&s);
-            if s.Close().is_ok() { out.push(Pieza { geo, trazo: stroke, alfa: alpha }); }
+            if s.Close().is_ok() { out.push(Piece { geo, stroke: stroke, alpha: alpha }); }
         };
         match ia {
             Ia::Claude => {}
@@ -562,15 +562,15 @@ mod tests {
 
     #[test]
     fn recognizes_processes() {
-        assert_eq!(clasificar(r"C:\Users\a\AppData\Local\AnthropicClaude\app-1.0\claude.exe", ""), Some(Ia::Claude));
-        assert_eq!(clasificar(r"C:\x\node.exe", r#""node" "C:\Users\a\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\cli.js""#), Some(Ia::Claude));
-        assert_eq!(clasificar(r"C:\x\node_modules\@openai\codex\vendor\x86_64-pc-windows-msvc\codex\codex.exe", ""), Some(Ia::Codex));
-        assert_eq!(clasificar(r"C:\x\node.exe", "node C:/Users/a/AppData/Roaming/npm/node_modules/@google/gemini-cli/dist/index.js"), Some(Ia::Gemini));
-        assert_eq!(clasificar(r"C:\x\@opencode-aidesktop\OpenCode.exe", ""), Some(Ia::OpenCode));
-        assert_eq!(clasificar(r"C:\x\resources\opencode-cli.exe", ""), Some(Ia::OpenCode));
+        assert_eq!(classify(r"C:\Users\a\AppData\Local\AnthropicClaude\app-1.0\claude.exe", ""), Some(Ia::Claude));
+        assert_eq!(classify(r"C:\x\node.exe", r#""node" "C:\Users\a\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\cli.js""#), Some(Ia::Claude));
+        assert_eq!(classify(r"C:\x\node_modules\@openai\codex\vendor\x86_64-pc-windows-msvc\codex\codex.exe", ""), Some(Ia::Codex));
+        assert_eq!(classify(r"C:\x\node.exe", "node C:/Users/a/AppData/Roaming/npm/node_modules/@google/gemini-cli/dist/index.js"), Some(Ia::Gemini));
+        assert_eq!(classify(r"C:\x\@opencode-aidesktop\OpenCode.exe", ""), Some(Ia::OpenCode));
+        assert_eq!(classify(r"C:\x\resources\opencode-cli.exe", ""), Some(Ia::OpenCode));
         // Node running something else, or any other program: none
-        assert_eq!(clasificar(r"C:\x\node.exe", r"node C:\proyecto\server.js"), None);
-        assert_eq!(clasificar(r"C:\x\code.exe", "code --claude-code"), None);
+        assert_eq!(classify(r"C:\x\node.exe", r"node C:\proyecto\server.js"), None);
+        assert_eq!(classify(r"C:\x\code.exe", "code --claude-code"), None);
     }
 
     #[test]
@@ -579,14 +579,14 @@ mod tests {
         let new = r#"{"timestamp":"t","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":5}},"rate_limits":{"primary":{"used_percent":33.5,"window_minutes":300,"resets_in_seconds":600},"secondary":{"used_percent":61.0,"window_minutes":10080,"resets_in_seconds":3600}}}}"#;
         let null = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":null}}"#;
         let t = format!("{old}\n{new}\n{null}\n");
-        let (s, c) = limites(&t, 1000).unwrap();
+        let (s, c) = limits(&t, 1000).unwrap();
         // The last one with data (the trailing null doesn't count)
         assert_eq!(s.unwrap().pct, 61.0);
-        assert_eq!(s.unwrap().reinicio, Some(4600));
+        assert_eq!(s.unwrap().reset_at, Some(4600));
         assert_eq!(c.unwrap().pct, 33.5);
-        assert!(limites("nada que ver", 0).is_none());
+        assert!(limits("nada que ver", 0).is_none());
         // With spaces, like pretty-printed JSON
-        let (s, _) = limites(r#"{"rate_limits": {"secondary": {"used_percent": 7, "window_minutes": 10080}}}"#, 0).unwrap();
+        let (s, _) = limits(r#"{"rate_limits": {"secondary": {"used_percent": 7, "window_minutes": 10080}}}"#, 0).unwrap();
         assert_eq!(s.unwrap().pct, 7.0);
     }
 
@@ -607,13 +607,13 @@ mod tests {
     fn tokens_and_figures() {
         let j = r#"{"sessions":1,"tokens":{"input":1200,"output":300,"reasoning":0,"cache":{"read":99999,"write":0}},"cost":0}"#;
         assert_eq!(tokens_opencode(j), Some(1500));
-        assert_eq!(compacto(950), "950");
-        assert_eq!(compacto(12_400), "12k");
-        assert!(compacto(1_340_000).starts_with("1") && compacto(1_340_000).ends_with("3M"));
-        assert_eq!(compacto(2_000_000), "2M");
+        assert_eq!(compact(950), "950");
+        assert_eq!(compact(12_400), "12k");
+        assert!(compact(1_340_000).starts_with("1") && compact(1_340_000).ends_with("3M"));
+        assert_eq!(compact(2_000_000), "2M");
     }
 }
 
-impl Default for Opciones {
-    fn default() -> Self { Opciones { claude_uso: true, codex: CodexCifra::Semana, opencode_tokens: true, avisos: true } }
+impl Default for Options {
+    fn default() -> Self { Options { claude_usage: true, codex: CodexFigure::Week, opencode_tokens: true, notices: true } }
 }

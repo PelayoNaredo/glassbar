@@ -10,10 +10,10 @@ use windows::Win32::System::Threading::*;
 /// System processes never offered (killing them hangs or reboots the PC), plus Glassbar itself.
 const PROTECTED: &[&str] = &["system", "registry", "idle", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe", "fontdrvhost.exe", "dwm.exe", "memory compression", "secure system", "glassbar.exe"];
 
-pub struct Grupo { pub exe: String, pub n: usize, pub ram: u64, /** CPU % (between two consecutive queries) */ pub cpu: Option<f32> }
+pub struct Group { pub exe: String, pub n: usize, pub ram: u64, /** CPU % (between two consecutive queries) */ pub cpu: Option<f32> }
 
 /// "kill chrome" → "chrome"; "procesos" → "" (all). None if not a process query.
-pub fn consulta(q: &str) -> Option<String> {
+pub fn query(q: &str) -> Option<String> {
     let l = q.trim().to_lowercase();
     if ["procesos", "processes", "kill", "matar"].contains(&l.as_str()) { return Some(String::new()); }
     ["kill ", "matar ", "forzar ", "proceso ", "procesos ", "process ", "cerrar proceso "].iter()
@@ -56,31 +56,31 @@ fn measure(pid: u32) -> (u64, u64) {
 static PREVIOUS: std::sync::Mutex<Option<(std::time::Instant, HashMap<u32, u64>)>> = std::sync::Mutex::new(None);
 
 /// Groups by executable, sorted by memory (at most 6).
-pub fn agrupar(list: &[(u32, String, u64)], filter: &str) -> Vec<Grupo> {
+pub fn group(list: &[(u32, String, u64)], filter: &str) -> Vec<Group> {
     let f = filter.to_lowercase();
-    let mut by_exe: HashMap<String, Grupo> = HashMap::new();
+    let mut by_exe: HashMap<String, Group> = HashMap::new();
     for (_, exe, ram) in list {
         let l = exe.to_lowercase();
         if PROTECTED.contains(&l.as_str()) || !l.contains(&f) { continue; }
-        let g = by_exe.entry(l).or_insert_with(|| Grupo { exe: exe.clone(), n: 0, ram: 0, cpu: None });
+        let g = by_exe.entry(l).or_insert_with(|| Group { exe: exe.clone(), n: 0, ram: 0, cpu: None });
         g.n += 1;
         g.ram += ram;
     }
-    let mut v: Vec<Grupo> = by_exe.into_values().collect();
+    let mut v: Vec<Group> = by_exe.into_values().collect();
     v.sort_by(|a, b| b.ram.cmp(&a.ram).then(a.exe.cmp(&b.exe)));
     v.truncate(6);
     v
 }
 
-pub fn buscar(filter: &str) -> Vec<Grupo> {
+pub fn search(filter: &str) -> Vec<Group> {
     if crate::sys::demo() {
         let sample = [("chrome.exe", 812u64 << 20, 14), ("Code.exe", 640 << 20, 9), ("node.exe", 210 << 20, 3), ("Spotify.exe", 180 << 20, 5)];
         let list: Vec<(u32, String, u64)> = sample.iter().flat_map(|(e, r, n)| (0..*n).map(move |_| (0, e.to_string(), r / *n as u64))).collect();
-        return agrupar(&list, filter);
+        return group(&list, filter);
     }
     let samples: Vec<(u32, String, u64, u64)> = all_processes().into_iter().map(|(p, e)| { let (r, t) = measure(p); (p, e, r, t) }).collect();
     let list: Vec<(u32, String, u64)> = samples.iter().map(|(p, e, r, _)| (*p, e.clone(), *r)).collect();
-    let mut v = agrupar(&list, filter);
+    let mut v = group(&list, filter);
     // CPU % since the previous query, if it was 0.2–10 s ago (typing triggers several)
     let now: HashMap<u32, u64> = samples.iter().map(|(p, _, _, t)| (*p, *t)).collect();
     let mut g = PREVIOUS.lock().unwrap();
@@ -97,7 +97,7 @@ pub fn buscar(filter: &str) -> Vec<Grupo> {
 }
 
 /// Asks its windows to close (like the X: the app may prompt to save). Windowless processes keep running.
-pub fn cerrar_suave(exe: &str) {
+pub fn close_gently(exe: &str) {
     let l = exe.to_lowercase();
     if PROTECTED.contains(&l.as_str()) || crate::sys::demo() { return; }
     let pids: Vec<u32> = all_processes().into_iter().filter(|(_, e)| e.to_lowercase() == l).map(|(p, _)| p).collect();
@@ -105,7 +105,7 @@ pub fn cerrar_suave(exe: &str) {
 }
 
 /// Force-kills every process with that executable.
-pub fn cerrar(exe: &str) {
+pub fn close(exe: &str) {
     let l = exe.to_lowercase();
     if PROTECTED.contains(&l.as_str()) || crate::sys::demo() { return; }
     for (pid, e) in all_processes() {
@@ -127,27 +127,27 @@ mod tests {
     #[test]
     #[ignore]
     fn real_cpu() {
-        let _ = buscar("");
+        let _ = search("");
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let v = buscar("");
+        let v = search("");
         assert!(!v.is_empty() && v.iter().all(|g| g.cpu.is_some_and(|c| (0.0..=100.0).contains(&c))));
         for g in &v { eprintln!("{} {:?}", g.exe, g.cpu); }
     }
 
     #[test]
     fn detects_process_query() {
-        assert_eq!(consulta("kill chrome").as_deref(), Some("chrome"));
-        assert_eq!(consulta("Matar Node").as_deref(), Some("node"));
-        assert_eq!(consulta("procesos").as_deref(), Some(""));
-        assert_eq!(consulta("killer queen"), None);
-        assert_eq!(consulta("chrome"), None);
+        assert_eq!(query("kill chrome").as_deref(), Some("chrome"));
+        assert_eq!(query("Matar Node").as_deref(), Some("node"));
+        assert_eq!(query("procesos").as_deref(), Some(""));
+        assert_eq!(query("killer queen"), None);
+        assert_eq!(query("chrome"), None);
     }
 
     #[test]
     fn groups_and_protects() {
         let l = vec![(1, "chrome.exe".into(), 100), (2, "chrome.exe".into(), 50), (3, "svchost.exe".into(), 900), (4, "Code.exe".into(), 120), (5, "glassbar.exe".into(), 10)];
-        let g = agrupar(&l, "");
+        let g = group(&l, "");
         assert_eq!(g.iter().map(|x| (x.exe.as_str(), x.n, x.ram)).collect::<Vec<_>>(), vec![("chrome.exe", 2, 150), ("Code.exe", 1, 120)]);
-        assert_eq!(agrupar(&l, "CHR").len(), 1);
+        assert_eq!(group(&l, "CHR").len(), 1);
     }
 }

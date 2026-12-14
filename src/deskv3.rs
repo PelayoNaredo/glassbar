@@ -60,7 +60,7 @@ pub(crate) fn reduced() -> bool {
     let now = deskw2::ui_time();
     let (at, v) = REDUCED.with(|c| c.get());
     if now - at < 5.0 { return v; }
-    let v = std::env::var_os("MACBAR_REDUCED").is_some() || crate::card::sin_animaciones() || {
+    let v = std::env::var_os("MACBAR_REDUCED").is_some() || crate::card::no_animations() || {
         let mut on = windows::core::BOOL(1);
         unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
         !on.as_bool()
@@ -639,11 +639,11 @@ impl Widget for TermW {
     fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32) {
         let l = desk::lay(Kind::System);
         let (w, h) = (l.w, l.h);
-        let wide = l.sz == Sz::Extragrande;
+        let wide = l.sz == Sz::ExtraLarge;
         // Logo (corner, tile side), uptime (x, y) and the card (x, y, rows, step)
-        let (lx, ly, ts) = if l.sz == Sz::Grande { (20.0, 58.0, 26.0) } else { (22.0, 60.0, 38.0) };
-        let (ux, uy) = if wide { (17.0, 145.0) } else if l.sz == Sz::Grande { (88.0, 46.0) } else { (124.0, 52.0) };
-        let (x0, ry, nrows, step) = match l.sz { Sz::Extragrande => (300.0, 64.0, 7, 26.0), Sz::Grande => (20.0, 140.0, 6, 24.0), _ => (20.0, 170.0, 7, 28.0) };
+        let (lx, ly, ts) = if l.sz == Sz::Large { (20.0, 58.0, 26.0) } else { (22.0, 60.0, 38.0) };
+        let (ux, uy) = if wide { (17.0, 145.0) } else if l.sz == Sz::Large { (88.0, 46.0) } else { (124.0, 52.0) };
+        let (x0, ry, nrows, step) = match l.sz { Sz::ExtraLarge => (300.0, 64.0, 7, 26.0), Sz::Large => (20.0, 140.0, 6, 24.0), _ => (20.0, 170.0, 7, 28.0) };
         let info = sysinfo();
         let sd = deskdata::SYS.lock().unwrap().clone();
         let cpu_now = sd.as_ref().and_then(|s| s.cpu.last().copied()).unwrap_or(0.0);
@@ -720,7 +720,7 @@ impl Widget for TermW {
         }
 
         // Column: last minute's CPU as a thin line
-        if l.sz == Sz::Columna {
+        if l.sz == Sz::Column {
             if let Some(s) = sd.as_ref().filter(|s| s.cpu.len() > 1) {
                 let (gx0, gx1, gy0, gy1) = (20.0, w - 20.0, y + 30.0, h - 76.0);
                 let pts: Vec<f32> = s.cpu.iter().rev().take(60).rev().copied().collect();
@@ -940,15 +940,15 @@ impl Widget for OrbW {
         let en = q(self.energy, 16.0);
         // The orb; in Tall and Large, the song below (outside the glass)
         let (cx, cy, r) = match l.sz {
-            Sz::Alto => (w / 2.0, 150.0, (w * 0.30).round()),
-            Sz::Grande => (w / 2.0, h / 2.0 - 4.0, (w * 0.26).round()),
+            Sz::Tall => (w / 2.0, 150.0, (w * 0.30).round()),
+            Sz::Large => (w / 2.0, h / 2.0 - 4.0, (w * 0.26).round()),
             _ => (w / 2.0, h / 2.0 + 10.0, (w.min(h) * 0.27).round()),
         };
-        if l.sz != Sz::Pequeno {
+        if l.sz != Sz::Small {
             if let Some((tt, ar)) = MEDIA.lock().unwrap().as_ref().map(|m| (m.title.clone(), m.artist.clone())) {
                 let kt = ez(t, 0.2, 0.5);
                 popup::push_alpha(rt, kt);
-                let ty = if l.sz == Sz::Alto { 246.0 } else { h - 62.0 };
+                let ty = if l.sz == Sz::Tall { 246.0 } else { h - 62.0 };
                 ui.text_c(&d.title, &fit(ui, &d.title, &tt, w - 36.0), w / 2.0, ty, 22.0, &ui.white);
                 ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, &ar, w - 36.0), w / 2.0, ty + 24.0, 18.0, &ui.dim);
                 unsafe { rt.PopLayer(); }
@@ -1011,7 +1011,7 @@ impl Widget for EyeW {
     fn paint(&mut self, ui: &mut Ui, _d: &DFonts, t: f32, dt: f32) {
         let l = desk::lay(Kind::Clocks);
         let (w, h) = (l.w, l.h);
-        let big = l.sz == Sz::Grande;
+        let big = l.sz == Sz::Large;
         let rt = ui.rt;
         let base = cur_xf(ui);
         let gf = gfonts(ui);
@@ -1115,9 +1115,9 @@ fn tape_lay(l: desk::Lay) -> TapeLay {
     let (w, h) = (l.w, l.h);
     match l.sz {
         // Large: cassette on top at full width, song below
-        Sz::Grande => { let s = (w - 60.0) / TAPE_W; TapeLay { s, ox: 30.0, oy: 14.0, x0: 20.0, xr: w - 20.0, ty: 186.0, mid: 250.0, amp: 16.0, py: 280.0, bcx: w / 2.0, cyb: h - 30.0 } }
+        Sz::Large => { let s = (w - 60.0) / TAPE_W; TapeLay { s, ox: 30.0, oy: 14.0, x0: 20.0, xr: w - 20.0, ty: 186.0, mid: 250.0, amp: 16.0, py: 280.0, bcx: w / 2.0, cyb: h - 30.0 } }
         // Extra large: big cassette on the left, song to its right
-        Sz::Extragrande => { let s = 380.0 / TAPE_W; TapeLay { s, ox: 22.0, oy: (h - TAPE_H * s) / 2.0, x0: 438.0, xr: w - 22.0, ty: 70.0, mid: 170.0, amp: 30.0, py: 240.0, bcx: (438.0 + w - 22.0) / 2.0, cyb: 300.0 } }
+        Sz::ExtraLarge => { let s = 380.0 / TAPE_W; TapeLay { s, ox: 22.0, oy: (h - TAPE_H * s) / 2.0, x0: 438.0, xr: w - 22.0, ty: 70.0, mid: 170.0, amp: 30.0, py: 240.0, bcx: (438.0 + w - 22.0) / 2.0, cyb: 300.0 } }
         // Strip (default): song in the middle, controls on the right at mid height
         _ => TapeLay { s: 1.0, ox: 14.0, oy: 26.0, x0: 262.0, xr: w - 214.0, ty: 22.0, mid: 88.0, amp: 20.0, py: 126.0, bcx: w - 112.0, cyb: h / 2.0 },
     }
@@ -1361,7 +1361,7 @@ impl Widget for DriveDotsW {
     fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32) {
         let l = desk::lay(Kind::Storage);
         let (w, h) = (l.w, l.h);
-        let narrow = l.sz == Sz::Alto;
+        let narrow = l.sz == Sz::Tall;
         let st = deskdata::STORE.lock().unwrap().clone();
         let n = st.as_ref().map(|s| s.drives.len()).unwrap_or(0);
         // Tall has no room for "n drives" next to the title
@@ -1374,10 +1374,10 @@ impl Widget for DriveDotsW {
         // Rows that fit (Column reserves the footer for the total) and row height; in Tall, "free of" goes
         // on its own line under the name
         let rh0 = if narrow { 70.0 } else { 54.0 };
-        let (mut rh, foot) = (rh0, if l.sz == Sz::Columna { 44.0 } else { 0.0 });
+        let (mut rh, foot) = (rh0, if l.sz == Sz::Column { 44.0 } else { 0.0 });
         // Column with few drives: roomier rows (bin and extras go below; otherwise a gap was left at the
         // bottom)
-        if l.sz == Sz::Columna { rh = ((h - 56.0 - foot - 6.0 - 214.0) / n.max(1) as f32).clamp(54.0, 84.0); }
+        if l.sz == Sz::Column { rh = ((h - 56.0 - foot - 6.0 - 214.0) / n.max(1) as f32).clamp(54.0, 84.0); }
         let fit_n = (((h - 56.0 - foot - 6.0) / rh).floor() as usize).max(1);
         let shown = st.drives.len().min(fit_n).min(10);
         self.fills.resize(shown, 0.0);

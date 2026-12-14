@@ -2,12 +2,12 @@
 //! A WH_KEYBOARD_LL hook on its own thread only posts messages and never blocks; logic is in `alttab_model`.
 
 use super::*;
-use super::alttab_model::{self as am, Disp, Ev, Orden, Teclas, Ventana, Vista};
+use super::alttab_model::{self as am, Disp, Ev, Command, Keys, Window, View};
 use crate::desk::Gpu;
 use std::sync::atomic::{AtomicIsize, AtomicU32};
 use windows::core::Interface;
 
-/// Hook → switcher window commands (WPARAM: `Orden::codigo`).
+/// Hook → switcher window commands (WPARAM: `Command::code`).
 const WM_ALTTAB: u32 = WM_USER + 70;
 /// To the hook thread: inject the mask key (outside the hook callback itself).
 const WM_INJECT_MASK: u32 = WM_USER + 71;
@@ -28,28 +28,28 @@ static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 static SAME_APP: AtomicBool = AtomicBool::new(true);
 
-pub(crate) fn activo() -> bool { sys::config_value("alt_tab").is_some_and(|v| v.eq_ignore_ascii_case("si")) }
-pub(crate) fn vista() -> Vista {
-    if sys::config_value("alt_tab_vista").is_some_and(|v| v.eq_ignore_ascii_case("iconos")) { Vista::Iconos } else { Vista::Miniaturas }
+pub(crate) fn enabled() -> bool { sys::config_value("alt_tab").is_some_and(|v| v.eq_ignore_ascii_case("si")) }
+pub(crate) fn view() -> View {
+    if sys::config_value("alt_tab_vista").is_some_and(|v| v.eq_ignore_ascii_case("iconos")) { View::Icons } else { View::Thumbnails }
 }
-pub(crate) fn misma_app() -> bool { !sys::config_value("alt_tab_misma_app").is_some_and(|v| v.eq_ignore_ascii_case("no")) }
+pub(crate) fn same_app() -> bool { !sys::config_value("alt_tab_misma_app").is_some_and(|v| v.eq_ignore_ascii_case("no")) }
 
 /// Turns it on or off and saves it. UI thread only.
-pub(crate) fn set_activo(on: bool) {
+pub(crate) fn set_enabled(on: bool) {
     sys::set_config_value("alt_tab", if on { "si" } else { "no" });
     if on { enable(); } else { disable(); }
 }
-pub(crate) fn set_vista(v: Vista) { sys::set_config_value("alt_tab_vista", if v == Vista::Iconos { "iconos" } else { "miniaturas" }); }
-pub(crate) fn set_misma_app(on: bool) {
+pub(crate) fn set_view(v: View) { sys::set_config_value("alt_tab_vista", if v == View::Icons { "iconos" } else { "miniaturas" }); }
+pub(crate) fn set_same_app(on: bool) {
     sys::set_config_value("alt_tab_misma_app", if on { "si" } else { "no" });
     SAME_APP.store(on, Ordering::Relaxed);
 }
 
 /// Startup (UI thread): only if enabled.
-pub fn start() { if activo() { enable(); } }
+pub fn start() { if enabled() { enable(); } }
 
 fn enable() {
-    SAME_APP.store(misma_app(), Ordering::Relaxed);
+    SAME_APP.store(same_app(), Ordering::Relaxed);
     if switcher_window().is_none() { return; }
     if HOOK_THREAD.load(Ordering::Relaxed) != 0 { return; }
     let _ = std::thread::Builder::new().name("alt-tab".into()).stack_size(256 * 1024).spawn(hook_thread);
@@ -64,7 +64,7 @@ fn disable() {
     if h != 0 { unsafe { let _ = DestroyWindow(HWND(h as _)); } }
 }
 
-thread_local! { static KEYS: std::cell::Cell<Teclas> = const { std::cell::Cell::new(Teclas::nueva()) }; }
+thread_local! { static KEYS: std::cell::Cell<Keys> = const { std::cell::Cell::new(Keys::new()) }; }
 
 fn hook_thread() {
     unsafe {
@@ -84,29 +84,29 @@ fn hook_thread() {
     }
 }
 
-/// Minimal work: decide with `Teclas` and post a message if needed. Never blocks (Windows drops slow hooks).
+/// Minimal work: decide with `Keys` and post a message if needed. Never blocks (Windows drops slow hooks).
 unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if code >= 0 {
             let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
             let m = wp.0 as u32;
             let ev = Ev {
-                tecla: am::tecla(k.vkCode, k.scanCode),
-                abajo: m == WM_KEYDOWN || m == WM_SYSKEYDOWN,
+                key: am::key(k.vkCode, k.scanCode),
+                down: m == WM_KEYDOWN || m == WM_SYSKEYDOWN,
                 alt: k.flags.0 & LLKHF_ALTDOWN.0 != 0,
                 shift: GetAsyncKeyState(VK_SHIFT.0 as i32) < 0,
-                inyectada: k.flags.0 & LLKHF_INJECTED.0 != 0,
+                injected: k.flags.0 & LLKHF_INJECTED.0 != 0,
             };
             let dest = WINDOW.load(Ordering::Relaxed);
             let allowed = dest != 0 && !IsHungAppWindow(HWND(dest as _)).as_bool();
             let mut t = KEYS.with(|c| c.get());
-            let (mut swallow, orden) = t.paso(ev, allowed, SAME_APP.load(Ordering::Relaxed));
-            if orden != Orden::Nada {
-                let ok = dest != 0 && PostMessageW(Some(HWND(dest as _)), WM_ALTTAB, WPARAM(orden.codigo()), LPARAM(0)).is_ok();
-                if matches!(orden, Orden::Abrir { .. }) {
+            let (mut swallow, command) = t.step(ev, allowed, SAME_APP.load(Ordering::Relaxed));
+            if command != Command::Nothing {
+                let ok = dest != 0 && PostMessageW(Some(HWND(dest as _)), WM_ALTTAB, WPARAM(command.code()), LPARAM(0)).is_ok();
+                if matches!(command, Command::Open { .. }) {
                     if ok { let _ = PostThreadMessageW(GetCurrentThreadId(), WM_INJECT_MASK, WPARAM(0), LPARAM(0)); }
                     // Could not notify: let Windows handle Alt+Tab
-                    else { t = Teclas::default(); swallow = false; }
+                    else { t = Keys::default(); swallow = false; }
                 }
             }
             KEYS.with(|c| c.set(t));
@@ -117,7 +117,7 @@ unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
 }
 
 /// A cell: its window, DWM thumbnail (if any), app icon, and the last properties sent to DWM.
-struct Cell { v: Ventana, source: Option<preview::Source>, icon: Option<ID2D1Bitmap>, sent: Option<(RECT, u8, bool)> }
+struct Cell { v: Window, source: Option<preview::Source>, icon: Option<ID2D1Bitmap>, sent: Option<(RECT, u8, bool)> }
 
 struct Sel {
     hwnd: HWND,
@@ -125,7 +125,7 @@ struct Sel {
     res: paint::Res,
     cells: Vec<Cell>,
     disp: Disp,
-    view: Vista,
+    view: View,
     sel: usize,
     fg: isize,
     s: f32,
@@ -150,7 +150,7 @@ impl Sel {
         for c in &mut self.cells { if let Some(id) = c.source.as_mut().and_then(|f| f.id.take()) { unsafe { let _ = DwmUnregisterThumbnail(id); } } }
         self.cells.clear();
     }
-    fn target(&self) -> [f32; 4] { self.disp.casillas.get(self.sel).copied().unwrap_or([0.0; 4]) }
+    fn target(&self) -> [f32; 4] { self.disp.cells.get(self.sel).copied().unwrap_or([0.0; 4]) }
 }
 
 thread_local! {
@@ -176,7 +176,7 @@ fn switcher_window() -> Option<HWND> {
         let no_border: u32 = 0xFFFF_FFFE;
         let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &no_border as *const _ as _, 4);
         SEL.with(|p| *p.borrow_mut() = Some(Sel {
-            hwnd: h, gpu: None, res: paint::Res::new(), cells: Vec::new(), disp: am::disponer(1, Vista::Iconos, 1.0, 1.0), view: Vista::Miniaturas,
+            hwnd: h, gpu: None, res: paint::Res::new(), cells: Vec::new(), disp: am::layout(1, View::Icons, 1.0, 1.0), view: View::Thumbnails,
             sel: 0, fg: 0, s: 1.0, win: RECT::default(), panel: rect(0.0, 0.0, 1.0, 1.0), open: false, visible: false, alpha: 0.0, mark: [0.0; 4],
             light: false, covered: true, mouse0: POINT::default(), t0: Instant::now(),
         }));
@@ -227,16 +227,16 @@ fn open_switcher(back: bool, same_app: bool) {
     let wins = CACHE.with(|c| shell::snapshot(&mut c.borrow_mut()));
     let fg = shell::foreground();
     let sources: HashMap<isize, (String, Option<String>)> = wins.iter().map(|w| (w.hwnd, icon_source(w))).collect();
-    let list: Vec<Ventana> = wins.iter().map(|w| Ventana { hwnd: w.hwnd, app: model::group_key(w), titulo: w.title.trim().to_string(), min: w.min }).collect();
-    let list = am::ordenar(list, fg, same_app, MAX_WINDOWS);
+    let list: Vec<Window> = wins.iter().map(|w| Window { hwnd: w.hwnd, app: model::group_key(w), title: w.title.trim().to_string(), min: w.min }).collect();
+    let list = am::sort(list, fg, same_app, MAX_WINDOWS);
     if list.is_empty() { return; }
     let first = list[0].hwnd == fg;
-    let view = vista();
+    let view = view();
     let (area, s) = monitor_area(fg);
-    let disp = am::disponer(list.len(), view, (area.2 - area.0) as f32 / s, (area.3 - area.1) as f32 / s);
+    let disp = am::layout(list.len(), view, (area.2 - area.0) as f32 / s, (area.3 - area.1) as f32 / s);
     let n = disp.n().min(list.len());
-    let Some(sel) = am::inicial(n, first, back) else { return };
-    let (l, t, r, b) = am::centrar(area, disp.w, disp.h, s);
+    let Some(sel) = am::initial(n, first, back) else { return };
+    let (l, t, r, b) = am::center(area, disp.w, disp.h, s);
     let m = (SHADOW * s).round() as i32;
     let win = RECT { left: l - m, top: t - m, right: r + m, bottom: b + m };
     unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), win.left, win.top, win.right - win.left, win.bottom - win.top, SWP_NOACTIVATE | SWP_HIDEWINDOW); }
@@ -254,10 +254,10 @@ fn open_switcher(back: bool, same_app: bool) {
         if let Some(g) = p.gpu.as_mut() { if !g.resize(pw, ph, s) { p.gpu = None; } }
         if p.gpu.is_none() { p.gpu = desk::make_target_s(h, s); }
         let rt = p.gpu.as_ref().and_then(|g| g.dc.cast::<ID2D1RenderTarget>().ok());
-        let icon_side = match view { Vista::Iconos => (disp.casillas[0][2] - disp.casillas[0][0]) * 0.70, Vista::Miniaturas => 64.0 };
+        let icon_side = match view { View::Icons => (disp.cells[0][2] - disp.cells[0][0]) * 0.70, View::Thumbnails => 64.0 };
         let px = (icon_side * s).ceil().clamp(16.0, 256.0) as u32;
         p.cells = list.into_iter().take(n).map(|v| {
-            let source = (view == Vista::Miniaturas).then(|| preview::source(h, v.hwnd, v.min));
+            let source = (view == View::Thumbnails).then(|| preview::source(h, v.hwnd, v.min));
             let icon = rt.as_ref().and_then(|rt| sources.get(&v.hwnd).and_then(|o| load_icon(rt, o, px)));
             Cell { v, source, icon, sent: None }
         }).collect();
@@ -282,14 +282,14 @@ fn open_switcher(back: bool, same_app: bool) {
 }
 
 fn advance(forward: bool) {
-    let abierto = with(|p| {
+    let is_open = with(|p| {
         if !p.open { return false; }
         let n = p.cells.len();
-        p.sel = am::mover(p.sel, n, forward);
+        p.sel = am::cycle(p.sel, n, forward);
         if crate::deskv3::reduced() { p.mark = p.target(); }
         true
     }).unwrap_or(false);
-    if !abierto { open_switcher(!forward, false); return; }
+    if !is_open { open_switcher(!forward, false); return; }
     animate();
 }
 
@@ -328,16 +328,16 @@ fn step_anim(p: &mut Sel, dt: f32) -> bool {
     moving
 }
 
-fn scene(p: &Sel) -> Escena {
+fn scene(p: &Sel) -> Scene {
     let (ox, oy) = (p.panel.left, p.panel.top);
     let off = |r: [f32; 4]| rect(ox + r[0], oy + r[1], ox + r[2], oy + r[3]);
-    let casillas = p.cells.iter().zip(&p.disp.casillas).map(|(c, cell_box)| {
+    let cells = p.cells.iter().zip(&p.disp.cells).map(|(c, cell_box)| {
         let aspect = c.source.as_ref().map(|f| f.aspect).unwrap_or(1.6);
         let (img, ic) = am::interior(*cell_box, p.view, p.disp.k, aspect);
-        CasillaV { img: off(img), icono_r: off(ic), icono: c.icon.clone(), viva: c.source.as_ref().is_some_and(|f| f.live && f.id.is_some()) }
+        CellView { img: off(img), icon_r: off(ic), icon: c.icon.clone(), live: c.source.as_ref().is_some_and(|f| f.live && f.id.is_some()) }
     }).collect();
-    let titulo = p.cells.get(p.sel).map(|c| c.v.titulo.clone()).unwrap_or_default();
-    Escena { panel: p.panel, casillas, marca: Some(off(p.mark)), radio_marca: (am::RADIO - am::PAD + 4.0) * p.disp.k.max(0.8), titulo, titulo_r: off(p.disp.titulo), vista: p.view, light: p.light, covered: p.covered, alpha: p.alpha }
+    let title = p.cells.get(p.sel).map(|c| c.v.title.clone()).unwrap_or_default();
+    Scene { panel: p.panel, cells, mark: Some(off(p.mark)), mark_radius: (am::RADIO - am::PAD + 4.0) * p.disp.k.max(0.8), title, title_r: off(p.disp.title), view: p.view, light: p.light, covered: p.covered, alpha: p.alpha }
 }
 
 fn render() {
@@ -355,11 +355,11 @@ fn render() {
             rt.SetTransform(&popup::IDENTITY);
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             let glass = p.res.glass.brush(&rt, s, w, hh, sc.panel, am::RADIO, wall.as_ref());
-            dibujar(&rt, s, &p.res, &sc, glass.as_ref());
+            draw(&rt, s, &p.res, &sc, glass.as_ref());
             if rt.EndDraw(None, None).is_err() || gpu.swap.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).is_err() { p.gpu = None; ok = false; }
         }
         // DWM thumbnails in the same frame, on whole pixels
-        for (c, v) in p.cells.iter_mut().zip(&sc.casillas) {
+        for (c, v) in p.cells.iter_mut().zip(&sc.cells) {
             let Some(f) = &c.source else { continue };
             let Some(id) = f.id else { continue };
             let dest = RECT { left: (v.img.left * s).round() as i32, top: (v.img.top * s).round() as i32, right: (v.img.right * s).round() as i32, bottom: (v.img.bottom * s).round() as i32 };
@@ -389,7 +389,7 @@ fn reveal() {
 
 fn cell_at(p: &Sel, x: i32, y: i32) -> Option<usize> {
     let (x, y) = (x as f32 / p.s - p.panel.left, y as f32 / p.s - p.panel.top);
-    am::casilla_en(&p.disp, x, y).filter(|i| *i < p.cells.len())
+    am::cell_at(&p.disp, x, y).filter(|i| *i < p.cells.len())
 }
 
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -397,13 +397,13 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         let xy = || ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
         match msg {
             WM_ALTTAB => {
-                match Orden::de_codigo(wp.0) {
-                    Orden::Abrir { atras, misma_app } => open_switcher(atras, misma_app),
-                    Orden::Siguiente => advance(true),
-                    Orden::Anterior => advance(false),
-                    Orden::Elegir => choose(),
-                    Orden::Cancelar => close(),
-                    Orden::Nada => {}
+                match Command::from_code(wp.0) {
+                    Command::Open { backwards, same_app } => open_switcher(backwards, same_app),
+                    Command::Next => advance(true),
+                    Command::Previous => advance(false),
+                    Command::Pick => choose(),
+                    Command::Cancel => close(),
+                    Command::Nothing => {}
                 }
                 LRESULT(0)
             }
@@ -412,7 +412,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     T_SHOW => { let _ = KillTimer(Some(h), T_SHOW); reveal(); }
                     T_ALT => { if GetAsyncKeyState(VK_MENU.0 as i32) >= 0 { choose(); } }
                     T_ANIM => {
-                        let moving = with(|p| { let dt = crate::card::paso(p.t0.elapsed().as_secs_f32().min(0.05)); p.t0 = Instant::now(); step_anim(p, dt) }).unwrap_or(false);
+                        let moving = with(|p| { let dt = crate::card::step(p.t0.elapsed().as_secs_f32().min(0.05)); p.t0 = Instant::now(); step_anim(p, dt) }).unwrap_or(false);
                         render();
                         if !moving { let _ = KillTimer(Some(h), T_ANIM); }
                     }
@@ -461,12 +461,12 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 }
 
 /// Painted cell (canvas DIP): image box, icon box, icon, and whether DWM draws a live thumbnail on top.
-pub(super) struct CasillaV { pub img: D2D_RECT_F, pub icono_r: D2D_RECT_F, pub icono: Option<ID2D1Bitmap>, pub viva: bool }
+pub(super) struct CellView { pub img: D2D_RECT_F, pub icon_r: D2D_RECT_F, pub icon: Option<ID2D1Bitmap>, pub live: bool }
 
 /// Panel ready to paint.
-pub(super) struct Escena {
-    pub panel: D2D_RECT_F, pub casillas: Vec<CasillaV>, pub marca: Option<D2D_RECT_F>, pub radio_marca: f32,
-    pub titulo: String, pub titulo_r: D2D_RECT_F, pub vista: Vista, pub light: bool, pub covered: bool, pub alpha: f32,
+pub(super) struct Scene {
+    pub panel: D2D_RECT_F, pub cells: Vec<CellView>, pub mark: Option<D2D_RECT_F>, pub mark_radius: f32,
+    pub title: String, pub title_r: D2D_RECT_F, pub view: View, pub light: bool, pub covered: bool, pub alpha: f32,
 }
 
 thread_local! { static TITLE_FORMAT: RefCell<Option<IDWriteTextFormat>> = const { RefCell::new(None) }; }
@@ -488,19 +488,19 @@ fn ink(light: bool, a: f32) -> D2D1_COLOR_F { popup::ink_color(if light { 1.0 } 
 
 /// Paints the glass plate, the selection well, each cell (live thumbnails are composited by DWM on top;
 /// otherwise a large icon), app icons, and the selected title.
-pub(super) fn dibujar(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &Escena, glass: Option<&ID2D1Brush>) {
+pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &Scene, glass: Option<&ID2D1Brush>) {
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
     let dc: Option<ID2D1DeviceContext> = rt.cast().ok();
     let px = 1.0 / s;
     unsafe {
         popup::push_alpha(rt, sc.alpha);
         paint::plate(rt, res, s, sc.panel, am::RADIO, sc.light, sc.covered, glass);
-        if let Some(m) = sc.marca { paint::well(rt, res, s, m, sc.radio_marca, sc.light, 1.0); }
-        for c in &sc.casillas {
-            let ic = rect(p.snap(c.icono_r.left), p.snap(c.icono_r.top), p.snap(c.icono_r.left) + (c.icono_r.right - c.icono_r.left), p.snap(c.icono_r.top) + (c.icono_r.bottom - c.icono_r.top));
-            if sc.vista == Vista::Miniaturas {
+        if let Some(m) = sc.mark { paint::well(rt, res, s, m, sc.mark_radius, sc.light, 1.0); }
+        for c in &sc.cells {
+            let ic = rect(p.snap(c.icon_r.left), p.snap(c.icon_r.top), p.snap(c.icon_r.left) + (c.icon_r.right - c.icon_r.left), p.snap(c.icon_r.top) + (c.icon_r.bottom - c.icon_r.top));
+            if sc.view == View::Thumbnails {
                 let th = c.img;
-                if c.viva {
+                if c.live {
                     // 1 px edge so the live image does not blend into the glass
                     rt.DrawRectangle(&rect(th.left - px / 2.0, th.top - px / 2.0, th.right + px / 2.0, th.bottom + px / 2.0), &p.brush(ink(sc.light, 0.14)), px, None);
                 } else {
@@ -508,13 +508,13 @@ pub(super) fn dibujar(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &Esc
                     rt.FillRoundedRectangle(&rrect(th, 6.0), &p.brush(ink(sc.light, 0.08)));
                     let side = ((th.right - th.left).min(th.bottom - th.top) * 0.42).min(56.0);
                     let (mx, my) = ((th.left + th.right) / 2.0, (th.top + th.bottom) / 2.0);
-                    if let (Some(b), Some(dc)) = (&c.icono, &dc) {
+                    if let (Some(b), Some(dc)) = (&c.icon, &dc) {
                         let q = rect(p.snap(mx - side / 2.0), p.snap(my - side / 2.0), p.snap(mx - side / 2.0) + side, p.snap(my - side / 2.0) + side);
                         dc.DrawBitmap(b, Some(&q), 0.92, D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, None, None);
                     }
                 }
             }
-            if let (Some(b), Some(dc)) = (&c.icono, &dc) {
+            if let (Some(b), Some(dc)) = (&c.icon, &dc) {
                 dc.DrawBitmap(b, Some(&ic), 1.0, D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, None, None);
             } else {
                 // No icon: soft ink square
@@ -522,9 +522,9 @@ pub(super) fn dibujar(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &Esc
             }
         }
         if let Some(f) = title_format(&res.dw) {
-            let t = if sc.titulo.is_empty() { i18n::t("Sin título").to_string() } else { sc.titulo.clone() };
+            let t = if sc.title.is_empty() { i18n::t("Sin título").to_string() } else { sc.title.clone() };
             let wide: Vec<u16> = t.encode_utf16().collect();
-            let r = sc.titulo_r;
+            let r = sc.title_r;
             if let Ok(lay) = res.dw.CreateTextLayout(&wide, &f, (r.right - r.left).max(10.0), r.bottom - r.top) {
                 rt.DrawTextLayout(Vector2 { X: p.snap(r.left), Y: p.snap(r.top) }, &lay, &p.brush(ink(sc.light, 0.92)), D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
@@ -561,36 +561,36 @@ pub fn shot(dir: &str) -> i32 {
     let mut res = paint::Res::new();
     let mut failures = Vec::new();
     // (name, light theme, view, count, selected, window behind?)
-    let cases: [(&str, bool, Vista, usize, usize, bool); 8] = [
-        ("oscuro_miniaturas", false, Vista::Miniaturas, 5, 1, true),
-        ("claro_miniaturas", true, Vista::Miniaturas, 5, 1, true),
-        ("oscuro_iconos", false, Vista::Iconos, 7, 2, true),
-        ("claro_iconos", true, Vista::Iconos, 7, 2, true),
-        ("oscuro_una", false, Vista::Miniaturas, 1, 0, true),
-        ("oscuro_muchas", false, Vista::Miniaturas, 17, 9, true),
-        ("claro_muchas_iconos", true, Vista::Iconos, 26, 12, true),
-        ("oscuro_sin_ventana_detras", false, Vista::Miniaturas, 3, 1, false),
+    let cases: [(&str, bool, View, usize, usize, bool); 8] = [
+        ("oscuro_miniaturas", false, View::Thumbnails, 5, 1, true),
+        ("claro_miniaturas", true, View::Thumbnails, 5, 1, true),
+        ("oscuro_iconos", false, View::Icons, 7, 2, true),
+        ("claro_iconos", true, View::Icons, 7, 2, true),
+        ("oscuro_una", false, View::Thumbnails, 1, 0, true),
+        ("oscuro_muchas", false, View::Thumbnails, 17, 9, true),
+        ("claro_muchas_iconos", true, View::Icons, 26, 12, true),
+        ("oscuro_sin_ventana_detras", false, View::Thumbnails, 3, 1, false),
     ];
-    for (name, light, vista, n, sel, behind) in cases {
-        let disp = am::disponer(n, vista, CW, CH);
+    for (name, light, view, n, sel, behind) in cases {
+        let disp = am::layout(n, view, CW, CH);
         let n = disp.n();
         let (pw, ph) = ((CW * S).round() as u32, (CH * S).round() as u32);
         let Some(target) = bitmap(&dc, pw, ph, 96.0 * S, D2D1_BITMAP_OPTIONS_TARGET) else { failures.push(name); continue };
-        let side = match vista { Vista::Iconos => (disp.casillas[0][2] - disp.casillas[0][0]) * 0.70, Vista::Miniaturas => 64.0 };
+        let side = match view { View::Icons => (disp.cells[0][2] - disp.cells[0][0]) * 0.70, View::Thumbnails => 64.0 };
         let ipx = (side * S).ceil().clamp(16.0, 256.0) as u32;
         let panel = rect(((CW - disp.w) / 2.0).round(), ((CH - disp.h) / 2.0).round(), ((CW - disp.w) / 2.0).round() + disp.w, ((CH - disp.h) / 2.0).round() + disp.h);
         let off = |r: [f32; 4]| rect(panel.left + r[0], panel.top + r[1], panel.left + r[2], panel.top + r[3]);
         let mut fakes = Vec::new();
-        let casillas: Vec<CasillaV> = (0..n).map(|i| {
+        let cells: Vec<CellView> = (0..n).map(|i| {
             let d = &demo[i % demo.len()];
             let aspect = if d.2 == 1 { 1.5 } else if i % 3 == 2 { 1.3 } else { 1.6 };
-            let (img, ic) = am::interior(disp.casillas[i], vista, disp.k, aspect);
-            let viva = vista == Vista::Miniaturas && d.3;
-            if viva { fakes.push((off(img), d.2)); }
-            CasillaV { img: off(img), icono_r: off(ic), icono: load_icon(&rt, &(d.1.clone(), None), ipx), viva }
+            let (img, ic) = am::interior(disp.cells[i], view, disp.k, aspect);
+            let live = view == View::Thumbnails && d.3;
+            if live { fakes.push((off(img), d.2)); }
+            CellView { img: off(img), icon_r: off(ic), icon: load_icon(&rt, &(d.1.clone(), None), ipx), live }
         }).collect();
-        let titulo = demo[sel % demo.len()].0.to_string();
-        let sc = Escena { panel, casillas, marca: Some(off(disp.casillas[sel])), radio_marca: (am::RADIO - am::PAD + 4.0) * disp.k.max(0.8), titulo, titulo_r: off(disp.titulo), vista, light, covered: behind, alpha: 1.0 };
+        let title = demo[sel % demo.len()].0.to_string();
+        let sc = Scene { panel, cells, mark: Some(off(disp.cells[sel])), mark_radius: (am::RADIO - am::PAD + 4.0) * disp.k.max(0.8), title, title_r: off(disp.title), view, light, covered: behind, alpha: 1.0 };
         let p = Painter { rt: &rt, dw: &res.dw, cache: &res.cache, h: 100.0, s: S };
         unsafe {
             dc.SetTarget(&target);
@@ -605,7 +605,7 @@ pub fn shot(dir: &str) -> i32 {
             }
             if behind { shot::fake_window(&p, rect(110.0, 70.0, CW - 160.0, CH - 60.0), light, 0); }
             let glass = res.glass.brush(&rt, S, CW, CH, sc.panel, am::RADIO, None);
-            dibujar(&rt, S, &res, &sc, glass.as_ref());
+            draw(&rt, S, &res, &sc, glass.as_ref());
             // On screen DWM draws live thumbnails on top; here, fake ones
             for (r, k) in &fakes { shot::fake_window(&p, *r, light, *k); }
             let ok = rt.EndDraw(None, None).is_ok();

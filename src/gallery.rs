@@ -59,7 +59,7 @@ fn rr(r: D2D_RECT_F, rad: f32) -> D2D1_ROUNDED_RECT { D2D1_ROUNDED_RECT { rect: 
 
 /// Preview folder for this version, language and theme.
 fn preview_dir(light: bool) -> String {
-    format!("{}\\galeria\\{}-{}-{}", sys::config_dir(), env!("CARGO_PKG_VERSION"), i18n::codigo(), if light { "claro" } else { "oscuro" })
+    format!("{}\\galeria\\{}-{}-{}", sys::config_dir(), env!("CARGO_PKG_VERSION"), i18n::code(), if light { "claro" } else { "oscuro" })
 }
 
 /// Box of card `i` (DIP, unscrolled).
@@ -74,7 +74,7 @@ fn content_height() -> f32 { let n = desk::ALL.len(); HEADER + n.div_ceil(COLS) 
 fn close_button() -> D2D_RECT_F { rect(WIDTH - MARGIN - 28.0, 22.0, 28.0, 28.0) }
 
 /// Opens the gallery, or brings it forward if already open.
-pub fn abrir() {
+pub fn open() {
     if let Some(h) = with_gallery(|g| g.hwnd) { unsafe { let _ = SetForegroundWindow(h); } return; }
     unsafe {
         let mut pt = POINT::default();
@@ -101,7 +101,7 @@ pub fn abrir() {
         let dw: Option<IDWriteFactory> = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok();
         let fmt = dw.as_ref().and_then(|dw| {
             let f = |t: f32, weight, centered: bool| -> Option<IDWriteTextFormat> {
-                let f = dw.CreateTextFormat(&crate::tipografia(), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
+                let f = dw.CreateTextFormat(&crate::typeface(), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
                 let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 if centered { let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); }
@@ -135,7 +135,7 @@ fn load_previews() {
             use std::os::windows::process::CommandExt;
             let child = std::process::Command::new(exe)
                 .env("MACBAR_WIDGETSHOT", &dir).env("MACBAR_WIDGETSHOT_GALERIA", "1").env("MACBAR_DEMO", "1")
-                .env("MACBAR_WIDGETSHOT_IDIOMA", i18n::codigo()).env("MACBAR_WIDGETSHOT_ESTILO", "tarjeta")
+                .env("MACBAR_WIDGETSHOT_IDIOMA", i18n::code()).env("MACBAR_WIDGETSHOT_ESTILO", "tarjeta")
                 .env("MACBAR_WIDGETSHOT_TINTA", if light { "oscura" } else { "clara" })
                 .creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */).spawn();
             if let Ok(mut h) = child { let _ = h.wait(); }
@@ -207,7 +207,7 @@ fn paint(g: &mut Gallery) {
                 }
             }
             // Name and status (accent dot only when placed)
-            let placed = desk::puesto(i);
+            let placed = desk::placed(i);
             text(k.label(), &f_name, rect(c.left + 14.0, c.top + PREVIEW, c.right - c.left - 28.0, 22.0), ink(0.92));
             let (status, x0) = if placed { (i18n::t("En el escritorio"), c.left + 26.0) } else { (if hovered { i18n::t("Clic para añadir · o arrástralo") } else { i18n::t("Añadir") }, c.left + 14.0) };
             if placed { rt.FillEllipse(&D2D1_ELLIPSE { point: windows_numerics::Vector2 { X: c.left + 18.0, Y: c.top + PREVIEW + 31.0 }, radiusX: 3.0, radiusY: 3.0 }, &br(profiles::accent(1.0)).unwrap()); }
@@ -299,7 +299,7 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                         let mut wr = RECT::default();
                         unsafe { let _ = GetWindowRect(h, &mut wr); }
                         let outside = pt.x < wr.left || pt.x >= wr.right || pt.y < wr.top || pt.y >= wr.bottom;
-                        if outside { desk::soltar(i, pt.x, pt.y); }
+                        if outside { desk::drop_at(i, pt.x, pt.y); }
                     } else if with_gallery(|g| card_at(g, x, y)).flatten() == Some(i) {
                         desk::toggle_kind(i);
                     }
@@ -321,9 +321,9 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
 }
 
 /// `MACBAR_GALERIATEST=<png>`: opens the gallery, waits for previews, writes its rect next to that path and exits.
-pub fn prueba(out_path: &str) {
+pub fn self_test(out_path: &str) {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
-    abrir();
+    open();
     let Some(h) = with_gallery(|g| g.hwnd) else { return };
     let start = std::time::Instant::now();
     unsafe {

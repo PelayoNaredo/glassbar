@@ -18,34 +18,34 @@ const WIN: u32 = 8;
 
 /// What a hotkey does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Que { Buscar, Ajustes, Control, Mision, Launchpad, Orden(u32), Ventana(&'static str) }
+pub enum Action { Search, Settings, Control, Mission, Launchpad, Command(u32), Window(&'static str) }
 
-/// (config.ini id, name, factory default, action). The first `PROPIOS` are Glassbar's; the rest place windows.
-pub const TODOS: &[(&str, &str, &str, Que)] = &[
-    ("buscador", "Buscador", "Alt+Space", Que::Buscar),
-    ("ajustes", "Configuración", "", Que::Ajustes),
-    ("control", "Centro de control", "", Que::Control),
-    ("mision", "Mission Control", "Ctrl+Win+Up", Que::Mision),
-    ("cafeina", "Cafeína", "", Que::Orden(crate::BAR_CAFFEINE)),
-    ("pomodoro", "Pomodoro", "", Que::Orden(crate::BAR_POMODORO)),
-    ("cuentagotas", "Cuentagotas de color", "", Que::Orden(crate::BAR_PICKER)),
-    ("anotar", "Captura anotada", "", Que::Orden(crate::BAR_ANOTAR)),
-    ("nota", "Nota rápida", "", Que::Orden(crate::BAR_NOTE)),
-    ("presentacion", "Modo presentación", "", Que::Orden(crate::BAR_PRESENT)),
-    ("launchpad", "Launchpad", "", Que::Launchpad),
-    ("v_izquierda", "Mitad izquierda", "Ctrl+Alt+Left", Que::Ventana("left")),
-    ("v_derecha", "Mitad derecha", "Ctrl+Alt+Right", Que::Ventana("right")),
-    ("v_arriba", "Mitad de arriba", "Ctrl+Alt+Up", Que::Ventana("top")),
-    ("v_abajo", "Mitad de down", "Ctrl+Alt+Down", Que::Ventana("bottom")),
-    ("v_maximizar", "Maximizar", "Ctrl+Alt+Enter", Que::Ventana("max")),
-    ("v_centrar", "Centrar", "", Que::Ventana("center")),
-    ("v_tercio1", "Tercio izquierdo", "", Que::Ventana("l3")),
-    ("v_tercio2", "Tercio central", "", Que::Ventana("c3")),
-    ("v_tercio3", "Tercio derecho", "", Que::Ventana("r3")),
-    ("v_dostercios1", "Dos tercios a la izquierda", "", Que::Ventana("l23")),
-    ("v_dostercios2", "Dos tercios a la derecha", "", Que::Ventana("r23")),
+/// (config.ini id, name, factory default, action). The first `OWN_COUNT` are Glassbar's; the rest place windows.
+pub const ALL: &[(&str, &str, &str, Action)] = &[
+    ("buscador", "Buscador", "Alt+Space", Action::Search),
+    ("ajustes", "Configuración", "", Action::Settings),
+    ("control", "Centro de control", "", Action::Control),
+    ("mision", "Mission Control", "Ctrl+Win+Up", Action::Mission),
+    ("cafeina", "Cafeína", "", Action::Command(crate::BAR_CAFFEINE)),
+    ("pomodoro", "Pomodoro", "", Action::Command(crate::BAR_POMODORO)),
+    ("cuentagotas", "Cuentagotas de color", "", Action::Command(crate::BAR_PICKER)),
+    ("anotar", "Captura anotada", "", Action::Command(crate::BAR_ANNOTATE)),
+    ("nota", "Nota rápida", "", Action::Command(crate::BAR_NOTE)),
+    ("presentacion", "Modo presentación", "", Action::Command(crate::BAR_PRESENT)),
+    ("launchpad", "Launchpad", "", Action::Launchpad),
+    ("v_izquierda", "Mitad izquierda", "Ctrl+Alt+Left", Action::Window("left")),
+    ("v_derecha", "Mitad derecha", "Ctrl+Alt+Right", Action::Window("right")),
+    ("v_arriba", "Mitad de arriba", "Ctrl+Alt+Up", Action::Window("top")),
+    ("v_abajo", "Mitad de down", "Ctrl+Alt+Down", Action::Window("bottom")),
+    ("v_maximizar", "Maximizar", "Ctrl+Alt+Enter", Action::Window("max")),
+    ("v_centrar", "Centrar", "", Action::Window("center")),
+    ("v_tercio1", "Tercio izquierdo", "", Action::Window("l3")),
+    ("v_tercio2", "Tercio central", "", Action::Window("c3")),
+    ("v_tercio3", "Tercio derecho", "", Action::Window("r3")),
+    ("v_dostercios1", "Dos tercios a la izquierda", "", Action::Window("l23")),
+    ("v_dostercios2", "Dos tercios a la derecha", "", Action::Window("r23")),
 ];
-pub const PROPIOS: usize = 11;
+pub const OWN_COUNT: usize = 11;
 
 /// Named keys (as stored in config.ini).
 const KEYS: &[(&str, u16)] = &[
@@ -55,7 +55,7 @@ const KEYS: &[(&str, u16)] = &[
 ];
 
 /// "Ctrl+Alt+Left" → (modifiers, key). Needs a key and a modifier (except F1–F24).
-pub fn leer(s: &str) -> Option<(u32, u16)> {
+pub fn parse(s: &str) -> Option<(u32, u16)> {
     let (mut m, mut vk) = (0u32, None);
     for p in s.split('+').map(str::trim).filter(|p| !p.is_empty()) {
         match p.to_ascii_lowercase().as_str() {
@@ -82,7 +82,7 @@ fn key_name(vk: u16) -> Option<String> {
 }
 
 /// (modifiers, key) → stored text.
-pub fn escribir(m: u32, vk: u16) -> Option<String> {
+pub fn format_combo(m: u32, vk: u16) -> Option<String> {
     let mut v: Vec<String> = Vec::new();
     for (bit, n) in [(CTRL, "Ctrl"), (ALT, "Alt"), (SHIFT, "Shift"), (WIN, "Win")] { if m & bit != 0 { v.push(n.into()); } }
     v.push(key_name(vk)?);
@@ -90,7 +90,7 @@ pub fn escribir(m: u32, vk: u16) -> Option<String> {
 }
 
 /// Display form: arrow glyphs and key names in the UI language.
-pub fn bonito(s: &str) -> String {
+pub fn pretty(s: &str) -> String {
     s.split('+').map(|p| match p {
         "Left" => "←".to_string(), "Right" => "→".to_string(), "Up" => "↑".to_string(), "Down" => "↓".to_string(),
         "Space" => i18n::t("Espacio").to_string(), "Enter" => i18n::t("Intro").to_string(), "Shift" => i18n::t("Mayús").to_string(),
@@ -100,11 +100,11 @@ pub fn bonito(s: &str) -> String {
 }
 
 /// Current hotkey of action `i` (empty = none).
-pub fn de(i: usize) -> String {
-    let (id, _, default, _) = TODOS[i];
+pub fn combo_of(i: usize) -> String {
+    let (id, _, default, _) = ALL[i];
     match sys::config_value(&format!("atajo_{id}")) {
         Some(v) if v.eq_ignore_ascii_case("no") => String::new(),
-        Some(v) if leer(&v).is_some() => v,
+        Some(v) if parse(&v).is_some() => v,
         _ => default.to_string(),
     }
 }
@@ -114,64 +114,64 @@ static STATUS: Mutex<Vec<Option<bool>>> = Mutex::new(Vec::new());
 /// Action whose hotkey Settings is recording (−1 = none).
 static RECORDING: AtomicI32 = AtomicI32::new(-1);
 
-pub fn estado(i: usize) -> Option<bool> { STATUS.lock().unwrap().get(i).copied().flatten() }
-pub fn grabando() -> Option<usize> { usize::try_from(RECORDING.load(Ordering::Relaxed)).ok() }
+pub fn status(i: usize) -> Option<bool> { STATUS.lock().unwrap().get(i).copied().flatten() }
+pub fn recording() -> Option<usize> { usize::try_from(RECORDING.load(Ordering::Relaxed)).ok() }
 
 fn unregister_all() {
     let bar = crate::bar_hwnd();
-    for i in 0..TODOS.len() { unsafe { let _ = UnregisterHotKey(Some(bar), ID0 + i as i32); } }
+    for i in 0..ALL.len() { unsafe { let _ = UnregisterHotKey(Some(bar), ID0 + i as i32); } }
 }
 
 /// (Re)registers all hotkeys on the bar window. UI thread only.
-pub fn registrar() {
+pub fn register() {
     unregister_all();
     if sys::demo() { return; }
     let bar = crate::bar_hwnd();
-    let v = (0..TODOS.len()).map(|i| {
-        let (m, vk) = leer(&de(i))?;
+    let v = (0..ALL.len()).map(|i| {
+        let (m, vk) = parse(&combo_of(i))?;
         Some(unsafe { RegisterHotKey(Some(bar), ID0 + i as i32, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, vk as u32).is_ok() })
     }).collect();
     *STATUS.lock().unwrap() = v;
 }
 
 /// Saves and applies the hotkey of `i` ("" removes it).
-pub fn poner(i: usize, combo: &str) {
-    let (id, _, default, _) = TODOS[i];
+pub fn set(i: usize, combo: &str) {
+    let (id, _, default, _) = ALL[i];
     // A combo can only do one thing: whoever had it loses it
     if !combo.is_empty() {
-        for j in (0..TODOS.len()).filter(|j| *j != i) {
-            if de(j).eq_ignore_ascii_case(combo) { sys::set_config_value(&format!("atajo_{}", TODOS[j].0), "no"); }
+        for j in (0..ALL.len()).filter(|j| *j != i) {
+            if combo_of(j).eq_ignore_ascii_case(combo) { sys::set_config_value(&format!("atajo_{}", ALL[j].0), "no"); }
         }
     }
     let value = if combo.is_empty() { "no" } else { combo };
     // Saved even when equal to the default, so a future default change doesn't move it
     let _ = default;
     sys::set_config_value(&format!("atajo_{id}"), value);
-    registrar();
+    register();
 }
 
 /// Starts recording the hotkey of `i`. All hotkeys are off meanwhile so an existing one can be pressed.
-pub fn grabar(i: usize) { unregister_all(); RECORDING.store(i as i32, Ordering::Relaxed); }
+pub fn record(i: usize) { unregister_all(); RECORDING.store(i as i32, Ordering::Relaxed); }
 
 /// Stops recording without changes.
-pub fn dejar() { if RECORDING.swap(-1, Ordering::Relaxed) >= 0 { registrar(); } }
+pub fn stop_recording() { if RECORDING.swap(-1, Ordering::Relaxed) >= 0 { register(); } }
 
 /// Key pressed while recording. `true` if the key was consumed (finished or not).
-pub fn tecla(vk: u16) -> bool {
-    let Some(i) = grabando() else { return false };
+pub fn on_key(vk: u16) -> bool {
+    let Some(i) = recording() else { return false };
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) < 0 };
     match VIRTUAL_KEY(vk) {
-        VK_ESCAPE => { dejar(); return true; }
-        VK_BACK => { RECORDING.store(-1, Ordering::Relaxed); poner(i, ""); return true; }
+        VK_ESCAPE => { stop_recording(); return true; }
+        VK_BACK => { RECORDING.store(-1, Ordering::Relaxed); set(i, ""); return true; }
         VK_CONTROL | VK_MENU | VK_SHIFT | VK_LWIN | VK_RWIN | VK_LCONTROL | VK_RCONTROL | VK_LMENU | VK_RMENU | VK_LSHIFT | VK_RSHIFT => return true,
         _ => {}
     }
     let m = if down(VK_CONTROL) { CTRL } else { 0 } | if down(VK_MENU) { ALT } else { 0 } | if down(VK_SHIFT) { SHIFT } else { 0 }
         | if down(VK_LWIN) || down(VK_RWIN) { WIN } else { 0 };
     // No modifier, or an unnamed key: keep waiting
-    let Some(combo) = escribir(m, vk).filter(|c| leer(c).is_some()) else { return true };
+    let Some(combo) = format_combo(m, vk).filter(|c| parse(c).is_some()) else { return true };
     RECORDING.store(-1, Ordering::Relaxed);
-    poner(i, &combo);
+    set(i, &combo);
     true
 }
 
@@ -189,16 +189,16 @@ fn placeable(h: HWND) -> bool {
     }
 }
 
-pub fn pulsado(id: i32) {
-    let Some(&(_, _, _, que)) = usize::try_from(id - ID0).ok().and_then(|i| TODOS.get(i)) else { return };
-    match que {
-        Que::Buscar => crate::search::toggle(),
-        Que::Ajustes => crate::settings::open(),
-        Que::Control => crate::ccenter::toggle(crate::bar_hwnd()),
-        Que::Mision => crate::mission::alternar(),
-        Que::Launchpad => crate::launchpad::alternar(),
-        Que::Orden(c) => crate::bar_action(crate::bar_hwnd(), c),
-        Que::Ventana(code) => { let h = unsafe { GetForegroundWindow() }; if placeable(h) { crate::search_extra::win_apply(code, h); } }
+pub fn pressed(id: i32) {
+    let Some(&(_, _, _, what)) = usize::try_from(id - ID0).ok().and_then(|i| ALL.get(i)) else { return };
+    match what {
+        Action::Search => crate::search::toggle(),
+        Action::Settings => crate::settings::open(),
+        Action::Control => crate::ccenter::toggle(crate::bar_hwnd()),
+        Action::Mission => crate::mission::toggle(),
+        Action::Launchpad => crate::launchpad::toggle(),
+        Action::Command(c) => crate::bar_action(crate::bar_hwnd(), c),
+        Action::Window(code) => { let h = unsafe { GetForegroundWindow() }; if placeable(h) { crate::search_extra::win_apply(code, h); } }
     }
 }
 
@@ -208,29 +208,29 @@ mod tests {
 
     #[test]
     fn shortcuts_parse_and_format() {
-        assert_eq!(leer("Ctrl+Alt+Left"), Some((CTRL | ALT, VK_LEFT.0)));
-        assert_eq!(leer("alt+space"), Some((ALT, VK_SPACE.0)));
-        assert_eq!(leer("Win+Shift+k"), Some((WIN | SHIFT, 'K' as u16)));
-        assert_eq!(leer("F9"), Some((0, VK_F9.0)));
+        assert_eq!(parse("Ctrl+Alt+Left"), Some((CTRL | ALT, VK_LEFT.0)));
+        assert_eq!(parse("alt+space"), Some((ALT, VK_SPACE.0)));
+        assert_eq!(parse("Win+Shift+k"), Some((WIN | SHIFT, 'K' as u16)));
+        assert_eq!(parse("F9"), Some((0, VK_F9.0)));
         // No modifier, no key, or two keys: invalid
-        assert_eq!(leer("K"), None);
-        assert_eq!(leer("Ctrl+Alt"), None);
-        assert_eq!(leer("Ctrl+A+B"), None);
-        assert_eq!(escribir(CTRL | ALT, VK_LEFT.0).as_deref(), Some("Ctrl+Alt+Left"));
-        assert_eq!(escribir(ALT, VK_SPACE.0).as_deref(), Some("Alt+Space"));
-        assert_eq!(escribir(CTRL, VK_OEM_1.0), None);
+        assert_eq!(parse("K"), None);
+        assert_eq!(parse("Ctrl+Alt"), None);
+        assert_eq!(parse("Ctrl+A+B"), None);
+        assert_eq!(format_combo(CTRL | ALT, VK_LEFT.0).as_deref(), Some("Ctrl+Alt+Left"));
+        assert_eq!(format_combo(ALT, VK_SPACE.0).as_deref(), Some("Alt+Space"));
+        assert_eq!(format_combo(CTRL, VK_OEM_1.0), None);
     }
 
     #[test]
     fn default_shortcuts_are_valid_and_unique() {
         let mut seen = Vec::new();
-        for (id, _, default, _) in TODOS {
+        for (id, _, default, _) in ALL {
             if default.is_empty() { continue; }
-            let c = leer(default).unwrap_or_else(|| panic!("{id}: {default}"));
+            let c = parse(default).unwrap_or_else(|| panic!("{id}: {default}"));
             assert!(!seen.contains(&c), "{id} repeats {default}");
-            assert_eq!(escribir(c.0, c.1).as_deref(), Some(*default));
+            assert_eq!(format_combo(c.0, c.1).as_deref(), Some(*default));
             seen.push(c);
         }
-        assert!(matches!(TODOS[PROPIOS].3, Que::Ventana(_)) && !matches!(TODOS[PROPIOS - 1].3, Que::Ventana(_)));
+        assert!(matches!(ALL[OWN_COUNT].3, Action::Window(_)) && !matches!(ALL[OWN_COUNT - 1].3, Action::Window(_)));
     }
 }

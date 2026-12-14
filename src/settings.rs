@@ -34,7 +34,7 @@ const SUB_ANIM: u32 = 15;
 
 /// Double click on the desktop to switch faces (widgets or icons). Thin wrapper over
 /// `crate::faces::dblclick_on()` and `crate::faces::toggle_dblclick()`.
-mod caras {
+mod faces_dblclick {
     pub fn on() -> bool { crate::faces::dblclick_on() }
     pub fn toggle() { crate::faces::toggle_dblclick(); }
 }
@@ -44,7 +44,7 @@ mod caras {
 pub(crate) enum Sec { General, Bar, Island, Desk, Dock, News, Stocks, Tools, Shortcuts, Profiles, Weather, About }
 const SECS: [Sec; 12] = [Sec::General, Sec::Bar, Sec::Island, Sec::Desk, Sec::Dock, Sec::News, Sec::Stocks, Sec::Tools, Sec::Shortcuts, Sec::Profiles, Sec::Weather, Sec::About];
 /// Codex figures, in selector order.
-const CODEX_FIGURES: [crate::assistants::CodexCifra; 3] = [crate::assistants::CodexCifra::Semana, crate::assistants::CodexCifra::CincoHoras, crate::assistants::CodexCifra::Nada];
+const CODEX_FIGURES: [crate::assistants::CodexFigure; 3] = [crate::assistants::CodexFigure::Week, crate::assistants::CodexFigure::FiveHours, crate::assistants::CodexFigure::Nothing];
 /// Screens that fit in the selector (the rest are not offered).
 const MAX_SCREENS: usize = 4;
 
@@ -77,7 +77,7 @@ enum Row {
     BarWheel, BarDouble, BarMiddle, BarVeil, BarVeilColor, BarTitle,
     /// The island: place on the bar, shape and edge
     IslandPlace, IslandShape, IslandEdge, IslandLyrics,
-    /// An island notice type (index in `live::CATEGORIAS`)
+    /// An island notice type (index in `live::CATEGORIES`)
     NoticeCat(usize),
     CcMod(usize),
     NoticeSound,
@@ -96,13 +96,13 @@ enum Row {
     CardClick, CardHover, CardGlance, Cpu, BtHud, WinNotif,
     Widgets, Widget(usize), Design(usize), Style, Ink, FaceDbl, NewsSrc, StockSyms,
     Profile, ProfileSave, ProfileDir, Theme, ConfigAll,
-    /// Glass editor: each setting (its position in `glass_theme::CLAVES`) and back to default
+    /// Glass editor: each setting (its position in `glass_theme::KEYS`) and back to default
     Glass(usize), GlassFont, GlassReset,
     City, Refresh,
     Version, Repo, Folder, Quit,
     /// What's new in this version and diagnostics to paste into an issue
     WhatsNew, Diag, Privacy,
-    /// Global shortcut for action `i` of `shortcuts::TODOS`
+    /// Global shortcut for action `i` of `shortcuts::ALL`
     Hotkey(usize),
     /// "Install Glassbar" (only if this exe is not the installed copy)
     Install,
@@ -143,7 +143,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (Some("Ventanas"), vec![AltDrag, RoundCorners]),
             (Some("Esquinas activas"), (0..4).map(HotCorner).collect()),
             (Some("Pantalla"), vec![AutoBright, AutoBrightReset]),
-            (Some("Centro de control"), (0..crate::ccenter::MODULOS.len()).map(CcMod).collect()),
+            (Some("Centro de control"), (0..crate::ccenter::MODULES.len()).map(CcMod).collect()),
         ],
         // Each side in visual order (left to right); the center belongs to the island
         Sec::Bar => {
@@ -164,7 +164,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (None, vec![IslandPlace, IslandShape, IslandEdge, IslandLyrics]),
             (Some("Tarjeta de la isla"), vec![CardClick, CardHover, CardGlance]),
             (Some("Avisos"), vec![Cpu, BtHud, WinNotif, NoticeSound]),
-            (Some("Qué avisos salen"), (0..crate::live::CATEGORIAS.len()).map(NoticeCat).collect()),
+            (Some("Qué avisos salen"), (0..crate::live::CATEGORIES.len()).map(NoticeCat).collect()),
         ],
         Sec::Desk => vec![
             (None, vec![Widgets, PerDesk]),
@@ -191,8 +191,8 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
             (Some("Contenido"), vec![DockLaunchpad, DockRunning, DockGroup, DockRecent, DockDots, DockFolder(0), DockFolder(1), DockTrash, DockWinKeys]),
         ],
         Sec::Shortcuts => vec![
-            (Some("Glassbar"), (0..crate::shortcuts::PROPIOS).map(Hotkey).collect()),
-            (Some("Colocar la ventana activa"), (crate::shortcuts::PROPIOS..crate::shortcuts::TODOS.len()).map(Hotkey).collect()),
+            (Some("Glassbar"), (0..crate::shortcuts::OWN_COUNT).map(Hotkey).collect()),
+            (Some("Colocar la ventana activa"), (crate::shortcuts::OWN_COUNT..crate::shortcuts::ALL.len()).map(Hotkey).collect()),
             (Some("Alt+Tab"), vec![AltTab, AltTabView, AltTabSameApp]),
         ],
         Sec::Tools => vec![
@@ -203,13 +203,13 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         ],
         Sec::Profiles => vec![
             (Some("Perfiles"), vec![Profile, ProfileSave, ProfileDir]),
-            (Some("Cristal"), (0..crate::glass_theme::CLAVES.len()).map(Glass).chain([GlassFont, GlassReset]).collect()),
+            (Some("Cristal"), (0..crate::glass_theme::KEYS.len()).map(Glass).chain([GlassFont, GlassReset]).collect()),
             (Some("Tema"), vec![Theme, ConfigAll]),
         ],
         Sec::Weather => vec![(None, vec![City, Refresh])],
         // Drawn by `feeds` (not rows from here)
         Sec::News | Sec::Stocks => vec![],
-        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::install::instalada()).then_some(Install)).chain([Update, UpdateAuto, UpdateBeta, WhatsNew, Repo, Folder, Diag, Privacy]).collect()), (None, vec![Quit])],
+        Sec::About => vec![(None, std::iter::once(Version).chain((!crate::install::installed()).then_some(Install)).chain([Update, UpdateAuto, UpdateBeta, WhatsNew, Repo, Folder, Diag, Privacy]).collect()), (None, vec![Quit])],
     }
 }
 
@@ -288,18 +288,18 @@ struct State {
     screens: (Vec<String>, usize, usize),
     screens_all: bool,
     screens_dim: usize,
-    hour_fmt: baritems::Hora,
-    date_fmt: baritems::Fecha,
+    hour_fmt: baritems::HourFormat,
+    date_fmt: baritems::DateFormat,
     /// Menu bar: what it shows, where, and how the battery looks
     bar: baritems::Layout,
     bat: baritems::Bat,
     per_desk: bool,
-    ia: crate::assistants::Opciones,
-    upd: crate::updater::Estado,
+    ia: crate::assistants::Options,
+    upd: crate::updater::Status,
     upd_auto: bool,
     upd_ok: bool,
     /// The chosen glass (live theme editor)
-    glass: crate::glass_theme::Cristal,
+    glass: crate::glass_theme::GlassTheme,
     /// Own Alt+Tab: enabled, icon view, same app
     alt_tab: (bool, bool, bool),
 }
@@ -316,8 +316,8 @@ fn read() -> State {
         cpu: cpu_index(sys::config_value("alerta_cpu").as_deref()),
         bt_bar: bluetooth::bar_opt(),
         bt_hud: bluetooth::hud_opt(),
-        win_notif: crate::win_notifications::activo(),
-        auto_bright: crate::brightness::activo(),
+        win_notif: crate::win_notifications::enabled(),
+        auto_bright: crate::brightness::enabled(),
         bright_ok: crate::brightness::compatible(),
         widgets: desk::enabled(),
         each: desk::menu_items(),
@@ -332,7 +332,7 @@ fn read() -> State {
         wps: desk::arrange::profiles::names().into_iter().zip(desk::arrange::profiles::thumbs()).map(|((n, u), (c, r, a))| (n, u, c, r, a)).collect(),
         floating: desk::floating(),
         ink: desk::ink_mode(),
-        face_dbl: caras::on(),
+        face_dbl: faces_dblclick::on(),
         profile: profiles::active(),
         saved: [0, 1, 2].map(profiles::exists),
         city: sys::config_value("ciudad").unwrap_or_default(),
@@ -342,23 +342,23 @@ fn read() -> State {
         pomo: crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0,
         note: crate::notes::is_open(),
         dock: crate::dock::opts(),
-        screens_all: crate::displays::en_todas(),
-        screens_dim: crate::displays::atenuar(),
-        hour_fmt: baritems::hora(),
-        date_fmt: baritems::fecha(),
+        screens_all: crate::displays::on_all(),
+        screens_dim: crate::displays::dim(),
+        hour_fmt: baritems::hour_format(),
+        date_fmt: baritems::date_format(),
         screens: {
-            let (v, b, d) = crate::displays::eleccion();
-            ((0..v.len().min(MAX_SCREENS)).map(|i| crate::displays::etiqueta(&v, i)).collect(), b, d)
+            let (v, b, d) = crate::displays::selection();
+            ((0..v.len().min(MAX_SCREENS)).map(|i| crate::displays::label(&v, i)).collect(), b, d)
         },
         bar: baritems::layout(),
         bat: baritems::battery(),
         per_desk: desk::per_desktop(),
-        ia: crate::assistants::opciones(),
-        upd: crate::updater::estado(),
-        upd_auto: crate::updater::activo(),
-        upd_ok: crate::updater::puede(),
-        glass: crate::glass_theme::actual(),
-        alt_tab: (crate::dock::alttab::activo(), crate::dock::alttab::vista() == crate::dock::alttab_model::Vista::Iconos, crate::dock::alttab::misma_app()),
+        ia: crate::assistants::options(),
+        upd: crate::updater::status(),
+        upd_auto: crate::updater::enabled(),
+        upd_ok: crate::updater::can_update(),
+        glass: crate::glass_theme::current(),
+        alt_tab: (crate::dock::alttab::enabled(), crate::dock::alttab::view() == crate::dock::alttab_model::View::Icons, crate::dock::alttab::same_app()),
     }
 }
 
@@ -392,7 +392,7 @@ enum Act {
     CalPaste,
     /// Clock: seconds, pick or clear the second clock and write or clear the custom format
     ClockSecs(bool), Zone2Pick, Zone2Clear, PatternEdit, PatternClear,
-    BarWheel(baritems::Rueda), BarDouble(baritems::Gesto), BarMiddle(baritems::Gesto), BarVeil(usize), BarVeilColor(usize), AnimSpeed(usize), Font(usize), BarTitle(bool), IslandPlace(usize), IslandShape(usize), IslandEdge(bool), IslandLyrics(bool), NoticeCat(usize, bool), CcMod(usize, bool), NoticeSound(bool),
+    BarWheel(baritems::Wheel), BarDouble(baritems::Gesture), BarMiddle(baritems::Gesture), BarVeil(usize), BarVeilColor(usize), AnimSpeed(usize), Font(usize), BarTitle(bool), IslandPlace(usize), IslandShape(usize), IslandEdge(bool), IslandLyrics(bool), NoticeCat(usize, bool), CcMod(usize, bool), NoticeSound(bool),
     /// A glass setting (which and the chosen option) and back to default
     Glass(usize, usize), GlassReset,
     CalClear,
@@ -419,7 +419,7 @@ enum Act {
     WpCancel,
     /// Dock option.
     Dock(crate::dock::Set),
-    /// Open the install window (this same exe with `--instalar`).
+    /// Open the install window (this same exe with `--install`).
     Install,
     // Menu bar: battery mode, show or hide, move one slot, swap sides and reset to default
     BarBat(usize),
@@ -429,15 +429,15 @@ enum Act {
     BarReset,
     ScreenAll(bool),
     ScreenDim(usize),
-    ClockHour(baritems::Hora),
-    ClockDate(baritems::Fecha),
+    ClockHour(baritems::HourFormat),
+    ClockDate(baritems::DateFormat),
     ScreenBar(usize),
     ScreenDock(usize),
     ScreenFollow(bool),
     HotCorner(u8, u8),
     AltDrag(bool),
     RoundCorners(bool),
-    Ai(crate::assistants::Opciones),
+    Ai(crate::assistants::Options),
     PerDesk(bool),
     UpdCheck,
     UpdGo,
@@ -466,16 +466,16 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Autostart if sub == 0 => Act::Autostart(!st.autostart),
         Simple if sub == 0 => Act::Bar(crate::BAR_SIMPLE),
         Lang => match pick(3) { Some(i) if i as i8 != st.lang => Act::Bar(crate::BAR_LANG0 + i), _ => Act::Nothing },
-        LangMore => match pick(i18n::OTROS.len() as u32) { Some(i) if i as i8 + 3 != st.lang => Act::Bar(crate::BAR_LANG0 + 3 + i), _ => Act::Nothing },
+        LangMore => match pick(i18n::OTHERS.len() as u32) { Some(i) if i as i8 + 3 != st.lang => Act::Bar(crate::BAR_LANG0 + 3 + i), _ => Act::Nothing },
         ScreenAll if sub == 0 && st.screens.0.len() > 1 => Act::ScreenAll(!st.screens_all),
         ScreenDim if st.screens_all && st.screens.0.len() > 1 => match pick(3) { Some(i) if i as usize != st.screens_dim => Act::ScreenDim(i as usize), _ => Act::Nothing },
-        ClockHour => match pick(2) { Some(i) if baritems::Hora::ALL[i as usize] != st.hour_fmt => Act::ClockHour(baritems::Hora::ALL[i as usize]), _ => Act::Nothing },
-        ClockDate => match pick(3) { Some(i) if baritems::Fecha::ALL[i as usize] != st.date_fmt => Act::ClockDate(baritems::Fecha::ALL[i as usize]), _ => Act::Nothing },
+        ClockHour => match pick(2) { Some(i) if baritems::HourFormat::ALL[i as usize] != st.hour_fmt => Act::ClockHour(baritems::HourFormat::ALL[i as usize]), _ => Act::Nothing },
+        ClockDate => match pick(3) { Some(i) if baritems::DateFormat::ALL[i as usize] != st.date_fmt => Act::ClockDate(baritems::DateFormat::ALL[i as usize]), _ => Act::Nothing },
         ScreenBar => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.1 => Act::ScreenBar(i as usize), _ => Act::Nothing },
-        ScreenFollow if sub == 0 && st.dock.on => Act::ScreenFollow(!crate::displays::sigue()),
+        ScreenFollow if sub == 0 && st.dock.on => Act::ScreenFollow(!crate::displays::follows()),
         AltDrag if sub == 0 => Act::AltDrag(!crate::alt_drag::on()),
-        RoundCorners if sub == 0 => Act::RoundCorners(!crate::alt_drag::redondear_on()),
-        HotCorner(e) => match pick(crate::hot_corners::EN_AJUSTES as u32) { Some(i) if i as u8 != crate::hot_corners::conf()[e as usize] => Act::HotCorner(e, i as u8), _ => Act::Nothing },
+        RoundCorners if sub == 0 => Act::RoundCorners(!crate::alt_drag::round_corners_on()),
+        HotCorner(e) => match pick(crate::hot_corners::IN_SETTINGS as u32) { Some(i) if i as u8 != crate::hot_corners::conf()[e as usize] => Act::HotCorner(e, i as u8), _ => Act::Nothing },
         ScreenDock if st.dock.on => match pick(st.screens.0.len() as u32) { Some(i) if i as usize != st.screens.2 => Act::ScreenDock(i as usize), _ => Act::Nothing },
         Position => match pick(2) {
             Some(0) if st.bottom => Act::BarClose(crate::BAR_POS_TOP),
@@ -495,7 +495,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         NoAnim if sub == 0 => Act::Bar(crate::BAR_NO_ANIM),
         AnimSpeed => match pick(3) { Some(i) => Act::AnimSpeed(i as usize), None => Act::Nothing },
         // (the same font also appears in the glass editor)
-        Font | GlassFont => match pick(crate::TIPOGRAFIAS.len() as u32) { Some(i) if Some(i as usize) != crate::tipografia_idx() => Act::Font(i as usize), _ => Act::Nothing },
+        Font | GlassFont => match pick(crate::TYPEFACES.len() as u32) { Some(i) if Some(i as usize) != crate::typeface_idx() => Act::Font(i as usize), _ => Act::Nothing },
         CardClick if sub == 0 => Act::Bar(crate::BAR_CARD_CLICK),
         CardHover if sub == 0 => Act::Bar(crate::BAR_CARD_HOVER),
         CardGlance if sub == 0 => Act::Bar(crate::BAR_CARD_GLANCE),
@@ -557,7 +557,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         AltTabSameApp if sub == 0 && st.alt_tab.0 => Act::AltTabSameApp(!st.alt_tab.2),
         Pomodoro if sub == 0 => Act::Bar(crate::BAR_POMODORO),
         Picker if sub == 1 => Act::BarClose(crate::BAR_PICKER),
-        Annotate if sub == 1 => Act::BarClose(crate::BAR_ANOTAR),
+        Annotate if sub == 1 => Act::BarClose(crate::BAR_ANNOTATE),
         Note if sub == 0 => Act::BarClose(crate::BAR_NOTE),
         Hotkey(i) if sub == 1 => Act::HotkeyRec(i),
         Hotkey(i) if sub == 2 => Act::HotkeyClear(i),
@@ -581,22 +581,22 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         DockFolder(i) if sub == 0 && st.dock.on => Act::DockFolder(i),
         IslandPlace => match pick(3) { Some(i) => Act::IslandPlace(i as usize), None => Act::Nothing },
         IslandShape => match pick(2) { Some(i) => Act::IslandShape(i as usize), None => Act::Nothing },
-        NoticeSound if sub == 0 => Act::NoticeSound(!crate::live::sonido_on()),
-        NoticeCat(i) if sub == 0 => Act::NoticeCat(i, !crate::live::categoria_on(i)),
-        CcMod(i) if sub == 0 => Act::CcMod(i, !crate::ccenter::modulo_on(i)),
+        NoticeSound if sub == 0 => Act::NoticeSound(!crate::live::sound_on()),
+        NoticeCat(i) if sub == 0 => Act::NoticeCat(i, !crate::live::category_on(i)),
+        CcMod(i) if sub == 0 => Act::CcMod(i, !crate::ccenter::module_on(i)),
         IslandLyrics if sub == 0 => Act::IslandLyrics(!crate::lyrics::on()),
-        IslandEdge if sub == 0 => Act::IslandEdge(!baritems::isla_borde()),
+        IslandEdge if sub == 0 => Act::IslandEdge(!baritems::island_border()),
         BarVeil => match pick(4) { Some(i) => Act::BarVeil(i as usize), None => Act::Nothing },
         BarVeilColor => match pick(2) { Some(i) => Act::BarVeilColor(i as usize), None => Act::Nothing },
-        BarTitle if sub == 0 => Act::BarTitle(!baritems::titulo()),
-        BarWheel => match pick(4) { Some(i) => Act::BarWheel(baritems::Rueda::ALL[i as usize]), None => Act::Nothing },
-        BarDouble => match pick(4) { Some(i) => Act::BarDouble(baritems::Gesto::ALL[i as usize]), None => Act::Nothing },
-        BarMiddle => match pick(4) { Some(i) => Act::BarMiddle(baritems::Gesto::ALL[i as usize]), None => Act::Nothing },
-        ClockSecs if sub == 0 => Act::ClockSecs(!baritems::segundos()),
-        ClockZone2 if sub == 1 => if baritems::zona2().is_some() { Act::Zone2Clear } else { Act::Zone2Pick },
+        BarTitle if sub == 0 => Act::BarTitle(!baritems::title()),
+        BarWheel => match pick(4) { Some(i) => Act::BarWheel(baritems::Wheel::ALL[i as usize]), None => Act::Nothing },
+        BarDouble => match pick(4) { Some(i) => Act::BarDouble(baritems::Gesture::ALL[i as usize]), None => Act::Nothing },
+        BarMiddle => match pick(4) { Some(i) => Act::BarMiddle(baritems::Gesture::ALL[i as usize]), None => Act::Nothing },
+        ClockSecs if sub == 0 => Act::ClockSecs(!baritems::seconds()),
+        ClockZone2 if sub == 1 => if baritems::zone2().is_some() { Act::Zone2Clear } else { Act::Zone2Pick },
         ClockPattern if sub == 1 => Act::PatternEdit,
         ClockPattern if sub == 2 => Act::PatternClear,
-        CalIcs if sub == 1 => if crate::events::enlace().is_some() { Act::CalClear } else { Act::CalPaste },
+        CalIcs if sub == 1 => if crate::events::link().is_some() { Act::CalClear } else { Act::CalPaste },
         DockTrash if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Trash(!st.dock.trash)),
         DockLaunchpad if sub == 0 && st.dock.on => Act::Dock(crate::dock::Set::Launchpad(!st.dock.launchpad)),
         DockSize if st.dock.on => match pick(3) { Some(i) if i as u8 != st.dock.size || st.dock.px > 0 => Act::Dock(crate::dock::Set::Size(i as u8)), _ => Act::Nothing },
@@ -614,22 +614,22 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
             }
         }
         BarReset if sub == 1 => Act::BarReset,
-        AiClaudeUsage if sub == 0 => Act::Ai(crate::assistants::Opciones { claude_uso: !st.ia.claude_uso, ..st.ia }),
+        AiClaudeUsage if sub == 0 => Act::Ai(crate::assistants::Options { claude_usage: !st.ia.claude_usage, ..st.ia }),
         AiCodexFigure => match pick(3) {
-            Some(i) if CODEX_FIGURES[i as usize] != st.ia.codex => Act::Ai(crate::assistants::Opciones { codex: CODEX_FIGURES[i as usize], ..st.ia }),
+            Some(i) if CODEX_FIGURES[i as usize] != st.ia.codex => Act::Ai(crate::assistants::Options { codex: CODEX_FIGURES[i as usize], ..st.ia }),
             _ => Act::Nothing,
         },
-        AiOpenCodeTokens if sub == 0 => Act::Ai(crate::assistants::Opciones { opencode_tokens: !st.ia.opencode_tokens, ..st.ia }),
-        AiAlerts if sub == 0 => Act::Ai(crate::assistants::Opciones { avisos: !st.ia.avisos, ..st.ia }),
+        AiOpenCodeTokens if sub == 0 => Act::Ai(crate::assistants::Options { opencode_tokens: !st.ia.opencode_tokens, ..st.ia }),
+        AiAlerts if sub == 0 => Act::Ai(crate::assistants::Options { notices: !st.ia.notices, ..st.ia }),
         PerDesk if sub == 0 && st.widgets => Act::PerDesk(!st.per_desk),
         Update if sub == 1 && st.upd_ok => match st.upd {
-            crate::updater::Estado::Nueva(_) => Act::UpdGo,
-            crate::updater::Estado::Comprobando | crate::updater::Estado::Descargando => Act::Nothing,
+            crate::updater::Status::Available(_) => Act::UpdGo,
+            crate::updater::Status::Checking | crate::updater::Status::Downloading => Act::Nothing,
             _ => Act::UpdCheck,
         },
         UpdateAuto if sub == 0 && st.upd_ok => Act::UpdAuto(!st.upd_auto),
-        Glass(i) if i < crate::glass_theme::CLAVES.len() => match pick(crate::glass_theme::CLAVES[i].1 as u32) { Some(v) if v as usize != st.glass.v[i] => Act::Glass(i, v as usize), _ => Act::Nothing },
-        GlassReset if sub == 1 && !st.glass.es_de_serie() => Act::GlassReset,
+        Glass(i) if i < crate::glass_theme::KEYS.len() => match pick(crate::glass_theme::KEYS[i].1 as u32) { Some(v) if v as usize != st.glass.v[i] => Act::Glass(i, v as usize), _ => Act::Nothing },
+        GlassReset if sub == 1 && !st.glass.is_default() => Act::GlassReset,
         UpdateBeta if sub == 0 && st.upd_ok => Act::UpdBeta(!crate::updater::beta()),
         _ => Act::Nothing,
     }
@@ -662,11 +662,11 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
     let seg = |v: &[&'static str], sel: Option<usize>| Ctl::Seg(v.iter().map(|s| i18n::t(s).to_string()).collect(), sel);
     match row {
         Autostart => (t("Iniciar con Windows"), t("Abre Glassbar al iniciar sesión"), Ctl::Switch(st.autostart), true),
-        Simple => (t("Modo simple"), t("Solo la barra y la isla: apaga los widgets y el Dock (al quitarlo vuelven como estaban)"), Ctl::Switch(crate::modo_simple()), true),
+        Simple => (t("Modo simple"), t("Solo la barra y la isla: apaga los widgets y el Dock (al quitarlo vuelven como estaban)"), Ctl::Switch(crate::simple_mode()), true),
         Lang => (t("Idioma"), String::new(), seg(&["Automático", "Español", "English"], (st.lang <= 2).then(|| st.lang.max(0) as usize)), true),
         LangMore => {
-            let desc = match st.lang { l if l >= 3 => i18n::tf("{} % traducido · lo que falta sale en inglés", &[&i18n::cobertura(l as usize - 3)]), _ => t("Traducidos por la comunidad (carpeta idiomas del repositorio)").into() };
-            (t("Más idiomas"), desc, Ctl::Seg(i18n::OTROS.iter().map(|x| x.1.to_string()).collect(), (st.lang >= 3).then(|| st.lang as usize - 3)), true)
+            let desc = match st.lang { l if l >= 3 => i18n::tf("{} % traducido · lo que falta sale en inglés", &[&i18n::coverage(l as usize - 3)]), _ => t("Traducidos por la comunidad (carpeta idiomas del repositorio)").into() };
+            (t("Más idiomas"), desc, Ctl::Seg(i18n::OTHERS.iter().map(|x| x.1.to_string()).collect(), (st.lang >= 3).then(|| st.lang as usize - 3)), true)
         }
         ScreenAll => {
             let one = st.screens.0.len() < 2;
@@ -678,30 +678,30 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
             (t(if st.screens_all { "Barra principal en" } else { "Barra en" }), t(if one { "Solo hay una pantalla conectada" } else { "Si se desconecta, pasa a la principal" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.1)), !one)
         }
         AltDrag => (t("Mover con Alt+arrastre"), t("Alt y el botón izquierdo mueven la ventana desde cualquier punto; con el derecho, cambia el tamaño"), Ctl::Switch(crate::alt_drag::on()), true),
-        RoundCorners => (t("Esquinas redondeadas en todas las apps"), t("También en las viejas que salen con esquinas en pico (al activarlas)"), Ctl::Switch(crate::alt_drag::redondear_on()), true),
+        RoundCorners => (t("Esquinas redondeadas en todas las apps"), t("También en las viejas que salen con esquinas en pico (al activarlas)"), Ctl::Switch(crate::alt_drag::round_corners_on()), true),
         HotCorner(e) => {
             let now = crate::hot_corners::conf()[e as usize];
-            let opts: Vec<&str> = crate::hot_corners::ACCIONES[..crate::hot_corners::EN_AJUSTES].iter().map(|a| a.1).collect();
-            let sub = if now as usize >= crate::hot_corners::EN_AJUSTES { i18n::tf("Ahora: {}", &[&t(crate::hot_corners::ACCIONES[now as usize].1)]) } else if e == 0 { t("Deja el ratón un momento en la esquina").into() } else { String::new() };
-            (t(crate::hot_corners::NOMBRES[e as usize]), sub, seg(&opts, ((now as usize) < crate::hot_corners::EN_AJUSTES).then_some(now as usize)), true)
+            let opts: Vec<&str> = crate::hot_corners::ACTIONS[..crate::hot_corners::IN_SETTINGS].iter().map(|a| a.1).collect();
+            let sub = if now as usize >= crate::hot_corners::IN_SETTINGS { i18n::tf("Ahora: {}", &[&t(crate::hot_corners::ACTIONS[now as usize].1)]) } else if e == 0 { t("Deja el ratón un momento en la esquina").into() } else { String::new() };
+            (t(crate::hot_corners::NAMES[e as usize]), sub, seg(&opts, ((now as usize) < crate::hot_corners::IN_SETTINGS).then_some(now as usize)), true)
         }
         ScreenFollow => {
             let one = st.screens.0.len() < 2;
-            (t("El Dock sigue al ratón"), t("Pasa a la pantalla en cuyo borde empujas el ratón, como en macOS"), Ctl::Switch(crate::displays::sigue() && st.dock.on), !one && st.dock.on)
+            (t("El Dock sigue al ratón"), t("Pasa a la pantalla en cuyo borde empujas el ratón, como en macOS"), Ctl::Switch(crate::displays::follows() && st.dock.on), !one && st.dock.on)
         }
         ScreenDock => {
             let one = st.screens.0.len() < 2;
             (t("Dock en"), t(if !st.dock.on { "Con el Dock encendido" } else if one { "Solo hay una pantalla conectada" } else { "Por defecto, con la barra" }), Ctl::Seg(st.screens.0.clone(), Some(st.screens.2)), !one && st.dock.on)
         }
         Position => (t("Posición de la barra"), t("Glassbar se reinicia para colocarla"), seg(&["Arriba", "Abajo"], Some(st.bottom as usize)), true),
-        BarHide => (t("Ocultar automáticamente"), t("Sale al dejar el ratón en su borde; las ventanas usan toda la pantalla"), Ctl::Switch(crate::autohide::activo()), true),
+        BarHide => (t("Ocultar automáticamente"), t("Sale al dejar el ratón en su borde; las ventanas usan toda la pantalla"), Ctl::Switch(crate::autohide::enabled()), true),
         Solid => (t("Barra sólida con ventanas maximizadas"), t("Fondo opaco cuando una ventana ocupa la pantalla"), Ctl::Switch(st.solid), true),
         Accent => {
             let name = match st.accent { Some(i) => t(profiles::ACCENTS[i].0), None => t("Personalizado (config.ini)") };
             (t("Color de acento"), name, Ctl::Swatch(st.accent), true)
         }
         BtBar => (t("Mostrar Bluetooth en la barra"), t("A la derecha del Wi-Fi, con su panel de dispositivos"), Ctl::Switch(st.bt_bar), true),
-        WinNotif => (t("Notificaciones de Windows"), if crate::win_notifications::windows_los_tiene() { t("Las de tus apps, también en la isla (respetan «No molestar»)").into() } else { t("Windows las tiene apagadas (Sistema → Notificaciones)").into() }, Ctl::Switch(st.win_notif), true),
+        WinNotif => (t("Notificaciones de Windows"), if crate::win_notifications::windows_has_them() { t("Las de tus apps, también en la isla (respetan «No molestar»)").into() } else { t("Windows las tiene apagadas (Sistema → Notificaciones)").into() }, Ctl::Switch(st.win_notif), true),
         BtHud => (t("Avisos de Bluetooth"), t("Al conectar o desconectar un dispositivo emparejado"), Ctl::Switch(st.bt_hud), true),
         AutoBright => {
             let desc = if st.bright_ok { t("Sigue al sol y aprende de tus ajustes, como en Android") } else { t("Esta pantalla no deja cambiar el brillo desde Windows") };
@@ -709,9 +709,9 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         AutoBrightReset => (t("Restablecer aprendizaje"), t("Olvida los ajustes a mano y vuelve a la curva del sol"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bright_ok),
         Present => (t("Modo presentación"), t("Sin avisos en la isla ni widgets"), Ctl::Switch(st.present), true),
-        NoAnim => (t("Sin animaciones"), t("Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas"), Ctl::Switch(card::sin_animaciones()), true),
-        AnimSpeed => (t("Velocidad de las animaciones"), t("Más lentas o más rápidas en paneles, isla, Dock y widgets"), seg(&["Lenta", "Normal", "Rápida"], Some(card::velocidad_idx())), !card::sin_animaciones()),
-        Font | GlassFont => (t("Tipografía"), t("Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla"), seg(&crate::TIPOGRAFIAS.map(|t| t.0), crate::tipografia_idx()), true),
+        NoAnim => (t("Sin animaciones"), t("Paneles, isla y widgets sin movimiento, aunque Windows tenga las animaciones puestas"), Ctl::Switch(card::no_animations()), true),
+        AnimSpeed => (t("Velocidad de las animaciones"), t("Más lentas o más rápidas en paneles, isla, Dock y widgets"), seg(&["Lenta", "Normal", "Rápida"], Some(card::speed_idx())), !card::no_animations()),
+        Font | GlassFont => (t("Tipografía"), t("Letra de la barra, la isla y los paneles. Glassbar se reinicia al cambiarla"), seg(&crate::TYPEFACES.map(|t| t.0), crate::typeface_idx()), true),
         CardClick => (t("Abrir con un clic en la isla"), t("Si no, el clic pausa o reanuda la música"), Ctl::Switch(st.card[0]), true),
         CardHover => (t("Abrir al dejar el ratón encima"), t("La tarjeta sale sola tras un momento"), Ctl::Switch(st.card[1]), true),
         CardGlance => (t("Vistazo con la isla vacía"), t("La tarjeta enseña un resumen aunque no suene nada"), Ctl::Switch(st.card[2]), true),
@@ -794,14 +794,14 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Picker => (t("Cuentagotas de color"), t("Copia el color de cualquier punto de la pantalla"), Ctl::Buttons(vec![("\u{E790}", t("Elegir color"))]), true),
         Annotate => (t("Captura anotada"), t("Elige una zona, márcala y cópiala, guárdala o fíjala en pantalla"), Ctl::Buttons(vec![("\u{E722}", t("Anotar"))]), true),
         Hotkey(i) => {
-            let combo = crate::shortcuts::de(i);
-            let recording = crate::shortcuts::grabando() == Some(i);
+            let combo = crate::shortcuts::combo_of(i);
+            let recording = crate::shortcuts::recording() == Some(i);
             let desc = if recording { t("Pulsa la combinación · Esc cancela · Retroceso lo quita") }
-                else if crate::shortcuts::estado(i) == Some(false) { t("En uso por otra app") } else { String::new() };
+                else if crate::shortcuts::status(i) == Some(false) { t("En uso por otra app") } else { String::new() };
             let ctl = if recording { Ctl::Buttons(vec![("\u{E765}", "…".to_string())]) }
                 else if combo.is_empty() { Ctl::Buttons(vec![("\u{E710}", t("Asignar"))]) }
-                else { Ctl::Buttons(vec![("\u{E765}", crate::shortcuts::bonito(&combo)), ("\u{E711}", t("Quitar"))]) };
-            (t(crate::shortcuts::TODOS[i].1), desc, ctl, true)
+                else { Ctl::Buttons(vec![("\u{E765}", crate::shortcuts::pretty(&combo)), ("\u{E711}", t("Quitar"))]) };
+            (t(crate::shortcuts::ALL[i].1), desc, ctl, true)
         }
         Note => (t("Nota rápida"), t("No sale en capturas ni al compartir pantalla"), Ctl::Switch(st.note), true),
         Quit => (t("Salir de Glassbar"), t("Cierra la barra, la isla y los widgets"), Ctl::Buttons(vec![("\u{E7E8}", t("Salir"))]), true),
@@ -826,37 +826,37 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         CustomDir => (t("Manifiestos"), t("Un .json por widget: de dónde salen sus datos (script o dirección) y cada cuánto").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
         SearchExtDir => (t("Extensiones del buscador"), t("gh.ps1 responde a «gh …» con resultados en JSON (como Alfred)").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
         AutoFile => {
-            let (n, bad) = crate::automations::resumen();
+            let (n, bad) = crate::automations::summary();
             let d = if !bad.is_empty() { i18n::tf("{} reglas · no se entiende la línea {}", &[&n as &dyn std::fmt::Display, &bad.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")]) }
                 else if n == 0 { t("«hora 09:00 => perfil Trabajo», «abrir code.exe => cafeína sí»…").into() } else { i18n::tf("{} reglas activas", &[&n]) };
             (t("Cuando pase algo, haz algo"), d, Ctl::Buttons(vec![("\u{E70F}", t("Editar"))]), true)
         }
         ScriptsDir => (t("Scripts en la barra"), t("Lo que escribe nombre.5m.ps1 sale en la barra; tras «---», su menú").into(), Ctl::Buttons(vec![("\u{E8B7}", t("Abrir carpeta"))]), true),
-        IslandPlace => (t("Sitio de la isla"), t("A los lados, junto a lo último de ese lado"), seg(&["Centro", "Izquierda", "Derecha"], Some(baritems::isla_sitio())), true),
-        IslandShape => (t("Forma"), String::new(), seg(&["Píldora", "Redondeada"], Some(baritems::isla_forma())), true),
-        NoticeSound => (t("Sonido"), t("El de notificación de Windows, con los avisos que se apuntan en el historial"), Ctl::Switch(crate::live::sonido_on()), true),
-        NoticeCat(i) => (t(crate::live::CATEGORIAS[i].1), String::new(), Ctl::Switch(crate::live::categoria_on(i)), true),
-        CcMod(i) => (t(crate::ccenter::MODULOS[i].1), String::new(), Ctl::Switch(crate::ccenter::modulo_on(i)), true),
+        IslandPlace => (t("Sitio de la isla"), t("A los lados, junto a lo último de ese lado"), seg(&["Centro", "Izquierda", "Derecha"], Some(baritems::island_place())), true),
+        IslandShape => (t("Forma"), String::new(), seg(&["Píldora", "Redondeada"], Some(baritems::island_shape())), true),
+        NoticeSound => (t("Sonido"), t("El de notificación de Windows, con los avisos que se apuntan en el historial"), Ctl::Switch(crate::live::sound_on()), true),
+        NoticeCat(i) => (t(crate::live::CATEGORIES[i].1), String::new(), Ctl::Switch(crate::live::category_on(i)), true),
+        CcMod(i) => (t(crate::ccenter::MODULES[i].1), String::new(), Ctl::Switch(crate::ccenter::module_on(i)), true),
         IslandLyrics => (t("Letra sincronizada"), t("La línea que suena, en lugar del artista (de lrclib.net: se envían título y artista)"), Ctl::Switch(crate::lyrics::on()), true),
-        IslandEdge => (t("Borde y brillo"), t("El filo de luz y el color de la carátula al sonar"), Ctl::Switch(baritems::isla_borde()), true),
-        BarVeil => (t("Sombra bajo la barra"), t("Para leerla sobre fondos claros"), seg(&["Nada", "Suave", "Normal", "Fuerte"], Some(baritems::velo())), true),
-        BarVeilColor => (t("Color de la sombra"), t("Neutro o teñido del color de acento"), seg(&["Neutro", "Del acento"], Some(baritems::velo_color())), baritems::velo() != 0),
-        BarTitle => (t("Título de la ventana"), t("En gris, junto al nombre de la app"), Ctl::Switch(baritems::titulo()), true),
-        BarWheel => (t("Rueda sobre la barra"), t("Sobre la isla siempre cambia el volumen"), seg(&["Nada", "Volumen", "Brillo", "Escritorios"], baritems::Rueda::ALL.iter().position(|x| *x == baritems::rueda())), true),
-        BarDouble => (t("Doble clic en un hueco"), t("Maximizar: como en la barra de título de la ventana"), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesto::ALL.iter().position(|x| *x == baritems::doble())), true),
-        BarMiddle => (t("Clic central en un hueco"), String::new(), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesto::ALL.iter().position(|x| *x == baritems::central())), true),
-        ClockSecs => (t("Segundos"), t("El reloj de la barra los enseña"), Ctl::Switch(baritems::segundos()), true),
+        IslandEdge => (t("Borde y brillo"), t("El filo de luz y el color de la carátula al sonar"), Ctl::Switch(baritems::island_border()), true),
+        BarVeil => (t("Sombra bajo la barra"), t("Para leerla sobre fondos claros"), seg(&["Nada", "Suave", "Normal", "Fuerte"], Some(baritems::veil())), true),
+        BarVeilColor => (t("Color de la sombra"), t("Neutro o teñido del color de acento"), seg(&["Neutro", "Del acento"], Some(baritems::veil_color())), baritems::veil() != 0),
+        BarTitle => (t("Título de la ventana"), t("En gris, junto al nombre de la app"), Ctl::Switch(baritems::title()), true),
+        BarWheel => (t("Rueda sobre la barra"), t("Sobre la isla siempre cambia el volumen"), seg(&["Nada", "Volumen", "Brillo", "Escritorios"], baritems::Wheel::ALL.iter().position(|x| *x == baritems::wheel())), true),
+        BarDouble => (t("Doble clic en un hueco"), t("Maximizar: como en la barra de título de la ventana"), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesture::ALL.iter().position(|x| *x == baritems::double_click())), true),
+        BarMiddle => (t("Clic central en un hueco"), String::new(), seg(&["Nada", "Maximizar", "Escritorio", "Mission Control"], baritems::Gesture::ALL.iter().position(|x| *x == baritems::central())), true),
+        ClockSecs => (t("Segundos"), t("El reloj de la barra los enseña"), Ctl::Switch(baritems::seconds()), true),
         ClockZone2 => {
-            let z = baritems::zona2().and_then(|c| crate::time_zones::hora_de(&c));
+            let z = baritems::zone2().and_then(|c| crate::time_zones::time_of(&c));
             let desc = z.map(|(n, h, m)| format!("{} · {h}:{m:02}", t(n))).unwrap_or_else(|| t("La hora de otra ciudad junto a la tuya").into());
             (t("Segundo reloj"), desc, Ctl::Buttons(if z.is_some() { vec![("\u{E711}", t("Quitar"))] } else { vec![("\u{E909}", t("Elegir ciudad"))] }), true)
         }
         ClockPattern => {
-            let p = baritems::patron();
+            let p = baritems::pattern();
             let desc = p.clone().unwrap_or_else(|| t("Como «ddd d MMM HH:mm:ss», a tu gusto").into());
             (t("Formato propio"), desc, Ctl::Buttons(if p.is_some() { vec![("\u{E70F}", t("Cambiar")), ("\u{E711}", t("Quitar"))] } else { vec![("\u{E70F}", t("Escribir"))] }), true)
         }
-        CalIcs => (t("Calendario"), crate::events::estado(), Ctl::Buttons(if crate::events::enlace().is_some() { vec![("\u{E711}", t("Quitar"))] } else { vec![("\u{E77F}", t("Pegar enlace"))] }), true),
+        CalIcs => (t("Calendario"), crate::events::status(), Ctl::Buttons(if crate::events::link().is_some() { vec![("\u{E711}", t("Quitar"))] } else { vec![("\u{E77F}", t("Pegar enlace"))] }), true),
         DockFolder(i) => (t(if i == 0 { "Carpeta Descargas" } else { "Carpeta Documentos" }), t("Un clic enseña lo más reciente"), Ctl::Switch(st.dock.on && crate::dock::has_folder(i)), st.dock.on),
         DockTrash => (t("Papelera"), t("Al final del Dock"), Ctl::Switch(st.dock.trash && st.dock.on), st.dock.on),
         DockLaunchpad => (t("Launchpad"), t("Todas las apps en una rejilla, al principio del Dock"), Ctl::Switch(st.dock.launchpad && st.dock.on), st.dock.on),
@@ -870,13 +870,13 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
                 baritems::Item::Battery => t("En equipos con batería"),
                 baritems::Item::Net => t("Bajada y subida, cada 2 segundos"),
                 baritems::Item::Sys => t("Uso del procesador y de la memoria"),
-                baritems::Item::Teclado => t("Con más de un idioma de teclado; clic para cambiar"),
-                baritems::Item::Escritorios => t("Con más de un escritorio; la rueda pasa de uno a otro"),
-                baritems::Item::Energia => t("Eficiencia, equilibrado o rendimiento"),
+                baritems::Item::Keyboard => t("Con más de un idioma de teclado; clic para cambiar"),
+                baritems::Item::Desktops => t("Con más de un escritorio; la rueda pasa de uno a otro"),
+                baritems::Item::PowerMode => t("Eficiencia, equilibrado o rendimiento"),
                 baritems::Item::Vpn => t("Si hay alguna VPN configurada en Windows"),
-                baritems::Item::Suena => t("La canción en texto, por si quitas la isla"),
+                baritems::Item::NowPlaying => t("La canción en texto, por si quitas la isla"),
                 baritems::Item::Sep1 | baritems::Item::Sep2 => t("Una raya fina para agrupar"),
-                baritems::Item::Hueco => t("Un hueco del ancho de un icono"),
+                baritems::Item::Spacer => t("Un hueco del ancho de un icono"),
                 baritems::Item::Ci => t("Última ejecución del repositorio (busca «ci dueño/nombre»)"),
                 baritems::Item::Claude | baritems::Item::Codex | baritems::Item::Gemini | baritems::Item::OpenCode => t("Solo mientras está abierto"),
                 _ => String::new(),
@@ -886,42 +886,42 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         }
         PerDesk => (t("Distintos en cada escritorio virtual"), t("Cada escritorio de Windows guarda sus propios widgets"), Ctl::Switch(st.per_desk && st.widgets), st.widgets),
         Update => {
-            use crate::updater::Estado as E;
+            use crate::updater::Status as E;
             if !st.upd_ok {
                 (t("Buscar actualizaciones"), t("Solo en la copia instalada"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), false)
             } else {
                 match &st.upd {
-                    E::Nueva(v) => (i18n::tf("Glassbar {} disponible", &[v]), t("Se verifica antes de instalarse"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), true),
-                    E::Comprobando => (t("Buscar actualizaciones"), t("Comprobando…"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), false),
-                    E::Descargando => (t("Actualizando"), t("Descargando…"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), false),
-                    E::AlDia => (t("Buscar actualizaciones"), t("Tienes la última versión"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), true),
-                    E::Fallo(e) => (t("Buscar actualizaciones"), e.clone(), Ctl::Buttons(vec![("\u{E72C}", t("Reintentar"))]), true),
-                    E::Nada => (t("Buscar actualizaciones"), t("Mira en GitHub si hay una versión nueva"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), true),
+                    E::Available(v) => (i18n::tf("Glassbar {} disponible", &[v]), t("Se verifica antes de instalarse"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), true),
+                    E::Checking => (t("Buscar actualizaciones"), t("Comprobando…"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), false),
+                    E::Downloading => (t("Actualizando"), t("Descargando…"), Ctl::Buttons(vec![("\u{E896}", t("Instalar actualización"))]), false),
+                    E::UpToDate => (t("Buscar actualizaciones"), t("Tienes la última versión"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), true),
+                    E::Failed(e) => (t("Buscar actualizaciones"), e.clone(), Ctl::Buttons(vec![("\u{E72C}", t("Reintentar"))]), true),
+                    E::Nothing => (t("Buscar actualizaciones"), t("Mira en GitHub si hay una versión nueva"), Ctl::Buttons(vec![("\u{E72C}", t("Buscar ahora"))]), true),
                 }
             }
         }
         UpdateAuto => (t("Buscar actualizaciones a diario"), t("Nunca instala sin preguntar"), Ctl::Switch(st.upd_auto && st.upd_ok), st.upd_ok),
         UpdateBeta => (t("Versiones beta"), t("Ofrece también las versiones previas, para probar lo nuevo antes"), Ctl::Switch(crate::updater::beta() && st.upd_ok), st.upd_ok),
-        AiClaudeUsage => (t("Uso de Claude"), t("El % semanal junto a su icono"), Ctl::Switch(st.ia.claude_uso), true),
-        ClockHour => (t("Formato de la hora"), t("24 h: 14:05 · 12 h: 2:05 p. m."), seg(&["24 h", "12 h"], baritems::Hora::ALL.iter().position(|h| *h == st.hour_fmt)), true),
-        ClockDate => (t("Fecha junto a la hora"), t("Pulsa el reloj para ver el calendario"), seg(&["Día y fecha", "Solo el día", "Nada"], baritems::Fecha::ALL.iter().position(|f| *f == st.date_fmt)), true),
+        AiClaudeUsage => (t("Uso de Claude"), t("El % semanal junto a su icono"), Ctl::Switch(st.ia.claude_usage), true),
+        ClockHour => (t("Formato de la hora"), t("24 h: 14:05 · 12 h: 2:05 p. m."), seg(&["24 h", "12 h"], baritems::HourFormat::ALL.iter().position(|h| *h == st.hour_fmt)), true),
+        ClockDate => (t("Fecha junto a la hora"), t("Pulsa el reloj para ver el calendario"), seg(&["Día y fecha", "Solo el día", "Nada"], baritems::DateFormat::ALL.iter().position(|f| *f == st.date_fmt)), true),
         AiCodexFigure => (t("Uso de Codex"), t("Leído de sus propias sesiones"), seg(&["Semana", "5 horas", "Nada"], CODEX_FIGURES.iter().position(|c| *c == st.ia.codex)), true),
         AiOpenCodeTokens => (t("Tokens de OpenCode"), t("Los de hoy, cada 10 minutos"), Ctl::Switch(st.ia.opencode_tokens), true),
-        AiAlerts => (t("Avisos de uso"), t("En la isla al pasar del 50, 75 y 90 %"), Ctl::Switch(st.ia.avisos), true),
+        AiAlerts => (t("Avisos de uso"), t("En la isla al pasar del 50, 75 y 90 %"), Ctl::Switch(st.ia.notices), true),
         BarReset => (t("Barra de siempre"), t("Todo a la vista y en su sitio"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), st.bar != baritems::Layout::default()),
         // Glass editor: each change shows instantly on the bar, island, Dock and this panel
         Glass(i) => {
             use crate::glass_theme::*;
-            let sel = Some(st.glass.v[i.min(CLAVES.len() - 1)]);
+            let sel = Some(st.glass.v[i.min(KEYS.len() - 1)]);
             match i {
-                0 => (t("Desenfoque"), t("Detrás de paneles y menús"), seg(&DESENFOQUE.map(|d| d.0), sel), true),
-                1 => (t("Tinte"), t("Velo de paneles y Dock"), seg(&TINTE.map(|d| d.0), sel), true),
-                2 => (t("Borde de luz"), t("Canto y refracción del Dock"), seg(&BORDE.map(|d| d.0), sel), true),
-                3 => (t("Esquinas"), t("Dock, tarjeta y paneles"), seg(&RADIO.map(|d| d.0), sel), true),
-                _ => (t("Sombra"), t("Bajo el Dock y la tarjeta"), seg(&SOMBRA.map(|d| d.0), sel), true),
+                0 => (t("Desenfoque"), t("Detrás de paneles y menús"), seg(&BLUR.map(|d| d.0), sel), true),
+                1 => (t("Tinte"), t("Velo de paneles y Dock"), seg(&TINT.map(|d| d.0), sel), true),
+                2 => (t("Borde de luz"), t("Canto y refracción del Dock"), seg(&BORDER.map(|d| d.0), sel), true),
+                3 => (t("Esquinas"), t("Dock, tarjeta y paneles"), seg(&RADIUS.map(|d| d.0), sel), true),
+                _ => (t("Sombra"), t("Bajo el Dock y la tarjeta"), seg(&SHADOW.map(|d| d.0), sel), true),
             }
         }
-        GlassReset => (t("Cristal de serie"), t("El aspecto de siempre"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), !st.glass.es_de_serie()),
+        GlassReset => (t("Cristal de serie"), t("El aspecto de siempre"), Ctl::Buttons(vec![("\u{E777}", t("Restablecer"))]), !st.glass.is_default()),
     }
 }
 
@@ -976,10 +976,10 @@ pub(crate) fn shot_section(s: Sec) { PENDING.store(s.index(), std::sync::atomic:
 
 /// Settings rows for the search box: (title, section, section index). Rebuilt on the UI thread when the
 /// search opens (it reads window state) at most once a minute; the search thread only reads the copy.
-pub static INDICE: std::sync::Mutex<(Option<std::time::Instant>, Vec<(String, String, usize)>)> = std::sync::Mutex::new((None, Vec::new()));
+pub static INDEX: std::sync::Mutex<(Option<std::time::Instant>, Vec<(String, String, usize)>)> = std::sync::Mutex::new((None, Vec::new()));
 
-pub fn indexar() {
-    if INDICE.lock().unwrap().0.is_some_and(|t| t.elapsed().as_secs() < 60) { return; }
+pub fn build_index() {
+    if INDEX.lock().unwrap().0.is_some_and(|t| t.elapsed().as_secs() < 60) { return; }
     let st = read();
     let mut v = Vec::new();
     for sec in SECS {
@@ -990,7 +990,7 @@ pub fn indexar() {
             }
         }
     }
-    *INDICE.lock().unwrap() = (Some(std::time::Instant::now()), v);
+    *INDEX.lock().unwrap() = (Some(std::time::Instant::now()), v);
 }
 
 pub fn open_at_index(i: usize) { if let Some(s) = SECS.get(i) { open_at(*s); } }
@@ -1011,9 +1011,9 @@ fn open_at(s: Sec) {
 pub fn open() {
     if popup::hwnd_of(popup::Kind::Settings).is_some_and(popup::shown) { return; }
     let s = scale_of(bar_hwnd());
-    let pm = crate::displays::barra();
+    let pm = crate::displays::bar_display();
     let wpx = (W * s) as i32;
-    popup::toggle(popup::Kind::Settings, pm.rc.left + pm.ancho() / 2 + wpx / 2);
+    popup::toggle(popup::Kind::Settings, pm.rc.left + pm.width() / 2 + wpx / 2);
 }
 
 fn mix(a: D2D1_COLOR_F, b: D2D1_COLOR_F, k: f32) -> D2D1_COLOR_F {
@@ -1151,76 +1151,76 @@ impl Settings {
             Act::ArrangeAuto => Re::Run(Box::new(desk::arrange::toggle_auto)),
             Act::ArrangeSnap => Re::Run(Box::new(desk::arrange::toggle_snap)),
             Act::StackRotate => Re::Run(Box::new(desk::stack::toggle_rotation)),
-            Act::FaceDbl => Re::Run(Box::new(caras::toggle)),
+            Act::FaceDbl => Re::Run(Box::new(faces_dblclick::toggle)),
             Act::Cpu(i) => Re::Run(Box::new(move || sys::set_config_value("alerta_cpu", &cpu_value(i).to_string()))),
             Act::BtBar(on) => Re::Run(Box::new(move || bluetooth::set_bar_opt(on))),
             Act::BtHud(on) => Re::Run(Box::new(move || bluetooth::set_hud_opt(on))),
-            Act::WinNotif(on) => Re::Run(Box::new(move || crate::win_notifications::poner(on))),
-            Act::AutoBright(on) => Re::Run(Box::new(move || crate::brightness::set_activo(on))),
-            Act::AutoBrightReset => Re::Run(Box::new(crate::brightness::restablecer)),
+            Act::WinNotif(on) => Re::Run(Box::new(move || crate::win_notifications::set(on))),
+            Act::AutoBright(on) => Re::Run(Box::new(move || crate::brightness::set_enabled(on))),
+            Act::AutoBrightReset => Re::Run(Box::new(crate::brightness::reset)),
             Act::SaveProfile => Re::Run(Box::new(profiles::save_active)),
             Act::Url => Re::CloseRun(Box::new(|| sys::open(REPO))),
-            Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostics::url_novedades()))),
-            Act::Diag => Re::Run(Box::new(crate::diagnostics::copiar)),
+            Act::WhatsNew => Re::CloseRun(Box::new(|| sys::open(&crate::diagnostics::whats_new_url()))),
+            Act::Diag => Re::Run(Box::new(crate::diagnostics::copy)),
             Act::Privacy => Re::CloseRun(Box::new(|| sys::open("https://github.com/PelayoNaredo/glassbar/blob/main/docs/PRIVACY.md"))),
-            Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::shortcuts::grabando() == Some(i) { crate::shortcuts::dejar() } else { crate::shortcuts::dejar(); crate::shortcuts::grabar(i) })),
-            Act::IslandPlace(i) => Re::Run(Box::new(move || baritems::set_isla_sitio(i))),
-            Act::IslandShape(i) => Re::Run(Box::new(move || baritems::set_isla_forma(i))),
-            Act::NoticeSound(on) => Re::Run(Box::new(move || crate::live::set_sonido(on))),
-            Act::NoticeCat(i, on) => Re::Run(Box::new(move || crate::live::set_categoria(i, on))),
-            Act::CcMod(i, on) => Re::Run(Box::new(move || crate::ccenter::set_modulo(i, on))),
+            Act::HotkeyRec(i) => Re::Run(Box::new(move || if crate::shortcuts::recording() == Some(i) { crate::shortcuts::stop_recording() } else { crate::shortcuts::stop_recording(); crate::shortcuts::record(i) })),
+            Act::IslandPlace(i) => Re::Run(Box::new(move || baritems::set_island_place(i))),
+            Act::IslandShape(i) => Re::Run(Box::new(move || baritems::set_island_shape(i))),
+            Act::NoticeSound(on) => Re::Run(Box::new(move || crate::live::set_sound(on))),
+            Act::NoticeCat(i, on) => Re::Run(Box::new(move || crate::live::set_category(i, on))),
+            Act::CcMod(i, on) => Re::Run(Box::new(move || crate::ccenter::set_module(i, on))),
             Act::IslandLyrics(on) => Re::Run(Box::new(move || crate::lyrics::set_on(on))),
-            Act::IslandEdge(on) => Re::Run(Box::new(move || baritems::set_isla_borde(on))),
-            Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_velo(i))),
-            Act::Glass(i, v) => Re::Run(Box::new(move || crate::glass_theme::poner(i, v))),
-            Act::GlassReset => Re::Run(Box::new(crate::glass_theme::restablecer)),
-            Act::BarVeilColor(i) => Re::Run(Box::new(move || baritems::set_velo_color(i))),
-            Act::AnimSpeed(i) => Re::Run(Box::new(move || card::set_velocidad(i))),
-            Act::Font(i) => Re::Run(Box::new(move || crate::set_tipografia(i))),
-            Act::BarTitle(on) => Re::Run(Box::new(move || baritems::set_titulo(on))),
-            Act::BarWheel(r) => Re::Run(Box::new(move || baritems::set_rueda(r))),
-            Act::BarDouble(g) => Re::Run(Box::new(move || baritems::set_doble(g))),
+            Act::IslandEdge(on) => Re::Run(Box::new(move || baritems::set_island_border(on))),
+            Act::BarVeil(i) => Re::Run(Box::new(move || baritems::set_veil(i))),
+            Act::Glass(i, v) => Re::Run(Box::new(move || crate::glass_theme::set(i, v))),
+            Act::GlassReset => Re::Run(Box::new(crate::glass_theme::reset)),
+            Act::BarVeilColor(i) => Re::Run(Box::new(move || baritems::set_veil_color(i))),
+            Act::AnimSpeed(i) => Re::Run(Box::new(move || card::set_speed(i))),
+            Act::Font(i) => Re::Run(Box::new(move || crate::set_typeface(i))),
+            Act::BarTitle(on) => Re::Run(Box::new(move || baritems::set_title(on))),
+            Act::BarWheel(r) => Re::Run(Box::new(move || baritems::set_wheel(r))),
+            Act::BarDouble(g) => Re::Run(Box::new(move || baritems::set_double_click(g))),
             Act::BarMiddle(g) => Re::Run(Box::new(move || baritems::set_central(g))),
-            Act::ClockSecs(on) => Re::Run(Box::new(move || baritems::set_segundos(on))),
-            Act::Zone2Pick => Re::CloseRun(Box::new(|| crate::search::abrir_con("reloj "))),
-            Act::Zone2Clear => Re::Run(Box::new(|| baritems::set_zona2(None))),
-            Act::PatternEdit => Re::CloseRun(Box::new(|| crate::search::abrir_con(&format!("formato {}", baritems::patron().unwrap_or_else(|| "ddd d MMM  HH:mm".into()))))),
-            Act::PatternClear => Re::Run(Box::new(|| baritems::set_patron(None))),
-            Act::CalPaste => Re::Run(Box::new(crate::events::pegar)),
-            Act::CalClear => Re::Run(Box::new(|| crate::events::set_enlace(None))),
+            Act::ClockSecs(on) => Re::Run(Box::new(move || baritems::set_seconds(on))),
+            Act::Zone2Pick => Re::CloseRun(Box::new(|| crate::search::open_with("reloj "))),
+            Act::Zone2Clear => Re::Run(Box::new(|| baritems::set_zone2(None))),
+            Act::PatternEdit => Re::CloseRun(Box::new(|| crate::search::open_with(&format!("formato {}", baritems::pattern().unwrap_or_else(|| "ddd d MMM  HH:mm".into()))))),
+            Act::PatternClear => Re::Run(Box::new(|| baritems::set_pattern(None))),
+            Act::CalPaste => Re::Run(Box::new(crate::events::paste)),
+            Act::CalClear => Re::Run(Box::new(|| crate::events::set_link(None))),
             Act::DockFolder(i) => Re::Run(Box::new(move || crate::dock::toggle_folder(i))),
-            Act::HotkeyClear(i) => Re::Run(Box::new(move || { crate::shortcuts::dejar(); crate::shortcuts::poner(i, "") })),
-            Act::CustomDir => Re::CloseRun(Box::new(crate::custom_widgets::abrir_carpeta)),
-            Act::SearchExtDir => Re::CloseRun(Box::new(|| { let c = crate::search_ext::carpeta(); let _ = std::fs::create_dir_all(&c); sys::open(&c); })),
-            Act::ScriptsDir => Re::CloseRun(Box::new(crate::scripts::abrir_carpeta)),
-            Act::AutoFile => Re::CloseRun(Box::new(crate::automations::abrir_archivo)),
+            Act::HotkeyClear(i) => Re::Run(Box::new(move || { crate::shortcuts::stop_recording(); crate::shortcuts::set(i, "") })),
+            Act::CustomDir => Re::CloseRun(Box::new(crate::custom_widgets::open_folder)),
+            Act::SearchExtDir => Re::CloseRun(Box::new(|| { let c = crate::search_ext::folder(); let _ = std::fs::create_dir_all(&c); sys::open(&c); })),
+            Act::ScriptsDir => Re::CloseRun(Box::new(crate::scripts::open_folder)),
+            Act::AutoFile => Re::CloseRun(Box::new(crate::automations::open_file)),
             Act::Folder => Re::CloseRun(Box::new(|| { let _ = std::fs::create_dir_all(sys::config_dir()); sys::open(&sys::config_dir()); })),
             Act::EditConfig => Re::CloseRun(Box::new(sys::edit_config)),
             Act::Dock(v) => Re::Run(Box::new(move || crate::dock::set(v))),
-            Act::Install => Re::CloseRun(Box::new(crate::install::abrir_instalador)),
+            Act::Install => Re::CloseRun(Box::new(crate::install::open_installer)),
             Act::BarBat(i) => Re::Run(Box::new(move || baritems::set_battery(baritems::Bat::ALL[i.min(2)]))),
             Act::BarShow(i, on) => Re::Run(Box::new(move || baritems::save(baritems::layout().with_shown(baritems::Item::ALL[i], on)))),
             Act::BarMove(i, d) => Re::Run(Box::new(move || baritems::save(baritems::layout().moved(baritems::Item::ALL[i], d)))),
             Act::BarSwap(i) => Re::Run(Box::new(move || baritems::save(baritems::layout().swapped(baritems::Item::ALL[i])))),
             Act::BarReset => Re::Run(Box::new(baritems::reset)),
-            Act::ScreenDim(i) => Re::Run(Box::new(move || crate::displays::set_atenuar(i))),
-            Act::ClockHour(h) => Re::Run(Box::new(move || baritems::set_hora(h))),
-            Act::ClockDate(f) => Re::Run(Box::new(move || baritems::set_fecha(f))),
-            Act::ScreenAll(on) => Re::Run(Box::new(move || crate::displays::set_en_todas(on))),
-            Act::ScreenBar(i) => Re::Run(Box::new(move || crate::displays::set_barra(i))),
+            Act::ScreenDim(i) => Re::Run(Box::new(move || crate::displays::set_dim(i))),
+            Act::ClockHour(h) => Re::Run(Box::new(move || baritems::set_hour_format(h))),
+            Act::ClockDate(f) => Re::Run(Box::new(move || baritems::set_date_format(f))),
+            Act::ScreenAll(on) => Re::Run(Box::new(move || crate::displays::set_on_all(on))),
+            Act::ScreenBar(i) => Re::Run(Box::new(move || crate::displays::set_bar(i))),
             Act::ScreenDock(i) => Re::Run(Box::new(move || crate::displays::set_dock(i))),
-            Act::ScreenFollow(on) => Re::Run(Box::new(move || crate::displays::set_sigue(on))),
-            Act::RoundCorners(on) => Re::Run(Box::new(move || crate::alt_drag::set_redondear(on))),
+            Act::ScreenFollow(on) => Re::Run(Box::new(move || crate::displays::set_follows(on))),
+            Act::RoundCorners(on) => Re::Run(Box::new(move || crate::alt_drag::set_round_corners(on))),
             Act::AltDrag(on) => Re::Run(Box::new(move || crate::alt_drag::set_on(on))),
-            Act::HotCorner(e, a) => Re::Run(Box::new(move || crate::hot_corners::poner(e as usize, a))),
-            Act::Ai(o) => Re::Run(Box::new(move || crate::assistants::set_opciones(o))),
+            Act::HotCorner(e, a) => Re::Run(Box::new(move || crate::hot_corners::set(e as usize, a))),
+            Act::Ai(o) => Re::Run(Box::new(move || crate::assistants::set_options(o))),
             Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
-            Act::AltTab(on) => Re::Run(Box::new(move || crate::dock::alttab::set_activo(on))),
-            Act::AltTabIcons(on) => Re::Run(Box::new(move || crate::dock::alttab::set_vista(if on { crate::dock::alttab_model::Vista::Iconos } else { crate::dock::alttab_model::Vista::Miniaturas }))),
-            Act::AltTabSameApp(on) => Re::Run(Box::new(move || crate::dock::alttab::set_misma_app(on))),
-            Act::UpdCheck => Re::Run(Box::new(|| crate::updater::comprobar(false))),
-            Act::UpdGo => Re::Run(Box::new(crate::updater::actualizar)),
-            Act::UpdAuto(on) => Re::Run(Box::new(move || crate::updater::set_activo(on))),
+            Act::AltTab(on) => Re::Run(Box::new(move || crate::dock::alttab::set_enabled(on))),
+            Act::AltTabIcons(on) => Re::Run(Box::new(move || crate::dock::alttab::set_view(if on { crate::dock::alttab_model::View::Icons } else { crate::dock::alttab_model::View::Thumbnails }))),
+            Act::AltTabSameApp(on) => Re::Run(Box::new(move || crate::dock::alttab::set_same_app(on))),
+            Act::UpdCheck => Re::Run(Box::new(|| crate::updater::check(false))),
+            Act::UpdGo => Re::Run(Box::new(crate::updater::update)),
+            Act::UpdAuto(on) => Re::Run(Box::new(move || crate::updater::set_enabled(on))),
             Act::UpdBeta(on) => Re::Run(Box::new(move || crate::updater::set_beta(on))),
         }
     }
@@ -1398,7 +1398,7 @@ impl Settings {
                     // "Windows color": a gradient (the real color depends on the system)
                     // "From wallpaper": the color derived from it now
                     let b = if *col == 0 { ui.p.dgrad(ex - rad, cy - rad, ex + rad, cy + rad, hex(0x3B82F5, 1.0), hex(0xEC4899, 1.0)) }
-                        else if *col == 1 { ui.brush(hex(crate::wallpaper::acento_del_fondo().unwrap_or(0x9CA3AF), 1.0)) } else { ui.brush(hex(*col, 1.0)) };
+                        else if *col == 1 { ui.brush(hex(crate::wallpaper::wallpaper_accent().unwrap_or(0x9CA3AF), 1.0)) } else { ui.brush(hex(*col, 1.0)) };
                     unsafe { rt.FillEllipse(&e, &b); }
                     if hits { ui.hit(rect(ex - 13.0, cy - 13.0, ex + 13.0, cy + 13.0), id0 + 1 + i as u32); }
                 }
@@ -1552,7 +1552,7 @@ impl Content for Settings {
 
     fn paint(&mut self, ui: &mut Ui) {
         let rt = ui.rt;
-        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
+        let dt = crate::card::step(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
         if self.stale { self.st = read(); self.stale = false; }
         self.feeds_pump();

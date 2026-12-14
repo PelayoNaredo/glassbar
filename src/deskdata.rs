@@ -406,12 +406,12 @@ fn bin_biggest(drives: &[Drive]) -> Vec<(String, u64)> {
 
 /// Offscreen English render (`MACBAR_WIDGETSHOT` with `MACBAR_WIDGETSHOT_IDIOMA=en`): demo data in
 /// English too (outside screenshots the demo is unchanged).
-fn shot_en() -> bool { desk::shot() && i18n::en() }
+fn shot_in() -> bool { desk::shot() && i18n::en() }
 
 pub fn read_store() -> StoreData {
     if sys::demo() {
         let gb = 1u64 << 30;
-        let en = shot_en();
+        let en = shot_in();
         let big = if en { ["vacation-2025.mp4", "old-installer.exe", "final-draft.psd"] } else { ["vacaciones-2025.mp4", "instalador-antiguo.exe", "borrador-final.psd"] };
         return StoreData { drives: vec![Drive { root: "C:\\".into(), label: "Windows".into(), total: 952 * gb, free: 318 * gb }, Drive { root: "D:\\".into(), label: (if en { "Data" } else { "Datos" }).into(), total: 1863 * gb, free: 1204 * gb }],
             bin_size: 2 * gb + 380 * (1 << 20), bin_items: 14, bin_big: vec![(big[0].into(), 1_400 << 20), (big[1].into(), 640 << 20), (big[2].into(), 212 << 20)] };
@@ -486,7 +486,7 @@ fn repo_at(p: &std::path::Path) -> Option<Repo> {
     Some(Repo { name: p.file_name()?.to_string_lossy().to_string(), path: p.to_string_lossy().to_string(), branch, dirty: None, lang, color, modified, remote: git_remote(&git) })
 }
 
-/// Folders to scan for projects: `proyectos = path; path` in config.ini, or the usual ones.
+/// Folders to scan for projects: `projects = path; path` in config.ini, or the usual ones.
 fn roots() -> Vec<std::path::PathBuf> {
     if let Some(v) = sys::config_value("proyectos") {
         return v.split(';').map(|s| std::path::PathBuf::from(s.trim())).filter(|p| p.is_dir()).collect();
@@ -563,7 +563,7 @@ pub fn repos_locales() -> Vec<Repo> {
 }
 
 /// Files with uncommitted changes (`git status`), or None if git can't safely be asked.
-pub fn cambios(path: &str) -> Option<usize> {
+pub fn changes(path: &str) -> Option<usize> {
     // A foreign repo's .git/config can make git run programs during `status` (filters, fsmonitor,
     // hooks…); if it defines anything like that, git isn't run at all.
     if !git_safe(std::path::Path::new(path)) { return None; }
@@ -578,13 +578,13 @@ pub fn cambios(path: &str) -> Option<usize> {
 fn scan_local() -> Vec<Repo> {
     let mut v = repos_locales();
     // Uncommitted changes only for the visible ones (git status is costly)
-    for r in v.iter_mut().take(8) { r.dirty = cambios(&r.path); }
+    for r in v.iter_mut().take(8) { r.dirty = changes(&r.path); }
     v
 }
 
 /// A window's repo: the one whose name appears as a word in the title (VS Code, terminals,
 /// Explorer…); among several, the longest name.
-pub fn repo_de_titulo(title: &str, repos: &[Repo]) -> Option<Repo> {
+pub fn repo_from_title(title: &str, repos: &[Repo]) -> Option<Repo> {
     let t = title.to_lowercase();
     let is_word = |n: &str| t.match_indices(n).any(|(i, _)| {
         let before = t[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
@@ -694,7 +694,7 @@ fn proj_thread() {
     if sys::demo() {
         let now = now_unix();
         // In English screenshots, Spanish names become English
-        let en = shot_en();
+        let en = shot_in();
         let tr = |name: &str| -> String { (if !en { name } else { match name { "api-tareas" => "tasks-api", "juego-plataformas" => "platformer", "notas" => "notes", n => n } }).to_string() };
         let r = |name: &str, br: &str, dirty, lang, color, h: u64| Repo { name: tr(name), path: format!("C:\\Proyectos\\{}", tr(name)), branch: br.into(), dirty, lang, color, modified: now - h * 3600, remote: None };
         let g = |name: &str, private, stars, h: u64, lang: &str, color| GhRepo { name: tr(name), private, stars, pushed: now - h * 3600, url: format!("https://github.com/alex/{}", tr(name)), lang: lang.into(), color };
@@ -737,11 +737,11 @@ pub fn fmt_bytes(b: u64) -> String {
         else if b >= 1 << 20 { (b as f64 / (1u64 << 20) as f64, "MB") } else if b >= 1 << 10 { (b as f64 / 1024.0, "KB") } else { (b as f64, "B") };
     let s = if v >= 100.0 || u == "B" { format!("{v:.0}") } else { format!("{v:.1}") };
     // Decimal comma in Spanish, point in English
-    if !i18n::coma() { format!("{s} {u}") } else { format!("{} {u}", s.replace('.', ",")) }
+    if !i18n::comma() { format!("{s} {u}") } else { format!("{} {u}", s.replace('.', ",")) }
 }
 
 pub fn fmt_rate(bps: f32) -> String {
-    if bps >= 1e6 { let s = format!("{:.1} MB/s", bps / 1e6); if !i18n::coma() { s } else { s.replace('.', ",") } } else if bps >= 1e3 { format!("{:.0} KB/s", bps / 1e3) } else { format!("{:.0} B/s", bps) }
+    if bps >= 1e6 { let s = format!("{:.1} MB/s", bps / 1e6); if !i18n::comma() { s } else { s.replace('.', ",") } } else if bps >= 1e3 { format!("{:.0} KB/s", bps / 1e3) } else { format!("{:.0} B/s", bps) }
 }
 
 pub fn ago(unix: u64) -> String {
@@ -799,9 +799,9 @@ mod repo_from_title {
     #[test]
     fn by_word() {
         let v = vec![r("macbar"), r("bar"), r("PocketCode"), r("x")];
-        assert_eq!(super::repo_de_titulo("main.rs - macbar - Visual Studio Code", &v).map(|r| r.name), Some("macbar".into()));
-        assert_eq!(super::repo_de_titulo("PocketCode – MainActivity.kt", &v).map(|r| r.name), Some("PocketCode".into()));
+        assert_eq!(super::repo_from_title("main.rs - macbar - Visual Studio Code", &v).map(|r| r.name), Some("macbar".into()));
+        assert_eq!(super::repo_from_title("PocketCode – MainActivity.kt", &v).map(|r| r.name), Some("PocketCode".into()));
         // "bar" doesn't match inside "macbar" or "sidebar"
-        assert_eq!(super::repo_de_titulo("sidebar.css - web", &v).map(|r| r.name), None);
+        assert_eq!(super::repo_from_title("sidebar.css - web", &v).map(|r| r.name), None);
     }
 }

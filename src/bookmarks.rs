@@ -24,37 +24,37 @@ fn files() -> Vec<std::path::PathBuf> {
 }
 
 /// Parses Chromium bookmark JSON: for each `"url": "…"`, the `"name"` of the same object.
-pub fn leer(json: &str) -> Vec<(String, String)> {
+pub fn parse(json: &str) -> Vec<(String, String)> {
     let mut v = Vec::new();
     let mut from = 0;
     while let Some(i) = json[from..].find("\"url\": \"").map(|i| i + from) {
         from = i + 8;
-        let url = crate::translate::cadena_json(&json[from..]);
+        let url = crate::translate::json_string(&json[from..]);
         let obj = json[..i].rfind('{').unwrap_or(0);
         let Some(n) = json[obj..i].find("\"name\": \"").map(|k| obj + k + 9) else { continue };
-        let name = crate::translate::cadena_json(&json[n..]);
+        let name = crate::translate::json_string(&json[n..]);
         if url.starts_with("http") { v.push((name, url)); }
     }
     v
 }
 
-pub fn todos() -> Vec<(String, String)> {
+pub fn all() -> Vec<(String, String)> {
     let mut g = CACHE.lock().unwrap();
     if let Some((t, v)) = g.as_ref() { if t.elapsed().as_secs() < 60 { return v.clone(); } }
     let mut v: Vec<(String, String)> = Vec::new();
     for f in files() {
-        if let Ok(s) = std::fs::read_to_string(&f) { for m in leer(&s) { if !v.iter().any(|x| x.1 == m.1) { v.push(m); } } }
+        if let Ok(s) = std::fs::read_to_string(&f) { for m in parse(&s) { if !v.iter().any(|x| x.1 == m.1) { v.push(m); } } }
     }
     *g = Some((std::time::Instant::now(), v.clone()));
     v
 }
 
 /// Bookmarks matching the query (in name or url), at most `max`.
-pub fn buscar(q: &str, max: usize, fold: fn(&str) -> String) -> Vec<(String, String)> {
+pub fn search(q: &str, max: usize, fold: fn(&str) -> String) -> Vec<(String, String)> {
     let fq = fold(q.trim());
     if fq.chars().count() < 2 || crate::sys::demo() || crate::profiles::presenting() { return Vec::new(); }
     let words: Vec<&str> = fq.split_whitespace().collect();
-    let mut r: Vec<(i32, (String, String))> = todos().into_iter().filter_map(|(n, u)| {
+    let mut r: Vec<(i32, (String, String))> = all().into_iter().filter_map(|(n, u)| {
         let (fn_, fu) = (fold(&n), u.to_lowercase());
         if !words.iter().all(|p| fn_.contains(p) || fu.contains(p)) { return None; }
         // Prefix matches first
@@ -70,13 +70,13 @@ mod tests {
     /// Real data: counts the bookmarks read (without printing them).
     #[test]
     #[ignore]
-    fn real_count() { eprintln!("files {} bookmarks {}", super::files().len(), super::todos().len()); }
+    fn real_count() { eprintln!("files {} bookmarks {}", super::files().len(), super::all().len()); }
 
     #[test]
     fn chromium_json() {
         let j = r#"{"roots":{"bookmark_bar":{"children":[{"date_added":"1","guid":"a","id":"5","name":"Rust \"docs\"","type":"url","url":"https://doc.rust-lang.org/"},{"children":[{"id":"7","name":"Correo","type":"url","url":"https://mail.example.com/"}],"name":"Carpeta","type":"folder"}],"name":"Barra"}}}"#;
         // Chromium writes `": "` with a space
         let j = j.replace("\":\"", "\": \"");
-        assert_eq!(super::leer(&j), vec![("Rust \"docs\"".to_string(), "https://doc.rust-lang.org/".to_string()), ("Correo".to_string(), "https://mail.example.com/".to_string())]);
+        assert_eq!(super::parse(&j), vec![("Rust \"docs\"".to_string(), "https://doc.rust-lang.org/".to_string()), ("Correo".to_string(), "https://mail.example.com/".to_string())]);
     }
 }

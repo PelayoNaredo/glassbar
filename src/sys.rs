@@ -217,8 +217,8 @@ pub fn display_name() -> String {
 }
 
 // ---- Start with Windows
-/// HKCU `Run` key: Windows' own or, in installer test mode, its own (see `instalar`).
-fn run_path() -> String { crate::install::clave_run() }
+/// HKCU `Run` key: Windows' own or, in installer test mode, its own (see `install`).
+fn run_path() -> String { crate::install::run_key() }
 /// Startup entry name under HKCU\...\Run.
 const RUN_VALUE: &str = "glassbar";
 /// Entry left by the app when it was called macbar (points to `macbar.exe`). Read only to replace it.
@@ -229,7 +229,7 @@ pub fn autostart_enabled() -> bool {
 }
 
 /// Whether the startup entry from when the app was called macbar remains.
-pub fn autostart_viejo() -> bool { reg_string(HKEY_CURRENT_USER, &run_path(), RUN_VALUE_LEGACY).is_some() }
+pub fn legacy_autostart() -> bool { reg_string(HKEY_CURRENT_USER, &run_path(), RUN_VALUE_LEGACY).is_some() }
 
 fn run_value_set(name: &str, data: &str) {
     let v: Vec<u16> = data.encode_utf16().chain([0]).collect();
@@ -248,7 +248,7 @@ fn run_value_delete(name: &str) {
 }
 
 /// Command stored in Run: the quoted exe.
-fn run_command_of(exe: &std::path::Path) -> String { crate::install::comillas(&exe.display().to_string()) }
+fn run_command_of(exe: &std::path::Path) -> String { crate::install::quoted(&exe.display().to_string()) }
 fn run_command() -> String { run_command_of(&std::env::current_exe().unwrap_or_default()) }
 
 pub fn set_autostart(on: bool) {
@@ -340,7 +340,7 @@ pub fn shutdown() { let _ = std::process::Command::new("shutdown").args(["/s", "
 // ---- Configuration
 /// Portable mode: with a `glassbar-data` folder next to the exe, config lives there (to carry on a USB)
 /// instead of `%APPDATA%`. Decided once at startup.
-pub fn portatil() -> Option<&'static str> {
+pub fn laptop() -> Option<&'static str> {
     static P: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     P.get_or_init(|| {
         let d = std::env::current_exe().ok()?.parent()?.join("glassbar-data");
@@ -349,7 +349,7 @@ pub fn portatil() -> Option<&'static str> {
 }
 
 pub fn config_dir() -> String {
-    if let Some(p) = portatil() { return p.to_string(); }
+    if let Some(p) = laptop() { return p.to_string(); }
     std::env::var("APPDATA").unwrap_or_default() + "\\glassbar"
 }
 pub fn config_path() -> String { config_dir() + "\\config.ini" }
@@ -420,7 +420,7 @@ fn with_value(old: &str, k: &str, v: &str) -> String {
 
 /// Reorders config.ini by section (when opening it to edit by hand). The user's loose comments stay
 /// on top in order; values don't change.
-pub fn ordenar_config() {
+pub fn sort_config() {
     let p = config_path();
     let Ok(old) = std::fs::read_to_string(&p) else { return };
     let sorted_text = sorted(&old);
@@ -464,7 +464,7 @@ pub fn remove_config_value(k: &str) {
 }
 
 pub fn edit_config() {
-    ordenar_config();
+    sort_config();
     let p = config_path();
     if !std::path::Path::new(&p).exists() {
         let _ = std::fs::create_dir_all(config_dir());

@@ -216,7 +216,7 @@ pub(super) fn destroy() {
     }
 }
 
-/// Opens the card for that app now (after the delay, and in `MACBAR_DOCK_PRUEBA=vista` tests).
+/// Opens the card for that app now (after the delay, and in `MACBAR_DOCK_PRUEBA=view` tests).
 pub(super) fn open_now(owner: HWND, info: Info) { if let Some(h) = ensure(owner) { open(h, info); } }
 
 /// App whose open delay is pending.
@@ -738,7 +738,7 @@ pub(super) fn frame(dt: f32) -> bool {
         let inside = want.left >= cur.left && want.top >= cur.top && want.right <= cur.right && want.bottom <= cur.bottom;
         Some((p.hwnd, moving, want, inside && (moving || want == cur), std::mem::take(&mut p.dirty)))
     }).flatten() else { return false };
-    super::registro(|| with(|p| format!("vista dt={:.3} alfa={:.3} cx={:.2} w={:.2} miniaturas={} yendose={}", dt * 1000.0, p.alpha, p.cx.x, p.w.x, p.thumbs.len(), p.ghosts.len())).unwrap_or_default());
+    super::dock_log(|| with(|p| format!("vista dt={:.3} alfa={:.3} cx={:.2} w={:.2} miniaturas={} yendose={}", dt * 1000.0, p.alpha, p.cx.x, p.w.x, p.thumbs.len(), p.ghosts.len())).unwrap_or_default());
     if !fit {
         // If its corner moves while visible, wait for DWM to finish composing so the move, the new
         // frame and the thumbnails (relative to that corner) land in the same refresh

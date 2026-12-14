@@ -270,7 +270,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                     ssid: wifi_ssid(),
                     bt: radio_state(RadioKind::Bluetooth),
                     // The laptop's; without it (desktop PC), the monitors' via DDC/CI
-                    bright: wmi.as_ref().and_then(|w| w.brightness()).or_else(crate::ddc::leer),
+                    bright: wmi.as_ref().and_then(|w| w.brightness()).or_else(crate::ddc::read),
                 };
                 *SYS.lock().unwrap() = st;
             }
@@ -291,7 +291,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                 while let Ok(Job::Bright(y)) = rx.try_recv() { last = y; }
                 let internal = wmi.as_ref().is_some_and(|w| w.set_brightness(last).is_some());
                 // External monitors follow the same control
-                let external = crate::ddc::poner(last);
+                let external = crate::ddc::set(last);
                 if internal || external { SYS.lock().unwrap().bright = Some(last); }
             }
         }
@@ -303,7 +303,7 @@ static CC_HWND: AtomicIsize = AtomicIsize::new(0);
 fn job(j: Job) { if let Some(tx) = JOBS.get() { let _ = tx.send(j); } }
 
 /// Auto brightness took a step: the slider follows it if the panel is open.
-pub(crate) fn brillo_cambiado(v: f32) {
+pub(crate) fn brightness_changed(v: f32) {
     SYS.lock().unwrap().bright = Some(v);
     let h = CC_HWND.load(Ordering::Relaxed);
     if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_CC_STATE, WPARAM(0), LPARAM(0)); } }
@@ -351,7 +351,7 @@ fn app_sessions() -> Vec<AppVol> {
     }
     out.truncate(APPS_MAX);
     // Does any have its own output? (marked with a dot next to the name)
-    for a in &mut out { a.routed = a.pids.iter().any(|&p| crate::audioout::de_app(p).is_some()); }
+    for a in &mut out { a.routed = a.pids.iter().any(|&p| crate::audioout::of_app(p).is_some()); }
     out
 }
 
@@ -463,7 +463,7 @@ fn pretty_exe(exe: &str) -> String {
 
 fn mem_text(b: u64) -> String {
     let mb = b as f64 / 1048576.0;
-    if mb >= 1024.0 { format!("{:.1} GB", mb / 1024.0).replace('.', if !i18n::coma() { "." } else { "," }) } else { format!("{} MB", mb.round() as u64) }
+    if mb >= 1024.0 { format!("{:.1} GB", mb / 1024.0).replace('.', if !i18n::comma() { "." } else { "," }) } else { format!("{} MB", mb.round() as u64) }
 }
 
 fn procs_height(open: bool) -> f32 { if open { 4.0 + PROCS_N as f32 * PROC_H + 8.0 } else { 0.0 } }
@@ -629,7 +629,7 @@ const POWER_H: f32 = 44.0;
 const GAP: f32 = 8.0;
 
 /// Blocks that can be removed from the panel: (key in `cc_ocultos`, name). Master volume is always shown.
-pub const MODULOS: [(&str, &str); 5] = [
+pub const MODULES: [(&str, &str); 5] = [
     ("interruptores", "Interruptores"), ("brillo", "Brillo"), ("apps", "Volumen de cada app"), ("estado", "Estado del equipo"), ("energia", "Bloquear, suspender y apagar"),
 ];
 static HIDDEN: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
@@ -637,9 +637,9 @@ fn hidden_modules() -> Vec<String> {
     HIDDEN.lock().unwrap().get_or_insert_with(|| sys::config_value("cc_ocultos").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
 }
 fn module_shown(key: &str) -> bool { !hidden_modules().iter().any(|o| o == key) }
-pub fn modulo_on(i: usize) -> bool { MODULOS.get(i).is_some_and(|m| module_shown(m.0)) }
-pub fn set_modulo(i: usize, on: bool) {
-    let Some(m) = MODULOS.get(i) else { return };
+pub fn module_on(i: usize) -> bool { MODULES.get(i).is_some_and(|m| module_shown(m.0)) }
+pub fn set_module(i: usize, on: bool) {
+    let Some(m) = MODULES.get(i) else { return };
     let mut o: Vec<String> = hidden_modules().into_iter().filter(|x| x != m.0).collect();
     if !on { o.push(m.0.to_string()); }
     if o.is_empty() { sys::remove_config_value("cc_ocultos") } else { sys::set_config_value("cc_ocultos", &o.join(",")) }
@@ -714,7 +714,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             let track = p.brush(popup::ink_color(ink, 0.14));
             let hov = p.brush(popup::ink_color(ink, 0.07));
             let mut hits: Vec<(D2D_RECT_F, Hit)> = Vec::new();
-            let dt = crate::card::paso(c.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
+            let dt = crate::card::step(c.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
             c.last_paint = Instant::now();
             let mut moving = false;
             // Reduced motion: no toggle "pop" or gear spin (`popup::rise` already drops the entry cascade)
@@ -865,7 +865,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 let y0 = y;
                 slider(&mut y, "\u{E706}", i18n::t("Brillo"), b, Hit::Bright, &mut anim, &mut moving);
                 // Auto brightness "A" (like Android), top right of the card
-                let auto = crate::brightness::activo();
+                let auto = crate::brightness::enabled();
                 let ka = ease_to(&mut anim, "aAuto", if auto { 1.0 } else { 0.0 }, 0.09, dt, &mut moving);
                 let hk = glow(&mut anim, Hit::AutoBright, &mut moving);
                 let (aw, ah) = (24.0, 15.0);
@@ -1062,7 +1062,7 @@ fn click(hit: Hit) {
                 for s in &a.vols { unsafe { let _ = s.SetMute(a.mute, std::ptr::null()); } }
             }
         }),
-        Hit::AutoBright => crate::brightness::alternar(),
+        Hit::AutoBright => crate::brightness::toggle(),
         Hit::Stats => {
             let hwnd = CC.with(|c| c.borrow_mut().as_mut().map(|c| { c.procs_open = !c.procs_open; if c.procs_open { c.procs.sample(); } c.hwnd }));
             // Recompute height (and window) like when brightness appears
@@ -1185,7 +1185,7 @@ fn output_menu(hwnd: HWND, i: u8, lp: LPARAM) {
     use crate::popmenu::{Opts, Pick, Row};
     let Some((pids, name)) = CC.with(|c| c.borrow().as_ref().and_then(|c| c.apps.get(i as usize).map(|a| (a.pids.clone(), a.name.clone())))) else { return };
     let outputs = crate::audioout::outputs();
-    let current = pids.iter().find_map(|&p| crate::audioout::de_app(p));
+    let current = pids.iter().find_map(|&p| crate::audioout::of_app(p));
     let mut rows = vec![Row::Info(i18n::tf("Salida de {}", &[&name])), Row::item(i18n::t("Predeterminada del sistema"), 0, true, current.is_none())];
     if !outputs.is_empty() { rows.push(Row::Sep); }
     for (k, o) in outputs.iter().enumerate() { rows.push(Row::item(&o.name, k + 1, true, current.as_deref() == Some(o.id.as_str()))); }
@@ -1194,7 +1194,7 @@ fn output_menu(hwnd: HWND, i: u8, lp: LPARAM) {
     let Pick::Id(k) = crate::popmenu::run(rows, Opts::at_point(hwnd, pt)) else { return };
     let id = if k == 0 { None } else { outputs.get(k - 1).map(|o| o.id.clone()) };
     if k > 0 && id.is_none() { return; }
-    let ok = crate::audioout::poner_a_app(&pids, id.as_deref());
+    let ok = crate::audioout::set_for_app(&pids, id.as_deref());
     CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if let Some(a) = c.apps.get_mut(i as usize) { a.routed = ok && id.is_some(); } });
     if !ok { crate::live::show(crate::live::Hud::Audio, 1); }
     redraw(hwnd);

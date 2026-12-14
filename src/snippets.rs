@@ -10,9 +10,9 @@ static LIST: Mutex<Option<(std::time::SystemTime, Vec<(String, String)>)>> = Mut
 static BUFFER: Mutex<String> = Mutex::new(String::new());
 static HAS_ANY: AtomicBool = AtomicBool::new(false);
 
-pub fn archivo() -> String { crate::sys::config_dir() + "\\fragmentos.txt" }
+pub fn file() -> String { crate::sys::config_dir() + "\\fragmentos.txt" }
 
-pub fn leer_txt(s: &str) -> Vec<(String, String)> {
+pub fn parse_txt(s: &str) -> Vec<(String, String)> {
     s.lines().map(str::trim_end).filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')).filter_map(|l| {
         let (k, v) = l.split_once(" = ").or_else(|| l.split_once('='))?;
         let k = k.trim().to_string();
@@ -23,14 +23,14 @@ pub fn leer_txt(s: &str) -> Vec<(String, String)> {
 }
 
 /// Rereads the file if it changed.
-pub fn lista() -> Vec<(String, String)> {
-    let mt = std::fs::metadata(archivo()).and_then(|m| m.modified()).ok();
+pub fn list() -> Vec<(String, String)> {
+    let mt = std::fs::metadata(file()).and_then(|m| m.modified()).ok();
     let mut g = LIST.lock().unwrap();
     match (mt, g.as_ref()) {
         (None, _) => { *g = None; HAS_ANY.store(false, Ordering::Relaxed); Vec::new() }
         (Some(t), Some((t0, v))) if *t0 == t => v.clone(),
         (Some(t), _) => {
-            let v = std::fs::read_to_string(archivo()).map(|s| leer_txt(&s)).unwrap_or_default();
+            let v = std::fs::read_to_string(file()).map(|s| parse_txt(&s)).unwrap_or_default();
             HAS_ANY.store(!v.is_empty(), Ordering::Relaxed);
             *g = Some((t, v.clone()));
             v
@@ -38,15 +38,15 @@ pub fn lista() -> Vec<(String, String)> {
     }
 }
 
-pub fn arrancar() {
-    let _ = lista();
+pub fn start() {
+    let _ = list();
     // The keyboard hook never touches disk, so poll the file every 30 s
-    std::thread::Builder::new().name("fragmentos".into()).spawn(|| loop { std::thread::sleep(std::time::Duration::from_secs(30)); let _ = lista(); }).ok();
+    std::thread::Builder::new().name("fragmentos".into()).spawn(|| loop { std::thread::sleep(std::time::Duration::from_secs(30)); let _ = list(); }).ok();
 }
 
-/// Does `bufer` end in a key? Returns (key length in chars, text); the longest key wins.
-pub fn coincide(bufer: &str, lista: &[(String, String)]) -> Option<(usize, String)> {
-    lista.iter().filter(|(k, _)| bufer.ends_with(k.as_str())).max_by_key(|(k, _)| k.len()).map(|(k, v)| (k.chars().count(), v.clone()))
+/// Does `buffer` end in a key? Returns (key length in chars, text); the longest key wins.
+pub fn matches(buffer: &str, list: &[(String, String)]) -> Option<(usize, String)> {
+    list.iter().filter(|(k, _)| buffer.ends_with(k.as_str())).max_by_key(|(k, _)| k.len()).map(|(k, v)| (k.chars().count(), v.clone()))
 }
 
 /// Character for this key in the foreground app's layout. Flag 0x4 keeps dead-key state intact.
@@ -66,7 +66,7 @@ unsafe fn key_char(vk: u32, scan: u32) -> Option<char> {
 }
 
 /// Called from the keyboard hook for real (non-injected) key presses.
-pub fn tecla(vk: u32, scan: u32) {
+pub fn on_key(vk: u32, scan: u32) {
     if !HAS_ANY.load(Ordering::Relaxed) { return; }
     // Ctrl or Alt alone (not AltGr) are shortcuts, not text
     let ctrl = unsafe { GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 };
@@ -78,19 +78,19 @@ pub fn tecla(vk: u32, scan: u32) {
     let Some(c) = c else { b.clear(); return };
     b.push(c);
     if b.chars().count() > 32 { let s: String = b.chars().skip(b.chars().count() - 32).collect(); *b = s; }
-    let Some((n, text)) = coincide(&b, &LIST.lock().unwrap().as_ref().map(|x| x.1.clone()).unwrap_or_default()) else { return };
+    let Some((n, text)) = matches(&b, &LIST.lock().unwrap().as_ref().map(|x| x.1.clone()).unwrap_or_default()) else { return };
     b.clear();
     drop(b);
     // Wait until the last key reaches the app, then erase the key and type the text
-    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(40)); escribir(n, &text); });
+    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(40)); type_text(n, &text); });
 }
 
-/// Sends `atras` backspaces, then `texto` as Unicode (newlines as Enter).
-pub fn escribir(atras: usize, texto: &str) {
+/// Sends `backwards` backspaces, then `texto` as Unicode (newlines as Enter).
+pub fn type_text(backwards: usize, texto: &str) {
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
     let uni = |u: u16, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wScan: u, dwFlags: KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
     let mut v = Vec::new();
-    for _ in 0..atras { v.push(key(VK_BACK, false)); v.push(key(VK_BACK, true)); }
+    for _ in 0..backwards { v.push(key(VK_BACK, false)); v.push(key(VK_BACK, true)); }
     for c in texto.replace("\r\n", "\n").chars() {
         if c == '\n' { v.push(key(VK_RETURN, false)); v.push(key(VK_RETURN, true)); continue; }
         let mut b = [0u16; 2];
@@ -100,8 +100,8 @@ pub fn escribir(atras: usize, texto: &str) {
 }
 
 /// Types a snippet into the previous foreground app (from search or the shelf).
-pub fn pegar(texto: String) {
-    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(250)); escribir(0, &texto); });
+pub fn paste(texto: String) {
+    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(250)); type_text(0, &texto); });
 }
 
 #[cfg(test)]
@@ -109,11 +109,11 @@ mod tests {
     use super::*;
     #[test]
     fn file_and_keys() {
-        let l = leer_txt("# mis fragmentos\n;firma = Alex\\nGlassbar\n;dir=Calle 1\nx = corta\nmal clave = no\n;vacio =\n");
+        let l = parse_txt("# mis fragmentos\n;firma = Alex\\nGlassbar\n;dir=Calle 1\nx = corta\nmal clave = no\n;vacio =\n");
         assert_eq!(l, vec![(";firma".to_string(), "Alex\nGlassbar".to_string()), (";dir".to_string(), "Calle 1".to_string())]);
-        assert_eq!(coincide("hola ;firma", &l), Some((6, "Alex\nGlassbar".to_string())));
-        assert_eq!(coincide("hola ;fir", &l), None);
+        assert_eq!(matches("hola ;firma", &l), Some((6, "Alex\nGlassbar".to_string())));
+        assert_eq!(matches("hola ;fir", &l), None);
         let l2 = vec![("ab".to_string(), "1".to_string()), ("xab".to_string(), "2".to_string())];
-        assert_eq!(coincide("zxab", &l2), Some((3, "2".to_string())));
+        assert_eq!(matches("zxab", &l2), Some((3, "2".to_string())));
     }
 }

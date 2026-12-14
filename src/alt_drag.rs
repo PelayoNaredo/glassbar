@@ -26,11 +26,11 @@ pub fn on() -> bool {
 pub fn set_on(v: bool) {
     if v { crate::sys::set_config_value("alt_arrastre", "1") } else { crate::sys::remove_config_value("alt_arrastre") }
     ON.store(if v { 1 } else { 2 }, Ordering::Relaxed);
-    arrancar();
+    start();
 }
 
 /// The mouse hook is only installed when enabled, and then stays (removing it needs its thread).
-pub fn arrancar() {
+pub fn start() {
     if !on() || HOOK_THREAD.swap(true, Ordering::SeqCst) { return; }
     std::thread::Builder::new().name("alt-arrastre".into()).spawn(|| unsafe {
         let Ok(_h) = SetWindowsHookExW(WH_MOUSE_LL, Some(hook), None, 0) else { HOOK_THREAD.store(false, Ordering::SeqCst); return };
@@ -42,7 +42,7 @@ pub fn arrancar() {
 fn is_down(vk: VIRTUAL_KEY) -> bool { unsafe { GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000 != 0 } }
 
 /// Moving offsets the rect; resizing stretches the grabbed corner.
-pub fn calcular(r0: RECT, dx: i32, dy: i32, resize: bool, ex: i32, ey: i32) -> RECT {
+pub fn compute(r0: RECT, dx: i32, dy: i32, resize: bool, ex: i32, ey: i32) -> RECT {
     if !resize { return RECT { left: r0.left + dx, top: r0.top + dy, right: r0.right + dx, bottom: r0.bottom + dy }; }
     const MIN: i32 = 160;
     let mut r = r0;
@@ -99,7 +99,7 @@ unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 // If the button-up was missed (another hook, lock screen...), end the drag
                 if g.as_ref().is_some_and(|a| !is_down(if a.resize { VK_RBUTTON } else { VK_LBUTTON })) { *g = None; }
                 if let Some(a) = g.as_ref() {
-                    let r = calcular(a.r0, m.pt.x - a.p0.x, m.pt.y - a.p0.y, a.resize, a.ex, a.ey);
+                    let r = compute(a.r0, m.pt.x - a.p0.x, m.pt.y - a.p0.y, a.resize, a.ex, a.ey);
                     let fl = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | if a.resize { SET_WINDOW_POS_FLAGS(0) } else { SWP_NOSIZE };
                     let _ = SetWindowPos(HWND(a.h as _), None, r.left, r.top, r.right - r.left, r.bottom - r.top, fl);
                 }
@@ -122,22 +122,22 @@ mod tests {
     #[test]
     fn move_and_stretch() {
         let r0 = RECT { left: 100, top: 100, right: 600, bottom: 500 };
-        assert_eq!(calcular(r0, 30, -20, false, 1, 1), RECT { left: 130, top: 80, right: 630, bottom: 480 });
+        assert_eq!(compute(r0, 30, -20, false, 1, 1), RECT { left: 130, top: 80, right: 630, bottom: 480 });
         // Bottom-right corner
-        assert_eq!(calcular(r0, 50, 40, true, 1, 1), RECT { left: 100, top: 100, right: 650, bottom: 540 });
+        assert_eq!(compute(r0, 50, 40, true, 1, 1), RECT { left: 100, top: 100, right: 650, bottom: 540 });
         // Top-left, clamped to the minimum size
-        assert_eq!(calcular(r0, 1000, 1000, true, -1, -1), RECT { left: 440, top: 340, right: 600, bottom: 500 });
+        assert_eq!(compute(r0, 1000, 1000, true, -1, -1), RECT { left: 440, top: 340, right: 600, bottom: 500 });
     }
 }
 
 // Rounded corners for old apps
 /// Round corners of windows that do not ask for any (`esquinas_redondas = 1`; off by default).
 static ROUND: AtomicU8 = AtomicU8::new(0);
-pub fn set_redondear(on: bool) {
+pub fn set_round_corners(on: bool) {
     if on { crate::sys::set_config_value("esquinas_redondas", "1") } else { crate::sys::remove_config_value("esquinas_redondas") }
     ROUND.store(if on { 1 } else { 2 }, Ordering::Relaxed);
 }
-pub fn redondear_on() -> bool {
+pub fn round_corners_on() -> bool {
     let v = ROUND.load(Ordering::Relaxed);
     if v != 0 { return v == 1; }
     let on = crate::sys::config_value("esquinas_redondas").is_some_and(|v| v.trim() == "1");
@@ -147,9 +147,9 @@ pub fn redondear_on() -> bool {
 
 /// Asks DWM for rounded corners on a window that chose no preference (allowed from outside).
 /// Windows that explicitly asked for square corners are left alone.
-pub fn redondear(h: HWND) {
+pub fn round_corners(h: HWND) {
     use windows::Win32::Graphics::Dwm::*;
-    if !redondear_on() || h.0.is_null() { return; }
+    if !round_corners_on() || h.0.is_null() { return; }
     unsafe {
         let st = GetWindowLongPtrW(h, GWL_STYLE) as u32;
         if st & WS_CAPTION.0 == 0 && st & WS_THICKFRAME.0 == 0 { return; }

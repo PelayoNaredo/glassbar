@@ -55,7 +55,7 @@ fn job(j: Job) {
 static PENDING_QUERY: Mutex<Option<String>> = Mutex::new(None);
 
 /// Opens the search with some text already typed.
-pub fn abrir_con(text: &str) {
+pub fn open_with(text: &str) {
     *PENDING_QUERY.lock().unwrap() = Some(text.to_string());
     if popup::open_kind() != Some(popup::Kind::Search) { toggle(); }
 }
@@ -63,9 +63,9 @@ pub fn abrir_con(text: &str) {
 /// Opens or closes the search, centered under the bar.
 pub fn toggle() {
     let s = scale_of(bar_hwnd());
-    let pm = crate::displays::barra();
+    let pm = crate::displays::bar_display();
     let wpx = (W * s) as i32;
-    popup::toggle(popup::Kind::Search, pm.rc.left + pm.ancho() / 2 + wpx / 2);
+    popup::toggle(popup::Kind::Search, pm.rc.left + pm.width() / 2 + wpx / 2);
 }
 
 /// Lowercase without accents, to compare as a person would.
@@ -212,7 +212,7 @@ fn settings_for(q: &str) -> Vec<Item> {
     }).collect();
     // Glassbar's own (by title, in the UI language)
     if q.chars().count() >= 3 {
-        for (t, sec, i) in crate::settings::INDICE.lock().unwrap().1.iter() {
+        for (t, sec, i) in crate::settings::INDEX.lock().unwrap().1.iter() {
             let Some(s) = score(q, &fold(t)).filter(|s| *s >= 400) else { continue };
             v.push(Item { cat: Cat::Cmd, title: t.clone(), sub: format!("Glassbar · {sec}"), target: format!("ajuste:{i}"), icon: None, score: s - 40 });
         }
@@ -337,7 +337,7 @@ fn connect() -> Option<IDispatch> {
 
 /// File filters in the query: «tipo:pdf», «hoy», «ayer», «semana», «mes» and «"text"» (inside the file).
 /// → (name words, extra conditions). Sanitized: only letters, digits and . _ -
-pub(crate) fn filtros(q: &str) -> (Vec<String>, Vec<String>) {
+pub(crate) fn filters(q: &str) -> (Vec<String>, Vec<String>) {
     let sanitize = |w: &str| w.chars().filter(|c| c.is_alphanumeric() || "._-".contains(*c)).collect::<String>();
     let (mut words, mut extra) = (Vec::new(), Vec::new());
     // Quoted text is searched inside files
@@ -365,7 +365,7 @@ pub(crate) fn filtros(q: &str) -> (Vec<String>, Vec<String>) {
 
 fn index_files(conn: &IDispatch, q: &str) -> Vec<(String, String)> {
     // Only letters, digits and . _ - : nothing that could break the query
-    let (words, extra) = filtros(q);
+    let (words, extra) = filters(q);
     if words.is_empty() && extra.is_empty() { return Vec::new(); }
     let cond = words.iter().map(|w| format!("CONTAINS(System.FileName, '\"{w}*\"')")).chain(extra).collect::<Vec<_>>().join(" AND ");
     let scope = std::env::var("USERPROFILE").unwrap_or_default().replace('\\', "/");
@@ -445,7 +445,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
         // 1) Apps and settings: immediately
         let mut found: Vec<(i32, usize)> = apps.iter().enumerate().filter_map(|(i, a)| {
             let s = score(&fq, &a.key)?;
-            let boost = if recent.iter().any(|(_, _, t)| *t == a.parsing) { 120 } else { 0 } + search_extra::empuje(&fq, &a.parsing);
+            let boost = if recent.iter().any(|(_, _, t)| *t == a.parsing) { 120 } else { 0 } + search_extra::boost(&fq, &a.parsing);
             Some((s + boost, i))
         }).collect();
         found.sort_by(|a, b| b.0.cmp(&a.0).then(apps[a.1].name.len().cmp(&apps[b.1].name.len())));
@@ -476,7 +476,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
             let home = std::env::var("USERPROFILE").unwrap_or_default();
             ["Presupuesto 2026.xlsx", "Notas de la reunión.docx", "Fotos del viaje"].iter()
                 .filter(|n| fold(n).split_whitespace().any(|w| w.starts_with(&fold(q.trim())))).map(|n| (format!("{home}\\Documents\\{n}"), n.to_string())).collect()
-        } else if let Some(v) = filtros(q.trim()).1.is_empty().then(|| crate::everything::buscar(q.trim(), 8)).flatten() {
+        } else if let Some(v) = filters(q.trim()).1.is_empty().then(|| crate::everything::search(q.trim(), 8)).flatten() {
             // Everything running: whole disk, instantly
             v
         } else { match &conn { Some(c) => index_files(c, q.trim()), None => Vec::new() } };
@@ -487,7 +487,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
         if LATEST.load(Ordering::Relaxed) != ver { continue; }
         // Most chosen for this text first (stable order for the rest)
         let mut files = files;
-        files.sort_by_key(|(p, _)| -search_extra::empuje(&fq, p));
+        files.sort_by_key(|(p, _)| -search_extra::boost(&fq, p));
         let file_items: Vec<Item> = files.into_iter().take(5).map(|(p, n)| {
             let dir = std::fs::metadata(&p).map(|m| m.is_dir()).unwrap_or(false);
             let icon = icon_of(&mut icons, &p, &|| path_icon(&wic, &p));
@@ -524,7 +524,7 @@ pub fn selftest(q: &str) {
         for c in query_text.chars() { p.chr(c); }
         std::thread::sleep(Duration::from_millis(400));
         p.data();
-        let s: String = format!("indice {}\n", crate::settings::INDICE.lock().unwrap().1.len()) + &p.rows.iter().map(|r| format!("{} | {} | {}\n", r.it.title, r.it.sub, r.it.target)).collect::<String>();
+        let s: String = format!("indice {}\n", crate::settings::INDEX.lock().unwrap().1.len()) + &p.rows.iter().map(|r| format!("{} | {} | {}\n", r.it.title, r.it.sub, r.it.target)).collect::<String>();
         let _ = std::fs::write(std::env::temp_dir().join("glassbar_search.txt"), s);
         return;
     }
@@ -692,31 +692,31 @@ impl SearchPanel {
             }
         } else {
             // «gh glassbar»: results from the user's «gh» extension, first
-            if let Some(e) = crate::search_ext::resultados(&q) {
-                ext_busy = e.buscando;
+            if let Some(e) = crate::search_ext::results(&q) {
+                ext_busy = e.searching;
                 for r in e.res {
-                    let target = if r.abrir { format!("o:{}", r.arg) } else { format!("c:{}", r.arg) };
-                    let sub = if r.sub.is_empty() { i18n::t(if r.abrir { "Intro para abrir" } else { "Intro para copiar" }).to_string() } else { r.sub };
+                    let target = if r.open { format!("o:{}", r.arg) } else { format!("c:{}", r.arg) };
+                    let sub = if r.sub.is_empty() { i18n::t(if r.open { "Intro para abrir" } else { "Intro para copiar" }).to_string() } else { r.sub };
                     list.push((Item { cat: Cat::Ext, title: r.title, sub, target, icon: None, score: 0 }, Sec::Ext));
                 }
                 if let Some(err) = e.error {
-                    list.push((Item { cat: Cat::Ext, title: i18n::tf("No se pudo ejecutar: {}", &[&err]), sub: crate::search_ext::carpeta(), target: String::new(), icon: None, score: 0 }, Sec::Ext));
+                    list.push((Item { cat: Cat::Ext, title: i18n::tf("No se pudo ejecutar: {}", &[&err]), sub: crate::search_ext::folder(), target: String::new(), icon: None, score: 0 }, Sec::Ext));
                 }
             }
             // Timer («5 min») and color («#FF8800») go at the very top; «temporizador 10 pasta»: named timer
-            if let Some((s, n)) = crate::timers::con_nombre(&q) {
+            if let Some((s, n)) = crate::timers::named(&q) {
                 list.push((Item { cat: Cat::Cmd, title: i18n::tf("Temporizador «{}» de {}", &[&n, &live::mmss(s)]), sub: i18n::t("Intro para empezar").into(), target: format!("timer2:{s}|{n}"), icon: None, score: 0 }, Sec::Best));
             }
             // «alarma 7:30 cada día Levantarse»; «alarmas» lists them (Enter removes one)
-            if let Some(a) = crate::timers::alarma_de(&q) {
-                list.push((Item { cat: Cat::Cmd, title: i18n::tf("Alarma: {}", &[&a.texto()]), sub: i18n::t("Intro para ponerla").into(), target: format!("alarma:{}", a.linea()), icon: None, score: 0 }, Sec::Best));
+            if let Some(a) = crate::timers::parse_alarm(&q) {
+                list.push((Item { cat: Cat::Cmd, title: i18n::tf("Alarma: {}", &[&a.texto()]), sub: i18n::t("Intro para ponerla").into(), target: format!("alarma:{}", a.line()), icon: None, score: 0 }, Sec::Best));
             }
             // «hora en tokio», «15:00 madrid en tokio» and «100 usd en eur»: Enter copies the result
-            if let Some((title, sub)) = crate::time_zones::hora_en(&q) {
+            if let Some((title, sub)) = crate::time_zones::time_in(&q) {
                 let copy = title.split(' ').next().unwrap_or_default().to_string();
                 list.push((Item { cat: Cat::Calc, title, sub, target: copy, icon: None, score: 0 }, Sec::Best));
             }
-            if let Some((title, sub, copy)) = crate::time_zones::convertir(&q) {
+            if let Some((title, sub, copy)) = crate::time_zones::convert(&q) {
                 list.push((Item { cat: Cat::Calc, title, sub, target: copy, icon: None, score: 0 }, Sec::Best));
             }
             // «enfoque 45», «no molestar 1 h»: the island mutes its notices; «quitar enfoque» ends it
@@ -726,10 +726,10 @@ impl SearchPanel {
                 let pre = |ps: &[&str]| ps.iter().find_map(|p| ql.strip_prefix(p)).map(|r| r.trim().to_string());
                 if let Some(n) = pre(&["guardar diseño ", "guardar diseno ", "save layout "]).filter(|n| !n.is_empty()) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Guardar el diseño «{}»", &[&n]), sub: i18n::t("Dónde está ahora cada ventana abierta").into(), target: format!("disenoguardar:{n}"), icon: None, score: 0 }, Sec::Best));
-                } else if let Some(n) = pre(&["borrar diseño ", "borrar diseno ", "delete layout "]).filter(|n| crate::layouts::nombres().contains(n)) {
+                } else if let Some(n) = pre(&["borrar diseño ", "borrar diseno ", "delete layout "]).filter(|n| crate::layouts::names().contains(n)) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Borrar el diseño «{}»", &[&n]), sub: String::new(), target: format!("disenoborrar:{n}"), icon: None, score: 0 }, Sec::Best));
                 } else if let Some(n) = pre(&["diseño", "diseno", "diseños", "disenos", "layout"]).filter(|_| ["diseño", "diseno", "layout"].iter().any(|p| ql.starts_with(p))) {
-                    for d in crate::layouts::nombres().into_iter().filter(|d| d.to_lowercase().contains(n.trim_start_matches('s').trim())) {
+                    for d in crate::layouts::names().into_iter().filter(|d| d.to_lowercase().contains(n.trim_start_matches('s').trim())) {
                         list.push((Item { cat: Cat::Cmd, title: i18n::tf("Diseño «{}»", &[&d]), sub: i18n::t("Recoloca las ventanas y abre las apps que falten").into(), target: format!("diseno:{d}"), icon: None, score: 0 }, Sec::Best));
                     }
                 }
@@ -768,9 +768,9 @@ impl SearchPanel {
                     }
                 }
                 // «ir a correo»: open windows and browser tabs with that title
-                if let Some(f) = crate::tabs::consulta(&q).filter(|f| !f.is_empty()) {
+                if let Some(f) = crate::tabs::query(&q).filter(|f| !f.is_empty()) {
                     let fl = f.to_lowercase();
-                    let tabs = crate::tabs::resultado(&f).unwrap_or_default();
+                    let tabs = crate::tabs::result(&f).unwrap_or_default();
                     for h in sys::app_windows() {
                         let t = search_extra::win_title(h);
                         if t.to_lowercase().contains(&fl) && !tabs.iter().any(|x| x.0 == h.0 as isize && x.1 == t) {
@@ -784,13 +784,13 @@ impl SearchPanel {
                 // «fragmento firma» / «snippet»: Enter types it into the previous app
                 if let Some(f) = ["fragmentos", "fragmento", "snippets", "snippet"].iter().find_map(|p| ql.strip_prefix(p)).filter(|r| r.is_empty() || r.starts_with(' ')) {
                     let f = f.trim();
-                    for (k, v) in crate::snippets::lista().into_iter().filter(|(k, v)| f.is_empty() || k.to_lowercase().contains(f) || v.to_lowercase().contains(f)).take(6) {
+                    for (k, v) in crate::snippets::list().into_iter().filter(|(k, v)| f.is_empty() || k.to_lowercase().contains(f) || v.to_lowercase().contains(f)).take(6) {
                         list.push((Item { cat: Cat::Cmd, title: crate::trunc(&v.replace('\n', " ⏎ "), 60), sub: i18n::tf("{} · Intro lo escribe en la app de antes", &[&k]), target: format!("frag:{v}"), icon: None, score: 0 }, Sec::Best));
                     }
                 }
                 // «preguntar cómo…»: one row per installed assistant; opens its terminal with the question
-                if let Some(p) = crate::ask_ai::consulta(&q) {
-                    for (o, n) in crate::ask_ai::instalados() {
+                if let Some(p) = crate::ask_ai::query(&q) {
+                    for (o, n) in crate::ask_ai::installed_assistants() {
                         list.push((Item { cat: Cat::Cmd, title: i18n::tf("Preguntar a {}", &[&n]), sub: crate::trunc(&p, 60), target: format!("ia:{o}|{p}"), icon: None, score: 0 }, Sec::Best));
                     }
                 }
@@ -799,11 +799,11 @@ impl SearchPanel {
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Definir «{}»", &[&t]), sub: i18n::t("Wikipedia al pulsar Intro; se copia. Ctrl+Intro abre el artículo").into(), target: format!("definir:{t}"), icon: None, score: 0 }, Sec::Best));
                 }
                 // «ci owner/name»: follow its GitHub Actions; «ci»: the latest; «quitar ci»: stop following
-                if let Some(r) = ql.strip_prefix("ci ").map(str::trim).filter(|r| crate::ci::valido(r)) {
+                if let Some(r) = ql.strip_prefix("ci ").map(str::trim).filter(|r| crate::ci::valid(r)) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Seguir GitHub Actions de {}", &[&r]), sub: i18n::t("Solo repositorios públicos · la isla avisa al terminar cada ejecución").into(), target: format!("ci:{r}"), icon: None, score: 0 }, Sec::Best));
                 } else if ql == "ci" {
-                    if let (Some(repo), Some(run)) = (crate::ci::repo(), crate::ci::ULTIMA.lock().unwrap().clone()) {
-                        let status = if run.en_marcha() { i18n::t("en marcha") } else if run.bien() { i18n::t("correcto") } else { i18n::t("ha fallado") };
+                    if let (Some(repo), Some(run)) = (crate::ci::repo(), crate::ci::LAST.lock().unwrap().clone()) {
+                        let status = if run.running() { i18n::t("en marcha") } else if run.succeeded() { i18n::t("correcto") } else { i18n::t("ha fallado") };
                         list.push((Item { cat: Cat::Link, title: format!("{} · {} · {status}", run.name, run.branch), sub: repo, target: run.url, icon: None, score: 0 }, Sec::Best));
                     }
                 } else if ["quitar ci", "ci quitar"].contains(&ql.as_str()) && crate::ci::repo().is_some() {
@@ -811,13 +811,13 @@ impl SearchPanel {
                 }
                 // «pomodoros», «estadísticas pomodoro»: the week; Enter copies the CSV of every day
                 if ["pomodoros", "pomodoro semana", "estadísticas pomodoro", "estadisticas pomodoro", "pomodoro stats"].contains(&ql.as_str()) {
-                    let (title, sub, csv) = crate::timers::pomo_resumen();
+                    let (title, sub, csv) = crate::timers::pomo_summary();
                     list.push((Item { cat: Cat::Calc, title, sub: format!("{sub}  ·  {}", i18n::t("Intro copia el CSV")), target: csv, icon: None, score: 0 }, Sec::Best));
                 }
                 if ["quitar enfoque", "enfoque quitar", "terminar enfoque", "stop focus"].contains(&ql.as_str()) {
                     list.push((Item { cat: Cat::Cmd, title: i18n::t("Terminar el enfoque").into(), sub: String::new(), target: "enfoque:0".into(), icon: None, score: 0 }, Sec::Best));
                 } else if let Some(rest) = ["enfoque", "no molestar", "focus", "dnd"].iter().find_map(|p| ql.strip_prefix(p)).filter(|r| r.is_empty() || r.starts_with(' ')) {
-                    if let Some(min) = crate::live::minutos_de(rest.trim()) {
+                    if let Some(min) = crate::live::minutes_of(rest.trim()) {
                         list.push((Item { cat: Cat::Cmd, title: i18n::tf("Enfoque durante {}", &[&crate::live::hm(min)]), sub: i18n::t("La isla no avisa (salvo temporizador, alarmas y batería baja)").into(), target: format!("enfoque:{min}"), icon: None, score: 0 }, Sec::Best));
                     }
                 }
@@ -826,7 +826,7 @@ impl SearchPanel {
             {
                 let ql = q.trim().to_lowercase();
                 if let Some(c) = ql.strip_prefix("reloj ").or(ql.strip_prefix("clock ")) {
-                    if let Some((n, _, _)) = crate::time_zones::hora_de(c) {
+                    if let Some((n, _, _)) = crate::time_zones::time_of(c) {
                         list.push((Item { cat: Cat::Cmd, title: i18n::tf("Segundo reloj en la barra: {}", &[&i18n::t(n)]), sub: i18n::t("Intro para ponerlo").into(), target: format!("zona2:{}", c.trim()), icon: None, score: 0 }, Sec::Best));
                     }
                 }
@@ -838,7 +838,7 @@ impl SearchPanel {
                         list.push((Item { cat: Cat::Cmd, title: i18n::t("Volver al formato normal del reloj").into(), sub: String::new(), target: "patron:".into(), icon: None, score: 0 }, Sec::Best));
                     } else if p.contains(|c: char| "dMyHhms".contains(c)) {
                         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-                        let preview = crate::baritems::con_patron(p.trim(), t.wDayOfWeek as usize, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, i18n::en());
+                        let preview = crate::baritems::with_pattern(p.trim(), t.wDayOfWeek as usize, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, i18n::en());
                         list.push((Item { cat: Cat::Cmd, title: preview, sub: i18n::t("Formato del reloj de la barra · Intro para usarlo").into(), target: format!("patron:{}", p.trim()), icon: None, score: 0 }, Sec::Best));
                     }
                 }
@@ -847,10 +847,10 @@ impl SearchPanel {
             if ["git", "rama", "branch", "repo", "cambios"].contains(&q.trim().to_lowercase().as_str()) {
                 let repos = crate::deskdata::repos_locales();
                 let fg_title = { let fg = last_fg(); if fg.0.is_null() { String::new() } else { search_extra::win_title(fg) } };
-                let own_repo = crate::deskdata::repo_de_titulo(&fg_title, &repos);
+                let own_repo = crate::deskdata::repo_from_title(&fg_title, &repos);
                 let repo_list: Vec<crate::deskdata::Repo> = match own_repo { Some(r) => vec![r], None => repos.into_iter().take(5).collect() };
                 for r in repo_list {
-                    let changes = if crate::sys::demo() { Some(3) } else { crate::deskdata::cambios(&r.path) };
+                    let changes = if crate::sys::demo() { Some(3) } else { crate::deskdata::changes(&r.path) };
                     let status = match changes { Some(0) => i18n::t("Sin cambios").to_string(), Some(1) => i18n::t("1 archivo sin commitear").to_string(), Some(n) => i18n::tf("{} archivos sin commitear", &[&n]), None => String::new() };
                     let hint = if r.remote.is_some() { i18n::t("Intro abre la carpeta, Ctrl+Intro GitHub") } else { i18n::t("Intro abre la carpeta") };
                     let sub = if status.is_empty() { hint.to_string() } else { format!("{status} · {hint}") };
@@ -858,8 +858,8 @@ impl SearchPanel {
                 }
             }
             // «ollama»: loaded models and video memory
-            if q.trim().eq_ignore_ascii_case("ollama") && (crate::sys::demo() || crate::ask_ai::en_path("ollama")) {
-                match crate::ask_ai::ollama_cargados() {
+            if q.trim().eq_ignore_ascii_case("ollama") && (crate::sys::demo() || crate::ask_ai::in_path("ollama")) {
+                match crate::ask_ai::ollama_loaded() {
                     None => list.push((Item { cat: Cat::Cmd, title: i18n::t("Ollama no está en marcha").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)),
                     Some(v) if v.is_empty() => list.push((Item { cat: Cat::Cmd, title: i18n::t("Ollama: ningún modelo cargado").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)),
                     Some(v) => for (n, vram, total) in v {
@@ -875,37 +875,37 @@ impl SearchPanel {
                 let wsl = (ql0 != "docker").then(crate::containers::wsl).flatten();
                 for (kind, v) in [("docker", docker), ("wsl", wsl)] {
                     for c in v.unwrap_or_default() {
-                        let hint = match (kind, c.en_marcha) { (_, true) => i18n::t("Intro lo para"), ("docker", false) => i18n::t("Intro lo arranca"), _ => i18n::t("Intro lo abre en una terminal") };
-                        let sub = format!("{} · {} · {hint}", if kind == "docker" { "Docker" } else { "WSL" }, c.estado);
-                        list.push((Item { cat: Cat::Cmd, title: c.nombre.clone(), sub, target: format!("cont:{kind}:{}|{}", c.nombre, c.en_marcha as u8), icon: None, score: 0 }, Sec::Best));
+                        let hint = match (kind, c.running) { (_, true) => i18n::t("Intro lo para"), ("docker", false) => i18n::t("Intro lo arranca"), _ => i18n::t("Intro lo abre en una terminal") };
+                        let sub = format!("{} · {} · {hint}", if kind == "docker" { "Docker" } else { "WSL" }, c.status);
+                        list.push((Item { cat: Cat::Cmd, title: c.name.clone(), sub, target: format!("cont:{kind}:{}|{}", c.name, c.running as u8), icon: None, score: 0 }, Sec::Best));
                     }
                 }
             }
             // «agentes»: running Claude Code sessions (folder and activity); Enter goes to its window
             if ["agentes", "sesiones", "agents", "sessions"].contains(&q.trim().to_lowercase().as_str()) {
-                let v = crate::tokens::sesiones();
+                let v = crate::tokens::sessions();
                 if v.is_empty() { list.push((Item { cat: Cat::Cmd, title: i18n::t("Ningún agente trabajando ahora").into(), sub: i18n::t("Sesiones de Claude Code con actividad en los últimos 5 minutos").into(), target: String::new(), icon: None, score: 0 }, Sec::Best)); }
                 for s in v {
-                    let name = s.carpeta.trim_end_matches('\\').rsplit('\\').next().unwrap_or(&s.carpeta).to_string();
-                    let ago = if s.hace < 60 { i18n::tf("hace {} s", &[&s.hace]) } else { i18n::tf("hace {} min", &[&(s.hace / 60)]) };
-                    let sub = match &s.herramienta { Some(h) => format!("Claude Code · {} · {ago}", i18n::tf("usó {}", &[h])), None => format!("Claude Code · {ago}") };
+                    let name = s.folder.trim_end_matches('\\').rsplit('\\').next().unwrap_or(&s.folder).to_string();
+                    let ago = if s.ago < 60 { i18n::tf("hace {} s", &[&s.ago]) } else { i18n::tf("hace {} min", &[&(s.ago / 60)]) };
+                    let sub = match &s.tool { Some(h) => format!("Claude Code · {} · {ago}", i18n::tf("usó {}", &[h])), None => format!("Claude Code · {ago}") };
                     list.push((Item { cat: Cat::Cmd, title: name, sub, target: "agente:claude".into(), icon: None, score: 0 }, Sec::Best));
                 }
             }
             // «tokens»: what assistants spent today, with the week as bars
             if ["tokens", "uso ia", "consumo ia", "ai usage", "token usage"].contains(&q.trim().to_lowercase().as_str()) {
-                if let Some(u) = crate::tokens::uso() {
+                if let Some(u) = crate::tokens::usage() {
                     let mut push_row = |name: &str, days: &[u64; 7], extra: String| {
-                        let sub = format!("{} · {}{extra}", crate::tokens::grafico(days), i18n::tf("{} esta semana", &[&crate::assistants::compacto(days.iter().sum())]));
-                        list.push((Item { cat: Cat::Cmd, title: i18n::tf("{}: {} tokens hoy", &[&name, &crate::assistants::compacto(days[0])]), sub, target: String::new(), icon: None, score: 0 }, Sec::Best));
+                        let sub = format!("{} · {}{extra}", crate::tokens::chart(days), i18n::tf("{} esta semana", &[&crate::assistants::compact(days.iter().sum())]));
+                        list.push((Item { cat: Cat::Cmd, title: i18n::tf("{}: {} tokens hoy", &[&name, &crate::assistants::compact(days[0])]), sub, target: String::new(), icon: None, score: 0 }, Sec::Best));
                     };
                     if u.claude.iter().any(|d| *d > 0) {
-                        let c = if u.cache_hoy > 0 { format!(" · {}", i18n::tf("{} leídos de caché", &[&crate::assistants::compacto(u.cache_hoy)])) } else { String::new() };
+                        let c = if u.cache_today > 0 { format!(" · {}", i18n::tf("{} leídos de caché", &[&crate::assistants::compact(u.cache_today)])) } else { String::new() };
                         push_row("Claude Code", &u.claude, c);
                     }
                     if u.codex.iter().any(|d| *d > 0) { push_row("Codex", &u.codex, String::new()); }
-                    for (p, n) in &u.proyectos {
-                        list.push((Item { cat: Cat::Cmd, title: format!("{p} · {}", crate::assistants::compacto(*n)), sub: i18n::t("Proyecto, hoy").into(), target: String::new(), icon: None, score: 0 }, Sec::Best));
+                    for (p, n) in &u.projects {
+                        list.push((Item { cat: Cat::Cmd, title: format!("{p} · {}", crate::assistants::compact(*n)), sub: i18n::t("Proyecto, hoy").into(), target: String::new(), icon: None, score: 0 }, Sec::Best));
                     }
                     if u.claude.iter().chain(u.codex.iter()).all(|d| *d == 0) {
                         list.push((Item { cat: Cat::Cmd, title: i18n::t("Sin uso de asistentes esta semana").into(), sub: i18n::t("Se lee de los registros de Claude Code y Codex en este equipo").into(), target: String::new(), icon: None, score: 0 }, Sec::Best));
@@ -915,16 +915,16 @@ impl SearchPanel {
                 }
             }
             // «puertos»: dev servers listening
-            if crate::ports::consulta(&q) {
-                let v = crate::ports::escuchando();
+            if crate::ports::query(&q) {
+                let v = crate::ports::listening();
                 if v.is_empty() { list.push((Item { cat: Cat::Cmd, title: i18n::t("Nada escuchando").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)); }
                 for p in v {
-                    list.push((Item { cat: Cat::Cmd, title: format!("localhost:{}", p.puerto), sub: i18n::tf("{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso", &[&p.exe]), target: format!("puerto:{}|{}", p.puerto, p.pid), icon: None, score: 0 }, Sec::Best));
+                    list.push((Item { cat: Cat::Cmd, title: format!("localhost:{}", p.port), sub: i18n::tf("{} · Intro lo abre en el navegador, Ctrl+Intro cierra el proceso", &[&p.exe]), target: format!("puerto:{}|{}", p.port, p.pid), icon: None, score: 0 }, Sec::Best));
                 }
             }
             // «kill chrome», «procesos»: Enter force-closes every process of that executable
-            if let Some(f) = crate::processes::consulta(&q) {
-                for g in crate::processes::buscar(&f) {
+            if let Some(f) = crate::processes::query(&q) {
+                for g in crate::processes::search(&f) {
                     let cpu = g.cpu.map(|c| format!(" · {} % CPU", if c < 10.0 { format!("{c:.1}") } else { format!("{c:.0}") })).unwrap_or_default();
                     let sub = i18n::tf("{} · {}{} · Intro fuerza el cierre, Ctrl+Intro lo pide", &[&i18n::tf(if g.n == 1 { "{} proceso" } else { "{} procesos" }, &[&g.n]), &crate::deskdata::fmt_bytes(g.ram), &cpu]);
                     list.push((Item { cat: Cat::Cmd, title: i18n::tf("Cerrar {}", &[&g.exe]), sub, target: format!("kill:{}", g.exe), icon: None, score: 0 }, Sec::Best));
@@ -932,14 +932,14 @@ impl SearchPanel {
             }
             let ql = q.trim().to_lowercase();
             if ["alarmas", "alarma", "alarms", "alarm"].contains(&ql.as_str()) {
-                let v = crate::timers::alarmas();
+                let v = crate::timers::alarms();
                 if v.is_empty() { list.push((Item { cat: Cat::Cmd, title: i18n::t("Sin alarmas").into(), sub: i18n::t("Escribe «alarma 7:30» para poner una").into(), target: String::new(), icon: None, score: 0 }, Sec::Best)); }
                 for (i, a) in v.iter().enumerate() {
                     list.push((Item { cat: Cat::Cmd, title: a.texto(), sub: i18n::t("Intro para quitarla").into(), target: format!("alarma-:{i}"), icon: None, score: 0 }, Sec::Best));
                 }
             }
             if ql.chars().count() >= 5 && ["cronómetro", "cronometro", "stopwatch"].iter().any(|k| k.starts_with(ql.as_str())) {
-                let (title, target) = if crate::timers::crono().is_some() { ("Parar el cronómetro", "crono-") } else { ("Empezar el cronómetro", "crono") };
+                let (title, target) = if crate::timers::stopwatch().is_some() { ("Parar el cronómetro", "crono-") } else { ("Empezar el cronómetro", "crono") };
                 list.push((Item { cat: Cat::Cmd, title: i18n::t(title).into(), sub: i18n::t("Un clic en la isla marca una vuelta").into(), target: target.into(), icon: None, score: 0 }, Sec::Best));
             }
             if let Some(s) = search_extra::timer_secs(&q) {
@@ -961,7 +961,7 @@ impl SearchPanel {
                 list.push((Item { cat: Cat::Color, title: hex.clone(), sub: format!("rgb({}, {}, {})", c.0, c.1, c.2), target: hex, icon: Some(Arc::new(search_extra::swatch(c, ICON_PX))), score: 0 }, Sec::Best));
             }
             // The user's own keywords (palabras.txt), before the built-in ones
-            if let Some((title, dest)) = search_extra::palabra(&q, url_encode) {
+            if let Some((title, dest)) = search_extra::keyword(&q, url_encode) {
                 let cat = if dest.starts_with("http") { Cat::Link } else { Cat::File };
                 list.push((Item { cat, title, sub: i18n::t("Palabra propia").into(), target: dest, icon: None, score: 0 }, Sec::Best));
             }
@@ -992,7 +992,7 @@ impl SearchPanel {
             for it in settings.into_iter().take(3) { list.push((it, Sec::Settings)); }
             for it in files.into_iter().take(5) { list.push((it, Sec::Files)); }
             if q.chars().count() >= 2 { for it in clip_items(&q).into_iter().take(3) { list.push((it, Sec::Clip)); } }
-            for (n, u) in crate::bookmarks::buscar(&q, 3, fold) {
+            for (n, u) in crate::bookmarks::search(&q, 3, fold) {
                 let host = u.split("://").nth(1).unwrap_or(&u).split('/').next().unwrap_or("").trim_start_matches("www.").to_string();
                 list.push((Item { cat: Cat::Link, title: if n.trim().is_empty() { host.clone() } else { n }, sub: host, target: u, icon: None, score: 0 }, Sec::Marks));
             }
@@ -1044,14 +1044,14 @@ impl SearchPanel {
     fn sync_preview(&self) {
         if !PREVIEW.load(Ordering::Relaxed) { return; }
         let file = self.rows.get(self.sel).filter(|r| r.it.cat == Cat::File).map(|r| r.it.target.clone());
-        let Some(f) = file else { crate::quick_look::cerrar(); return };
-        if crate::quick_look::abierta().as_deref() == Some(f.as_str()) { return; }
+        let Some(f) = file else { crate::quick_look::close(); return };
+        if crate::quick_look::open_path().as_deref() == Some(f.as_str()) { return; }
         let Some(h) = popup::hwnd_of(popup::Kind::Search) else { return };
         let mut rc = RECT::default();
         unsafe { let _ = GetWindowRect(h, &mut rc); }
         let w = (rc.right - rc.left).min(720);
         let r = RECT { left: rc.right + 12, top: rc.top, right: rc.right + 12 + w, bottom: rc.top + w * 4 / 5 };
-        crate::quick_look::mostrar(&f, r, false);
+        crate::quick_look::show(&f, r, false);
     }
 
     /// Result actions menu: closes the search and opens where the row was.
@@ -1093,7 +1093,7 @@ impl SearchPanel {
                 7 => sys::verb(&it.target, "properties"),
                 8 => sys::verb(&format!("shell:AppsFolder\\{}", it.target), "runas"),
                 9 => deskw::copy_text(&it.target),
-                10 => crate::quick_look::rapida(&it.target),
+                10 => crate::quick_look::peek(&it.target),
                 _ => {}
             }
         }))
@@ -1102,7 +1102,7 @@ impl SearchPanel {
     fn launch(&self, i: usize, alt: bool) -> Re {
         let Some(r) = self.rows.get(i) else { return Re::Stay };
         let it = r.it.clone();
-        if matches!(it.cat, Cat::App | Cat::File | Cat::Folder | Cat::Setting) { search_extra::aprender(&fold(self.query.trim()), &it.target); }
+        if matches!(it.cat, Cat::App | Cat::File | Cat::Folder | Cat::Setting) { search_extra::learn(&fold(self.query.trim()), &it.target); }
         Re::CloseRun(Box::new(move || {
             remember(&it);
             match it.cat {
@@ -1114,13 +1114,13 @@ impl SearchPanel {
                 Cat::Calc if it.target.starts_with(search_extra::SECRET) => deskw::copy_secret(&it.target[search_extra::SECRET.len()..]),
                 Cat::Clip if alt => search_extra::toggle_pin_clip(&it.target),
                 Cat::Cmd if alt && it.target.starts_with("definir:") => sys::open(&crate::translate::wiki_url(&it.target[8..])),
-                Cat::Cmd if alt && it.target.starts_with("kill:") => crate::processes::cerrar_suave(&it.target[5..]),
+                Cat::Cmd if alt && it.target.starts_with("kill:") => crate::processes::close_gently(&it.target[5..]),
                 Cat::Cmd if alt && it.target.starts_with("repo:") => { if let Some(u) = it.target.rsplit('|').next().filter(|u| u.starts_with("https://")) { sys::open(u); } }
-                Cat::Cmd if alt && it.target.starts_with("puerto:") => { if let Some(pid) = it.target.rsplit('|').next().and_then(|p| p.parse().ok()) { crate::ports::cerrar(pid); } }
+                Cat::Cmd if alt && it.target.starts_with("puerto:") => { if let Some(pid) = it.target.rsplit('|').next().and_then(|p| p.parse().ok()) { crate::ports::close(pid); } }
                 Cat::Calc | Cat::Clip | Cat::Emoji | Cat::Color => deskw::copy_text(&it.target),
                 Cat::Cmd => search_extra::run_cmd(&it.target),
                 Cat::Link => sys::open(&it.target),
-                Cat::Ext => crate::search_ext::usar(&it.target),
+                Cat::Ext => crate::search_ext::use_result(&it.target),
                 Cat::Win => search_extra::win_apply(&it.target, last_fg()),
             }
         }))
@@ -1144,7 +1144,7 @@ impl Content for SearchPanel {
     fn size(&self) -> (f32, f32) { (W, self.layout().1) }
 
     fn shown(&mut self) {
-        crate::settings::indexar();
+        crate::settings::build_index();
         self.query.clear();
         // Opened from elsewhere with text already typed (Settings → «Elegir ciudad»…)
         if let Some(t) = PENDING_QUERY.lock().unwrap().take() { self.query = t; }
@@ -1170,7 +1170,7 @@ impl Content for SearchPanel {
         self.sync_preview();
         let rt = ui.rt;
         let since = self.opened.elapsed().as_secs_f32();
-        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
+        let dt = crate::card::step(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
         // Hovering a row selects it (like the arrows)
         if ui.hover != self.hover_prev {
@@ -1291,7 +1291,7 @@ impl Content for SearchPanel {
             // Ctrl+K: result actions (copy path, open with, to the shelf…)
             v if v == u16::from(b'K') && ctrl => Some(if n > 0 { self.actions(self.sel) } else { Re::Stay }),
             // Ctrl+Y: preview on the right
-            v if v == u16::from(b'Y') && ctrl => { let on = !PREVIEW.fetch_xor(true, Ordering::Relaxed); if !on { crate::quick_look::cerrar(); } else { self.sync_preview(); } Some(Re::Stay) }
+            v if v == u16::from(b'Y') && ctrl => { let on = !PREVIEW.fetch_xor(true, Ordering::Relaxed); if !on { crate::quick_look::close(); } else { self.sync_preview(); } Some(Re::Stay) }
             v if v == VK_ESCAPE.0 && !self.query.is_empty() => { self.query.clear(); self.all = false; self.changed(); Some(Re::Stay) }
             _ => None,
         }
@@ -1327,11 +1327,11 @@ impl Content for SearchPanel {
 mod file_filters {
     #[test]
     fn parses_file_filters() {
-        let (w, e) = super::filtros("informe tipo:.PDF semana \"plan de ventas\"");
+        let (w, e) = super::filters("informe tipo:.PDF semana \"plan de ventas\"");
         assert_eq!(w, vec!["informe"]);
         assert_eq!(e, vec!["CONTAINS(*, '\"plan de ventas\"')", "System.FileExtension = '.pdf'", "System.DateModified >= DATEADD(DAY, -7, GETGMTDATE())"]);
         // No stray quotes or semicolons
-        let (w, e) = super::filtros("a';DROP tipo:p'df");
+        let (w, e) = super::filters("a';DROP tipo:p'df");
         assert_eq!(w, vec!["aDROP"]);
         assert_eq!(e, vec!["System.FileExtension = '.pdf'"]);
     }

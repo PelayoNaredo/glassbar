@@ -9,7 +9,7 @@ use crate::desk::grid;
 pub(crate) struct PW { pub kind: Kind, pub sz: Sz, pub var: usize, pub x: f32, pub y: f32, pub pin: bool }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Perfil {
+pub(crate) struct Profile {
     /// Built-in names are Spanish translation keys
     pub name: String,
     pub builtin: bool,
@@ -24,7 +24,7 @@ pub(crate) struct Perfil {
 /// Built-in profile names (Spanish, used as translation keys).
 const BUILTIN_NAMES: [&str; 6] = ["Esencial", "Productividad", "Música", "Información", "Panel completo", "Mínimo"];
 
-impl Perfil {
+impl Profile {
     /// Display name.
     pub fn label(&self) -> String {
         match BUILTIN_NAMES.iter().find(|n| self.builtin && **n == self.name) { Some(n) => i18n::t(*n).to_string(), None => self.name.clone() }
@@ -43,42 +43,42 @@ pub(crate) struct Target { pub kind: Kind, pub sz: Sz, pub var: usize, pub pin: 
 fn w(kind: Kind, sz: Sz, var: usize, x: f32, y: f32) -> PW { PW { kind, sz, var, x, y, pin: false } }
 
 /// Built-ins: compact blocks that fit 1920×1080 at 100 % and 2560×1600 at 150 % (5 rows × 10 cols).
-pub(crate) fn builtins() -> Vec<Perfil> {
+pub(crate) fn builtins() -> Vec<Profile> {
     use Kind::*;
     use Sz::*;
-    let p = |name: &str, anchor: Anchor, zone: Option<Zone>, items: Vec<PW>| Perfil { name: name.into(), builtin: true, anchor, off: (0.0, 0.0), zone, items };
+    let p = |name: &str, anchor: Anchor, zone: Option<Zone>, items: Vec<PW>| Profile { name: name.into(), builtin: true, anchor, off: (0.0, 0.0), zone, items };
     vec![
         p("Esencial", Anchor::TopRight, None, vec![
-            w(Weather, Mediano, 1, 0.0, 0.0), w(Calendar, Pequeno, 1, 2.0, 0.0),
-            w(Music, Mediano, 2, 0.0, 1.0), w(System, Pequeno, 1, 2.0, 1.0),
+            w(Weather, Medium, 1, 0.0, 0.0), w(Calendar, Small, 1, 2.0, 0.0),
+            w(Music, Medium, 2, 0.0, 1.0), w(System, Small, 1, 2.0, 1.0),
         ]),
         p("Productividad", Anchor::TopLeft, None, vec![
-            w(Calendar, Grande, 0, 0.0, 0.0), w(Todo, Alto, 0, 2.0, 0.0), w(Projects, Grande, 0, 3.0, 0.0),
-            w(Clocks, Mediano, 0, 0.0, 2.0), w(Countdown, Pequeno, 0, 2.0, 2.0), w(System, Mediano, 1, 3.0, 2.0),
+            w(Calendar, Large, 0, 0.0, 0.0), w(Todo, Tall, 0, 2.0, 0.0), w(Projects, Large, 0, 3.0, 0.0),
+            w(Clocks, Medium, 0, 0.0, 2.0), w(Countdown, Small, 0, 2.0, 2.0), w(System, Medium, 1, 3.0, 2.0),
         ]),
         p("Música", Anchor::TopRight, None, vec![
-            w(Music, Extragrande, 2, 0.0, 0.0), w(Photos, Pequeno, 1, 4.0, 0.0), w(Weather, Pequeno, 1, 4.0, 1.0),
-            w(Visual, Banda, 2, 0.0, 2.0),
+            w(Music, ExtraLarge, 2, 0.0, 0.0), w(Photos, Small, 1, 4.0, 0.0), w(Weather, Small, 1, 4.0, 1.0),
+            w(Visual, Wide, 2, 0.0, 2.0),
         ]),
         p("Información", Anchor::TopRight, None, vec![
-            w(News, Columna, 0, 0.0, 0.0), w(Stocks, Columna, 0, 2.0, 0.0),
-            w(Weather, Grande, 1, 4.0, 0.0), w(Calendar, Mediano, 0, 4.0, 2.0),
+            w(News, Column, 0, 0.0, 0.0), w(Stocks, Column, 0, 2.0, 0.0),
+            w(Weather, Large, 1, 4.0, 0.0), w(Calendar, Medium, 0, 4.0, 2.0),
         ]),
         p("Panel completo", Anchor::TopLeft, Some(Zone::Full), vec![
-            w(Calendar, Grande, 0, 0.0, 0.0), w(Music, Grande, 1, 2.0, 0.0), w(Projects, Grande, 0, 4.0, 0.0), w(Todo, Alto, 0, 6.0, 0.0), w(Stocks, Alto, 0, 7.0, 0.0),
-            w(Weather, Mediano, 1, 0.0, 2.0), w(Storage, Mediano, 1, 0.0, 3.0),
-            w(System, Mediano, 1, 2.0, 2.0), w(Visual, Mediano, 1, 2.0, 3.0),
-            w(Clocks, Mediano, 0, 4.0, 2.0), w(Countdown, Pequeno, 0, 4.0, 3.0), w(Photos, Pequeno, 1, 5.0, 3.0),
-            w(News, Grande, 0, 6.0, 2.0),
+            w(Calendar, Large, 0, 0.0, 0.0), w(Music, Large, 1, 2.0, 0.0), w(Projects, Large, 0, 4.0, 0.0), w(Todo, Tall, 0, 6.0, 0.0), w(Stocks, Tall, 0, 7.0, 0.0),
+            w(Weather, Medium, 1, 0.0, 2.0), w(Storage, Medium, 1, 0.0, 3.0),
+            w(System, Medium, 1, 2.0, 2.0), w(Visual, Medium, 1, 2.0, 3.0),
+            w(Clocks, Medium, 0, 4.0, 2.0), w(Countdown, Small, 0, 4.0, 3.0), w(Photos, Small, 1, 5.0, 3.0),
+            w(News, Large, 0, 6.0, 2.0),
         ]),
         p("Mínimo", Anchor::TopRight, None, vec![
-            w(Clocks, Pequeno, 1, 0.0, 0.0), w(Weather, Mediano, 2, 1.0, 0.0),
+            w(Clocks, Small, 1, 0.0, 0.0), w(Weather, Medium, 2, 1.0, 0.0),
         ]),
     ]
 }
 
 /// Unadapted profile rects on a monitor (in `items` order) and whether they fit without overlap.
-pub(crate) fn place_rects(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
+pub(crate) fn place_rects(p: &Profile, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
     // Whole-pixel pitch, margin and sizes: same grid as arranging (`grid`)
     let step = grid::pitch_px(s) as f32;
     let m = grid::margin_px(s);
@@ -104,7 +104,7 @@ pub(crate) fn place_rects(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
 
 /// Final rects: the profile's own if they fit, otherwise (or with a zone) packed from them.
 /// The bool says whether nothing overlaps.
-pub(crate) fn layout_for(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
+pub(crate) fn layout_for(p: &Profile, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
     let (rs, fits) = place_rects(p, wa, s);
     if fits && p.zone.is_none() { return (rs, true); }
     let its: Vec<It> = p.items.iter().zip(&rs).map(|(i, r)| It { r: *r, sz: i.sz, pin: false }).collect();
@@ -113,7 +113,7 @@ pub(crate) fn layout_for(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
 }
 
 /// Builds a profile from a live layout: block in cells plus nearest corner and its distance.
-pub(crate) fn from_layout(name: &str, wa: RECT, s: f32, v: &[(Kind, Sz, usize, bool, RECT)]) -> Perfil {
+pub(crate) fn from_layout(name: &str, wa: RECT, s: f32, v: &[(Kind, Sz, usize, bool, RECT)]) -> Profile {
     let step = grid::pitch_px(s) as f32;
     let m = grid::margin_px(s);
     let inner = RECT { left: wa.left + m, top: wa.top + m, right: wa.right - m, bottom: wa.bottom - m };
@@ -128,7 +128,7 @@ pub(crate) fn from_layout(name: &str, wa: RECT, s: f32, v: &[(Kind, Sz, usize, b
     let ox = if right { inner.right - br } else { bl - inner.left };
     let oy = if bottom { inner.bottom - bb } else { bt - inner.top };
     let items = v.iter().map(|(k, z, var, pin, r)| PW { kind: *k, sz: *z, var: *var, x: r2((r.left - bl) as f32 / step), y: r2((r.top - bt) as f32 / step), pin: *pin }).collect();
-    Perfil { name: name.into(), builtin: false, anchor, off: (r2((ox as f32 / step).max(0.0)), r2((oy as f32 / step).max(0.0))), zone: None, items }
+    Profile { name: name.into(), builtin: false, anchor, off: (r2((ox as f32 / step).max(0.0)), r2((oy as f32 / step).max(0.0))), zone: None, items }
 }
 
 /// Strips what would break the file (newlines, brackets) and truncates.
@@ -137,7 +137,7 @@ pub(crate) fn clean_name(s: &str) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect()
 }
 
-pub(crate) fn to_ini(list: &[Perfil]) -> String {
+pub(crate) fn to_ini(list: &[Profile]) -> String {
     let mut out = String::from("# Perfiles de widgets de Glassbar (Configuración → Escritorio y widgets)\n");
     for p in list.iter().filter(|p| !p.builtin) {
         out += &format!("\n[perfil]\nnombre = {}\nanclaje = {}\ndesde = {:.2},{:.2}\n", clean_name(&p.name), p.anchor.key(), p.off.0, p.off.1);
@@ -146,10 +146,10 @@ pub(crate) fn to_ini(list: &[Perfil]) -> String {
     out
 }
 
-pub(crate) fn from_ini(txt: &str) -> Vec<Perfil> {
-    let mut out: Vec<Perfil> = Vec::new();
+pub(crate) fn from_ini(txt: &str) -> Vec<Profile> {
+    let mut out: Vec<Profile> = Vec::new();
     for l in txt.lines().map(str::trim) {
-        if l.eq_ignore_ascii_case("[perfil]") { out.push(Perfil { name: String::new(), builtin: false, anchor: Anchor::TopLeft, off: (0.0, 0.0), zone: None, items: Vec::new() }); continue; }
+        if l.eq_ignore_ascii_case("[perfil]") { out.push(Profile { name: String::new(), builtin: false, anchor: Anchor::TopLeft, off: (0.0, 0.0), zone: None, items: Vec::new() }); continue; }
         let Some(p) = out.last_mut() else { continue };
         let Some((k, v)) = l.split_once('=') else { continue };
         let v = v.trim();
@@ -193,14 +193,14 @@ fn path() -> String { sys::config_dir() + "\\widgets_perfiles.ini" }
 
 thread_local! {
     /// User profiles (read once)
-    static USER: RefCell<Option<Vec<Perfil>>> = const { RefCell::new(None) };
+    static USER: RefCell<Option<Vec<Profile>>> = const { RefCell::new(None) };
 }
 
-fn user() -> Vec<Perfil> {
+fn user() -> Vec<Profile> {
     USER.with(|u| u.borrow_mut().get_or_insert_with(|| from_ini(&std::fs::read_to_string(path()).unwrap_or_default())).clone())
 }
 
-fn set_user(v: Vec<Perfil>) {
+fn set_user(v: Vec<Profile>) {
     if !env_test() && !shot() {
         let _ = std::fs::create_dir_all(sys::config_dir());
         let _ = std::fs::write(path(), to_ini(&v).replace('\n', "\r\n"));
@@ -209,7 +209,7 @@ fn set_user(v: Vec<Perfil>) {
 }
 
 /// Built-ins first, then user profiles.
-pub(crate) fn list() -> Vec<Perfil> { let mut v = builtins(); v.extend(user()); v }
+pub(crate) fn list() -> Vec<Profile> { let mut v = builtins(); v.extend(user()); v }
 
 /// For menus and Settings: name and whether it is user-defined.
 pub fn names() -> Vec<(String, bool)> { list().iter().map(|p| (p.label(), !p.builtin)).collect() }
@@ -231,7 +231,7 @@ pub(crate) fn find(name: &str) -> Option<usize> {
     list().iter().position(|p| fold(&p.name) == n || fold(&p.label()) == n || fold(&p.name_en()) == n)
 }
 
-/// Search results (`perfil música`, `layout music`, `perfiles`): title and code per match.
+/// Search results (`perfil música`, `layout music`, `profiles`): title and code per match.
 pub fn search_items(q: &str) -> Vec<(String, String)> {
     let l = list();
     let names: Vec<(String, String)> = l.iter().map(|p| (p.name.clone(), p.name_en())).collect();
@@ -253,7 +253,7 @@ pub(crate) fn snapshot() -> Vec<Target> {
 }
 
 /// Target state for profile `i` (widgets not in it removed) and whether it all fits.
-pub(crate) fn targets(i: usize) -> Option<(Vec<Target>, bool, Perfil)> {
+pub(crate) fn targets(i: usize) -> Option<(Vec<Target>, bool, Profile)> {
     let p = list().into_iter().nth(i)?;
     let mon = target_mon();
     let (rs, ok) = layout_for(&p, mon.work, mon.s);

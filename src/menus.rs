@@ -88,7 +88,7 @@ pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current
     let rows = rows(menu.items, &mut acts);
     // Bottom bar: the menu opens upwards from the bar's top edge.
     let bottom = crate::bar_bottom();
-    let y = if bottom { crate::displays::barra().rc.bottom - (crate::BAR_H * crate::scale_of(owner)) as i32 } else { y };
+    let y = if bottom { crate::displays::bar_display().rc.bottom - (crate::BAR_H * crate::scale_of(owner)) as i32 } else { y };
     let at = popmenu::Place { x, y, align: if right_align { Align::Right } else { Align::Left }, up: bottom, alt_y: None };
     match popmenu::run(rows, popmenu::Opts { owner, at, foreground: true, probe: Some(probe), current, count }) {
         Pick::Id(i) => match acts.get_mut(i).and_then(Option::take) { Some(a) => Outcome::Picked(a), None => Outcome::Closed },
@@ -285,13 +285,13 @@ pub fn island_menu(title: &str, artist: &str, playing: bool) -> Menu {
         .sep()
         .item(t("Abrir el reproductor"), A::Bar(crate::BAR_PLAYER));
     // Several players at once: choose which one the island follows.
-    let sources = crate::FUENTES.lock().unwrap().clone();
+    let sources = crate::FONTS.lock().unwrap().clone();
     if sources.len() > 1 {
         let current = crate::MEDIA.lock().unwrap().as_ref().map(|m| m.app.clone()).unwrap_or_default();
         let mut s = Menu::default();
         for (i, (app, title, playing)) in sources.iter().enumerate().take(8) {
             let label = format!("{}{} · {}", crate::deskw::player_name(app), if *playing { " ♪" } else { "" }, crate::trunc(title, 30));
-            s.check(label, *app == current, A::Bar(crate::BAR_FUENTE0 + i as u32));
+            s.check(label, *app == current, A::Bar(crate::BAR_FONT0 + i as u32));
         }
         m.sub(t("Seguir en la isla"), s);
     }
@@ -304,27 +304,27 @@ pub fn battery_menu(pct: u8, charging: bool, secs: Option<u32>) -> Menu {
     m.info(if charging && pct >= 100 { t("Conectado, carga completa").to_string() } else if charging { t("Cargando").to_string() } else {
         match secs { Some(s) => { let mm = format!("{:02}", (s % 3600) / 60); tf("Quedan {} h {} min", &[&(s / 3600), &mm]) }, None => t("Con batería").to_string() }
     });
-    if let Some(s) = crate::battery::salud() {
-        m.info(match s.ciclos { Some(c) => tf("Salud: {} % · {} ciclos", &[&s.pct(), &c]), None => tf("Salud: {} %", &[&s.pct()]) });
+    if let Some(s) = crate::battery::health() {
+        m.info(match s.cycles { Some(c) => tf("Salud: {} % · {} ciclos", &[&s.pct(), &c]), None => tf("Salud: {} %", &[&s.pct()]) });
     }
     m.sep()
-        .check(t("Avisar al 80 % cargando"), crate::battery::aviso_80(), A::Bar(crate::BAR_AVISO80))
+        .check(t("Avisar al 80 % cargando"), crate::battery::alert_80(), A::Bar(crate::BAR_ALERT80))
         .item(t("Ahorro de batería…"), A::Open("ms-settings:batterysaver".into()))
         .item(t("Energía y suspensión…"), A::Open("ms-settings:powersleep".into()));
     m
 }
 
 /// The three Windows 11 power modes.
-pub fn energia_menu(current: Option<usize>) -> Menu {
+pub fn power_menu(current: Option<usize>) -> Menu {
     let mut m = Menu::default();
-    for (i, (n, _)) in crate::quick_toggles::MODOS.iter().enumerate() { m.check(t(n), current == Some(i), A::Bar(crate::BAR_ENERGIA0 + i as u32)); }
+    for (i, (n, _)) in crate::quick_toggles::MODES.iter().enumerate() { m.check(t(n), current == Some(i), A::Bar(crate::BAR_POWER0 + i as u32)); }
     m.sep().item(t("Energía y batería…"), A::Open("ms-settings:powersleep".into()));
     m
 }
 
-pub fn luz_menu(on: bool) -> Menu {
+pub fn night_light_menu(on: bool) -> Menu {
     let mut m = Menu::default();
-    m.check(t("Luz nocturna"), on, A::Bar(crate::BAR_LUZ))
+    m.check(t("Luz nocturna"), on, A::Bar(crate::BAR_NIGHT_LIGHT))
         .sep().item(t("Horario y tono…"), A::Open("ms-settings:nightlight".into()));
     m
 }
@@ -383,16 +383,16 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
     }
     m.sep()
         .check(t("Modo presentación (sin avisos ni widgets)"), crate::profiles::presenting(), A::Bar(crate::BAR_PRESENT))
-        .sub(match crate::live::enfoque() { Some(m) => tf("Enfoque · quedan {}", &[&crate::live::hm(m)]), None => t("Enfoque (la isla no avisa)").to_string() }, {
+        .sub(match crate::live::focus() { Some(m) => tf("Enfoque · quedan {}", &[&crate::live::hm(m)]), None => t("Enfoque (la isla no avisa)").to_string() }, {
             let mut e = Menu::default();
-            for (i, n) in ["30 min", "1 h", "2 h", "4 h"].iter().enumerate() { e.item(*n, A::Bar(crate::BAR_ENFOQUE0 + i as u32)); }
-            if crate::live::enfoque().is_some() { e.sep().item(t("Terminar ahora"), A::Bar(crate::BAR_ENFOQUE0 + 4)); }
+            for (i, n) in ["30 min", "1 h", "2 h", "4 h"].iter().enumerate() { e.item(*n, A::Bar(crate::BAR_FOCUS0 + i as u32)); }
+            if crate::live::focus().is_some() { e.sep().item(t("Terminar ahora"), A::Bar(crate::BAR_FOCUS0 + 4)); }
             // With profiles in use, focus can switch to one and restore the previous one when done.
             if crate::profiles::active().is_some() {
                 let mut pf = Menu::default();
-                let cur = crate::live::enfoque_perfil();
-                pf.check(t("Ninguno"), cur.is_none(), A::Bar(crate::BAR_ENFOQUE_PERFIL0));
-                for (i, n) in crate::profiles::NAMES.iter().enumerate() { pf.check(t(n), cur == Some(i), A::Bar(crate::BAR_ENFOQUE_PERFIL0 + 1 + i as u32)); }
+                let cur = crate::live::focus_profile();
+                pf.check(t("Ninguno"), cur.is_none(), A::Bar(crate::BAR_FOCUS_PROFILE0));
+                for (i, n) in crate::profiles::NAMES.iter().enumerate() { pf.check(t(n), cur == Some(i), A::Bar(crate::BAR_FOCUS_PROFILE0 + 1 + i as u32)); }
                 e.sep().sub(t("Con el perfil"), pf);
             }
             e
@@ -400,7 +400,7 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
         .check(t("Cafeína (no dejar que el equipo se duerma)"), crate::live::caffeine_on(), A::Bar(crate::BAR_CAFFEINE))
         .check(t("Pomodoro (25 min de concentración)"), crate::live::POMO.load(std::sync::atomic::Ordering::Relaxed) != 0, A::Bar(crate::BAR_POMODORO))
         .item(t("Cuentagotas de color"), A::Bar(crate::BAR_PICKER))
-        .item(t("Captura anotada"), A::Bar(crate::BAR_ANOTAR))
+        .item(t("Captura anotada"), A::Bar(crate::BAR_ANNOTATE))
         .check(t("Nota rápida (no sale al compartir pantalla)"), crate::notes::is_open(), A::Bar(crate::BAR_NOTE))
         .sep()
         .item(t("Salir de Glassbar"), A::Bar(crate::BAR_QUIT));

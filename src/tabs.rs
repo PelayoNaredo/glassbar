@@ -8,7 +8,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::UI::Accessibility::*;
 
 /// "ir a correo", "go to inbox", "pestaña lista" -> "correo"...
-pub fn consulta(q: &str) -> Option<String> {
+pub fn query(q: &str) -> Option<String> {
     let l = q.trim();
     let low = l.to_lowercase();
     ["ir a ", "go to ", "pestaña ", "pestana ", "tab "].iter().find_map(|p| low.starts_with(p).then(|| l[p.len()..].trim().to_string()))
@@ -22,7 +22,7 @@ static REQUEST: Mutex<Option<String>> = Mutex::new(None);
 static WORKER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Matches for `q` if ready; otherwise requests them (the search box repaints when they arrive).
-pub fn resultado(q: &str) -> Option<Vec<(isize, String)>> {
+pub fn result(q: &str) -> Option<Vec<(isize, String)>> {
     let h = DONE.lock().unwrap();
     if h.0 == q { return Some(h.1.clone()); }
     drop(h);
@@ -88,7 +88,7 @@ fn tabs_of(uia: &IUIAutomation, h: HWND) -> Vec<(String, IUIAutomationElement)> 
 }
 
 /// Brings the window forward and selects that tab.
-pub fn ir(h: isize, title: String) {
+pub fn go_to(h: isize, title: String) {
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let hw = HWND(h as _);
@@ -118,8 +118,8 @@ mod tests {
 
     #[test]
     fn go_to_query() {
-        assert_eq!(super::consulta("Ir a Correo").as_deref(), Some("Correo"));
-        assert_eq!(super::consulta("tab  docs").as_deref(), Some("docs"));
-        assert!(super::consulta("irá").is_none());
+        assert_eq!(super::query("Ir a Correo").as_deref(), Some("Correo"));
+        assert_eq!(super::query("tab  docs").as_deref(), Some("docs"));
+        assert!(super::query("irá").is_none());
     }
 }

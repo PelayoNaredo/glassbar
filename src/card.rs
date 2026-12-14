@@ -160,7 +160,7 @@ pub fn hover_opens() -> bool { opt(OPT_HOVER) && !crate::profiles::presenting() 
 const HISTORY_N: usize = 3;
 const HISTORY_ROW: f32 = 22.0;
 /// Height added to Glance by the latest notices.
-fn history_h() -> f32 { let n = live::HISTORIAL.lock().unwrap().len().min(HISTORY_N); if n == 0 { 0.0 } else { n as f32 * HISTORY_ROW + 10.0 } }
+fn history_h() -> f32 { let n = live::HISTORY.lock().unwrap().len().min(HISTORY_N); if n == 0 { 0.0 } else { n as f32 * HISTORY_ROW + 10.0 } }
 
 pub fn glance_on() -> bool { opt(OPT_GLANCE) }
 
@@ -220,15 +220,15 @@ struct CardFonts { clock: IDWriteTextFormat, icon_s: IDWriteTextFormat, big: IDW
 /// Are Windows animations off? (Accessibility > Visual effects; MACBAR_REDUCED=1 simulates it)
 /// User-chosen no animations (Settings > Appearance), even if Windows has them. 0 = unread.
 static NO_ANIM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-pub(crate) fn sin_animaciones() -> bool {
+pub(crate) fn no_animations() -> bool {
     let v = NO_ANIM.load(std::sync::atomic::Ordering::Relaxed);
     if v != 0 { return v == 2; }
     let on = crate::sys::config_value("sin_animaciones").is_some_and(|v| v == "1");
     NO_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
     on
 }
-pub(crate) fn alternar_animaciones() {
-    let on = !sin_animaciones();
+pub(crate) fn toggle_animations() {
+    let on = !no_animations();
     if on { crate::sys::set_config_value("sin_animaciones", "1"); } else { crate::sys::remove_config_value("sin_animaciones"); }
     NO_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
@@ -236,22 +236,22 @@ pub(crate) fn alternar_animaciones() {
 /// Animation speed: 0 slow, 1 normal, 2 fast (`anim_velocidad` in config.ini). Applied by stretching each
 /// frame's time step, so all springs change together without touching their constants.
 static ANIM_SPEED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
-pub(crate) fn velocidad_idx() -> usize {
+pub(crate) fn speed_idx() -> usize {
     let v = ANIM_SPEED.load(std::sync::atomic::Ordering::Relaxed);
     if v != u8::MAX { return v as usize; }
     let i = crate::sys::config_value("anim_velocidad").and_then(|v| v.trim().parse::<u8>().ok()).filter(|v| *v < 3).unwrap_or(1);
     ANIM_SPEED.store(i, std::sync::atomic::Ordering::Relaxed);
     i as usize
 }
-pub(crate) fn set_velocidad(i: usize) {
+pub(crate) fn set_speed(i: usize) {
     if i == 1 { crate::sys::remove_config_value("anim_velocidad") } else { crate::sys::set_config_value("anim_velocidad", &i.to_string()) }
     ANIM_SPEED.store(i.min(2) as u8, std::sync::atomic::Ordering::Relaxed);
 }
 /// Animation time step: the real one (already clamped) times the chosen speed factor.
-pub(crate) fn paso(dt: f32) -> f32 { dt * [0.6, 1.0, 1.6][velocidad_idx()] }
+pub(crate) fn step(dt: f32) -> f32 { dt * [0.6, 1.0, 1.6][speed_idx()] }
 
 pub(crate) fn reduced_motion() -> bool {
-    if std::env::var_os("MACBAR_REDUCED").is_some() || sin_animaciones() { return true; }
+    if std::env::var_os("MACBAR_REDUCED").is_some() || no_animations() { return true; }
     let mut on = windows::core::BOOL(1);
     unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
     !on.as_bool()
@@ -732,7 +732,7 @@ fn render() -> bool {
         let Some(rt) = c.rt.clone() else { return false };
         let s = c.s;
         let now = Instant::now();
-        let dt = crate::card::paso((now - c.last).as_secs_f32().min(1.0 / 30.0));
+        let dt = crate::card::step((now - c.last).as_secs_f32().min(1.0 / 30.0));
         c.last = now;
         let mut moving = false;
 
@@ -852,15 +852,15 @@ fn render() -> bool {
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             // (radius, shadow and light rim from the chosen glass)
-            let cr = crate::glass_theme::actual();
-            let rad = (PILL_H / 2.0 + (RADIUS * cr.radio() - PILL_H / 2.0) * kh).min((sh.bottom - sh.top) / 2.0);
+            let cr = crate::glass_theme::current();
+            let rad = (PILL_H / 2.0 + (RADIUS * cr.radius() - PILL_H / 2.0) * kh).min((sh.bottom - sh.top) / 2.0);
             popup::push_alpha(&rt, pill_a * fade);
             // Soft shadow (only once it's a card): several faint spreading layers
-            if kh > 0.01 && cr.sombra() > 0.0 {
+            if kh > 0.01 && cr.shadow() > 0.0 {
                 for i in 1..=7 {
                     let e = i as f32 * 2.2;
                     let r = rect(sh.left - e, sh.top - e + 5.0, sh.right + e, sh.bottom + e + 5.0);
-                    rt.FillRoundedRectangle(&rrect(r, rad + e), &p.brush(rgba(0.0, 0.0, 0.0, 0.055 * kh * cr.sombra())));
+                    rt.FillRoundedRectangle(&rrect(r, rad + e), &p.brush(rgba(0.0, 0.0, 0.0, 0.055 * kh * cr.shadow())));
                 }
             }
             rt.FillRoundedRectangle(&rrect(sh, rad), &p.brush(rgba(0.0, 0.0, 0.0, 1.0)));
@@ -874,7 +874,7 @@ fn render() -> bool {
             }
             // Thin border lit on top (the island's)
             let px = 1.0 / s;
-            let edge = p.vgrad(sh.top, sh.bottom, rgba(1.0, 1.0, 1.0, (0.14 * cr.borde()).min(1.0)), rgba(1.0, 1.0, 1.0, lerp(0.03, 0.05, kh) * cr.borde()));
+            let edge = p.vgrad(sh.top, sh.bottom, rgba(1.0, 1.0, 1.0, (0.14 * cr.border()).min(1.0)), rgba(1.0, 1.0, 1.0, lerp(0.03, 0.05, kh) * cr.border()));
             let inner = rect(sh.left + px / 2.0, sh.top + px / 2.0, sh.right - px / 2.0, sh.bottom - px / 2.0);
             rt.DrawRoundedRectangle(&rrect(inner, rad - px / 2.0), &edge, px, None);
             rt.PushAxisAlignedClip(&rect(sh.left + 1.0, sh.top, sh.right - 1.0, sh.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -1187,7 +1187,7 @@ fn render() -> bool {
                         let hw = p.width_num(&c.f.clock, &hm);
                         txt(&p, &c.f.sub, &format!(":{:02}", t.wSecond), cl + 22.0 + hw, ct + 30.0 + lift(k1), 24.0, &wa(0.45 * k1));
                         let (wd, mo) = (i18n::weekday(t.wDayOfWeek as usize), i18n::month(t.wMonth as usize + 11));
-                        let date = format!("{wd}, {}", i18n::fecha(i18n::Patron::DiaMes, "", t.wDay as u32, mo, 0));
+                        let date = format!("{wd}, {}", i18n::date(i18n::DatePattern::DayMonth, "", t.wDay as u32, mo, 0));
                         let date: String = date.chars().enumerate().map(|(i, ch)| if i == 0 { ch.to_uppercase().next().unwrap_or(ch) } else { ch }).collect();
                         let k2 = row(2.0);
                         // On the right: weather, battery and weekly Claude usage; with the tab selector at the top right the
@@ -1216,11 +1216,11 @@ fn render() -> bool {
                         let date_r = if gx < rx0 { gx } else { cl + cw - 20.0 };
                         txt(&p, &c.f.sub, &fit(&p, &c.f.sub, &date, date_r - (cl + 20.0)), cl + 20.0, ct + 62.0 + lift(k2), 16.0, &wa(0.6 * k2));
                         // Latest island notices (at most three), between the date and the shortcuts
-                        let hist: Vec<_> = live::HISTORIAL.lock().unwrap().iter().rev().take(HISTORY_N).cloned().collect();
-                        for (i, (hora, gl, texto)) in hist.iter().enumerate() {
+                        let hist: Vec<_> = live::HISTORY.lock().unwrap().iter().rev().take(HISTORY_N).cloned().collect();
+                        for (i, (time, gl, texto)) in hist.iter().enumerate() {
                             let kh = row(3.0 + i as f32 * 0.5);
                             let y = ct + 96.0 + i as f32 * HISTORY_ROW + lift(kh);
-                            txt(&p, &c.f.small, hora, cl + 20.0, y, 18.0, &wa(0.45 * kh));
+                            txt(&p, &c.f.small, time, cl + 20.0, y, 18.0, &wa(0.45 * kh));
                             glyph_c(&p, &c.f.icon_s, gl, cl + 66.0, y + 9.0, &wa(0.7 * kh));
                             txt(&p, &c.f.small, &fit(&p, &c.f.small, texto, cw - 106.0), cl + 82.0, y, 18.0, &wa(0.85 * kh));
                         }
@@ -1916,7 +1916,7 @@ fn item_menu(hwnd: HWND, i: usize) {
         10 => fileops::halve(path),
         11 => fileops::hash(path),
         12 => fileops::shrink_video(path),
-        13 => crate::quick_look::rapida(&path),
+        13 => crate::quick_look::peek(&path),
         n @ 100..=111 => { if let Some((_, s)) = fileops::custom_actions(&path).into_iter().nth(n - 100) { fileops::run_custom(s, path); } }
         _ => {}
     }

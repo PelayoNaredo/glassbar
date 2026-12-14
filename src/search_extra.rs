@@ -147,7 +147,7 @@ pub fn fmt_num(v: f64) -> String {
         let t = format!("{v:.d$}");
         t.trim_end_matches('0').trim_end_matches('.').to_string()
     };
-    if !i18n::coma() { t } else { t.replace('.', ",") }
+    if !i18n::comma() { t } else { t.replace('.', ",") }
 }
 
 /// "10 km a mi", "5kg en lb", "30 c to f", "2,5 h en min" → "6,2137 mi".
@@ -467,36 +467,36 @@ pub const CMDS: &[(&str, &str, &str, &str, &str)] = &[
 
 pub fn run_cmd(code: &str) {
     // A new timer doesn't replace a running one: it waits in the background
-    if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { crate::timers::temporizador("", n); } return; }
-    if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::timers::temporizador(n, s); } return; }
-    if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::timers::Alarma::de_linea(l) { crate::timers::poner(a); } return; }
-    if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::timers::quitar(i); } return; }
-    if let Some(n) = code.strip_prefix("disenoguardar:") { let k = crate::layouts::guardar(n); live::nota("\u{E8A1}", &i18n::tf("Diseño «{}» guardado ({} ventanas)", &[&n, &k.to_string()])); return; }
-    if let Some(n) = code.strip_prefix("diseno:") { crate::layouts::aplicar(n, true); return; }
-    if let Some(n) = code.strip_prefix("disenoborrar:") { crate::layouts::borrar(n); return; }
+    if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { crate::timers::start_timer("", n); } return; }
+    if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::timers::start_timer(n, s); } return; }
+    if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::timers::Alarm::from_line(l) { crate::timers::add_alarm(a); } return; }
+    if let Some(i) = code.strip_prefix("alarma-:") { if let Ok(i) = i.parse() { crate::timers::remove_alarm(i); } return; }
+    if let Some(n) = code.strip_prefix("disenoguardar:") { let k = crate::layouts::save(n); live::note("\u{E8A1}", &i18n::tf("Diseño «{}» guardado ({} ventanas)", &[&n, &k.to_string()])); return; }
+    if let Some(n) = code.strip_prefix("diseno:") { crate::layouts::apply(n, true); return; }
+    if let Some(n) = code.strip_prefix("disenoborrar:") { crate::layouts::delete(n); return; }
     if let Some(v) = code.strip_prefix("clipguardar:") { set_clip_keep(v == "1"); return; }
-    if code == "captura:compartir" { crate::share_shot::capturar(); return; }
-    if code == "limpiar:temp" { crate::cleanup::temporales(); return; }
-    if code == "limpiar:descargas" { crate::cleanup::descargas(); return; }
+    if code == "captura:compartir" { crate::share_shot::capture(); return; }
+    if code == "limpiar:temp" { crate::cleanup::temp_files(); return; }
+    if code == "limpiar:descargas" { crate::cleanup::downloads(); return; }
     if let Some(u) = code.strip_prefix("dockweb:") { crate::dock::pin_web(u); return; }
-    if let Some(t) = code.strip_prefix("frag:") { crate::snippets::pegar(t.to_string()); return; }
+    if let Some(t) = code.strip_prefix("frag:") { crate::snippets::paste(t.to_string()); return; }
     if let Some(h) = code.strip_prefix("irv:").and_then(|h| h.parse::<isize>().ok()) { sys::activate(HWND(h as _)); return; }
-    if let Some((h, t)) = code.strip_prefix("irp:").and_then(|r| r.split_once('|')) { if let Ok(h) = h.parse() { crate::tabs::ir(h, t.to_string()); } return; }
+    if let Some((h, t)) = code.strip_prefix("irp:").and_then(|r| r.split_once('|')) { if let Ok(h) = h.parse() { crate::tabs::go_to(h, t.to_string()); } return; }
     if let Some((a, p)) = code.strip_prefix("ia:").and_then(|r| r.split_once('|')) { crate::ask_ai::preguntar(a, p); return; }
-    if let Some(t) = code.strip_prefix("definir:") { crate::translate::definir(t.to_string()); return; }
-    if let Some(t) = code.strip_prefix("traducir:") { crate::translate::en_segundo_plano(t.to_string()); return; }
+    if let Some(t) = code.strip_prefix("definir:") { crate::translate::define(t.to_string()); return; }
+    if let Some(t) = code.strip_prefix("traducir:") { crate::translate::in_background(t.to_string()); return; }
     if let Some(r) = code.strip_prefix("ci:") { crate::ci::set_repo(Some(r).filter(|r| !r.is_empty())); return; }
-    if let Some(m) = code.strip_prefix("enfoque:") { crate::live::set_enfoque(m.parse().unwrap_or(0)); return; }
-    if let Some(c) = code.strip_prefix("zona2:") { crate::baritems::set_zona2(Some(c).filter(|c| !c.is_empty())); return; }
-    if let Some(p) = code.strip_prefix("patron:") { crate::baritems::set_patron(Some(p).filter(|p| !p.is_empty())); return; }
-    if let Some(e) = code.strip_prefix("kill:") { crate::processes::cerrar(e); return; }
+    if let Some(m) = code.strip_prefix("enfoque:") { crate::live::set_focus(m.parse().unwrap_or(0)); return; }
+    if let Some(c) = code.strip_prefix("zona2:") { crate::baritems::set_zone2(Some(c).filter(|c| !c.is_empty())); return; }
+    if let Some(p) = code.strip_prefix("patron:") { crate::baritems::set_pattern(Some(p).filter(|p| !p.is_empty())); return; }
+    if let Some(e) = code.strip_prefix("kill:") { crate::processes::close(e); return; }
     if let Some(i) = code.strip_prefix("ajuste:").and_then(|i| i.parse().ok()) { crate::settings::open_at_index(i); return; }
-    if code == "agente:claude" { crate::assistants::traer(crate::assistants::Ia::Claude); return; }
-    if let Some(c) = code.strip_prefix("cont:") { crate::containers::alternar(c); return; }
+    if code == "agente:claude" { crate::assistants::raise(crate::assistants::Ia::Claude); return; }
+    if let Some(c) = code.strip_prefix("cont:") { crate::containers::toggle(c); return; }
     if let Some((p, _)) = code.strip_prefix("repo:").and_then(|r| r.rsplit_once('|')) { sys::open(p); return; }
     if let Some((p, _)) = code.strip_prefix("puerto:").and_then(|r| r.split_once('|')) { sys::open(&format!("http://localhost:{p}")); return; }
-    if code == "crono" { crate::timers::crono_empezar(); return; }
-    if code == "crono-" { crate::timers::crono_parar(); return; }
+    if code == "crono" { crate::timers::stopwatch_start(); return; }
+    if code == "crono-" { crate::timers::stopwatch_stop(); return; }
     // Widget profile: its preview
     if let Some(s) = code.strip_prefix("wprof:") { if let Ok(i) = s.parse() { crate::desk::arrange::profiles::preview(i); } return; }
     if let Some(s) = code.strip_prefix("caf:") { if let Ok(n) = s.parse::<u32>() { live::caffeine_set(true, Some(n / 60)); } return; }
@@ -513,12 +513,12 @@ pub fn run_cmd(code: &str) {
         "caffeine" => live::caffeine_toggle(),
         "pomodoro" => live::pomodoro_start(),
         "picker" => crate::pick_color(),
-        "annotate" => crate::annotate::abrir(),
+        "annotate" => crate::annotate::open(),
         "note" => crate::notes::toggle(),
         "face" => crate::faces::toggle(),
         "arrange" => crate::desk::arrange::now_direct(),
         "taskmgr" => sys::open_args("taskmgr.exe", ""),
-        "launchpad" => crate::launchpad::alternar(),
+        "launchpad" => crate::launchpad::toggle(),
         "settings" => crate::settings::open(),
         "restart" => if sys::ask(bar_hwnd(), i18n::t("¿Reiniciar el equipo ahora?")) { sys::restart(); },
         "shutdown" => if sys::ask(bar_hwnd(), i18n::t("¿Apagar el equipo ahora?")) { sys::shutdown(); },
@@ -773,21 +773,21 @@ mod pinned_tests {
 // ---- User keywords
 /// User keywords in `palabras.txt` ("key = target", one per line; "#" comments). The target is a URL,
 /// folder, file or program; "{}" is replaced by the text after the key ("wiki gato").
-pub fn palabras_txt(s: &str) -> Vec<(String, String)> {
+pub fn parse_keywords(s: &str) -> Vec<(String, String)> {
     s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
         .filter_map(|l| { let (k, v) = l.split_once('=')?; let (k, v) = (k.trim().to_lowercase(), v.trim().to_string()); (!k.is_empty() && !k.contains(' ') && !v.is_empty()).then_some((k, v)) })
         .collect()
 }
 
-pub fn palabras_archivo() -> String { sys::config_dir() + "\\palabras.txt" }
+pub fn keywords_file() -> String { sys::config_dir() + "\\palabras.txt" }
 
 /// (title, target) if the query starts with a user keyword.
-pub fn palabra(q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
-    let txt = std::fs::read_to_string(palabras_archivo()).ok()?;
-    palabra_en(&palabras_txt(&txt), q, enc)
+pub fn keyword(q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
+    let txt = std::fs::read_to_string(keywords_file()).ok()?;
+    keyword_in(&parse_keywords(&txt), q, enc)
 }
 
-pub fn palabra_en(list: &[(String, String)], q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
+pub fn keyword_in(list: &[(String, String)], q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
     let q = q.trim();
     let (k, rest) = q.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((q, ""));
     let (_, dest) = list.iter().find(|(c, _)| c.eq_ignore_ascii_case(k))?;
@@ -804,13 +804,13 @@ pub fn palabra_en(list: &[(String, String)], q: &str, enc: fn(&str) -> String) -
 mod keyword_tests {
     #[test]
     fn user_keywords() {
-        let l = super::palabras_txt("# mis atajos\nwiki = https://es.wikipedia.org/wiki/{}\nProyectos = C:\\Proyectos\nmal sin igual\nvacía =\n");
+        let l = super::parse_keywords("# mis atajos\nwiki = https://es.wikipedia.org/wiki/{}\nProyectos = C:\\Proyectos\nmal sin igual\nvacía =\n");
         assert_eq!(l.len(), 2);
         let enc = |s: &str| s.replace(' ', "%20");
-        assert_eq!(super::palabra_en(&l, "wiki gato montés", enc).unwrap().1, "https://es.wikipedia.org/wiki/gato%20montés");
-        assert_eq!(super::palabra_en(&l, "proyectos", enc).unwrap().1, "C:\\Proyectos");
-        assert!(super::palabra_en(&l, "proyectos algo", enc).is_none());
-        assert!(super::palabra_en(&l, "wiki", enc).is_none());
+        assert_eq!(super::keyword_in(&l, "wiki gato montés", enc).unwrap().1, "https://es.wikipedia.org/wiki/gato%20montés");
+        assert_eq!(super::keyword_in(&l, "proyectos", enc).unwrap().1, "C:\\Proyectos");
+        assert!(super::keyword_in(&l, "proyectos algo", enc).is_none());
+        assert!(super::keyword_in(&l, "wiki", enc).is_none());
     }
 }
 
@@ -831,7 +831,7 @@ fn with_learned<R>(f: impl FnOnce(&mut Vec<(String, String, u32)>) -> R) -> R {
 }
 
 /// Records that `target` was picked for `q` (already folded).
-pub fn aprender(q: &str, target: &str) {
+pub fn learn(q: &str, target: &str) {
     let q = q.trim();
     if q.is_empty() || target.is_empty() || crate::profiles::presenting() { return; }
     let txt = with_learned(|v| {
@@ -848,13 +848,13 @@ pub fn aprender(q: &str, target: &str) {
 }
 
 /// Boost for that target when typing `q`: counts picks made with a text sharing the prefix.
-pub fn empuje(q: &str, target: &str) -> i32 {
+pub fn boost(q: &str, target: &str) -> i32 {
     let q = q.trim();
     if q.is_empty() { return 0; }
-    with_learned(|v| empuje_en(v, q, target))
+    with_learned(|v| boost_in(v, q, target))
 }
 
-pub fn empuje_en(v: &[(String, String, u32)], q: &str, target: &str) -> i32 {
+pub fn boost_in(v: &[(String, String, u32)], q: &str, target: &str) -> i32 {
     let n: u32 = v.iter().filter(|x| x.1 == target && (x.0.starts_with(q) || q.starts_with(x.0.as_str()))).map(|x| x.2).sum();
     (n.min(6) * 50) as i32
 }
@@ -864,9 +864,9 @@ mod learn_tests {
     #[test]
     fn boosts_chosen_target() {
         let v = vec![("co".to_string(), "code".to_string(), 3), ("cal".to_string(), "calc".to_string(), 1), ("codex".to_string(), "codex".to_string(), 9)];
-        assert_eq!(super::empuje_en(&v, "c", "code"), 150);
-        assert_eq!(super::empuje_en(&v, "cod", "code"), 150);
-        assert_eq!(super::empuje_en(&v, "cod", "codex"), 300);
-        assert_eq!(super::empuje_en(&v, "ca", "code"), 0);
+        assert_eq!(super::boost_in(&v, "c", "code"), 150);
+        assert_eq!(super::boost_in(&v, "cod", "code"), 150);
+        assert_eq!(super::boost_in(&v, "cod", "codex"), 300);
+        assert_eq!(super::boost_in(&v, "ca", "code"), 0);
     }
 }

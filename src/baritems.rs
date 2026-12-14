@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts, Net, Sys, Teclado, Escritorios, Energia, Luz, Vpn, Suena, Sep1, Sep2, Hueco, Ci }
+pub enum Item { App, Clock, User, Weather, Desktop, Bluetooth, Wifi, Battery, Tray, Search, Claude, Codex, Gemini, OpenCode, Scripts, Net, Sys, Keyboard, Desktops, PowerMode, NightLight, Vpn, NowPlaying, Sep1, Sep2, Spacer, Ci }
 
 impl Item {
-    pub const ALL: [Item; 27] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode, Item::Net, Item::Sys, Item::Teclado, Item::Escritorios, Item::Energia, Item::Luz, Item::Vpn, Item::Suena, Item::Sep1, Item::Sep2, Item::Hueco, Item::Ci];
+    pub const ALL: [Item; 27] = [Item::Scripts, Item::App, Item::Clock, Item::User, Item::Weather, Item::Desktop, Item::Bluetooth, Item::Wifi, Item::Battery, Item::Tray, Item::Search, Item::Claude, Item::Codex, Item::Gemini, Item::OpenCode, Item::Net, Item::Sys, Item::Keyboard, Item::Desktops, Item::PowerMode, Item::NightLight, Item::Vpn, Item::NowPlaying, Item::Sep1, Item::Sep2, Item::Spacer, Item::Ci];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -17,7 +17,7 @@ impl Item {
             Item::Desktop => "escritorio", Item::Bluetooth => "bluetooth", Item::Wifi => "red", Item::Battery => "bateria",
             Item::Tray => "ocultos", Item::Search => "buscar", Item::Claude => "claude",
             Item::Codex => "codex", Item::Gemini => "gemini", Item::OpenCode => "opencode",
-            Item::Scripts => "scripts", Item::Net => "velocidad", Item::Sys => "cpu", Item::Teclado => "teclado", Item::Escritorios => "escritorios", Item::Energia => "energia", Item::Luz => "luz", Item::Vpn => "vpn", Item::Suena => "suena", Item::Sep1 => "separador1", Item::Sep2 => "separador2", Item::Hueco => "espacio", Item::Ci => "ci",
+            Item::Scripts => "scripts", Item::Net => "velocidad", Item::Sys => "cpu", Item::Keyboard => "teclado", Item::Desktops => "escritorios", Item::PowerMode => "energia", Item::NightLight => "luz", Item::Vpn => "vpn", Item::NowPlaying => "suena", Item::Sep1 => "separador1", Item::Sep2 => "separador2", Item::Spacer => "espacio", Item::Ci => "ci",
         }
     }
     fn from_key(s: &str) -> Option<Item> { Item::ALL.into_iter().find(|i| i.key().eq_ignore_ascii_case(s.trim())) }
@@ -29,7 +29,7 @@ impl Item {
             Item::Weather => "Tiempo", Item::Desktop => "Mostrar el escritorio", Item::Bluetooth => "Bluetooth",
             Item::Wifi => "Red", Item::Battery => "Batería", Item::Tray => "Iconos ocultos", Item::Search => "Buscar",
             Item::Claude => "Claude", Item::Codex => "Codex", Item::Gemini => "Gemini", Item::OpenCode => "OpenCode",
-            Item::Scripts => "Scripts", Item::Net => "Velocidad de red", Item::Sys => "Procesador y memoria", Item::Teclado => "Idioma del teclado", Item::Escritorios => "Escritorio virtual", Item::Energia => "Modo de energía", Item::Luz => "Luz nocturna", Item::Vpn => "VPN", Item::Suena => "Ahora suena", Item::Sep1 => "Separador", Item::Sep2 => "Otro separador", Item::Hueco => "Espacio", Item::Ci => "GitHub Actions",
+            Item::Scripts => "Scripts", Item::Net => "Velocidad de red", Item::Sys => "Procesador y memoria", Item::Keyboard => "Idioma del teclado", Item::Desktops => "Escritorio virtual", Item::PowerMode => "Modo de energía", Item::NightLight => "Luz nocturna", Item::Vpn => "VPN", Item::NowPlaying => "Ahora suena", Item::Sep1 => "Separador", Item::Sep2 => "Otro separador", Item::Spacer => "Espacio", Item::Ci => "GitHub Actions",
         }
     }
 }
@@ -49,7 +49,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         use Item::*;
-        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, Suena, Net, Sys, Search, Tray, Teclado, Escritorios, Vpn, Luz, Energia, Ci, Sep1, Sep2, Hueco, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![Net, Sys, Teclado, Escritorios, Energia, Luz, Vpn, Suena, Sep1, Sep2, Hueco, Ci] }
+        Layout { left: vec![App], right: vec![Scripts, Claude, Codex, Gemini, OpenCode, NowPlaying, Net, Sys, Search, Tray, Keyboard, Desktops, Vpn, NightLight, PowerMode, Ci, Sep1, Sep2, Spacer, Battery, Wifi, Bluetooth, Desktop, Weather, User, Clock], hidden: vec![Net, Sys, Keyboard, Desktops, PowerMode, NightLight, Vpn, NowPlaying, Sep1, Sep2, Spacer, Ci] }
     }
 }
 
@@ -120,7 +120,7 @@ impl Layout {
 }
 
 /// Items added later, hidden by default: (list version that already knows them, item).
-const NEW_ITEMS: [(u8, Item); 12] = [(2, Item::Net), (2, Item::Sys), (3, Item::Teclado), (3, Item::Escritorios), (4, Item::Energia), (4, Item::Luz), (4, Item::Vpn), (5, Item::Suena), (6, Item::Sep1), (6, Item::Sep2), (6, Item::Hueco), (7, Item::Ci)];
+const NEW_ITEMS: [(u8, Item); 12] = [(2, Item::Net), (2, Item::Sys), (3, Item::Keyboard), (3, Item::Desktops), (4, Item::PowerMode), (4, Item::NightLight), (4, Item::Vpn), (5, Item::NowPlaying), (6, Item::Sep1), (6, Item::Sep2), (6, Item::Spacer), (7, Item::Ci)];
 
 static CACHE: Mutex<Option<Layout>> = Mutex::new(None);
 
@@ -180,45 +180,45 @@ pub fn battery() -> Bat {
 
 /// Bar clock: 24 h or 12 h (with a.m./p.m.)
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Hora { #[default] H24, H12 }
-impl Hora { pub const ALL: [Hora; 2] = [Hora::H24, Hora::H12]; }
+pub enum HourFormat { #[default] H24, H12 }
+impl HourFormat { pub const ALL: [HourFormat; 2] = [HourFormat::H24, HourFormat::H12]; }
 
 /// Which date goes before the time
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Fecha { #[default] Completa, Dia, Nada }
-impl Fecha {
-    pub const ALL: [Fecha; 3] = [Fecha::Completa, Fecha::Dia, Fecha::Nada];
-    fn key(self) -> &'static str { match self { Fecha::Completa => "completa", Fecha::Dia => "dia", Fecha::Nada => "nada" } }
+pub enum DateFormat { #[default] Full, Day, Nothing }
+impl DateFormat {
+    pub const ALL: [DateFormat; 3] = [DateFormat::Full, DateFormat::Day, DateFormat::Nothing];
+    fn key(self) -> &'static str { match self { DateFormat::Full => "completa", DateFormat::Day => "dia", DateFormat::Nothing => "nada" } }
 }
 
 static CLOCK_FMT: AtomicU8 = AtomicU8::new(0);
 static DATE_FMT: AtomicU8 = AtomicU8::new(0);
 
-pub fn hora() -> Hora {
+pub fn hour_format() -> HourFormat {
     let v = CLOCK_FMT.load(Ordering::Relaxed);
-    if v > 0 { return Hora::ALL[(v - 1) as usize]; }
-    let h = if sys::config_value("reloj_formato").is_some_and(|s| s.trim() == "12") { Hora::H12 } else { Hora::H24 };
+    if v > 0 { return HourFormat::ALL[(v - 1) as usize]; }
+    let h = if sys::config_value("reloj_formato").is_some_and(|s| s.trim() == "12") { HourFormat::H12 } else { HourFormat::H24 };
     CLOCK_FMT.store(1 + h as u8, Ordering::Relaxed);
     h
 }
 
-pub fn set_hora(h: Hora) {
+pub fn set_hour_format(h: HourFormat) {
     CLOCK_FMT.store(1 + h as u8, Ordering::Relaxed);
-    if h == Hora::H24 { sys::remove_config_value("reloj_formato"); } else { sys::set_config_value("reloj_formato", "12"); }
+    if h == HourFormat::H24 { sys::remove_config_value("reloj_formato"); } else { sys::set_config_value("reloj_formato", "12"); }
     crate::repaint_bars();
 }
 
-pub fn fecha() -> Fecha {
+pub fn date_format() -> DateFormat {
     let v = DATE_FMT.load(Ordering::Relaxed);
-    if v > 0 { return Fecha::ALL[(v - 1) as usize]; }
-    let f = sys::config_value("reloj_fecha").and_then(|s| Fecha::ALL.into_iter().find(|f| f.key().eq_ignore_ascii_case(s.trim()))).unwrap_or(Fecha::Completa);
+    if v > 0 { return DateFormat::ALL[(v - 1) as usize]; }
+    let f = sys::config_value("reloj_fecha").and_then(|s| DateFormat::ALL.into_iter().find(|f| f.key().eq_ignore_ascii_case(s.trim()))).unwrap_or(DateFormat::Full);
     DATE_FMT.store(1 + f as u8, Ordering::Relaxed);
     f
 }
 
-pub fn set_fecha(f: Fecha) {
+pub fn set_date_format(f: DateFormat) {
     DATE_FMT.store(1 + f as u8, Ordering::Relaxed);
-    if f == Fecha::Completa { sys::remove_config_value("reloj_fecha"); } else { sys::set_config_value("reloj_fecha", f.key()); }
+    if f == DateFormat::Full { sys::remove_config_value("reloj_fecha"); } else { sys::set_config_value("reloj_fecha", f.key()); }
     crate::repaint_bars();
 }
 
@@ -234,22 +234,22 @@ fn clock_opts() -> (bool, Option<String>, Option<String>) {
     )).clone()
 }
 
-pub fn segundos() -> bool { clock_opts().0 }
-pub fn zona2() -> Option<String> { clock_opts().1 }
-pub fn patron() -> Option<String> { clock_opts().2 }
+pub fn seconds() -> bool { clock_opts().0 }
+pub fn zone2() -> Option<String> { clock_opts().1 }
+pub fn pattern() -> Option<String> { clock_opts().2 }
 
 fn save_clock_opt(k: &str, v: Option<&str>) {
     match v { Some(v) => sys::set_config_value(k, v), None => sys::remove_config_value(k) }
     *CLOCK_OPTS.lock().unwrap() = None;
     crate::repaint_bars();
 }
-pub fn set_segundos(on: bool) { save_clock_opt("reloj_segundos", on.then_some("1")); }
-pub fn set_zona2(c: Option<&str>) { save_clock_opt("reloj_zona2", c); }
-pub fn set_patron(p: Option<&str>) { save_clock_opt("reloj_patron", p); }
+pub fn set_seconds(on: bool) { save_clock_opt("reloj_segundos", on.then_some("1")); }
+pub fn set_zone2(c: Option<&str>) { save_clock_opt("reloj_zona2", c); }
+pub fn set_pattern(p: Option<&str>) { save_clock_opt("reloj_patron", p); }
 
 /// Date and time from a custom pattern: `ddd` (weekday), `d`/`dd`, `MMM` (month), `M`/`MM`, `yy`/`yyyy`,
 /// `H`/`HH` (24 h), `h`/`hh` (12 h), `mm`, `ss`, `tt` (a.m./p.m.). Anything else is copied as is.
-pub fn con_patron(p: &str, wd: usize, y: u16, mo: u16, d: u16, h: u16, mi: u16, s: u16, en: bool) -> String {
+pub fn with_pattern(p: &str, wd: usize, y: u16, mo: u16, d: u16, h: u16, mi: u16, s: u16, en: bool) -> String {
     let c: Vec<char> = p.chars().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -284,17 +284,17 @@ fn island() -> (usize, usize, bool) {
         (n("isla_sitio", 2), n("isla_forma", 1), !sys::config_value("isla_borde").is_some_and(|v| v.trim() == "no"))
     })
 }
-pub fn isla_sitio() -> usize { island().0 }
-pub fn isla_forma() -> usize { island().1 }
-pub fn isla_borde() -> bool { island().2 }
+pub fn island_place() -> usize { island().0 }
+pub fn island_shape() -> usize { island().1 }
+pub fn island_border() -> bool { island().2 }
 fn save_island_opt(k: &str, v: Option<String>) { match v { Some(v) => sys::set_config_value(k, &v), None => sys::remove_config_value(k) }; *ISLAND.lock().unwrap() = None; crate::repaint_bars(); }
-pub fn set_isla_sitio(i: usize) { save_island_opt("isla_sitio", (i != 0).then(|| i.to_string())); }
-pub fn set_isla_forma(i: usize) { save_island_opt("isla_forma", (i != 0).then(|| i.to_string())); }
-pub fn set_isla_borde(on: bool) { save_island_opt("isla_borde", (!on).then(|| "no".into())); }
+pub fn set_island_place(i: usize) { save_island_opt("isla_sitio", (i != 0).then(|| i.to_string())); }
+pub fn set_island_shape(i: usize) { save_island_opt("isla_forma", (i != 0).then(|| i.to_string())); }
+pub fn set_island_border(on: bool) { save_island_opt("isla_borde", (!on).then(|| "no".into())); }
 
 // Veil and window title
 /// Strength of the dark veil under the bar: (name, multiplier).
-pub const VELOS: [(&str, f32); 4] = [("Nada", 0.0), ("Suave", 0.5), ("Normal", 1.0), ("Fuerte", 1.8)];
+pub const VEILS: [(&str, f32); 4] = [("Nada", 0.0), ("Suave", 0.5), ("Normal", 1.0), ("Fuerte", 1.8)];
 static VEIL_TITLE: Mutex<Option<(usize, bool)>> = Mutex::new(None);
 fn veil_title() -> (usize, bool) {
     *VEIL_TITLE.lock().unwrap().get_or_insert_with(|| (
@@ -302,24 +302,24 @@ fn veil_title() -> (usize, bool) {
         sys::config_value("barra_titulo").is_some_and(|v| v.trim() == "1"),
     ))
 }
-pub fn velo() -> usize { veil_title().0 }
-pub fn set_velo(i: usize) { if i == 2 { sys::remove_config_value("barra_velo") } else { sys::set_config_value("barra_velo", &i.to_string()) }; *VEIL_TITLE.lock().unwrap() = None; crate::repaint_bars(); }
+pub fn veil() -> usize { veil_title().0 }
+pub fn set_veil(i: usize) { if i == 2 { sys::remove_config_value("barra_velo") } else { sys::set_config_value("barra_velo", &i.to_string()) }; *VEIL_TITLE.lock().unwrap() = None; crate::repaint_bars(); }
 /// Veil color: 0 neutral (black or white per ink), 1 accent-tinted.
 static VEIL_COLOR: Mutex<Option<usize>> = Mutex::new(None);
-pub fn velo_color() -> usize {
+pub fn veil_color() -> usize {
     *VEIL_COLOR.lock().unwrap().get_or_insert_with(|| sys::config_value("barra_velo_color").is_some_and(|v| v.trim() == "1") as usize)
 }
-pub fn set_velo_color(i: usize) {
+pub fn set_veil_color(i: usize) {
     if i == 1 { sys::set_config_value("barra_velo_color", "1") } else { sys::remove_config_value("barra_velo_color") };
     *VEIL_COLOR.lock().unwrap() = None;
     crate::repaint_bars();
 }
 /// Show the active window title next to the app name?
-pub fn titulo() -> bool { veil_title().1 }
-pub fn set_titulo(on: bool) { if on { sys::set_config_value("barra_titulo", "1") } else { sys::remove_config_value("barra_titulo") }; *VEIL_TITLE.lock().unwrap() = None; crate::repaint_bars(); }
+pub fn title() -> bool { veil_title().1 }
+pub fn set_title(on: bool) { if on { sys::set_config_value("barra_titulo", "1") } else { sys::remove_config_value("barra_titulo") }; *VEIL_TITLE.lock().unwrap() = None; crate::repaint_bars(); }
 
 /// What the title adds to the app name: without the trailing " - Chrome" and without repeating the name.
-pub fn titulo_limpio(title: &str, app: &str) -> Option<String> {
+pub fn clean_title(title: &str, app: &str) -> Option<String> {
     let mut t = title.trim().to_string();
     let app_lower = app.to_lowercase();
     for sep in [" - ", " — ", " – ", " | "] {
@@ -337,13 +337,13 @@ pub fn titulo_limpio(title: &str, app: &str) -> Option<String> {
 // Bar gestures
 /// What the mouse wheel does outside the island (on the island it is always volume).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Rueda { Nada, Volumen, Brillo, Escritorio }
-impl Rueda { pub const ALL: [Rueda; 4] = [Rueda::Nada, Rueda::Volumen, Rueda::Brillo, Rueda::Escritorio]; }
+pub enum Wheel { Nothing, Volume, Brightness, Desktop }
+impl Wheel { pub const ALL: [Wheel; 4] = [Wheel::Nothing, Wheel::Volume, Wheel::Brightness, Wheel::Desktop]; }
 
 /// What a double click or middle click on an empty part of the bar does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Gesto { Nada, Maximizar, Escritorio, Mision }
-impl Gesto { pub const ALL: [Gesto; 4] = [Gesto::Nada, Gesto::Maximizar, Gesto::Escritorio, Gesto::Mision]; }
+pub enum Gesture { Nothing, Maximize, Desktop, Mission }
+impl Gesture { pub const ALL: [Gesture; 4] = [Gesture::Nothing, Gesture::Maximize, Gesture::Desktop, Gesture::Mission]; }
 
 const WHEEL_KEYS: [&str; 4] = ["nada", "volumen", "brillo", "escritorio"];
 const GESTURE_KEYS: [&str; 4] = ["nada", "maximizar", "escritorio", "mision"];
@@ -351,12 +351,12 @@ const GESTURE_KEYS: [&str; 4] = ["nada", "maximizar", "escritorio", "mision"];
 fn chosen(k: &str, keys: &[&str]) -> usize { sys::config_value(k).and_then(|v| keys.iter().position(|c| c.eq_ignore_ascii_case(v.trim()))).unwrap_or(0) }
 fn save_choice(k: &str, keys: &[&str], i: usize) { if i == 0 { sys::remove_config_value(k); } else { sys::set_config_value(k, keys[i]); } }
 
-pub fn rueda() -> Rueda { Rueda::ALL[chosen("barra_rueda", &WHEEL_KEYS)] }
-pub fn set_rueda(r: Rueda) { save_choice("barra_rueda", &WHEEL_KEYS, Rueda::ALL.iter().position(|x| *x == r).unwrap_or(0)); }
-pub fn doble() -> Gesto { Gesto::ALL[chosen("barra_doble", &GESTURE_KEYS)] }
-pub fn set_doble(g: Gesto) { save_choice("barra_doble", &GESTURE_KEYS, Gesto::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
-pub fn central() -> Gesto { Gesto::ALL[chosen("barra_central", &GESTURE_KEYS)] }
-pub fn set_central(g: Gesto) { save_choice("barra_central", &GESTURE_KEYS, Gesto::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
+pub fn wheel() -> Wheel { Wheel::ALL[chosen("barra_rueda", &WHEEL_KEYS)] }
+pub fn set_wheel(r: Wheel) { save_choice("barra_rueda", &WHEEL_KEYS, Wheel::ALL.iter().position(|x| *x == r).unwrap_or(0)); }
+pub fn double_click() -> Gesture { Gesture::ALL[chosen("barra_doble", &GESTURE_KEYS)] }
+pub fn set_double_click(g: Gesture) { save_choice("barra_doble", &GESTURE_KEYS, Gesture::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
+pub fn central() -> Gesture { Gesture::ALL[chosen("barra_central", &GESTURE_KEYS)] }
+pub fn set_central(g: Gesture) { save_choice("barra_central", &GESTURE_KEYS, Gesture::ALL.iter().position(|x| *x == g).unwrap_or(0)); }
 
 pub fn set_battery(b: Bat) {
     BAT.store(1 + Bat::ALL.iter().position(|x| *x == b).unwrap_or(0) as u8, Ordering::Relaxed);
@@ -367,16 +367,16 @@ pub fn set_battery(b: Bat) {
 // Network speed and CPU
 /// Latest reading: CPU and memory (%), download and upload (bytes/s).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Uso { pub cpu: f32, pub ram: f32, pub down: f32, pub up: f32 }
+pub struct Usage { pub cpu: f32, pub ram: f32, pub down: f32, pub up: f32 }
 
-static USAGE: Mutex<Option<Uso>> = Mutex::new(None);
+static USAGE: Mutex<Option<Usage>> = Mutex::new(None);
 static USAGE_THREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Current reading, if either item is on the bar (the thread starts on the first call).
-pub fn uso() -> Option<Uso> {
+pub fn usage() -> Option<Usage> {
     let l = layout();
     if !l.shown(Item::Net) && !l.shown(Item::Sys) { return None; }
-    if sys::demo() { return Some(Uso { cpu: 14.0, ram: 62.0, down: 1_840_000.0, up: 210_000.0 }); }
+    if sys::demo() { return Some(Usage { cpu: 14.0, ram: 62.0, down: 1_840_000.0, up: 210_000.0 }); }
     if !USAGE_THREAD.swap(true, Ordering::Relaxed) { std::thread::spawn(usage_thread); }
     *USAGE.lock().unwrap()
 }
@@ -398,7 +398,7 @@ fn usage_thread() {
             let cpu = match (c0, cpu_t) { (Some((i0, a0)), Some((i1, a1))) if a1 > a0 => (1.0 - (i1 - i0) as f32 / (a1 - a0) as f32).clamp(0.0, 1.0) * 100.0, _ => 0.0 };
             let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
             unsafe { let _ = GlobalMemoryStatusEx(&mut m); }
-            let u = Uso { cpu, ram: m.dwMemoryLoad as f32, down: net.0.saturating_sub(n0.0) as f32 / secs, up: net.1.saturating_sub(n0.1) as f32 / secs };
+            let u = Usage { cpu, ram: m.dwMemoryLoad as f32, down: net.0.saturating_sub(n0.0) as f32 / secs, up: net.1.saturating_sub(n0.1) as f32 / secs };
             let prev_usage = USAGE.lock().unwrap().replace(u);
             if prev_usage.map(textos) != Some(textos(u)) { crate::repaint_bars(); }
         }
@@ -408,16 +408,16 @@ fn usage_thread() {
 }
 
 /// Short speed for the bar: "0 K", "840 K", "1,8 M" (bytes per second).
-pub fn rapidez(bps: f32) -> String {
+pub fn speed(bps: f32) -> String {
     if bps >= 1e6 {
         let s = if bps >= 1e8 { format!("{:.0} M", bps / 1e6) } else { format!("{:.1} M", bps / 1e6) };
-        if crate::i18n::coma() { s.replace('.', ",") } else { s }
+        if crate::i18n::comma() { s.replace('.', ",") } else { s }
     } else { format!("{:.0} K", (bps / 1e3).floor()) }
 }
 
 /// (network, [CPU, memory]) as drawn (the numbers follow small icons, not "CPU" and "RAM").
-pub fn textos(u: Uso) -> (String, [String; 2]) {
-    (format!("\u{2193} {}  \u{2191} {}", rapidez(u.down), rapidez(u.up)), [format!("{:.0}%", u.cpu), format!("{:.0}%", u.ram)])
+pub fn textos(u: Usage) -> (String, [String; 2]) {
+    (format!("\u{2193} {}  \u{2191} {}", speed(u.down), speed(u.up)), [format!("{:.0}%", u.cpu), format!("{:.0}%", u.ram)])
 }
 
 #[cfg(test)]
@@ -481,29 +481,29 @@ mod tests {
 
     #[test]
     fn title_without_app() {
-        assert_eq!(titulo_limpio("Bandeja de entrada - Gmail - Google Chrome", "Google Chrome").as_deref(), Some("Bandeja de entrada - Gmail"));
-        assert_eq!(titulo_limpio("main.rs — macbar — Visual Studio Code", "Visual Studio Code").as_deref(), Some("main.rs — macbar"));
-        assert_eq!(titulo_limpio("Explorador de archivos", "Explorador de archivos"), None);
-        assert_eq!(titulo_limpio("  ", "Notepad"), None);
-        assert!(titulo_limpio(&"x".repeat(80), "App").unwrap().ends_with('…'));
+        assert_eq!(clean_title("Bandeja de entrada - Gmail - Google Chrome", "Google Chrome").as_deref(), Some("Bandeja de entrada - Gmail"));
+        assert_eq!(clean_title("main.rs — macbar — Visual Studio Code", "Visual Studio Code").as_deref(), Some("main.rs — macbar"));
+        assert_eq!(clean_title("Explorador de archivos", "Explorador de archivos"), None);
+        assert_eq!(clean_title("  ", "Notepad"), None);
+        assert!(clean_title(&"x".repeat(80), "App").unwrap().ends_with('…'));
     }
 
     #[test]
     fn clock_with_pattern() {
         // Sunday 13 December 2026, 09:05:07
-        assert_eq!(con_patron("HH:mm:ss", 0, 2026, 12, 13, 9, 5, 7, false), "09:05:07");
-        assert_eq!(con_patron("d/M/yy H:mm", 0, 2026, 12, 13, 9, 5, 7, false), "13/12/26 9:05");
-        assert_eq!(con_patron("dd.MM.yyyy", 0, 2026, 1, 3, 9, 5, 7, false), "03.01.2026");
-        assert_eq!(con_patron("h:mm tt", 0, 2026, 12, 13, 21, 5, 7, true), "9:05 PM");
-        assert!(con_patron("ddd d MMM", 0, 2026, 12, 13, 9, 5, 7, false).contains(" 13 "));
+        assert_eq!(with_pattern("HH:mm:ss", 0, 2026, 12, 13, 9, 5, 7, false), "09:05:07");
+        assert_eq!(with_pattern("d/M/yy H:mm", 0, 2026, 12, 13, 9, 5, 7, false), "13/12/26 9:05");
+        assert_eq!(with_pattern("dd.MM.yyyy", 0, 2026, 1, 3, 9, 5, 7, false), "03.01.2026");
+        assert_eq!(with_pattern("h:mm tt", 0, 2026, 12, 13, 21, 5, 7, true), "9:05 PM");
+        assert!(with_pattern("ddd d MMM", 0, 2026, 12, 13, 9, 5, 7, false).contains(" 13 "));
     }
 
     #[test]
     fn short_speed() {
-        assert_eq!(rapidez(400.0), "0 K");
-        assert_eq!(rapidez(840_500.0), "840 K");
-        assert!(rapidez(1_840_000.0).starts_with("1") && rapidez(1_840_000.0).ends_with(" M"));
-        assert_eq!(rapidez(250_000_000.0), "250 M");
+        assert_eq!(speed(400.0), "0 K");
+        assert_eq!(speed(840_500.0), "840 K");
+        assert!(speed(1_840_000.0).starts_with("1") && speed(1_840_000.0).ends_with(" M"));
+        assert_eq!(speed(250_000_000.0), "250 M");
     }
 
     #[test]

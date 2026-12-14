@@ -920,7 +920,7 @@ enum Look {
 /// Quotes per page and look for each size.
 fn stocks_grid(s: desk::Sz) -> (usize, Look) {
     use desk::Sz::*;
-    match s { Pequeno => (1, Look::Tile), Mediano => (2, Look::Tile), Banda => (4, Look::Tile), Alto => (4, Look::Narrow), Grande => (5, Look::Mini), Columna => (6, Look::Row), Extragrande => (5, Look::Row) }
+    match s { Small => (1, Look::Tile), Medium => (2, Look::Tile), Wide => (4, Look::Tile), Tall => (4, Look::Narrow), Large => (5, Look::Mini), Column => (6, Look::Row), ExtraLarge => (5, Look::Row) }
 }
 
 /// Short volume: "28,4 M", "1,2 mil M" ("28.4M", "1.2B" in English).
@@ -986,7 +986,7 @@ impl StocksW {
     }
     fn per(&self) -> usize { stocks_grid(desk::sz(Kind::Stocks)).0 }
     /// Tape mode: Band with more quotes than fit, unless reduced motion is on.
-    fn tape_on(&self) -> bool { desk::sz(Kind::Stocks) == desk::Sz::Banda && self.quotes.len() > self.per() && !card::reduced_motion() }
+    fn tape_on(&self) -> bool { desk::sz(Kind::Stocks) == desk::Sz::Wide && self.quotes.len() > self.per() && !card::reduced_motion() }
     fn pages(&self) -> usize { if self.tape_on() { 1 } else { self.quotes.len().div_ceil(self.per()).max(1) } }
     fn turn(&mut self, to: usize) {
         let to = to % self.pages();
@@ -1025,7 +1025,7 @@ impl StocksW {
         let id = 100 + i as u32;
         let r = rect(x0 - 10.0, y - 4.0, x1 + 10.0, y + ROW - 6.0);
         // With a big chart above or beside, the row of the shown quote is highlighted
-        let on = i == self.sel && matches!(desk::sz(Kind::Stocks), desk::Sz::Columna | desk::Sz::Extragrande);
+        let on = i == self.sel && matches!(desk::sz(Kind::Stocks), desk::Sz::Column | desk::Sz::ExtraLarge);
         if on { unsafe { ui.rt.FillRoundedRectangle(&rrect(r, 10.0), &ui.wa(0.07 * a)); } }
         if live { ui.hit(r, id); if !on { ui.card_k(r, ui.heat(id) * a); } }
         if a < 0.01 { return; }
@@ -1253,7 +1253,7 @@ impl Widget for StocksW {
             (p, false) => format!("{} · {status}", i18n::t(p.label())),
         };
         // Small and Tall: only the data time (or offline); nothing else fits
-        let status = if (l.sz == desk::Sz::Pequeno || l.sz == desk::Sz::Alto) && ui.p.width(&ui.f.sub, &status) > w - 2.0 * PAD - 60.0 {
+        let status = if (l.sz == desk::Sz::Small || l.sz == desk::Sz::Tall) && ui.p.width(&ui.f.sub, &status) > w - 2.0 * PAD - 60.0 {
             if self.offline { i18n::t("Sin conexión").to_string() } else { String::new() }
         } else { status };
         header(ui, d, i18n::t("Bolsa"), &status, w);
@@ -1275,14 +1275,14 @@ impl Widget for StocksW {
         let sel_k = self.sel_at.map(|a| popup::ease_out((a.elapsed().as_secs_f32() / 0.7).min(1.0))).unwrap_or_else(|| ez(t, 0.3, 0.9));
         moving |= sel_k < 1.0;
         let (lx0, lx1, ltop, lbottom) = match l.sz {
-            desk::Sz::Grande | desk::Sz::Columna => {
+            desk::Sz::Large | desk::Sz::Column => {
                 // In Column with fewer quotes than rows, the chart takes the spare space
-                let ch = if l.sz == desk::Sz::Columna { 62.0 + per.saturating_sub(n) as f32 * ROW } else { 62.0 };
+                let ch = if l.sz == desk::Sz::Column { 62.0 + per.saturating_sub(n) as f32 * ROW } else { 62.0 };
                 let y = self.feature(ui, d, PAD, w - PAD, LIST_TOP - 2.0, ch, sel_k, false);
-                if l.sz == desk::Sz::Columna { unsafe { ui.rt.FillRectangle(&rect(PAD, y - 6.0, w - PAD, y - 6.0 + 1.0 / ui.s), &ui.wa(0.08)); } }
-                (PAD, w - PAD, y + if l.sz == desk::Sz::Columna { 6.0 } else { -4.0 }, h - dots_h)
+                if l.sz == desk::Sz::Column { unsafe { ui.rt.FillRectangle(&rect(PAD, y - 6.0, w - PAD, y - 6.0 + 1.0 / ui.s), &ui.wa(0.08)); } }
+                (PAD, w - PAD, y + if l.sz == desk::Sz::Column { 6.0 } else { -4.0 }, h - dots_h)
             }
-            desk::Sz::Extragrande => {
+            desk::Sz::ExtraLarge => {
                 let split = 360.0;
                 self.feature(ui, d, split + 2.0 * PAD, w - PAD, LIST_TOP - 2.0, 118.0, sel_k, true);
                 unsafe { ui.rt.FillRectangle(&rect(split + PAD, LIST_TOP, split + PAD + 1.0 / ui.s, h - PAD), &ui.wa(0.08)); }
@@ -1327,7 +1327,7 @@ impl Widget for StocksW {
                 Look::Mini => me.mini(ui, i, lx0, lx1, y + dy, slot_h, a, spark, live),
             }
         };
-        unsafe { ui.rt.PushAxisAlignedClip(&rect(0.0, ltop - 8.0, if l.sz == desk::Sz::Extragrande { lx1 + PAD / 2.0 } else { w }, lbottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
+        unsafe { ui.rt.PushAxisAlignedClip(&rect(0.0, ltop - 8.0, if l.sz == desk::Sz::ExtraLarge { lx1 + PAD / 2.0 } else { w }, lbottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
         let e = self.prev.map(|(_, at)| at.elapsed().as_secs_f32() / SLIDE_S);
         if e.is_some_and(|e| e >= 1.0 + 0.06 * per as f32) { self.prev = None; }
         let stag = |e: f32, r: usize| popup::ease_out((e - 0.06 * r as f32).clamp(0.0, 1.0));
@@ -1379,7 +1379,7 @@ impl Widget for StocksW {
             i if i >= 100 => {
                 let s = (i - 100) as usize;
                 // Column and XL: first click moves the row into the big chart; once selected, opens Yahoo
-                if matches!(desk::sz(Kind::Stocks), desk::Sz::Columna | desk::Sz::Extragrande) && s != self.sel && s < self.quotes.len() {
+                if matches!(desk::sz(Kind::Stocks), desk::Sz::Column | desk::Sz::ExtraLarge) && s != self.sel && s < self.quotes.len() {
                     self.sel = s; self.sel_at = Some(Instant::now()); self.turned = Instant::now(); self.moving = true;
                     return None;
                 }
@@ -1546,8 +1546,8 @@ mod tests {
         assert_eq!(fmt_volume(250_000_000.0, false), "250 M");
         // Every size shows at least one quote and never more than the list allows
         for s in desk::Sz::ALL { let (n, _) = stocks_grid(s); assert!((1..=MAX_SYMBOLS).contains(&n), "{s:?}"); }
-        assert_eq!(stocks_grid(desk::Sz::Pequeno), (1, Look::Tile));
-        assert_eq!(stocks_grid(desk::Sz::Grande), (5, Look::Mini));
+        assert_eq!(stocks_grid(desk::Sz::Small), (1, Look::Tile));
+        assert_eq!(stocks_grid(desk::Sz::Large), (5, Look::Mini));
     }
 
     #[test]

@@ -239,7 +239,7 @@ fn ini_get(txt: &str, k: &str) -> Option<String> {
 }
 
 /// First run (setup wizard): widgets on or off, before the bar starts.
-pub fn preparar(on: bool) {
+pub fn prepare(on: bool) {
     let txt = ini();
     let mut out = format!("activados = {}\n", on as u8);
     for l in txt.lines().filter(|l| ini_get(l, "activados").is_none()) { out.push_str(l); out.push('\n'); }
@@ -417,11 +417,11 @@ pub fn toggle() {
 }
 
 /// Is widget `i` of `ALL` placed?
-pub fn puesto(i: usize) -> bool { ALL.get(i).is_some_and(|k| shown(*k)) }
+pub fn placed(i: usize) -> bool { ALL.get(i).is_some_and(|k| shown(*k)) }
 
 /// Places widget `i` (if absent) centred on screen point (x, y): dropped from the gallery. Lands on
 /// the grid without overlapping others, like a manual move.
-pub fn soltar(i: usize, x: i32, y: i32) {
+pub fn drop_at(i: usize, x: i32, y: i32) {
     let Some(&k) = ALL.get(i) else { return };
     if shown(k) { return; }
     let (_, ms) = monitor_at(x, y);
@@ -637,7 +637,7 @@ fn place(k: Kind, order: usize) {
     let (x, y) = saved.unwrap_or_else(|| {
         let s = scale_of(bar_hwnd()) * ZOOM;
         // A new widget goes on the bar's screen
-        default_spot(crate::displays::barra().work(), s, k, sz)
+        default_spot(crate::displays::bar_display().work(), s, k, sz)
     });
     // Size with the DPI of the monitor it lands on
     let (wa, ms) = monitor_at(x + 1, y + 1);
@@ -743,10 +743,10 @@ pub fn set_variant_i(i: usize, n: usize) {
 // ---- Fixed sizes
 /// The seven fixed widget sizes, on a grid of 170-DIP cells with 20 gap. Saved as `tam_<key> = mediano`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Sz { Pequeno, Mediano, Banda, Alto, Grande, Columna, Extragrande }
+pub enum Sz { Small, Medium, Wide, Tall, Large, Column, ExtraLarge }
 
 impl Sz {
-    pub const ALL: [Sz; 7] = [Sz::Pequeno, Sz::Mediano, Sz::Banda, Sz::Alto, Sz::Grande, Sz::Columna, Sz::Extragrande];
+    pub const ALL: [Sz; 7] = [Sz::Small, Sz::Medium, Sz::Wide, Sz::Tall, Sz::Large, Sz::Column, Sz::ExtraLarge];
     /// Size in DIP (drawing units; the window multiplies by its monitor DPI and `ZOOM`).
     pub fn dims(self) -> (f32, f32) {
         let (c, r) = self.cells();
@@ -754,19 +754,19 @@ impl Sz {
     }
     /// Grid cells it covers (columns, rows).
     pub fn cells(self) -> (u32, u32) {
-        match self { Sz::Pequeno => (1, 1), Sz::Mediano => (2, 1), Sz::Banda => (4, 1), Sz::Alto => (1, 2), Sz::Grande => (2, 2), Sz::Columna => (2, 3), Sz::Extragrande => (4, 2) }
+        match self { Sz::Small => (1, 1), Sz::Medium => (2, 1), Sz::Wide => (4, 1), Sz::Tall => (1, 2), Sz::Large => (2, 2), Sz::Column => (2, 3), Sz::ExtraLarge => (4, 2) }
     }
     /// widgets.ini key.
     pub fn key(self) -> &'static str {
-        match self { Sz::Pequeno => "pequeno", Sz::Mediano => "mediano", Sz::Banda => "banda", Sz::Alto => "alto", Sz::Grande => "grande", Sz::Columna => "columna", Sz::Extragrande => "extragrande" }
+        match self { Sz::Small => "pequeno", Sz::Medium => "mediano", Sz::Wide => "banda", Sz::Tall => "alto", Sz::Large => "grande", Sz::Column => "columna", Sz::ExtraLarge => "extragrande" }
     }
     /// Spanish UI name (goes through `i18n::t` when shown).
     pub fn name(self) -> &'static str {
-        match self { Sz::Pequeno => "Pequeño", Sz::Mediano => "Mediano", Sz::Banda => "Banda", Sz::Alto => "Alto", Sz::Grande => "Grande", Sz::Columna => "Columna", Sz::Extragrande => "Extragrande" }
+        match self { Sz::Small => "Pequeño", Sz::Medium => "Mediano", Sz::Wide => "Banda", Sz::Tall => "Alto", Sz::Large => "Grande", Sz::Column => "Columna", Sz::ExtraLarge => "Extragrande" }
     }
     /// Short label with the cells ("2×1"), for the Settings picker.
     pub fn short(self) -> &'static str {
-        match self { Sz::Pequeno => "1×1", Sz::Mediano => "2×1", Sz::Banda => "4×1", Sz::Alto => "1×2", Sz::Grande => "2×2", Sz::Columna => "2×3", Sz::Extragrande => "4×2" }
+        match self { Sz::Small => "1×1", Sz::Medium => "2×1", Sz::Wide => "4×1", Sz::Tall => "1×2", Sz::Large => "2×2", Sz::Column => "2×3", Sz::ExtraLarge => "4×2" }
     }
     /// From the ini key (also accepts "pequeño" with ñ and uppercase).
     pub fn from_key(s: &str) -> Option<Sz> {
@@ -815,26 +815,26 @@ pub fn sizes(k: Kind, variant: usize) -> &'static [Sz] {
     use Sz::*;
     const ALL7: &[Sz] = &Sz::ALL;
     match (k, variant) {
-        (Kind::Weather, 1) => &[Pequeno, Mediano, Banda, Grande],          // Sky
-        (Kind::Weather, 2) => &[Pequeno, Mediano, Banda],                  // Minimal
-        (Kind::Calendar, 1) => &[Pequeno, Mediano, Alto],                  // Today
-        (Kind::Calendar, 2) => &[Pequeno, Mediano, Alto, Grande],          // Poster
-        (Kind::System, 1) => &[Pequeno, Mediano, Banda, Grande],           // Rings
-        (Kind::System, 2) => &[Grande, Columna, Extragrande],              // Sheet
-        (Kind::Music, 1) => &[Pequeno, Alto, Grande, Columna],             // Cover art
-        (Kind::Music, 2) => &[Mediano, Banda, Grande, Extragrande],        // Vinyl
-        (Kind::Music, 3) => &[Banda, Grande, Extragrande],                 // Cassette
-        (Kind::Photos, 1) => &[Pequeno, Alto, Grande],                     // Polaroid
-        (Kind::Visual, 1) => &[Pequeno, Mediano, Grande],                  // Radial
-        (Kind::Visual, 2) => &[Mediano, Banda, Grande, Extragrande],       // Glass
-        (Kind::Visual, 3) => &[Pequeno, Alto, Grande],                     // Orbit
-        (Kind::Clocks, 1) => &[Pequeno, Grande],                           // Eye
-        (Kind::Clocks, 2) => &[Pequeno, Grande],                           // Analog
-        (Kind::Clocks, 3) => &[Mediano, Banda, Grande],                    // Flip
-        (Kind::Notes, 1) => &[Pequeno, Mediano, Banda, Grande],            // Quote of the day
-        (Kind::Storage, 1) => &[Mediano, Alto, Grande, Columna],           // Tubes
-        (Kind::Countdown, 1) => &[Mediano, Banda],                         // Flip
-        (Kind::Phone, _) => &[Pequeno, Mediano, Alto, Grande, Columna],
+        (Kind::Weather, 1) => &[Small, Medium, Wide, Large],          // Sky
+        (Kind::Weather, 2) => &[Small, Medium, Wide],                  // Minimal
+        (Kind::Calendar, 1) => &[Small, Medium, Tall],                  // Today
+        (Kind::Calendar, 2) => &[Small, Medium, Tall, Large],          // Poster
+        (Kind::System, 1) => &[Small, Medium, Wide, Large],           // Rings
+        (Kind::System, 2) => &[Large, Column, ExtraLarge],              // Sheet
+        (Kind::Music, 1) => &[Small, Tall, Large, Column],             // Cover art
+        (Kind::Music, 2) => &[Medium, Wide, Large, ExtraLarge],        // Vinyl
+        (Kind::Music, 3) => &[Wide, Large, ExtraLarge],                 // Cassette
+        (Kind::Photos, 1) => &[Small, Tall, Large],                     // Polaroid
+        (Kind::Visual, 1) => &[Small, Medium, Large],                  // Radial
+        (Kind::Visual, 2) => &[Medium, Wide, Large, ExtraLarge],       // Glass
+        (Kind::Visual, 3) => &[Small, Tall, Large],                     // Orbit
+        (Kind::Clocks, 1) => &[Small, Large],                           // Eye
+        (Kind::Clocks, 2) => &[Small, Large],                           // Analog
+        (Kind::Clocks, 3) => &[Medium, Wide, Large],                    // Flip
+        (Kind::Notes, 1) => &[Small, Medium, Wide, Large],            // Quote of the day
+        (Kind::Storage, 1) => &[Medium, Tall, Large, Column],           // Tubes
+        (Kind::Countdown, 1) => &[Medium, Wide],                         // Flip
+        (Kind::Phone, _) => &[Small, Medium, Tall, Large, Column],
         _ => ALL7,
     }
 }
@@ -856,14 +856,14 @@ fn dist_log(a: (f32, f32), b: (f32, f32)) -> f32 {
 
 /// Size in the list closest to the given dimensions (v0.5 migration and design changes).
 pub fn nearest(d: (f32, f32), of: &[Sz]) -> Sz {
-    of.iter().copied().min_by(|a, b| dist_log(d, a.dims()).total_cmp(&dist_log(d, b.dims()))).unwrap_or(Sz::Grande)
+    of.iter().copied().min_by(|a, b| dist_log(d, a.dims()).total_cmp(&dist_log(d, b.dims()))).unwrap_or(Sz::Large)
 }
 
 /// Size whose bottom-right corner is closest to the cursor (resize grip; `d` is the cursor offset
 /// from the top-left corner).
 pub fn nearest_corner(d: (f32, f32), of: &[Sz]) -> Sz {
     let e = |z: &Sz| { let (w, h) = z.dims(); (w - d.0).powi(2) + (h - d.1).powi(2) };
-    of.iter().copied().min_by(|a, b| e(a).total_cmp(&e(b))).unwrap_or(Sz::Grande)
+    of.iter().copied().min_by(|a, b| e(a).total_cmp(&e(b))).unwrap_or(Sz::Large)
 }
 
 /// Visual test: `MACBAR_SZ=grande` forces that size on all widgets (closest supported otherwise), and
@@ -1546,7 +1546,7 @@ fn paint_real(hwnd: HWND) {
             let rt: ID2D1RenderTarget = { use windows::core::Interface; gpu.dc.cast().unwrap() };
             let swap = gpu.swap.clone();
             let s = scale(hwnd);
-            let dt = crate::card::paso(w.last_paint.elapsed().as_secs_f32().min(1.0 / 20.0));
+            let dt = crate::card::step(w.last_paint.elapsed().as_secs_f32().min(1.0 / 20.0));
             w.last_paint = Instant::now();
             if let Some(h) = w.hover { w.glow.entry(h).or_insert(0.0); }
             let mut moving = false;
@@ -2367,20 +2367,20 @@ mod tests {
         assert_eq!(d, vec![(170.0, 170.0), (360.0, 170.0), (740.0, 170.0), (170.0, 360.0), (360.0, 360.0), (360.0, 550.0), (740.0, 360.0)]);
         // Ini keys round-trip, and ñ and uppercase are accepted
         for z in Sz::ALL { assert_eq!(Sz::from_key(z.key()), Some(z)); }
-        assert_eq!(Sz::from_key(" Pequeño "), Some(Sz::Pequeno));
+        assert_eq!(Sz::from_key(" Pequeño "), Some(Sz::Small));
         assert_eq!(Sz::from_key("gigante"), None);
     }
 
     #[test]
     fn migrates_to_nearest_size() {
         let m = |k: Kind| nearest(legacy_size(k, 0), sizes(k, 0));
-        assert_eq!(m(Kind::Weather), Sz::Extragrande); // 640×344
-        assert_eq!(m(Kind::Music), Sz::Extragrande); // 640×340
-        assert_eq!(m(Kind::Calendar), Sz::Grande); // 380×350
-        assert_eq!(m(Kind::Phone), Sz::Grande); // 330×380
-        assert_eq!(m(Kind::Clocks), Sz::Mediano); // 380×170
-        assert_eq!(m(Kind::Countdown), Sz::Mediano); // 300×170
-        assert_eq!(m(Kind::Photos), Sz::Grande); // 380×260
+        assert_eq!(m(Kind::Weather), Sz::ExtraLarge); // 640×344
+        assert_eq!(m(Kind::Music), Sz::ExtraLarge); // 640×340
+        assert_eq!(m(Kind::Calendar), Sz::Large); // 380×350
+        assert_eq!(m(Kind::Phone), Sz::Large); // 330×380
+        assert_eq!(m(Kind::Clocks), Sz::Medium); // 380×170
+        assert_eq!(m(Kind::Countdown), Sz::Medium); // 300×170
+        assert_eq!(m(Kind::Photos), Sz::Large); // 380×260
         // Each alternate design supports the nearest of the seven to its legacy size (upgraders keep
         // their size), in `Sz::ALL` order, without repeats and never just one
         for k in ALL {
@@ -2394,10 +2394,10 @@ mod tests {
             }
         }
         // Phone supports neither Banda nor Extragrande; the classics support everything else
-        assert!(!sizes(Kind::Phone, 0).contains(&Sz::Banda) && !all_sizes(Kind::Phone).contains(&Sz::Extragrande));
+        assert!(!sizes(Kind::Phone, 0).contains(&Sz::Wide) && !all_sizes(Kind::Phone).contains(&Sz::ExtraLarge));
         assert_eq!(all_sizes(Kind::Weather).len(), 7);
         // A stored size the design doesn't support becomes the closest supported one
-        assert_eq!(nearest(Sz::Grande.dims(), sizes(Kind::Weather, 2)), Sz::Mediano);
+        assert_eq!(nearest(Sz::Large.dims(), sizes(Kind::Weather, 2)), Sz::Medium);
     }
 
     #[test]
@@ -2405,45 +2405,45 @@ mod tests {
         // Every offered size has at least one design supporting it (the picker is never empty)
         for k in ALL { for s in all_sizes(k) { assert!(!compatible_variants(k, s).is_empty(), "{k:?} {s:?}"); } }
         // Some from the table: Eye only square, Flip only horizontal, Sheet only large
-        assert_eq!(compatible_variants(Kind::Clocks, Sz::Grande), vec![0, 1, 2, 3]);
-        assert_eq!(compatible_variants(Kind::Clocks, Sz::Banda), vec![0, 3]);
-        assert_eq!(compatible_variants(Kind::Notes, Sz::Alto), vec![0]);
-        assert_eq!(compatible_variants(Kind::Countdown, Sz::Banda), vec![0, 1]);
-        assert_eq!(compatible_variants(Kind::Countdown, Sz::Pequeno), vec![0]);
-        assert_eq!(compatible_variants(Kind::System, Sz::Pequeno), vec![0, 1]);
-        assert_eq!(compatible_variants(Kind::System, Sz::Columna), vec![0, 2]);
-        assert_eq!(compatible_variants(Kind::Music, Sz::Grande), vec![0, 1, 2, 3]);
-        assert_eq!(compatible_variants(Kind::Music, Sz::Mediano), vec![0, 2]);
+        assert_eq!(compatible_variants(Kind::Clocks, Sz::Large), vec![0, 1, 2, 3]);
+        assert_eq!(compatible_variants(Kind::Clocks, Sz::Wide), vec![0, 3]);
+        assert_eq!(compatible_variants(Kind::Notes, Sz::Tall), vec![0]);
+        assert_eq!(compatible_variants(Kind::Countdown, Sz::Wide), vec![0, 1]);
+        assert_eq!(compatible_variants(Kind::Countdown, Sz::Small), vec![0]);
+        assert_eq!(compatible_variants(Kind::System, Sz::Small), vec![0, 1]);
+        assert_eq!(compatible_variants(Kind::System, Sz::Column), vec![0, 2]);
+        assert_eq!(compatible_variants(Kind::Music, Sz::Large), vec![0, 1, 2, 3]);
+        assert_eq!(compatible_variants(Kind::Music, Sz::Medium), vec![0, 2]);
         // Switching to a design that doesn't support the current size picks its closest one
-        assert_eq!(nearest(Sz::Banda.dims(), sizes(Kind::Clocks, 1)), Sz::Grande);
-        assert_eq!(nearest(Sz::Columna.dims(), sizes(Kind::Photos, 1)), Sz::Grande);
-        assert_eq!(nearest(Sz::Pequeno.dims(), sizes(Kind::System, 2)), Sz::Grande);
+        assert_eq!(nearest(Sz::Wide.dims(), sizes(Kind::Clocks, 1)), Sz::Large);
+        assert_eq!(nearest(Sz::Column.dims(), sizes(Kind::Photos, 1)), Sz::Large);
+        assert_eq!(nearest(Sz::Small.dims(), sizes(Kind::System, 2)), Sz::Large);
     }
 
     #[test]
     fn reads_ini_and_env() {
         let txt = "activados = 1\ntam_tiempo = mediano\ntam_musica=Pequeño\ntam_bolsa = nada\n";
         let get = |k: &str| ini_get(txt, &format!("tam_{k}")).and_then(|v| Sz::from_key(&v));
-        assert_eq!(get("tiempo"), Some(Sz::Mediano));
-        assert_eq!(get("musica"), Some(Sz::Pequeno));
+        assert_eq!(get("tiempo"), Some(Sz::Medium));
+        assert_eq!(get("musica"), Some(Sz::Small));
         assert_eq!(get("bolsa"), None);
         assert_eq!(get("sistema"), None);
-        assert_eq!(env_sz_in("grande", "tiempo"), Some(Sz::Grande));
-        assert_eq!(env_sz_in("tiempo:pequeno,musica:mediano", "musica"), Some(Sz::Mediano));
+        assert_eq!(env_sz_in("grande", "tiempo"), Some(Sz::Large));
+        assert_eq!(env_sz_in("tiempo:pequeno,musica:mediano", "musica"), Some(Sz::Medium));
         assert_eq!(env_sz_in("tiempo:pequeno,musica:mediano", "sistema"), None);
         // A general and a specific entry: the specific one wins
-        assert_eq!(env_sz_in("grande, tiempo:pequeno", "tiempo"), Some(Sz::Pequeno));
-        assert_eq!(env_sz_in("grande, tiempo:pequeno", "sistema"), Some(Sz::Grande));
+        assert_eq!(env_sz_in("grande, tiempo:pequeno", "tiempo"), Some(Sz::Small));
+        assert_eq!(env_sz_in("grande, tiempo:pequeno", "sistema"), Some(Sz::Large));
     }
 
     #[test]
     fn grip_snapping() {
         let all = Sz::ALL;
-        assert_eq!(nearest_corner((180.0, 160.0), &all), Sz::Pequeno);
-        assert_eq!(nearest_corner((700.0, 150.0), &all), Sz::Banda);
-        assert_eq!(nearest_corner((380.0, 600.0), &all), Sz::Columna);
+        assert_eq!(nearest_corner((180.0, 160.0), &all), Sz::Small);
+        assert_eq!(nearest_corner((700.0, 150.0), &all), Sz::Wide);
+        assert_eq!(nearest_corner((380.0, 600.0), &all), Sz::Column);
         // Only among supported sizes
-        assert_eq!(nearest_corner((740.0, 360.0), sizes(Kind::Phone, 0)), Sz::Grande);
+        assert_eq!(nearest_corner((740.0, 360.0), sizes(Kind::Phone, 0)), Sz::Large);
     }
 
     #[test]
@@ -2533,8 +2533,8 @@ mod tests {
             let s = dpi * ZOOM;
             let wa = r(0, 30, 3000, 1500);
             let (g, p, m) = (grid::gap_px(s), grid::pitch_px(s), grid::margin_px(s));
-            let (w, h) = grid::size_px(Sz::Grande, s);
-            let (pw, ph) = grid::size_px(Sz::Pequeno, s);
+            let (w, h) = grid::size_px(Sz::Large, s);
+            let (pw, ph) = grid::size_px(Sz::Small, s);
             let a = drop_in(wa, s, r(m + 5, 30 + m - 2, w, h), &[], true).0;
             assert_eq!((a.left, a.top), (m, 30 + m));
             for (dx, dy) in [(3, 0), (-6, 4), (11, -9)] {

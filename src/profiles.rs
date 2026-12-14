@@ -114,7 +114,7 @@ pub fn load_accent() { ACCENT.store(resolve(&sys::config_value("acento").unwrap_
 fn resolve(v: &str) -> u32 {
     let v = v.trim();
     if v.eq_ignore_ascii_case("windows") { return windows_accent().unwrap_or(0x3B82F5); }
-    if v.eq_ignore_ascii_case("fondo") { return crate::wallpaper::acento_del_fondo().unwrap_or(0x3B82F5); }
+    if v.eq_ignore_ascii_case("fondo") { return crate::wallpaper::wallpaper_accent().unwrap_or(0x3B82F5); }
     u32::from_str_radix(v.trim_start_matches('#'), 16).ok().filter(|_| v.trim_start_matches('#').len() == 6).unwrap_or(0x3B82F5)
 }
 
@@ -167,8 +167,8 @@ fn theme_changes(txt: &str) -> Vec<(&'static str, Option<String>)> {
         let Some(&(kk, _)) = THEME_KEYS.iter().find(|x| x.0 == k) else { continue };
         if !valid(kk, val) || v.iter().any(|c| c.0 == kk) { continue; }
         // (defaults aren't written: they're removed, as when chosen in Settings)
-        let is_default = crate::glass_theme::CLAVES.iter().any(|c| c.0 == kk && val.parse::<usize>().ok() == Some(c.2))
-            || (kk == "tipografia" && val.eq_ignore_ascii_case(crate::TIPOGRAFIAS[0].1));
+        let is_default = crate::glass_theme::KEYS.iter().any(|c| c.0 == kk && val.parse::<usize>().ok() == Some(c.2))
+            || (kk == "tipografia" && val.eq_ignore_ascii_case(crate::TYPEFACES[0].1));
         v.push((kk, (!is_default).then(|| val.to_string())));
     }
     if v.is_empty() { return v; }
@@ -197,8 +197,8 @@ fn valid(k: &str, v: &str) -> bool {
         "texto" => matches!(v, "auto" | "oscuro" | "claro"),
         "estilo" => matches!(v, "flotante" | "tarjeta"),
         // Only fonts from the Settings list (an arbitrary name might not be installed)
-        "tipografia" => crate::TIPOGRAFIAS.iter().any(|t| t.1.eq_ignore_ascii_case(v)),
-        _ => crate::glass_theme::valido(k, v),
+        "tipografia" => crate::TYPEFACES.iter().any(|t| t.1.eq_ignore_ascii_case(v)),
+        _ => crate::glass_theme::valid(k, v),
     }
 }
 
@@ -212,7 +212,7 @@ fn apply_theme(txt: &str) -> bool {
             (None, _) => sys::remove_config_value(k),
         }
     }
-    crate::glass_theme::recargar();
+    crate::glass_theme::reload();
     !changes.is_empty()
 }
 
@@ -275,7 +275,7 @@ fn stays_local(n: &str) -> bool {
 }
 
 /// Allowed name in a backup? Only top-level `.ini` and `.txt` with simple names.
-pub fn nombre_de_copia(n: &str) -> bool {
+pub fn is_copy_name(n: &str) -> bool {
     let (base, ext) = n.rsplit_once('.').unwrap_or((n, ""));
     (ext == "ini" || ext == "txt") && !base.is_empty() && base.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') && !stays_local(n)
 }
@@ -283,28 +283,28 @@ pub fn nombre_de_copia(n: &str) -> bool {
 const HEADER: &str = "glassbar-config 1\n";
 
 /// Files → text: "=== name bytes" followed by the raw content.
-pub fn empaquetar(files: &[(String, String)]) -> String {
+pub fn pack(files: &[(String, String)]) -> String {
     let mut s = HEADER.to_string();
     for (n, c) in files { s += &format!("=== {n} {}\n{c}\n", c.len()); }
     s
 }
 
-pub fn desempaquetar(s: &str) -> Option<Vec<(String, String)>> {
+pub fn unpack(s: &str) -> Option<Vec<(String, String)>> {
     let mut r = s.strip_prefix(HEADER)?;
     let mut out = Vec::new();
     while !r.is_empty() {
         let (head, rest) = r.split_once('\n')?;
         let (n, len) = head.strip_prefix("=== ")?.rsplit_once(' ')?;
         let len: usize = len.parse().ok()?;
-        if !nombre_de_copia(n) || len > 1 << 20 || rest.len() < len + 1 || !rest.is_char_boundary(len) { return None; }
+        if !is_copy_name(n) || len > 1 << 20 || rest.len() < len + 1 || !rest.is_char_boundary(len) { return None; }
         out.push((n.to_string(), rest[..len].to_string()));
         r = &rest[len + 1..];
     }
     Some(out)
 }
 
-pub fn exportar_todo() {
-    let txt = empaquetar(&backup_files(&sys::config_dir()));
+pub fn export_all() {
+    let txt = pack(&backup_files(&sys::config_dir()));
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         if let Some(p) = file_dialog(true, i18n::t("Configuración de Glassbar"), "*.glassbarconfig", "glassbar.glassbarconfig", "glassbarconfig", i18n::t("Exportar toda la configuración")) {
@@ -317,21 +317,21 @@ pub fn exportar_todo() {
 fn backup_files(dir: &str) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter_map(|e| {
         let n = e.file_name().to_string_lossy().into_owned();
-        (e.path().is_file() && nombre_de_copia(&n) && e.metadata().is_ok_and(|m| m.len() <= 1 << 20)).then(|| Some((n, std::fs::read_to_string(e.path()).ok()?))).flatten()
+        (e.path().is_file() && is_copy_name(&n) && e.metadata().is_ok_and(|m| m.len() <= 1 << 20)).then(|| Some((n, std::fs::read_to_string(e.path()).ok()?))).flatten()
     }).collect()).unwrap_or_default();
     v.sort();
     v
 }
 
 /// On version change: `copias\antes_de_<version>.glassbarconfig`, keeping the last 3.
-pub fn copia_al_actualizar(prev_version: &str) { backup_into(&sys::config_dir(), prev_version) }
+pub fn backup_on_update(prev_version: &str) { backup_into(&sys::config_dir(), prev_version) }
 
 fn backup_into(base: &str, prev_version: &str) {
     let v = backup_files(base);
     if v.is_empty() || !prev_version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') { return; }
     let dir = format!("{base}\\copias");
     let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(format!("{dir}\\antes_de_{prev_version}.glassbarconfig"), empaquetar(&v));
+    let _ = std::fs::write(format!("{dir}\\antes_de_{prev_version}.glassbarconfig"), pack(&v));
     let mut old: Vec<_> = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".glassbarconfig"))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect()).unwrap_or_default();
     old.sort();
@@ -339,12 +339,12 @@ fn backup_into(base: &str, prev_version: &str) {
 }
 
 /// Applies a config file (current one saved in `antes_de_importar\`) and restarts Glassbar.
-pub fn importar_todo() {
+pub fn import_all() {
     std::thread::spawn(|| unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let Some(p) = file_dialog(false, i18n::t("Configuración de Glassbar"), "*.glassbarconfig", "", "glassbarconfig", i18n::t("Importar toda la configuración")) else { return };
         if std::fs::metadata(&p).map(|m| m.len() > 8 << 20).unwrap_or(true) { return; }
-        let Some(v) = std::fs::read_to_string(&p).ok().and_then(|t| desempaquetar(&t)) else { return };
+        let Some(v) = std::fs::read_to_string(&p).ok().and_then(|t| unpack(&t)) else { return };
         if v.is_empty() { return; }
         let dir = sys::config_dir();
         let backup = format!("{dir}\\antes_de_importar");
@@ -374,9 +374,9 @@ fn url_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `glassbar://tema?nombre=Rosa&acento=%23EC4899&texto=auto&estilo=flotante` → (name, valid keys).
+/// `glassbar://tema?name=Rosa&accent=%23EC4899&texto=auto&estilo=flotante` → (name, valid keys).
 /// Non-theme keys or invalid values are dropped; None if no key survives.
-pub fn leer_enlace(url: &str) -> Option<(String, Vec<(&'static str, String)>)> {
+pub fn parse_link(url: &str) -> Option<(String, Vec<(&'static str, String)>)> {
     let rest = url.trim().trim_matches('"');
     let l = rest.to_ascii_lowercase();
     let q = if l.starts_with("glassbar://tema?") { &rest[16..] } else if l.starts_with("glassbar://tema/?") { &rest[17..] } else { return None };
@@ -405,19 +405,19 @@ fn theme_key_label(k: &str, v: &str) -> String {
         "texto" => ("Texto", v.to_string()),
         "estilo" => ("Estilo", v.to_string()),
         "tipografia" => ("Tipografía", v.to_string()),
-        "cristal_desenfoque" => ("Desenfoque", option(&DESENFOQUE.map(|d| d.0))),
-        "cristal_tinte" => ("Tinte", option(&TINTE.map(|d| d.0))),
-        "cristal_borde" => ("Borde de luz", option(&BORDE.map(|d| d.0))),
-        "cristal_radio" => ("Esquinas", option(&RADIO.map(|d| d.0))),
-        _ => ("Sombra", option(&SOMBRA.map(|d| d.0))),
+        "cristal_desenfoque" => ("Desenfoque", option(&BLUR.map(|d| d.0))),
+        "cristal_tinte" => ("Tinte", option(&TINT.map(|d| d.0))),
+        "cristal_borde" => ("Borde de luz", option(&BORDER.map(|d| d.0))),
+        "cristal_radio" => ("Esquinas", option(&RADIUS.map(|d| d.0))),
+        _ => ("Sombra", option(&SHADOW.map(|d| d.0))),
     };
     format!("{} {value}", i18n::t(label))
 }
 
-/// `glassbar.exe --enlace <url>`: asks, then applies the theme and restarts the bar if it was running.
-pub fn instalar_enlace(url: &str) -> i32 {
+/// `glassbar.exe --link <url>`: asks, then applies the theme and restarts the bar if it was running.
+pub fn install_link(url: &str) -> i32 {
     unsafe {
-        let Some((name, keys)) = leer_enlace(url) else {
+        let Some((name, keys)) = parse_link(url) else {
             MessageBoxW(None, &HSTRING::from(i18n::t("Este enlace no es un tema de Glassbar.")), w!("Glassbar"), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
             return 1;
         };
@@ -428,8 +428,8 @@ pub fn instalar_enlace(url: &str) -> i32 {
         let txt: String = keys.iter().map(|(k, v)| format!("{k} = {v}\n")).collect();
         if !apply_theme(&txt) { return 1; }
         // The running bar reads settings at startup: close it and reopen with the theme applied
-        let running = crate::install::cerrar_instancias();
-        for exe in running { crate::install::lanzar(&exe, true); }
+        let running = crate::install::close_instances();
+        for exe in running { crate::install::launch(&exe, true); }
         0
     }
 }
@@ -440,18 +440,18 @@ mod tests {
 
     #[test]
     fn theme_links() {
-        let (n, c) = leer_enlace("glassbar://tema?nombre=Rosa%20pastel&acento=%23EC4899&texto=claro&estilo=tarjeta").unwrap();
+        let (n, c) = parse_link("glassbar://tema?nombre=Rosa%20pastel&acento=%23EC4899&texto=claro&estilo=tarjeta").unwrap();
         assert_eq!(n, "Rosa pastel");
         assert_eq!(c, vec![("acento", "#EC4899".to_string()), ("texto", "claro".to_string()), ("estilo", "tarjeta".to_string())]);
         // Quotes and the trailing slash some browsers add
-        assert_eq!(leer_enlace("\"glassbar://tema/?acento=windows\"").unwrap().1, vec![("acento", "windows".to_string())]);
+        assert_eq!(parse_link("\"glassbar://tema/?acento=windows\"").unwrap().1, vec![("acento", "windows".to_string())]);
         // Non-theme keys or invalid values are dropped
-        assert_eq!(leer_enlace("glassbar://tema?acento=%23EC4899&ciudad=Madrid&texto=rojo").unwrap().1.len(), 1);
-        assert_eq!(leer_enlace("glassbar://tema?ciudad=Madrid"), None);
-        assert_eq!(leer_enlace("glassbar://otra?acento=%23EC4899"), None);
-        assert_eq!(leer_enlace("https://tema?acento=%23EC4899"), None);
+        assert_eq!(parse_link("glassbar://tema?acento=%23EC4899&ciudad=Madrid&texto=rojo").unwrap().1.len(), 1);
+        assert_eq!(parse_link("glassbar://tema?ciudad=Madrid"), None);
+        assert_eq!(parse_link("glassbar://otra?acento=%23EC4899"), None);
+        assert_eq!(parse_link("https://tema?acento=%23EC4899"), None);
         // A stray trailing % breaks nothing
-        assert_eq!(leer_enlace("glassbar://tema?nombre=x%&acento=windows").unwrap().0, "x%");
+        assert_eq!(parse_link("glassbar://tema?nombre=x%&acento=windows").unwrap().0, "x%");
     }
 
     #[test]
@@ -490,7 +490,7 @@ mod tests {
         // Not a theme: touches nothing (not even glass)
         assert!(theme_changes("ciudad = Madrid\nhola\n").is_empty());
         // A gallery link with glass: the new keys travel too
-        let (_, cl) = leer_enlace("glassbar://tema?nombre=X&acento=%23EC4899&cristal_desenfoque=2&cristal_borde=0&cristal_sombra=x").unwrap();
+        let (_, cl) = parse_link("glassbar://tema?nombre=X&acento=%23EC4899&cristal_desenfoque=2&cristal_borde=0&cristal_sombra=x").unwrap();
         assert_eq!(cl, vec![("acento", "#EC4899".to_string()), ("cristal_desenfoque", "2".to_string()), ("cristal_borde", "0".to_string())]);
         // and are labelled before applying
         assert_eq!(theme_key_label("cristal_desenfoque", "2"), format!("{} {}", i18n::t("Desenfoque"), i18n::t("Intenso")));
@@ -502,13 +502,13 @@ mod full_backup {
     #[test]
     fn round_trip() {
         let v = vec![("config.ini".to_string(), "acento=fondo\n=== falso 3\n".to_string()), ("notas.txt".to_string(), "¡Hola!\nsin salto final".to_string())];
-        let t = super::empaquetar(&v);
-        assert_eq!(super::desempaquetar(&t), Some(v));
+        let t = super::pack(&v);
+        assert_eq!(super::unpack(&t), Some(v));
         // Odd names, caches or paths: rejected
-        assert!(super::desempaquetar("glassbar-config 1\n=== ../x.ini 1\na\n").is_none());
-        assert!(!super::nombre_de_copia("noticias_cache.txt") && !super::nombre_de_copia("barra_windows_oculta.ini") && !super::nombre_de_copia("a.exe"));
-        assert!(super::nombre_de_copia("dock.ini") && super::nombre_de_copia("fragmentos.txt"));
-        assert!(super::desempaquetar("otra cosa").is_none());
+        assert!(super::unpack("glassbar-config 1\n=== ../x.ini 1\na\n").is_none());
+        assert!(!super::is_copy_name("noticias_cache.txt") && !super::is_copy_name("barra_windows_oculta.ini") && !super::is_copy_name("a.exe"));
+        assert!(super::is_copy_name("dock.ini") && super::is_copy_name("fragmentos.txt"));
+        assert!(super::unpack("otra cosa").is_none());
     }
 }
 
@@ -530,7 +530,7 @@ mod backup_on_update {
         let mut n: Vec<String> = std::fs::read_dir(&backups).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         n.sort();
         assert_eq!(n, ["antes_de_0.2.0.glassbarconfig", "antes_de_0.3.0.glassbarconfig", "antes_de_0.4.0.glassbarconfig"]);
-        let v = super::desempaquetar(&std::fs::read_to_string(backups.join("antes_de_0.4.0.glassbarconfig")).unwrap()).unwrap();
+        let v = super::unpack(&std::fs::read_to_string(backups.join("antes_de_0.4.0.glassbarconfig")).unwrap()).unwrap();
         assert_eq!(v, vec![("config.ini".to_string(), "acento = azul\n".to_string())]);
         let _ = std::fs::remove_dir_all(&root);
     }

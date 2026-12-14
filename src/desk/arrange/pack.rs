@@ -815,11 +815,11 @@ mod tests {
 
     /// Eight widgets of mixed sizes, scattered and overlapping.
     fn demo(s: f32) -> Vec<It> {
-        vec![wid(900, 300, Sz::Extragrande, s), wid(100, 100, Sz::Grande, s), wid(1200, 80, Sz::Mediano, s), wid(140, 140, Sz::Pequeno, s),
-            wid(600, 500, Sz::Columna, s), wid(1500, 700, Sz::Alto, s), wid(300, 900, Sz::Mediano, s), wid(1800, 200, Sz::Pequeno, s)]
+        vec![wid(900, 300, Sz::ExtraLarge, s), wid(100, 100, Sz::Large, s), wid(1200, 80, Sz::Medium, s), wid(140, 140, Sz::Small, s),
+            wid(600, 500, Sz::Column, s), wid(1500, 700, Sz::Tall, s), wid(300, 900, Sz::Medium, s), wid(1800, 200, Sz::Small, s)]
     }
 
-    /// Text drawing of a layout (debug: `cargo test -- --nocapture --ignored dibujo`).
+    /// Text drawing of a layout (debug: `cargo test -- --nocapture --ignored drawing`).
     fn ascii(wa: RECT, s: f32, out: &[RECT]) -> String {
         let p = (CELL + CELL_GAP) * s;
         let (cols, rows) = (((wa.right - wa.left) as f32 / p * 2.0) as usize + 1, ((wa.bottom - wa.top) as f32 / p * 2.0) as usize + 1);
@@ -835,7 +835,7 @@ mod tests {
 
     #[test]
     #[ignore]
-    fn dibujo() {
+    fn drawing() {
         let s = 1.5 * ZOOM;
         let wa = r(0, 56, 2560, 1544);
         let items = demo(s);
@@ -910,7 +910,7 @@ mod tests {
         let s = 2.0 * ZOOM;
         let wa = r(0, 0, 3840, 2100);
         // All 14 at 4K
-        let szs = [Sz::Extragrande, Sz::Grande, Sz::Mediano, Sz::Pequeno, Sz::Columna, Sz::Alto, Sz::Banda, Sz::Mediano, Sz::Pequeno, Sz::Grande, Sz::Alto, Sz::Mediano, Sz::Pequeno, Sz::Grande];
+        let szs = [Sz::ExtraLarge, Sz::Large, Sz::Medium, Sz::Small, Sz::Column, Sz::Tall, Sz::Wide, Sz::Medium, Sz::Small, Sz::Large, Sz::Tall, Sz::Medium, Sz::Small, Sz::Large];
         let items: Vec<It> = szs.iter().enumerate().map(|(i, z)| wid(100 + (i as i32 * 211) % 3000, 100 + (i as i32 * 137) % 1500, *z, s)).collect();
         let t = std::time::Instant::now();
         let a = layouts(wa, s, &items, Opts::default(), 4);
@@ -936,7 +936,7 @@ mod tests {
         let (l, _) = layout(wa, s, &items, Opts::default());
         // Swapping a small one for another small one: the rest stay
         let mut v: Vec<It> = l.iter().zip(&items).map(|(r, i)| It { r: *r, ..*i }).collect();
-        v[3].sz = Sz::Pequeno;
+        v[3].sz = Sz::Small;
         let (l2, _) = layout(wa, s, &v, Opts::default());
         assert_eq!(l2, l);
         // Removing a small one: almost all stay
@@ -1038,7 +1038,7 @@ mod tests {
     fn when_not_all_fit() {
         let s = ZOOM;
         let wa = r(0, 40, 1280, 680);
-        let items = vec![wid(10, 50, Sz::Extragrande, s), wid(700, 50, Sz::Columna, s), wid(10, 400, Sz::Extragrande, s), wid(900, 400, Sz::Grande, s), wid(1100, 500, Sz::Pequeno, s)];
+        let items = vec![wid(10, 50, Sz::ExtraLarge, s), wid(700, 50, Sz::Column, s), wid(10, 400, Sz::ExtraLarge, s), wid(900, 400, Sz::Large, s), wid(1100, 500, Sz::Small, s)];
         let (o2, ok) = layout(wa, s, &items, Opts::default());
         for (i, a) in o2.iter().enumerate() {
             assert!(a.left >= wa.left && a.right <= wa.right && a.top >= wa.top && a.bottom <= wa.bottom, "{i} outside");
@@ -1046,7 +1046,7 @@ mod tests {
         }
         let m = (MARGIN * s).round() as i32;
         assert_eq!((o2[0].left, o2[0].top), (wa.left + m, wa.top + m));
-        let items: Vec<It> = (0..6).map(|i| wid(10 + i * 5, 50, Sz::Extragrande, s)).collect();
+        let items: Vec<It> = (0..6).map(|i| wid(10 + i * 5, 50, Sz::ExtraLarge, s)).collect();
         let (o3, ok) = layout(wa, s, &items, Opts::default());
         assert!(!ok);
         assert_eq!(o3.len(), 6);
@@ -1056,7 +1056,7 @@ mod tests {
     fn multiple_monitors() {
         let (s1, s2) = (ZOOM, 1.5 * ZOOM);
         let mons = [Mon { bounds: r(0, 0, 1920, 1080), work: r(0, 40, 1920, 992), s: s1 }, Mon { bounds: r(1920, -200, 2560, 1440), work: r(1920, -200, 2560, 1392), s: s2 }];
-        let items = vec![wid(100, 100, Sz::Grande, s1), wid(2500, 300, Sz::Extragrande, s2), wid(800, 600, Sz::Mediano, s1), wid(3000, 900, Sz::Pequeno, s2), wid(1700, 900, Sz::Alto, s1)];
+        let items = vec![wid(100, 100, Sz::Large, s1), wid(2500, 300, Sz::ExtraLarge, s2), wid(800, 600, Sz::Medium, s1), wid(3000, 900, Sz::Small, s2), wid(1700, 900, Sz::Tall, s1)];
         let (out, ok, _) = plan(&mons, &items, Opts::default(), 0);
         assert!(ok);
         for (k, mon) in mons.iter().enumerate() {
@@ -1105,7 +1105,7 @@ mod tests {
         let m = (MARGIN * s).round() as i32;
         let p = grid::pitch_px(s);
         let near = 24.0 * 1.5;
-        let (w, h) = grid::size_px(Sz::Grande, s);
+        let (w, h) = grid::size_px(Sz::Large, s);
         // Near column 2, row 1 from the top-left: snaps (whole pitch)
         let (gx, gy) = (m + 2 * p, 56 + m + p);
         assert_eq!(snap_grid(wa, s, r(gx + 12, gy - 9, w, h), near), Some((gx, gy)));
@@ -1121,7 +1121,7 @@ mod tests {
         // With neighbours, each axis uses the nearest neighbour's grid: a Small next to a right-aligned
         // Large lands exactly one gap from it
         let g = grid::gap_px(s);
-        let (pw, ph) = grid::size_px(Sz::Pequeno, s);
+        let (pw, ph) = grid::size_px(Sz::Small, s);
         let big = r(rx, m + 56, w, h);
         for dx in -40..=40 {
             let (x, y) = snap_near(wa, s, r(rx - g - pw + dx, m + 56 + dx / 3, pw, ph), &[big]);

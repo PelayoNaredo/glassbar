@@ -282,7 +282,7 @@ mod halve_tests {
     }
 }
 
-/// Custom actions: scripts in `acciones\<ext>\` and `acciones\todos\` (.ps1/.cmd/.bat/.exe); the file
+/// Custom actions: scripts in `acciones\<ext>\` and `acciones\all\` (.ps1/.cmd/.bat/.exe); the file
 /// name is the menu label and the target path is the only argument.
 pub fn custom_actions_in(base: &std::path::Path, path: &str) -> Vec<(String, std::path::PathBuf)> {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();

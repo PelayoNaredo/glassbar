@@ -34,9 +34,9 @@ pub fn lrc(s: &str) -> Vec<(f32, String)> {
 }
 
 /// The line playing at `pos` (the last one already started); None before the first or if empty.
-pub fn en(lineas: &[(f32, String)], pos: f32) -> Option<&str> {
-    let i = lineas.partition_point(|l| l.0 <= pos + 0.25);
-    lineas.get(i.checked_sub(1)?).map(|l| l.1.as_str()).filter(|t| !t.is_empty())
+pub fn line_at(lines: &[(f32, String)], pos: f32) -> Option<&str> {
+    let i = lines.partition_point(|l| l.0 <= pos + 0.25);
+    lines.get(i.checked_sub(1)?).map(|l| l.1.as_str()).filter(|t| !t.is_empty())
 }
 
 fn url_encode(s: &str) -> String {
@@ -51,7 +51,7 @@ fn fetch(title: &str, artist: &str, dur: f32) -> Option<Vec<(f32, String)>> {
     let parse = |b: Vec<u8>| -> Option<Vec<(f32, String)>> {
         let j = String::from_utf8_lossy(&b);
         let i = j.find("\"syncedLyrics\":\"")?;
-        Some(lrc(&crate::translate::cadena_json(&j[i + 16..]))).filter(|v| !v.is_empty())
+        Some(lrc(&crate::translate::json_string(&j[i + 16..]))).filter(|v| !v.is_empty())
     };
     let exact = if dur > 0.0 { format!("&duration={}", dur.round() as u32) } else { String::new() };
     crate::net::get(&format!("https://lrclib.net/api/get?track_name={t}&artist_name={a}{exact}")).and_then(parse)
@@ -60,7 +60,7 @@ fn fetch(title: &str, artist: &str, dur: f32) -> Option<Vec<(f32, String)>> {
 }
 
 /// The line playing now for this song; if not cached yet, fetches it in the background.
-pub fn linea(title: &str, artist: &str, pos: f32, dur: f32) -> Option<String> {
+pub fn line(title: &str, artist: &str, pos: f32, dur: f32) -> Option<String> {
     if !on() || title.is_empty() { return None; }
     let key = format!("{title}\u{1}{artist}");
     let mut c = CACHE.lock().unwrap();
@@ -74,7 +74,7 @@ pub fn linea(title: &str, artist: &str, pos: f32, dur: f32) -> Option<String> {
         });
         return None;
     }
-    en(c.as_ref()?.1.as_ref()?, pos).map(str::to_string)
+    line_at(c.as_ref()?.1.as_ref()?, pos).map(str::to_string)
 }
 
 #[cfg(test)]
@@ -85,11 +85,11 @@ mod tests {
     fn lines_and_position() {
         let l = lrc("[ar:x]\n[00:10.50] Uno\n[00:05.00] Cero\n[01:02.00] Dos\n[01:30.00]\nsin marca");
         assert_eq!(l.len(), 4);
-        assert_eq!(en(&l, 2.0), None);
-        assert_eq!(en(&l, 5.0), Some("Cero"));
-        assert_eq!(en(&l, 10.4), Some("Uno"));
-        assert_eq!(en(&l, 70.0), Some("Dos"));
-        assert_eq!(en(&l, 95.0), None);
+        assert_eq!(line_at(&l, 2.0), None);
+        assert_eq!(line_at(&l, 5.0), Some("Cero"));
+        assert_eq!(line_at(&l, 10.4), Some("Uno"));
+        assert_eq!(line_at(&l, 70.0), Some("Dos"));
+        assert_eq!(line_at(&l, 95.0), None);
     }
 }
 
@@ -100,6 +100,6 @@ mod real {
     #[ignore]
     fn lyrics_real() {
         let l = super::fetch("Midnight City", "M83", 243.0).expect("sin letra");
-        println!("{} líneas; a los 60 s: {:?}", l.len(), super::en(&l, 60.0));
+        println!("{} líneas; a los 60 s: {:?}", l.len(), super::line_at(&l, 60.0));
     }
 }

@@ -46,7 +46,7 @@ pub fn start() {
         let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
         let mut battery: Option<(u8, u64)> = None;
         let mut wall: (String, Option<Arc<Vec<u8>>>) = (String::new(), None);
-        let name = if sys::demo() { (if shot_en() { "My phone" } else { "Mi móvil" }).to_string() } else { device_name() };
+        let name = if sys::demo() { (if shot_in() { "My phone" } else { "Mi móvil" }).to_string() } else { device_name() };
         loop {
             let mut st = if sys::demo() { demo() } else { read() };
             st.name = name.clone();
@@ -367,7 +367,7 @@ type Step = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
 type ColBlob = unsafe extern "C" fn(*mut core::ffi::c_void, i32) -> *const u8;
 type ColBytes = unsafe extern "C" fn(*mut core::ffi::c_void, i32) -> i32;
 type ColI64 = unsafe extern "C" fn(*mut core::ffi::c_void, i32) -> i64;
-type Fin = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
+type End = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
 
 fn wpn_phone_notifs() -> Option<(Vec<PNotif>, u32)> {
     unsafe {
@@ -380,8 +380,8 @@ fn wpn_phone_notifs() -> Option<(Vec<PNotif>, u32)> {
         let text: ColBlob = std::mem::transmute(f(windows::core::s!("sqlite3_column_text"))?);
         let bytes: ColBytes = std::mem::transmute(f(windows::core::s!("sqlite3_column_bytes"))?);
         let i64_: ColI64 = std::mem::transmute(f(windows::core::s!("sqlite3_column_int64"))?);
-        let finalize: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_finalize"))?);
-        let close: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
+        let finalize: End = std::mem::transmute(f(windows::core::s!("sqlite3_finalize"))?);
+        let close: End = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
         let path = std::env::var("LOCALAPPDATA").ok()? + "\\Microsoft\\Windows\\Notifications\\wpndatabase.db\0";
         let mut db = std::ptr::null_mut();
         // 1 = SQLITE_OPEN_READONLY: never written to
@@ -481,11 +481,11 @@ fn demo_photos() -> Vec<PPhoto> {
 
 /// English offscreen render (`MACBAR_WIDGETSHOT` with `MACBAR_WIDGETSHOT_IDIOMA=en`): the demo is
 /// in English too (outside screenshots the demo doesn't change).
-fn shot_en() -> bool { desk::shot() && i18n::en() }
+fn shot_in() -> bool { desk::shot() && i18n::en() }
 
 fn demo() -> PhoneState {
     let now = deskdata::now_unix();
-    let en = shot_en();
+    let en = shot_in();
     let n = |id, t: &str, b: &str, m: u64| PNotif { id, title: t.into(), body: b.into(), when: now - m * 60, app: ["WhatsApp", "WhatsApp", "Gmail", if en { "Calendar" } else { "Calendario" }][(id as usize - 1) % 4].into() };
     if en {
         return PhoneState { ready: true, access: true, running: true, photos: Vec::new(), name: "Demo phone".into(), battery: Some((72, now)), wall: None, unread: 0, notifs: vec![
@@ -549,11 +549,11 @@ pub fn selftest() {
 }
 
 // ---- For `avisos_win`: notifications from all apps
-pub(crate) fn textos_aviso(xml: &str) -> Vec<String> { toast_texts(xml) }
-pub(crate) fn desescapar_xml(s: &str) -> String { unescape(s) }
+pub(crate) fn notice_texts(xml: &str) -> Vec<String> { toast_texts(xml) }
+pub(crate) fn unescape_xml(s: &str) -> String { unescape(s) }
 
 /// Latest `n` notifications from any app: (id, FILETIME arrival, XML, AUMID). Read-only.
-pub(crate) fn avisos_recientes(n: u32) -> Option<Vec<(u32, i64, String, String)>> {
+pub(crate) fn recent_notices(n: u32) -> Option<Vec<(u32, i64, String, String)>> {
     unsafe {
         let lib = windows::Win32::System::LibraryLoader::LoadLibraryW(w!("winsqlite3.dll")).ok()?;
         let f = |n: windows::core::PCSTR| windows::Win32::System::LibraryLoader::GetProcAddress(lib, n);
@@ -564,8 +564,8 @@ pub(crate) fn avisos_recientes(n: u32) -> Option<Vec<(u32, i64, String, String)>
         let text: ColBlob = std::mem::transmute(f(windows::core::s!("sqlite3_column_text"))?);
         let bytes: ColBytes = std::mem::transmute(f(windows::core::s!("sqlite3_column_bytes"))?);
         let i64_: ColI64 = std::mem::transmute(f(windows::core::s!("sqlite3_column_int64"))?);
-        let finalize: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_finalize"))?);
-        let close: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
+        let finalize: End = std::mem::transmute(f(windows::core::s!("sqlite3_finalize"))?);
+        let close: End = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
         let path = std::env::var("LOCALAPPDATA").ok()? + "\\Microsoft\\Windows\\Notifications\\wpndatabase.db\0";
         let mut db = std::ptr::null_mut();
         // 1 = SQLITE_OPEN_READONLY
@@ -590,7 +590,7 @@ pub(crate) fn avisos_recientes(n: u32) -> Option<Vec<(u32, i64, String, String)>
 }
 
 /// (type, count) from the notifications table: counts only, for the self-test.
-pub(crate) fn avisos_tipos() -> Option<Vec<(String, i64)>> {
+pub(crate) fn notice_kinds() -> Option<Vec<(String, i64)>> {
     unsafe {
         let lib = windows::Win32::System::LibraryLoader::LoadLibraryW(w!("winsqlite3.dll")).ok()?;
         let f = |n: windows::core::PCSTR| windows::Win32::System::LibraryLoader::GetProcAddress(lib, n);
@@ -600,8 +600,8 @@ pub(crate) fn avisos_tipos() -> Option<Vec<(String, i64)>> {
         let text: ColBlob = std::mem::transmute(f(windows::core::s!("sqlite3_column_text"))?);
         let bytes: ColBytes = std::mem::transmute(f(windows::core::s!("sqlite3_column_bytes"))?);
         let i64_: ColI64 = std::mem::transmute(f(windows::core::s!("sqlite3_column_int64"))?);
-        let finalize: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_finalize"))?);
-        let close: Fin = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
+        let finalize: End = std::mem::transmute(f(windows::core::s!("sqlite3_finalize"))?);
+        let close: End = std::mem::transmute(f(windows::core::s!("sqlite3_close"))?);
         let path = std::env::var("LOCALAPPDATA").ok()? + "\\Microsoft\\Windows\\Notifications\\wpndatabase.db\0";
         let mut db = std::ptr::null_mut();
         if open(path.as_ptr(), &mut db, 1, std::ptr::null()) != 0 || db.is_null() { return None; }

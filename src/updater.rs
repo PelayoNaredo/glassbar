@@ -14,13 +14,13 @@ const API_BETA: &str = "https://api.github.com/repos/PelayoNaredo/glassbar/relea
 pub fn beta() -> bool { sys::config_value("canal_beta").is_some_and(|v| v == "1") }
 pub fn set_beta(on: bool) {
     if on { sys::set_config_value("canal_beta", "1"); } else { sys::remove_config_value("canal_beta"); }
-    comprobar(false);
+    check(false);
 }
 
 /// Highest valid version from a `releases` list (prereleases included).
-pub fn leer_beta(json: &str) -> Option<Release> {
-    objetos(json).into_iter().filter_map(|o| parse_release(o, true)).max_by(|a, b| {
-        if mas_nueva(&a.version, &b.version) { std::cmp::Ordering::Greater } else if mas_nueva(&b.version, &a.version) { std::cmp::Ordering::Less } else { std::cmp::Ordering::Equal }
+pub fn parse_beta(json: &str) -> Option<Release> {
+    objects(json).into_iter().filter_map(|o| parse_release(o, true)).max_by(|a, b| {
+        if is_newer(&a.version, &b.version) { std::cmp::Ordering::Greater } else if is_newer(&b.version, &a.version) { std::cmp::Ordering::Less } else { std::cmp::Ordering::Equal }
     })
 }
 const EXE: &str = "glassbar.exe";
@@ -42,7 +42,7 @@ pub struct Release {
 
 /// Top-level fields of a JSON object: (name, raw value). Strings are unquoted with only `\"` and `\\`
 /// unescaped; nested objects and arrays are returned raw.
-pub(crate) fn campos(obj: &str) -> Vec<(String, String)> {
+pub(crate) fn fields(obj: &str) -> Vec<(String, String)> {
     let b = obj.as_bytes();
     let mut out = Vec::new();
     let Some(mut i) = obj.find('{').map(|p| p + 1) else { return out };
@@ -99,7 +99,7 @@ pub(crate) fn campos(obj: &str) -> Vec<(String, String)> {
 }
 
 /// Raw objects of a JSON array (`[{…},{…}]`).
-pub(crate) fn objetos(list: &str) -> Vec<&str> {
+pub(crate) fn objects(list: &str) -> Vec<&str> {
     let b = list.as_bytes();
     let mut out = Vec::new();
     let (mut depth, mut start, mut in_str, mut i) = (0i32, 0usize, false, 0usize);
@@ -122,17 +122,17 @@ pub(crate) fn objetos(list: &str) -> Vec<&str> {
 
 /// Release from `releases/latest` if it has `glassbar.exe` with a SHA-256. Drafts and prereleases
 /// are ignored.
-pub fn leer(json: &str) -> Option<Release> { parse_release(json, false) }
+pub fn parse(json: &str) -> Option<Release> { parse_release(json, false) }
 
 fn parse_release(json: &str, prereleases: bool) -> Option<Release> {
-    let top = campos(json);
+    let top = fields(json);
     let get = |k: &str| top.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     if get("draft") == Some("true") || (!prereleases && get("prerelease") == Some("true")) { return None; }
     let tag = get("tag_name")?;
     install::version(tag)?;
     let assets = get("assets")?;
-    for a in objetos(assets) {
-        let f = campos(a);
+    for a in objects(assets) {
+        let f = fields(a);
         let g = |k: &str| f.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         if g("name").as_deref() != Some(EXE) { continue; }
         let url = g("browser_download_url")?;
@@ -147,7 +147,7 @@ fn parse_release(json: &str, prereleases: bool) -> Option<Release> {
 }
 
 /// Is `other` newer than `own`?
-pub fn mas_nueva(other: &str, own: &str) -> bool {
+pub fn is_newer(other: &str, own: &str) -> bool {
     // Same number: the final release beats its beta (0.13.0 > 0.13.0-beta.2)
     let is_pre = |s: &str| s.trim().trim_start_matches(['v', 'V']).contains('-');
     matches!((install::version(other), install::version(own)), (Some(a), Some(b)) if a > b || (a == b && is_pre(own) && !is_pre(other)))
@@ -210,35 +210,35 @@ static LATEST: Mutex<Option<Release>> = Mutex::new(None);
 static ERROR: Mutex<String> = Mutex::new(String::new());
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub enum Estado { #[default] Nada, Comprobando, AlDia, Nueva(String), Descargando, Fallo(String) }
+pub enum Status { #[default] Nothing, Checking, UpToDate, Available(String), Downloading, Failed(String) }
 
-pub fn estado() -> Estado {
+pub fn status() -> Status {
     match STATE.load(Ordering::Relaxed) {
-        1 => Estado::Comprobando,
-        2 => Estado::AlDia,
-        3 => LATEST.lock().unwrap().as_ref().map(|r| Estado::Nueva(r.version.clone())).unwrap_or(Estado::Nada),
-        4 => Estado::Descargando,
-        5 => Estado::Fallo(ERROR.lock().unwrap().clone()),
-        _ => Estado::Nada,
+        1 => Status::Checking,
+        2 => Status::UpToDate,
+        3 => LATEST.lock().unwrap().as_ref().map(|r| Status::Available(r.version.clone())).unwrap_or(Status::Nothing),
+        4 => Status::Downloading,
+        5 => Status::Failed(ERROR.lock().unwrap().clone()),
+        _ => Status::Nothing,
     }
 }
 
 /// Available newer version (for the island notice).
-pub fn nueva() -> Option<String> { LATEST.lock().unwrap().as_ref().map(|r| r.version.clone()) }
+pub fn newest() -> Option<String> { LATEST.lock().unwrap().as_ref().map(|r| r.version.clone()) }
 
 /// «Buscar actualizaciones» setting (on unless disabled).
-pub fn activo() -> bool { !sys::config_value("buscar_actualizaciones").is_some_and(|v| v.eq_ignore_ascii_case("no")) }
-pub fn set_activo(on: bool) {
+pub fn enabled() -> bool { !sys::config_value("buscar_actualizaciones").is_some_and(|v| v.eq_ignore_ascii_case("no")) }
+pub fn set_enabled(on: bool) {
     if on { sys::remove_config_value("buscar_actualizaciones"); } else { sys::set_config_value("buscar_actualizaciones", "no"); }
-    if on { comprobar(false); }
+    if on { check(false); }
 }
 
 /// Can this copy self-update? (installed only; not a loose or freshly built exe)
-pub fn puede() -> bool { FAKED.load(Ordering::Relaxed) || (install::instalada() && !install::de_desarrollo(&install::exe_actual().to_string_lossy())) }
+pub fn can_update() -> bool { FAKED.load(Ordering::Relaxed) || (install::installed() && !install::is_dev_build(&install::current_exe().to_string_lossy())) }
 
 /// Offscreen render (`panelshot`): pretend this copy is installed and `v` was released.
 static FAKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn fingir(v: Option<&str>) {
+pub fn fake(v: Option<&str>) {
     FAKED.store(true, Ordering::Relaxed);
     match v {
         Some(v) => {
@@ -254,18 +254,18 @@ fn now_secs() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as
 fn refresh_ui() { crate::repaint_bar(); crate::settings::refresh(); }
 
 /// Checks now on another thread. `notify`: show the island notice for a not-yet-announced version.
-pub fn comprobar(notify: bool) {
+pub fn check(notify: bool) {
     // Never two at once, nor during a download
     if STATE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |e| (e != 1 && e != 4).then_some(1)).is_err() { return; }
     refresh_ui();
     std::thread::spawn(move || {
         let b = beta();
         let r = get(if b { API_BETA } else { API }, 2 * 1024 * 1024).and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
-        let parsed = r.ok().as_deref().map(|j| if b { leer_beta(j) } else { leer(j) });
+        let parsed = r.ok().as_deref().map(|j| if b { parse_beta(j) } else { parse(j) });
         // Only counts if GitHub answered: with no network at startup it retries next hour
         if parsed.is_some() { sys::set_config_value("actualizacion_comprobada", &now_secs().to_string()); }
         match parsed.flatten() {
-            Some(rel) if mas_nueva(&rel.version, env!("CARGO_PKG_VERSION")) => {
+            Some(rel) if is_newer(&rel.version, env!("CARGO_PKG_VERSION")) => {
                 let v = rel.version.clone();
                 *LATEST.lock().unwrap() = Some(rel);
                 STATE.store(3, Ordering::Relaxed);
@@ -285,22 +285,22 @@ pub fn comprobar(notify: bool) {
 }
 
 /// Startup: checks after a delay, then once a day.
-pub fn empezar() {
-    if !puede() { return; }
+pub fn start() {
+    if !can_update() { return; }
     std::thread::spawn(|| {
         std::thread::sleep(INITIAL_DELAY);
         loop {
             let last = sys::config_value("actualizacion_comprobada").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-            if activo() && now_secs().saturating_sub(last) >= CHECK_EVERY { comprobar(true); }
+            if enabled() && now_secs().saturating_sub(last) >= CHECK_EVERY { check(true); }
             std::thread::sleep(Duration::from_secs(3600));
         }
     });
 }
 
 /// «Actualizar»: downloads, verifies and runs the new exe, which closes this bar and installs itself.
-pub fn actualizar() {
+pub fn update() {
     let Some(rel) = LATEST.lock().unwrap().clone() else { return };
-    if !puede() || STATE.swap(4, Ordering::Relaxed) == 4 { return; }
+    if !can_update() || STATE.swap(4, Ordering::Relaxed) == 4 { return; }
     refresh_ui();
     std::thread::spawn(move || {
         let res = (|| -> Result<(), String> {
@@ -342,18 +342,18 @@ mod tests {
     fn beta_channel() {
         let beta = JSON.replace("v0.10.0", "v0.11.0-beta.1").replace("\"prerelease\":false", "\"prerelease\":true");
         // Without beta a prerelease is ignored; with beta the highest one wins
-        assert!(leer(&beta).is_none());
+        assert!(parse(&beta).is_none());
         let list = format!("[{JSON},{beta}]");
-        assert_eq!(leer_beta(&list).unwrap().version, "0.11.0-beta.1");
+        assert_eq!(parse_beta(&list).unwrap().version, "0.11.0-beta.1");
         // The final release is newer than its beta, not the other way round
-        assert!(mas_nueva("0.11.0", "0.11.0-beta.1"));
-        assert!(!mas_nueva("0.11.0-beta.1", "0.11.0"));
-        assert!(mas_nueva("0.11.0-beta.1", "0.10.0"));
+        assert!(is_newer("0.11.0", "0.11.0-beta.1"));
+        assert!(!is_newer("0.11.0-beta.1", "0.11.0"));
+        assert!(is_newer("0.11.0-beta.1", "0.10.0"));
     }
 
     #[test]
     fn parses_release() {
-        let r = leer(JSON).unwrap();
+        let r = parse(JSON).unwrap();
         assert_eq!(r.version, "0.10.0");
         assert_eq!(r.size, 3458560);
         assert_eq!(r.sha256, "71798232cd027e276a11a3163290bdffdbdb84d3bcf17f57742fbd7b12c40aa1");
@@ -363,19 +363,19 @@ mod tests {
     #[test]
     fn rejects_odd_input() {
         // Prerelease, no SHA-256 or another host: rejected
-        assert!(leer(&JSON.replace("\"prerelease\":false", "\"prerelease\":true")).is_none());
-        assert!(leer(&JSON.replace("sha256:71798232", "md5:71798232")).is_none());
-        assert!(leer(&JSON.replace("https://github.com/PelayoNaredo/glassbar/releases/download/v0.10.0/glassbar.exe", "https://evil.example/glassbar.exe")).is_none());
-        assert!(leer("no es json").is_none());
+        assert!(parse(&JSON.replace("\"prerelease\":false", "\"prerelease\":true")).is_none());
+        assert!(parse(&JSON.replace("sha256:71798232", "md5:71798232")).is_none());
+        assert!(parse(&JSON.replace("https://github.com/PelayoNaredo/glassbar/releases/download/v0.10.0/glassbar.exe", "https://evil.example/glassbar.exe")).is_none());
+        assert!(parse("no es json").is_none());
     }
 
     #[test]
     fn versions() {
-        assert!(mas_nueva("0.10.0", "0.9.0"));
-        assert!(mas_nueva("v1.0", "0.9.9"));
-        assert!(!mas_nueva("0.9.0", "0.9.0"));
-        assert!(!mas_nueva("0.8.1", "0.9.0"));
-        assert!(!mas_nueva("raro", "0.9.0"));
+        assert!(is_newer("0.10.0", "0.9.0"));
+        assert!(is_newer("v1.0", "0.9.9"));
+        assert!(!is_newer("0.9.0", "0.9.0"));
+        assert!(!is_newer("0.8.1", "0.9.0"));
+        assert!(!is_newer("raro", "0.9.0"));
     }
 
     /// Against real GitHub (network): `cargo test -- --ignored real_network`
@@ -383,7 +383,7 @@ mod tests {
     #[ignore]
     fn real_network() {
         let json = String::from_utf8(get(API, 512 * 1024).unwrap()).unwrap();
-        let r = leer(&json).expect("la última release trae glassbar.exe con su SHA-256");
+        let r = parse(&json).expect("la última release trae glassbar.exe con su SHA-256");
         let data = get(&r.url, 64 * 1024 * 1024).unwrap();
         assert_eq!(data.len() as u64, r.size);
         assert_eq!(sha256(&data), r.sha256);

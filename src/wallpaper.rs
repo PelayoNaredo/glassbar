@@ -74,19 +74,19 @@ pub(crate) fn color_of(s: &str) -> [u8; 3] {
 
 /// Most prominent wallpaper colour, adjusted to work as an accent. None if grey or unreadable.
 /// Cached until the wallpaper changes.
-pub fn acento_del_fondo() -> Option<u32> {
+pub fn wallpaper_accent() -> Option<u32> {
     static CACHE: std::sync::Mutex<Option<(String, Option<u32>)>> = std::sync::Mutex::new(None);
     let cfg = read_cfg();
     let key = format!("{}|{}", cfg.path, stamp_of(&cfg));
     if let Some((k, c)) = CACHE.lock().unwrap().as_ref() { if *k == key { return *c; } }
-    let c = decode(&cfg.path).and_then(|img| acento_de(&img.px));
+    let c = decode(&cfg.path).and_then(|img| accent_of(&img.px));
     *CACHE.lock().unwrap() = Some((key, c));
     c
 }
 
 /// From BGRA pixels: heaviest hue (weighted by saturation and value) over 24 sectors, using its mean
 /// colour brought to a usable brightness.
-pub fn acento_de(px: &[u8]) -> Option<u32> {
+pub fn accent_of(px: &[u8]) -> Option<u32> {
     let mut sect = [(0f32, 0f32, 0f32, 0f32); 24];
     for p in px.chunks_exact(4).step_by(7) {
         let (b, g, r) = (p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0);
@@ -118,11 +118,11 @@ mod accent_tests {
     #[test]
     fn from_wallpaper() {
         // Grey: no accent
-        assert_eq!(super::acento_de(&px([120, 120, 120], 700)), None);
+        assert_eq!(super::accent_of(&px([120, 120, 120], 700)), None);
         // Lots of dull blue and a bit of bright orange: the heavier one wins, brightened
         let mut v = px([40, 60, 110], 7000);
         v.extend(px([250, 130, 20], 700));
-        let c = super::acento_de(&v).unwrap();
+        let c = super::accent_of(&v).unwrap();
         let (r, g, b) = (c >> 16, (c >> 8) & 255, c & 255);
         assert!(b > r && b > g && b >= 230, "{c:06X}");
         assert!(r < 140, "saturado: {c:06X}");

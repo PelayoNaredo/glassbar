@@ -19,7 +19,7 @@ pub fn run(dir: &str) -> i32 {
     let _ = std::fs::create_dir_all(dir);
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     profiles::load_accent();
-    i18n::force_codigo(&std::env::var("MACBAR_PANELSHOT_IDIOMA").unwrap_or_default());
+    i18n::force_code(&std::env::var("MACBAR_PANELSHOT_IDIOMA").unwrap_or_default());
     let query = std::env::var("MACBAR_PANELSHOT_BUSCAR").unwrap_or_else(|_| "vis".into());
     let Some((dc, _dev)) = device() else { log(dir, "sin dispositivo de Direct2D"); return 2 };
     let rt: ID2D1RenderTarget = dc.cast().unwrap();
@@ -47,8 +47,8 @@ pub fn run(dir: &str) -> i32 {
             done.push(format!("{file} {}", if ok { "ok" } else { "FALLO" }));
         }
         // Settings sections. `MACBAR_PANELSHOT_ACTUALIZACION=<version>` fakes an available update in About.
-        crate::updater::fingir(std::env::var("MACBAR_PANELSHOT_ACTUALIZACION").ok().as_deref());
-        crate::displays::fingir_dos();
+        crate::updater::fake(std::env::var("MACBAR_PANELSHOT_ACTUALIZACION").ok().as_deref());
+        crate::displays::fake_two();
         diag(&dir);
         for (name, sec) in settings::SHOT_SECS {
             let mut c = popup::shot_content(popup::Kind::Settings);
@@ -82,8 +82,8 @@ pub fn run(dir: &str) -> i32 {
 fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: wallpaper::R, pw: f32, ph: f32, light: bool, file: &str, mut body: impl FnMut(&ID2D1RenderTarget)) -> bool {
     let (cw, ch) = (pw + 2.0 * M, ph + 2.0 * M);
     let (wpx, hpx) = ((cw * S).round() as u32, (ch * S).round() as u32);
-    let cr = crate::glass_theme::actual();
-    let (radius, blur_sd) = (cr.radio_panel(), cr.desenfoque().1);
+    let cr = crate::glass_theme::current();
+    let (radius, blur_sd) = (cr.panel_radius(), cr.blur().1);
     // Top right of the monitor, 8 DIP from the edge, below the bar (40 DIP + 6 gap)
     let x = mon.0 + mon.2 - ((8.0 + pw + M) * S).round() as i32;
     let y = mon.1 + ((46.0 - M) * S).round() as i32;
@@ -139,7 +139,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: wallpaper::R, pw
         }
         // Windows acrylic veil (`set_glass`: 0x10282828 dark, 0x30F4F4F4 light, AABBGGRR),
         // opacity scaled by the glass tint
-        let v = popup::glass_veil(light, cr.tinte());
+        let v = popup::glass_veil(light, cr.tint());
         let ch8 = |s: u32| ((v >> s) & 0xFF) as f32 / 255.0;
         let veil = rgba(ch8(0), ch8(8), ch8(16), ch8(24));
         let vb = rt.CreateSolidColorBrush(&veil, None).ok()?;

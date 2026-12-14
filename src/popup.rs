@@ -47,24 +47,24 @@ pub fn set_glass(hwnd: HWND) -> bool {
         let f: unsafe extern "system" fn(HWND, *mut CompAttr) -> i32 = std::mem::transmute(f);
         // Accent state comes from the glass editor: 3 = BLURBEHIND (default), 4 = acrylic, 2 = no blur.
         // Color is AABBGGRR
-        let c = crate::glass_theme::actual();
-        let mut ap = AccentPolicy { state: c.desenfoque().0, flags: 0, color: glass_veil(light_theme(), c.tinte()), anim: 0 };
+        let c = crate::glass_theme::current();
+        let mut ap = AccentPolicy { state: c.blur().0, flags: 0, color: glass_veil(light_theme(), c.tint()), anim: 0 };
         let mut d = CompAttr { attr: 19, data: &mut ap as *mut _ as _, size: size_of::<AccentPolicy>() };
         // Windows corners follow the glass radius (small with «Menos»)
-        let corner: i32 = if c.radio_panel() < 8.0 { 3 } else { 2 };
+        let corner: i32 = if c.panel_radius() < 8.0 { 3 } else { 2 };
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
         f(hwnd, &mut d) != 0
     }
 }
 
 /// Blur veil (AABBGGRR): 0x10282828 dark / 0x30F4F4F4 light, alpha scaled by the glass tint.
-pub fn glass_veil(light: bool, tinte: f32) -> u32 {
+pub fn glass_veil(light: bool, tint: f32) -> u32 {
     let (a, rgb) = if light { (0x30 as f32, 0xF4F4F4) } else { (0x10 as f32, 0x282828) };
-    (((a * tinte).round().clamp(0.0, 255.0) as u32) << 24) | rgb
+    (((a * tint).round().clamp(0.0, 255.0) as u32) << 24) | rgb
 }
 
 /// Reapplies the current glass to visible panels and repaints them.
-pub fn reaplicar_cristal() {
+pub fn reapply_glass() {
     let hs: Vec<HWND> = HWNDS.lock().unwrap().iter().map(|(_, h)| HWND(*h as _)).collect();
     for h in hs {
         if unsafe { IsWindowVisible(h).as_bool() } {
@@ -117,14 +117,14 @@ pub fn light_theme() -> bool {
 pub fn panel_ink() -> f32 { if light_theme() { 1.0 } else { 0.0 } }
 pub fn tint() -> D2D1_COLOR_F {
     let c = if light_theme() { rgba(0.97, 0.97, 0.98, 0.62) } else { TINT };
-    D2D1_COLOR_F { a: (c.a * crate::glass_theme::actual().tinte()).min(0.97), ..c }
+    D2D1_COLOR_F { a: (c.a * crate::glass_theme::current().tint()).min(0.97), ..c }
 }
 
 /// Glass sheen: faint white veil at the top and a 1 px edge lit from above (strength and radius from
 /// the glass settings).
 pub fn glass_edge(rt: &ID2D1RenderTarget, w: f32, h: f32, s: f32) {
-    let c = crate::glass_theme::actual();
-    let (k, rad) = (c.borde(), c.radio_panel());
+    let c = crate::glass_theme::current();
+    let (k, rad) = (c.border(), c.panel_radius());
     if k <= 0.0 { return; }
     let stops = |a: f32, b: f32| [D2D1_GRADIENT_STOP { position: 0.0, color: rgba(1.0, 1.0, 1.0, (a * k).min(1.0)) }, D2D1_GRADIENT_STOP { position: 1.0, color: rgba(1.0, 1.0, 1.0, (b * k).min(1.0)) }];
     unsafe {
@@ -588,7 +588,7 @@ pub fn toggle(k: Kind, anchor_right: i32) {
     let Some((pw, ph)) = size else { return };
     let s = scale_of(bar_hwnd());
     let (wpx, hpx) = ((pw * s) as i32, (ph * s) as i32);
-    let pm = crate::displays::barra();
+    let pm = crate::displays::bar_display();
     let x = (anchor_right - wpx).clamp(pm.rc.left + (8.0 * s) as i32, (pm.rc.right - wpx - (8.0 * s) as i32).max(pm.rc.left + (8.0 * s) as i32));
     begin(hwnd, x, crate::panel_y(hpx, s), wpx, hpx);
     unsafe {
@@ -604,7 +604,7 @@ pub fn hide_all() {
 
 /// Win32 calls go outside the borrow: ShowWindow sends WM_ACTIVATE synchronously.
 fn hide(hwnd: HWND, restore: bool) {
-    crate::shortcuts::dejar();
+    crate::shortcuts::stop_recording();
     let ret = with_pw(hwnd, |w| { w.hidden_at = Some(Instant::now()); w.return_to });
     unsafe {
         if !shown(hwnd) { return; }
@@ -631,7 +631,7 @@ fn paint(hwnd: HWND) {
             let s = scale_of(hwnd);
             let (pw, ph) = w.size;
             // Hover glow fade: fast in, slower out
-            let dt = crate::card::paso(w.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
+            let dt = crate::card::step(w.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
             w.last_paint = Instant::now();
             if let Some(h) = w.hover { w.glow.entry(h).or_insert(0.0); }
             let mut moving = false;
@@ -696,7 +696,7 @@ fn resize_if_needed(hwnd: HWND) {
         let mut wr = RECT::default();
         let _ = GetWindowRect(hwnd, &mut wr);
         let (wpx, hpx) = ((pw * s) as i32, (ph * s) as i32);
-        let pm = crate::displays::barra();
+        let pm = crate::displays::bar_display();
         let x = (ar - wpx).clamp(pm.rc.left + (8.0 * s) as i32, (pm.rc.right - wpx - (8.0 * s) as i32).max(pm.rc.left + (8.0 * s) as i32));
         // With the bar at the bottom, grow upwards keeping the bottom edge by the bar
         let top = if crate::bar_bottom() { wr.bottom - hpx } else { wr.top };
@@ -746,8 +746,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_ERASEBKGND => LRESULT(1),
             WM_ACTIVATE => { if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE { hide(hwnd, false); } LRESULT(0) }
             // Settings is recording a shortcut: the key (Alt included) goes there
-            WM_KEYDOWN | WM_SYSKEYDOWN if crate::shortcuts::grabando().is_some() => {
-                crate::shortcuts::tecla(wp.0 as u16);
+            WM_KEYDOWN | WM_SYSKEYDOWN if crate::shortcuts::recording().is_some() => {
+                crate::shortcuts::on_key(wp.0 as u16);
                 crate::settings::refresh();
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)

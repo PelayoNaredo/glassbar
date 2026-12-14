@@ -15,32 +15,32 @@ use windows::Win32::System::Registry::*;
 use crate::sys;
 
 /// Power modes in order: (name, overlay).
-pub const MODOS: [(&str, GUID); 3] = [
+pub const MODES: [(&str, GUID); 3] = [
     ("Máxima eficiencia", GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a)),
     ("Equilibrado", GUID::zeroed()),
     ("Máximo rendimiento", GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238)),
 ];
 
 #[derive(Clone, Default)]
-pub struct Estado {
-    /// Index into MODOS (None if this machine lacks the slider).
-    pub energia: Option<usize>,
+pub struct State {
+    /// Index into MODES (None if this machine lacks the slider).
+    pub power_mode: Option<usize>,
     /// None if Windows has no saved state (night light never touched).
-    pub luz: Option<bool>,
+    pub night_light: Option<bool>,
     /// Configured VPNs: (name, connected).
     pub vpns: Vec<(String, bool)>,
 }
 
-static CACHE: Mutex<Option<(Instant, Estado)>> = Mutex::new(None);
+static CACHE: Mutex<Option<(Instant, State)>> = Mutex::new(None);
 
 /// Read at most once per second (the bar asks every frame).
-pub fn estado() -> Estado {
+pub fn state() -> State {
     let mut c = CACHE.lock().unwrap();
     if let Some((t, e)) = c.as_ref() { if t.elapsed() < Duration::from_secs(1) { return e.clone(); } }
     let e = if sys::demo() {
-        Estado { energia: Some(1), luz: Some(false), vpns: vec![("Oficina".into(), false)] }
+        State { power_mode: Some(1), night_light: Some(false), vpns: vec![("Oficina".into(), false)] }
     } else {
-        Estado { energia: power_mode(), luz: night_light(), vpns: vpns() }
+        State { power_mode: power_mode(), night_light: night_light(), vpns: vpns() }
     };
     *c = Some((Instant::now(), e.clone()));
     e
@@ -62,14 +62,14 @@ fn power_mode() -> Option<usize> {
     let f: GetOverlay = unsafe { std::mem::transmute(powrprof(b"PowerGetEffectiveOverlayScheme\0")?) };
     let mut g = GUID::zeroed();
     if unsafe { f(&mut g) } != 0 { return None; }
-    MODOS.iter().position(|(_, m)| *m == g)
+    MODES.iter().position(|(_, m)| *m == g)
 }
 
-pub fn set_energia(i: usize) {
+pub fn set_power_mode(i: usize) {
     if sys::demo() { return; }
     if let Some(p) = powrprof(b"PowerSetActiveOverlayScheme\0") {
         let f: SetOverlay = unsafe { std::mem::transmute(p) };
-        unsafe { f(MODOS[i.min(2)].1); }
+        unsafe { f(MODES[i.min(2)].1); }
     }
     invalidate();
 }
@@ -89,11 +89,11 @@ fn read_night_light() -> Option<Vec<u8>> {
 }
 
 /// Is it on, according to the blob?
-pub fn luz_en(d: &[u8]) -> Option<bool> { (d.len() > 24).then(|| d[18] == 0x15) }
+pub fn night_light_on(d: &[u8]) -> Option<bool> { (d.len() > 24).then(|| d[18] == 0x15) }
 
 /// The blob switched on or off, with the timestamp bumped.
-pub fn luz_cambiada(d: &[u8], on: bool) -> Option<Vec<u8>> {
-    if luz_en(d)? == on { return None; }
+pub fn night_light_set(d: &[u8], on: bool) -> Option<Vec<u8>> {
+    if night_light_on(d)? == on { return None; }
     let mut n = if on {
         let mut n = d[..22].to_vec();
         n.extend([0x10, 0x00]);
@@ -110,11 +110,11 @@ pub fn luz_cambiada(d: &[u8], on: bool) -> Option<Vec<u8>> {
     Some(n)
 }
 
-fn night_light() -> Option<bool> { luz_en(&read_night_light()?) }
+fn night_light() -> Option<bool> { night_light_on(&read_night_light()?) }
 
-pub fn set_luz(on: bool) {
+pub fn set_night_light(on: bool) {
     if sys::demo() { return; }
-    let Some(n) = read_night_light().and_then(|d| luz_cambiada(&d, on)) else {
+    let Some(n) = read_night_light().and_then(|d| night_light_set(&d, on)) else {
         // No saved state yet: let Windows turn it on the first time.
         sys::open("ms-settings:nightlight");
         return;
@@ -151,7 +151,7 @@ fn vpns() -> Vec<(String, bool)> {
 }
 
 /// Connects or disconnects a VPN in the background (`rasdial` is slow).
-pub fn alternar_vpn(name: String, connected: bool) {
+pub fn toggle_vpn(name: String, connected: bool) {
     if sys::demo() { return; }
     std::thread::spawn(move || {
         use std::os::windows::process::CommandExt;
@@ -175,17 +175,17 @@ mod tests {
         let mut off = vec![0x43, 0x42, 0x01, 0x00, 0x0A, 0x02, 0x01, 0x00, 0x2A, 0x06, 0x10, 0x20, 0x30, 0x40, 0x05, 0x2A, 0x2B, 0x0E, 0x13, 0x43, 0x42, 0x01, 0x00];
         off.extend([0xCA, 0x14, 0x0E, 0x15, 0x00, 0xCA, 0x1E, 0x0E, 0x07, 0x00, 0xCF, 0x28, 0xBC, 0x3E, 0xCA, 0x32, 0x00]);
         assert_eq!(off.len(), 40);
-        assert_eq!(luz_en(&off), Some(false));
-        let on = luz_cambiada(&off, true).unwrap();
+        assert_eq!(night_light_on(&off), Some(false));
+        let on = night_light_set(&off, true).unwrap();
         assert_eq!(on.len(), off.len() + 2);
-        assert_eq!(luz_en(&on), Some(true));
+        assert_eq!(night_light_on(&on), Some(true));
         assert_eq!(&on[22..24], &[0x10, 0x00]);
         assert_eq!(on[10], 0x11);
-        let back = luz_cambiada(&on, false).unwrap();
+        let back = night_light_set(&on, false).unwrap();
         assert_eq!(back.len(), off.len());
-        assert_eq!(luz_en(&back), Some(false));
+        assert_eq!(night_light_on(&back), Some(false));
         assert_eq!(&back[19..], &off[19..]);
-        assert!(luz_cambiada(&off, false).is_none());
+        assert!(night_light_set(&off, false).is_none());
     }
 }
 

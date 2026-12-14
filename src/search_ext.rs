@@ -14,20 +14,20 @@ use std::time::{Duration, Instant};
 use crate::sys;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Res { pub title: String, pub sub: String, pub arg: String, pub abrir: bool }
+pub struct Res { pub title: String, pub sub: String, pub arg: String, pub open: bool }
 
 /// State of the last query.
 #[derive(Clone, Default)]
-pub struct Estado { pub q: String, pub res: Vec<Res>, pub buscando: bool, pub error: Option<String> }
+pub struct State { pub q: String, pub res: Vec<Res>, pub searching: bool, pub error: Option<String> }
 
-static STATE: Mutex<Option<Estado>> = Mutex::new(None);
+static STATE: Mutex<Option<State>> = Mutex::new(None);
 static ROUND: AtomicU64 = AtomicU64::new(0);
 static LIST: Mutex<(Option<Instant>, Vec<(String, String)>)> = Mutex::new((None, Vec::new()));
 
-pub fn carpeta() -> String { sys::config_dir() + "\\buscador" }
+pub fn folder() -> String { sys::config_dir() + "\\buscador" }
 
 /// Keyword of an extension file: «gh.ps1» → «gh». Letters and digits only.
-pub fn palabra(file: &str) -> Option<String> {
+pub fn keyword(file: &str) -> Option<String> {
     let (stem, ext) = file.rsplit_once('.')?;
     if !["ps1", "cmd", "bat", "py", "js", "exe"].contains(&ext.to_ascii_lowercase().as_str()) { return None; }
     let p = stem.to_lowercase();
@@ -35,7 +35,7 @@ pub fn palabra(file: &str) -> Option<String> {
 }
 
 /// «gh glassbar» with keyword «gh» → Some("glassbar"). The space is required.
-pub fn resto<'a>(q: &'a str, word: &str) -> Option<&'a str> {
+pub fn rest<'a>(q: &'a str, word: &str) -> Option<&'a str> {
     let q = q.trim_start();
     let (p, r) = q.split_once(' ')?;
     p.eq_ignore_ascii_case(word).then_some(r.trim_start())
@@ -47,7 +47,7 @@ fn is_address(s: &str) -> bool {
 }
 
 /// Results from the extension's JSON (at most 20).
-pub fn leer(json: &str) -> Vec<Res> {
+pub fn parse(json: &str) -> Vec<Res> {
     let body = match json.find("\"items\"") { Some(i) => &json[i..], None => json };
     let start = match body.find('[') { Some(i) => i, None => return Vec::new() };
     crate::deskdata::json_objects(&body[start..]).iter().filter_map(|o| {
@@ -55,7 +55,7 @@ pub fn leer(json: &str) -> Vec<Res> {
         if title.is_empty() { return None; }
         let arg = crate::deskdata::jstr(o, "arg").unwrap_or_else(|| title.clone());
         let open = match crate::deskdata::jstr(o, "action").as_deref() { Some("copy") => false, _ => is_address(&arg) } && is_address(&arg);
-        Some(Res { sub: crate::deskdata::jstr(o, "subtitle").unwrap_or_default(), title, arg, abrir: open })
+        Some(Res { sub: crate::deskdata::jstr(o, "subtitle").unwrap_or_default(), title, arg, open: open })
     }).take(20).collect()
 }
 
@@ -63,9 +63,9 @@ pub fn leer(json: &str) -> Vec<Res> {
 fn list() -> Vec<(String, String)> {
     let mut l = LIST.lock().unwrap();
     if l.0.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
-        l.1 = std::fs::read_dir(carpeta()).map(|rd| rd.flatten().filter_map(|e| {
+        l.1 = std::fs::read_dir(folder()).map(|rd| rd.flatten().filter_map(|e| {
             let n = e.file_name().to_string_lossy().to_string();
-            Some((palabra(&n)?, e.path().to_string_lossy().to_string()))
+            Some((keyword(&n)?, e.path().to_string_lossy().to_string()))
         }).collect()).unwrap_or_default();
         l.0 = Some(Instant::now());
     }
@@ -73,13 +73,13 @@ fn list() -> Vec<(String, String)> {
 }
 
 /// Is this query for an extension? (keyword, path, rest of the query)
-pub fn para(q: &str) -> Option<(String, String, String)> {
-    list().into_iter().find_map(|(p, r)| resto(q, &p).map(|x| (p.clone(), r, x.to_string())))
+pub fn for_query(q: &str) -> Option<(String, String, String)> {
+    list().into_iter().find_map(|(p, r)| rest(q, &p).map(|x| (p.clone(), r, x.to_string())))
 }
 
 /// Current results for `q` (requests them if new). None if no extension matches.
-pub fn resultados(q: &str) -> Option<Estado> {
-    let (_, path, arg) = para(q)?;
+pub fn results(q: &str) -> Option<State> {
+    let (_, path, arg) = for_query(q)?;
     {
         let e = STATE.lock().unwrap();
         if let Some(e) = e.as_ref().filter(|e| e.q == q) { return Some(e.clone()); }
@@ -87,19 +87,19 @@ pub fn resultados(q: &str) -> Option<Estado> {
     // Debounced: only the last query while typing runs; the previous results stay meanwhile
     let v = ROUND.fetch_add(1, Ordering::Relaxed) + 1;
     let previous = STATE.lock().unwrap().as_ref().map(|e| e.res.clone()).unwrap_or_default();
-    let st = Estado { q: q.to_string(), res: previous, buscando: true, error: None };
+    let st = State { q: q.to_string(), res: previous, searching: true, error: None };
     *STATE.lock().unwrap() = Some(st.clone());
     let q2 = q.to_string();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(180));
         if ROUND.load(Ordering::Relaxed) != v { return; }
-        let (prog, mut args) = crate::scripts::orden(&path);
+        let (prog, mut args) = crate::scripts::command(&path);
         args.push(arg);
-        let r = crate::scripts::ejecutar_con(&prog, &args, &carpeta(), 5);
+        let r = crate::scripts::run_with(&prog, &args, &folder(), 5);
         if ROUND.load(Ordering::Relaxed) != v { return; }
         let st = match r {
-            Ok(t) => Estado { q: q2, res: leer(&t), buscando: false, error: None },
-            Err(e) => Estado { q: q2, res: Vec::new(), buscando: false, error: Some(e) },
+            Ok(t) => State { q: q2, res: parse(&t), searching: false, error: None },
+            Err(e) => State { q: q2, res: Vec::new(), searching: false, error: Some(e) },
         };
         *STATE.lock().unwrap() = Some(st);
         crate::popup::notify(crate::popup::Kind::Search);
@@ -108,7 +108,7 @@ pub fn resultados(q: &str) -> Option<Estado> {
 }
 
 /// Opens or copies a result: `target` is «o:» (open) or «c:» (copy) plus the value.
-pub fn usar(target: &str) {
+pub fn use_result(target: &str) {
     if let Some(u) = target.strip_prefix("o:") { if is_address(u) { sys::open(u); } }
     else if let Some(t) = target.strip_prefix("c:") { crate::deskw::copy_text(t); }
 }
@@ -119,14 +119,14 @@ mod tests {
 
     #[test]
     fn keyword_and_rest() {
-        assert_eq!(palabra("gh.ps1").as_deref(), Some("gh"));
-        assert_eq!(palabra("Npm.cmd").as_deref(), Some("npm"));
-        assert_eq!(palabra("mi script.ps1"), None);
-        assert_eq!(palabra("notas.txt"), None);
-        assert_eq!(resto("gh glassbar", "gh"), Some("glassbar"));
-        assert_eq!(resto("GH  dos palabras", "gh"), Some("dos palabras"));
-        assert_eq!(resto("ghost", "gh"), None);
-        assert_eq!(resto("gh", "gh"), None);
+        assert_eq!(keyword("gh.ps1").as_deref(), Some("gh"));
+        assert_eq!(keyword("Npm.cmd").as_deref(), Some("npm"));
+        assert_eq!(keyword("mi script.ps1"), None);
+        assert_eq!(keyword("notas.txt"), None);
+        assert_eq!(rest("gh glassbar", "gh"), Some("glassbar"));
+        assert_eq!(rest("GH  dos palabras", "gh"), Some("dos palabras"));
+        assert_eq!(rest("ghost", "gh"), None);
+        assert_eq!(rest("gh", "gh"), None);
     }
 
     #[test]
@@ -138,13 +138,13 @@ mod tests {
             {"title": "Archivo no", "arg": "file:///C:/x.exe", "action": "open"},
             {"subtitle": "sin título"}
         ]}"#;
-        let r = leer(j);
+        let r = parse(j);
         assert_eq!(r.len(), 4);
-        assert!(r[0].abrir && r[0].sub == "Rust");
-        assert!(!r[1].abrir && r[1].arg == "texto \"con comillas\"");
-        assert!(!r[2].abrir);
-        assert!(!r[3].abrir);
-        assert_eq!(leer(r#"[{"title":"suelto"}]"#)[0].arg, "suelto");
-        assert!(leer("nada").is_empty());
+        assert!(r[0].open && r[0].sub == "Rust");
+        assert!(!r[1].open && r[1].arg == "texto \"con comillas\"");
+        assert!(!r[2].open);
+        assert!(!r[3].open);
+        assert_eq!(parse(r#"[{"title":"suelto"}]"#)[0].arg, "suelto");
+        assert!(parse("nada").is_empty());
     }
 }

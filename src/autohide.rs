@@ -22,7 +22,7 @@ const HIDE_DELAY: f32 = 0.60;
 
 static ON: AtomicU8 = AtomicU8::new(2);
 
-pub fn activo() -> bool {
+pub fn enabled() -> bool {
     match ON.load(Ordering::Relaxed) {
         2 => { let on = sys::config_value("barra_ocultar").is_some_and(|v| v.eq_ignore_ascii_case("si")); ON.store(on as u8, Ordering::Relaxed); on }
         v => v == 1,
@@ -48,32 +48,32 @@ thread_local! { static STATE: RefCell<HashMap<isize, State>> = RefCell::new(Hash
 
 /// How much of the bar shows (1 if the option is off).
 pub fn visible(hwnd: HWND) -> f32 {
-    if !activo() { return 1.0; }
+    if !enabled() { return 1.0; }
     STATE.with(|e| e.borrow().get(&(hwnd.0 as isize)).map(|e| e.f).unwrap_or(1.0))
 }
 
 /// Pixels of a bar of height `h` that are off screen.
-pub fn fuera_px(f: f32, h: i32) -> i32 {
+pub fn hidden_px(f: f32, h: i32) -> i32 {
     let k = f.clamp(0.0, 1.0);
     let smooth = k * k * (3.0 - 2.0 * k);
     ((1.0 - smooth) * h as f32).round() as i32
 }
 
 /// Places the bar on its edge with its current hidden amount. `h` is its height in pixels.
-pub fn colocar(hwnd: HWND, h: i32, with_size: bool) {
-    let pm = crate::displays::de_ventana(hwnd);
-    let off = fuera_px(visible(hwnd), h);
+pub fn place(hwnd: HWND, h: i32, with_size: bool) {
+    let pm = crate::displays::of_window(hwnd);
+    let off = hidden_px(visible(hwnd), h);
     let y = if crate::bar_bottom() { pm.rc.bottom - h + off } else { pm.rc.top - off };
     unsafe {
-        if with_size { let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pm.rc.left, y, pm.ancho(), h, SWP_NOACTIVATE); }
+        if with_size { let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pm.rc.left, y, pm.width(), h, SWP_NOACTIVATE); }
         else { let _ = SetWindowPos(hwnd, None, pm.rc.left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
     }
 }
 
 /// Starts or stops a bar's timer according to the option.
-pub fn arrancar(hwnd: HWND) {
+pub fn start(hwnd: HWND) {
     unsafe {
-        if activo() {
+        if enabled() {
             let now = Instant::now();
             STATE.with(|e| { e.borrow_mut().insert(hwnd.0 as isize, State { f: 1.0, edge: None, away: Some(now), last: now, fast: false }); });
             SetTimer(Some(hwnd), TIMER, SLOW, None);
@@ -85,7 +85,7 @@ pub fn arrancar(hwnd: HWND) {
 }
 
 /// A bar closing (its display was disconnected).
-pub fn olvidar(hwnd: HWND) { STATE.with(|e| { e.borrow_mut().remove(&(hwnd.0 as isize)); }); }
+pub fn forget(hwnd: HWND) { STATE.with(|e| { e.borrow_mut().remove(&(hwnd.0 as isize)); }); }
 
 /// Is something of the bar's open that must not lose it?
 fn busy() -> bool {
@@ -93,19 +93,19 @@ fn busy() -> bool {
 }
 
 /// Should the bar be shown? `p` is the mouse; `f`, how much it shows now.
-pub fn raton_la_pide(p: (i32, i32), rc: (i32, i32, i32, i32), h: i32, bottom: bool, f: f32) -> bool {
+pub fn mouse_wants_it(p: (i32, i32), rc: (i32, i32, i32, i32), h: i32, bottom: bool, f: f32) -> bool {
     let (l, t, r, b) = rc;
     if p.0 < l || p.0 >= r || p.1 < t || p.1 >= b { return false; }
     // Hidden: only the edge row. Shown: the whole bar plus a margin.
-    let reach = if f > 0.0 { fuera_px(1.0 - f, h).max(1) + 6 } else { 2 };
+    let reach = if f > 0.0 { hidden_px(1.0 - f, h).max(1) + 6 } else { 2 };
     if bottom { p.1 >= b - reach } else { p.1 < t + reach }
 }
 
-pub fn tic(hwnd: HWND, h: i32) {
+pub fn tick(hwnd: HWND, h: i32) {
     unsafe {
-        if !activo() { let _ = KillTimer(Some(hwnd), TIMER); return; }
+        if !enabled() { let _ = KillTimer(Some(hwnd), TIMER); return; }
         if !IsWindowVisible(hwnd).as_bool() { return; }
-        let pm = crate::displays::de_ventana(hwnd);
+        let pm = crate::displays::of_window(hwnd);
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
         let now = Instant::now();
@@ -114,9 +114,9 @@ pub fn tic(hwnd: HWND, h: i32) {
         let change = STATE.with(|e| {
             let mut e = e.borrow_mut();
             let st = e.entry(hwnd.0 as isize).or_insert(State { f: 1.0, edge: None, away: Some(now), last: now, fast: false });
-            let dt = crate::card::paso(now.duration_since(st.last).as_secs_f32().min(0.1));
+            let dt = crate::card::step(now.duration_since(st.last).as_secs_f32().min(0.1));
             st.last = now;
-            let asks = raton_la_pide((p.x, p.y), (pm.rc.left, pm.rc.top, pm.rc.right, pm.rc.bottom), h, crate::bar_bottom(), st.f);
+            let asks = mouse_wants_it((p.x, p.y), (pm.rc.left, pm.rc.top, pm.rc.right, pm.rc.bottom), h, crate::bar_bottom(), st.f);
             let wants = if busy { st.edge = None; st.away = None; true }
                 else if asks {
                     st.away = None;
@@ -136,7 +136,7 @@ pub fn tic(hwnd: HWND, h: i32) {
             (st.f != before, pace_changed.then_some(fast))
         });
         if let Some(fast) = change.1 { SetTimer(Some(hwnd), TIMER, if fast { FAST } else { SLOW }, None); }
-        if change.0 { colocar(hwnd, h, false); }
+        if change.0 { place(hwnd, h, false); }
     }
 }
 
@@ -147,15 +147,15 @@ mod tests {
     #[test]
     fn hidden_bar_only_shows_from_its_own_display_edge() {
         let rc = (0, 0, 1920, 1080);
-        assert!(raton_la_pide((500, 0), rc, 60, false, 0.0));
-        assert!(!raton_la_pide((500, 8), rc, 60, false, 0.0));
-        assert!(raton_la_pide((500, 62), rc, 60, false, 1.0));
-        assert!(!raton_la_pide((500, 80), rc, 60, false, 1.0));
-        assert!(raton_la_pide((500, 1079), rc, 60, true, 0.0));
-        assert!(!raton_la_pide((500, 1000), rc, 60, true, 0.0));
-        assert!(!raton_la_pide((2000, 0), rc, 60, false, 0.0));
-        assert!(!raton_la_pide((500, -1), rc, 60, false, 1.0));
-        assert_eq!(fuera_px(0.0, 60), 60);
-        assert_eq!(fuera_px(1.0, 60), 0);
+        assert!(mouse_wants_it((500, 0), rc, 60, false, 0.0));
+        assert!(!mouse_wants_it((500, 8), rc, 60, false, 0.0));
+        assert!(mouse_wants_it((500, 62), rc, 60, false, 1.0));
+        assert!(!mouse_wants_it((500, 80), rc, 60, false, 1.0));
+        assert!(mouse_wants_it((500, 1079), rc, 60, true, 0.0));
+        assert!(!mouse_wants_it((500, 1000), rc, 60, true, 0.0));
+        assert!(!mouse_wants_it((2000, 0), rc, 60, false, 0.0));
+        assert!(!mouse_wants_it((500, -1), rc, 60, false, 1.0));
+        assert_eq!(hidden_px(0.0, 60), 60);
+        assert_eq!(hidden_px(1.0, 60), 0);
     }
 }

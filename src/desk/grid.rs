@@ -92,9 +92,9 @@ mod tests {
             let tall = cell(0, 0, s, 3, 0, 1, 2);
             let band = cell(0, 0, s, 0, 2, 4, 1);
             assert_eq!((band.0, band.2), (large.0, tall.2), "{dpi}");
-            assert_eq!(size_px(Sz::Extragrande, s).0, cell(0, 0, s, 2, 0, 2, 2).2 - large.0);
-            assert_eq!(size_px(Sz::Columna, s).1, cell(0, 0, s, 0, 2, 2, 1).3 - large.1);
-            assert_eq!(cell(0, 0, s, 0, 1, 2, 1).3 - cell(0, 0, s, 0, 0, 2, 1).1, size_px(Sz::Grande, s).1);
+            assert_eq!(size_px(Sz::ExtraLarge, s).0, cell(0, 0, s, 2, 0, 2, 2).2 - large.0);
+            assert_eq!(size_px(Sz::Column, s).1, cell(0, 0, s, 0, 2, 2, 1).3 - large.1);
+            assert_eq!(cell(0, 0, s, 0, 1, 2, 1).3 - cell(0, 0, s, 0, 0, 2, 1).1, size_px(Sz::Large, s).1);
         }
     }
 

@@ -15,84 +15,84 @@ use windows::Foundation::{IPropertyValue, PropertyType, TypedEventHandler};
 /// Device kind (from its Bluetooth class, BLE Appearance or, failing that, its name).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub enum Tipo { Otro = 0, Auriculares = 1, Altavoz = 2, Raton = 3, Teclado = 4, Mando = 5, Movil = 6, Ordenador = 7, Reloj = 8 }
+pub enum DeviceKind { Other = 0, Headphones = 1, Speaker = 2, Mouse = 3, Keyboard = 4, Gamepad = 5, Phone = 6, Computer = 7, Watch = 8 }
 
-impl Tipo {
-    pub fn from_u8(v: u8) -> Tipo {
-        [Tipo::Otro, Tipo::Auriculares, Tipo::Altavoz, Tipo::Raton, Tipo::Teclado, Tipo::Mando, Tipo::Movil, Tipo::Ordenador, Tipo::Reloj]
-            .get(v as usize).copied().unwrap_or(Tipo::Otro)
+impl DeviceKind {
+    pub fn from_u8(v: u8) -> DeviceKind {
+        [DeviceKind::Other, DeviceKind::Headphones, DeviceKind::Speaker, DeviceKind::Mouse, DeviceKind::Keyboard, DeviceKind::Gamepad, DeviceKind::Phone, DeviceKind::Computer, DeviceKind::Watch]
+            .get(v as usize).copied().unwrap_or(DeviceKind::Other)
     }
     /// Segoe Fluent / MDL2 glyph.
     pub fn glyph(self) -> &'static str {
         match self {
-            Tipo::Auriculares => "\u{E7F6}",
-            Tipo::Altavoz => "\u{E7F5}",
-            Tipo::Raton => "\u{E962}",
-            Tipo::Teclado => "\u{E765}",
-            Tipo::Mando => "\u{E7FC}",
-            Tipo::Movil => "\u{E8EA}",
-            Tipo::Ordenador => "\u{E7F8}",
-            Tipo::Reloj => "\u{E916}",
-            Tipo::Otro => "\u{E702}",
+            DeviceKind::Headphones => "\u{E7F6}",
+            DeviceKind::Speaker => "\u{E7F5}",
+            DeviceKind::Mouse => "\u{E962}",
+            DeviceKind::Keyboard => "\u{E765}",
+            DeviceKind::Gamepad => "\u{E7FC}",
+            DeviceKind::Phone => "\u{E8EA}",
+            DeviceKind::Computer => "\u{E7F8}",
+            DeviceKind::Watch => "\u{E916}",
+            DeviceKind::Other => "\u{E702}",
         }
     }
 }
 
 /// Island notice glyph for the kind stored in `Hud::Bt`.
-pub fn glyph_of(t: u8) -> &'static str { Tipo::from_u8(t).glyph() }
+pub fn glyph_of(t: u8) -> &'static str { DeviceKind::from_u8(t).glyph() }
 
 /// Kind from the classic Class of Device: major and minor class.
-pub fn tipo_cod(major: u32, minor: u32) -> Tipo {
+pub fn kind_from_cod(major: u32, minor: u32) -> DeviceKind {
     match major {
-        1 => Tipo::Ordenador,
-        2 => Tipo::Movil,
+        1 => DeviceKind::Computer,
+        2 => DeviceKind::Phone,
         // Audio/video: 1 headset, 2 hands-free, 6 headphones; 5 speaker, 7 portable audio, 8 car, 10 hi-fi.
-        4 => match minor { 1 | 2 | 6 => Tipo::Auriculares, 5 | 7 | 8 | 10 => Tipo::Altavoz, _ => Tipo::Auriculares },
+        4 => match minor { 1 | 2 | 6 => DeviceKind::Headphones, 5 | 7 | 8 | 10 => DeviceKind::Speaker, _ => DeviceKind::Headphones },
         // Peripherals: high two bits = keyboard (1), pointer (2) or both (3); low bits = gamepad etc.
         5 => match ((minor >> 4) & 3, minor & 0xF) {
-            (1, _) | (3, _) => Tipo::Teclado,
-            (2, _) => Tipo::Raton,
-            (_, 1) | (_, 2) => Tipo::Mando,
-            _ => Tipo::Otro,
+            (1, _) | (3, _) => DeviceKind::Keyboard,
+            (2, _) => DeviceKind::Mouse,
+            (_, 1) | (_, 2) => DeviceKind::Gamepad,
+            _ => DeviceKind::Other,
         },
-        7 => Tipo::Reloj,
-        _ => Tipo::Otro,
+        7 => DeviceKind::Watch,
+        _ => DeviceKind::Other,
     }
 }
 
 /// Kind from the BLE Appearance (category = value >> 6).
-pub fn tipo_ble(appearance: u32) -> Tipo {
+pub fn kind_from_ble(appearance: u32) -> DeviceKind {
     match (appearance >> 6, appearance & 0x3F) {
-        (1, _) => Tipo::Movil,
-        (2, _) => Tipo::Ordenador,
-        (3, _) => Tipo::Reloj,
+        (1, _) => DeviceKind::Phone,
+        (2, _) => DeviceKind::Computer,
+        (3, _) => DeviceKind::Watch,
         // HID: 1 keyboard, 2 mouse, 3 joystick, 4 gamepad
-        (15, 1) => Tipo::Teclado,
-        (15, 2) => Tipo::Raton,
-        (15, 3) | (15, 4) => Tipo::Mando,
+        (15, 1) => DeviceKind::Keyboard,
+        (15, 2) => DeviceKind::Mouse,
+        (15, 3) | (15, 4) => DeviceKind::Gamepad,
         // Audio sink (speakers) and wearable audio (earbuds, headphones)
-        (33, _) => Tipo::Altavoz,
-        (37, _) => Tipo::Auriculares,
-        _ => Tipo::Otro,
+        (33, _) => DeviceKind::Speaker,
+        (37, _) => DeviceKind::Headphones,
+        _ => DeviceKind::Other,
     }
 }
 
 /// Last resort: by name ("AirPods", "Keyboard", "MX Master"…).
-pub fn tipo_nombre(name: &str) -> Tipo {
+pub fn kind_from_name(name: &str) -> DeviceKind {
     let n = name.to_lowercase();
     let has = |ws: &[&str]| ws.iter().any(|w| n.contains(w));
-    if has(&["airpods", "buds", "headphone", "headset", "auricular", "cascos", "wh-", "wf-", "earbud", "beats"]) { Tipo::Auriculares }
-    else if has(&["keyboard", "teclado", "k380", "k780", "keys"]) { Tipo::Teclado }
-    else if has(&["mouse", "ratón", "raton", "mx master", "mx anywhere", "trackpad"]) { Tipo::Raton }
-    else if has(&["controller", "gamepad", "mando", "dualsense", "dualshock", "joy-con"]) { Tipo::Mando }
-    else if has(&["speaker", "altavoz", "jbl", "soundlink", "boom", "flip", "charge", "soundbar"]) { Tipo::Altavoz }
-    else if has(&["iphone", "galaxy", "pixel", "phone", "móvil", "movil"]) { Tipo::Movil }
-    else if has(&["watch", "reloj"]) { Tipo::Reloj }
-    else { Tipo::Otro }
+    if has(&["airpods", "buds", "headphone", "headset", "auricular", "cascos", "wh-", "wf-", "earbud", "beats"]) { DeviceKind::Headphones }
+    else if has(&["keyboard", "teclado", "k380", "k780", "keys"]) { DeviceKind::Keyboard }
+    else if has(&["mouse", "ratón", "raton", "mx master", "mx anywhere", "trackpad"]) { DeviceKind::Mouse }
+    else if has(&["controller", "gamepad", "mando", "dualsense", "dualshock", "joy-con"]) { DeviceKind::Gamepad }
+    else if has(&["speaker", "altavoz", "jbl", "soundlink", "boom", "flip", "charge", "soundbar"]) { DeviceKind::Speaker }
+    else if has(&["iphone", "galaxy", "pixel", "phone", "móvil", "movil"]) { DeviceKind::Phone }
+    else if has(&["watch", "reloj"]) { DeviceKind::Watch }
+    else { DeviceKind::Other }
 }
 
 /// "AirPods Pro · 80 %" (with battery) or just the name. English uses "80%".
-pub fn con_bateria(name: &str, batt: Option<u8>, en: bool) -> String {
+pub fn with_battery(name: &str, batt: Option<u8>, en: bool) -> String {
     match batt {
         Some(b) if en => format!("{name} · {b}%"),
         Some(b) => format!("{name} · {b} %"),
@@ -106,9 +106,9 @@ pub const HOLD: Duration = Duration::from_secs(2);
 /// Debounces connection changes: the initial state (at startup) isn't announced, and a change only
 /// counts once it lasts `HOLD`.
 #[derive(Default)]
-pub struct Rebotes { base: Option<HashMap<String, bool>>, pend: HashMap<String, (bool, Instant)> }
+pub struct Debounce { base: Option<HashMap<String, bool>>, pend: HashMap<String, (bool, Instant)> }
 
-impl Rebotes {
+impl Debounce {
     /// Current state of each device -> settled changes to announce (id, connected).
     pub fn step(&mut self, now: Instant, cur: &[(String, bool)]) -> Vec<(String, bool)> {
         let Some(base) = self.base.as_mut() else {
@@ -140,7 +140,7 @@ impl Rebotes {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Dev { pub id: String, pub name: String, pub tipo: Tipo, pub connected: bool, pub battery: Option<u8> }
+pub struct Dev { pub id: String, pub name: String, pub kind: DeviceKind, pub connected: bool, pub battery: Option<u8> }
 
 #[derive(Clone, Default)]
 struct State {
@@ -196,7 +196,7 @@ pub fn hud_opt() -> bool { opt(&HUD_OPT, "avisos_bluetooth") }
 pub fn set_hud_opt(on: bool) { set_opt(&HUD_OPT, "avisos_bluetooth", on); }
 
 /// Lowest battery among connected devices that report one, shown next to the icon.
-pub fn bateria() -> Option<u8> {
+pub fn lowest_battery() -> Option<u8> {
     if !bar_opt() { return None; }
     if sys::demo() { return demo_devs().iter().filter(|d| d.connected).filter_map(|d| d.battery).min(); }
     ST.lock().unwrap().devs.iter().filter(|d| d.connected).filter_map(|d| d.battery).min()
@@ -275,16 +275,16 @@ fn devices() -> Vec<Dev> {
             if name.trim().is_empty() { continue; }
             let cont = pv_guid(&d, P_CONT).unwrap_or_else(|| id.clone());
             let connected = pv_bool(&d, P_CONN).unwrap_or(false);
-            let mut kind = if le { pv_num(&d, P_APPEAR).map(tipo_ble).unwrap_or(Tipo::Otro) } else {
-                match (pv_num(&d, P_MAJOR), pv_num(&d, P_MINOR)) { (Some(a), Some(b)) => tipo_cod(a, b), _ => Tipo::Otro }
+            let mut kind = if le { pv_num(&d, P_APPEAR).map(kind_from_ble).unwrap_or(DeviceKind::Other) } else {
+                match (pv_num(&d, P_MAJOR), pv_num(&d, P_MINOR)) { (Some(a), Some(b)) => kind_from_cod(a, b), _ => DeviceKind::Other }
             };
-            if kind == Tipo::Otro { kind = tipo_nombre(&name); }
-            let dev = Dev { id: cont.clone(), name, tipo: kind, connected, battery: None };
+            if kind == DeviceKind::Other { kind = kind_from_name(&name); }
+            let dev = Dev { id: cont.clone(), name, kind: kind, connected, battery: None };
             match by.iter_mut().find(|(c, _)| *c == cont) {
                 Some((_, o)) => {
                     // Keep "connected" if either says so, and fill in what's missing.
                     if dev.connected && !o.connected { o.connected = true; }
-                    if o.tipo == Tipo::Otro { o.tipo = dev.tipo; }
+                    if o.kind == DeviceKind::Other { o.kind = dev.kind; }
                 }
                 None => by.push((cont, dev)),
             }
@@ -292,12 +292,12 @@ fn devices() -> Vec<Dev> {
     }
     let mut v: Vec<Dev> = by.into_iter().map(|x| x.1).collect();
     for d in v.iter_mut().filter(|d| d.connected) { d.battery = battery(&d.id); }
-    ordenar(&mut v);
+    sort(&mut v);
     v
 }
 
 /// Connected first, then by name.
-pub fn ordenar(v: &mut [Dev]) {
+pub fn sort(v: &mut [Dev]) {
     v.sort_by(|a, b| b.connected.cmp(&a.connected).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
 }
 
@@ -315,12 +315,12 @@ pub fn devs() -> Vec<Dev> {
 
 /// Fake devices for demo mode (MACBAR_DEMO=1).
 pub fn demo_devs() -> Vec<Dev> {
-    let d = |id: &str, n: &str, t, c, b| Dev { id: id.into(), name: n.into(), tipo: t, connected: c, battery: b };
+    let d = |id: &str, n: &str, t, c, b| Dev { id: id.into(), name: n.into(), kind: t, connected: c, battery: b };
     vec![
-        d("demo-airpods", "AirPods Pro", Tipo::Auriculares, true, Some(80)),
-        d("demo-mx", "MX Master 3S", Tipo::Raton, true, Some(45)),
-        d("demo-k380", "Teclado K380", Tipo::Teclado, true, None),
-        d("demo-jbl", "JBL Flip 6", Tipo::Altavoz, false, None),
+        d("demo-airpods", "AirPods Pro", DeviceKind::Headphones, true, Some(80)),
+        d("demo-mx", "MX Master 3S", DeviceKind::Mouse, true, Some(45)),
+        d("demo-k380", "Teclado K380", DeviceKind::Keyboard, true, None),
+        d("demo-jbl", "JBL Flip 6", DeviceKind::Speaker, false, None),
     ]
 }
 
@@ -332,17 +332,17 @@ fn notify_all() {
 /// Announces a connection change on the island (if Bluetooth notices are on).
 fn announce(d: &Dev, connected: bool) {
     if !hud_opt() { return; }
-    let txt = if connected { con_bateria(&trunc(&d.name, 28), d.battery, i18n::en()) } else { i18n::tf("{} · desconectado", &[&trunc(&d.name, 28)]) };
+    let txt = if connected { with_battery(&trunc(&d.name, 28), d.battery, i18n::en()) } else { i18n::tf("{} · desconectado", &[&trunc(&d.name, 28)]) };
     *NOTE.lock().unwrap() = txt;
-    live::show(live::Hud::Bt(connected, d.tipo as u8), 2600);
+    live::show(live::Hud::Bt(connected, d.kind as u8), 2600);
 }
 
 /// Visual test of the notice (MACBAR_BTTEST=aviso_on|aviso_off) with the demo AirPods.
 pub fn test_hud(connected: bool) {
     let d = demo_devs().remove(0);
-    let txt = if connected { con_bateria(&d.name, d.battery, i18n::en()) } else { i18n::tf("{} · desconectado", &[&d.name]) };
+    let txt = if connected { with_battery(&d.name, d.battery, i18n::en()) } else { i18n::tf("{} · desconectado", &[&d.name]) };
     *NOTE.lock().unwrap() = txt;
-    live::show(live::Hud::Bt(connected, d.tipo as u8), 8000);
+    live::show(live::Hud::Bt(connected, d.kind as u8), 8000);
 }
 
 fn worker(rx: Receiver<Msg>) {
@@ -380,7 +380,7 @@ fn worker(rx: Receiver<Msg>) {
         }).collect()
     };
     let mut watchers = make_watchers();
-    let mut debounce = Rebotes::default();
+    let mut debounce = Debounce::default();
     let mut last_read = Instant::now() - Duration::from_secs(60);
     loop {
         // Watcher events come in bursts: wait a bit and coalesce.
@@ -391,7 +391,7 @@ fn worker(rx: Receiver<Msg>) {
             let devs = if on == Some(true) { devices() } else { Vec::new() };
             let cur: Vec<(String, bool)> = devs.iter().map(|d| (d.id.clone(), d.connected)).collect();
             // Radio off isn't a disconnect of each device (the toggle already says it).
-            let firm = if on == Some(true) { debounce.step(now, &cur) } else { debounce = Rebotes::default(); Vec::new() };
+            let firm = if on == Some(true) { debounce.step(now, &cur) } else { debounce = Debounce::default(); Vec::new() };
             let changed = {
                 let mut s = ST.lock().unwrap();
                 let c = s.radio != on || s.devs != devs;
@@ -505,7 +505,7 @@ impl Content for BtPanel {
     }
 
     fn paint(&mut self, ui: &mut Ui) {
-        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
+        let dt = crate::card::step(self.last.elapsed().as_secs_f32().min(1.0 / 30.0));
         self.last = Instant::now();
         let st = &self.st;
         let mut y = PAD;
@@ -555,9 +555,9 @@ impl Content for BtPanel {
                 let c = D2D1_ELLIPSE { point: Vector2 { X: PAD + 23.0, Y: ry + ROW / 2.0 }, radiusX: 13.0, radiusY: 13.0 };
                 unsafe { ui.rt.FillEllipse(&c, &if d.connected { ui.brush(onoff(1.0)) } else { ui.wa(0.10) }); }
                 let gb = if d.connected { ui.brush(rgba(1.0, 1.0, 1.0, 0.97)) } else { ui.dim.clone() };
-                ui.glyph(&ui.f.icon, d.tipo.glyph(), PAD + 10.0, ry, 26.0, ROW, &gb);
+                ui.glyph(&ui.f.icon, d.kind.glyph(), PAD + 10.0, ry, 26.0, ROW, &gb);
                 let note = if d.connected { i18n::t("Conectado").to_string() } else { i18n::t("No conectado").into() };
-                let note = match d.battery { Some(b) if d.connected => con_bateria(&note, Some(b), i18n::en()), _ => note };
+                let note = match d.battery { Some(b) if d.connected => with_battery(&note, Some(b), i18n::en()), _ => note };
                 ui.text(&ui.f.lbl, &trunc(&d.name, 26), PAD + 44.0, ry + 5.0, 18.0, &ui.white);
                 ui.text(&ui.f.sub, &note, PAD + 44.0, ry + 22.0, 16.0, &ui.dim);
                 // "Opens Settings" chevron, on hover only.
@@ -603,39 +603,39 @@ mod tests {
     #[test]
     fn kinds_from_class_and_appearance() {
         // Classic: headphones, hands-free, speaker, keyboard, mouse, combo, gamepad, phone, computer
-        assert_eq!(tipo_cod(4, 6), Tipo::Auriculares);
-        assert_eq!(tipo_cod(4, 1), Tipo::Auriculares);
-        assert_eq!(tipo_cod(4, 5), Tipo::Altavoz);
-        assert_eq!(tipo_cod(4, 7), Tipo::Altavoz);
-        assert_eq!(tipo_cod(5, 0x10), Tipo::Teclado);
-        assert_eq!(tipo_cod(5, 0x20), Tipo::Raton);
-        assert_eq!(tipo_cod(5, 0x30), Tipo::Teclado);
-        assert_eq!(tipo_cod(5, 0x02), Tipo::Mando);
-        assert_eq!(tipo_cod(2, 3), Tipo::Movil);
-        assert_eq!(tipo_cod(1, 3), Tipo::Ordenador);
-        assert_eq!(tipo_cod(31, 0), Tipo::Otro);
+        assert_eq!(kind_from_cod(4, 6), DeviceKind::Headphones);
+        assert_eq!(kind_from_cod(4, 1), DeviceKind::Headphones);
+        assert_eq!(kind_from_cod(4, 5), DeviceKind::Speaker);
+        assert_eq!(kind_from_cod(4, 7), DeviceKind::Speaker);
+        assert_eq!(kind_from_cod(5, 0x10), DeviceKind::Keyboard);
+        assert_eq!(kind_from_cod(5, 0x20), DeviceKind::Mouse);
+        assert_eq!(kind_from_cod(5, 0x30), DeviceKind::Keyboard);
+        assert_eq!(kind_from_cod(5, 0x02), DeviceKind::Gamepad);
+        assert_eq!(kind_from_cod(2, 3), DeviceKind::Phone);
+        assert_eq!(kind_from_cod(1, 3), DeviceKind::Computer);
+        assert_eq!(kind_from_cod(31, 0), DeviceKind::Other);
         // BLE: keyboard 0x3C1, mouse 0x3C2, gamepad 0x3C4, speaker 0x841, earbuds 0x941, watch 0x0C1
-        assert_eq!(tipo_ble(0x3C1), Tipo::Teclado);
-        assert_eq!(tipo_ble(0x3C2), Tipo::Raton);
-        assert_eq!(tipo_ble(0x3C4), Tipo::Mando);
-        assert_eq!(tipo_ble(0x841), Tipo::Altavoz);
-        assert_eq!(tipo_ble(0x941), Tipo::Auriculares);
-        assert_eq!(tipo_ble(0x0C1), Tipo::Reloj);
-        assert_eq!(tipo_ble(0x040), Tipo::Movil);
-        assert_eq!(tipo_ble(0), Tipo::Otro);
+        assert_eq!(kind_from_ble(0x3C1), DeviceKind::Keyboard);
+        assert_eq!(kind_from_ble(0x3C2), DeviceKind::Mouse);
+        assert_eq!(kind_from_ble(0x3C4), DeviceKind::Gamepad);
+        assert_eq!(kind_from_ble(0x841), DeviceKind::Speaker);
+        assert_eq!(kind_from_ble(0x941), DeviceKind::Headphones);
+        assert_eq!(kind_from_ble(0x0C1), DeviceKind::Watch);
+        assert_eq!(kind_from_ble(0x040), DeviceKind::Phone);
+        assert_eq!(kind_from_ble(0), DeviceKind::Other);
         // By name, when Windows gives no class
-        assert_eq!(tipo_nombre("AirPods Pro"), Tipo::Auriculares);
-        assert_eq!(tipo_nombre("MX Master 3S"), Tipo::Raton);
-        assert_eq!(tipo_nombre("Keyboard K380"), Tipo::Teclado);
-        assert_eq!(tipo_nombre("JBL Flip 6"), Tipo::Altavoz);
-        assert_eq!(tipo_nombre("DualSense Wireless Controller"), Tipo::Mando);
-        assert_eq!(tipo_nombre("XYZ-123"), Tipo::Otro);
+        assert_eq!(kind_from_name("AirPods Pro"), DeviceKind::Headphones);
+        assert_eq!(kind_from_name("MX Master 3S"), DeviceKind::Mouse);
+        assert_eq!(kind_from_name("Keyboard K380"), DeviceKind::Keyboard);
+        assert_eq!(kind_from_name("JBL Flip 6"), DeviceKind::Speaker);
+        assert_eq!(kind_from_name("DualSense Wireless Controller"), DeviceKind::Gamepad);
+        assert_eq!(kind_from_name("XYZ-123"), DeviceKind::Other);
         // Roundtrip through the notice's u8
-        for t in [Tipo::Otro, Tipo::Auriculares, Tipo::Altavoz, Tipo::Raton, Tipo::Teclado, Tipo::Mando, Tipo::Movil, Tipo::Ordenador, Tipo::Reloj] {
-            assert_eq!(Tipo::from_u8(t as u8), t);
+        for t in [DeviceKind::Other, DeviceKind::Headphones, DeviceKind::Speaker, DeviceKind::Mouse, DeviceKind::Keyboard, DeviceKind::Gamepad, DeviceKind::Phone, DeviceKind::Computer, DeviceKind::Watch] {
+            assert_eq!(DeviceKind::from_u8(t as u8), t);
             assert!(!t.glyph().is_empty());
         }
-        assert_eq!(Tipo::from_u8(200), Tipo::Otro);
+        assert_eq!(DeviceKind::from_u8(200), DeviceKind::Other);
     }
 
     #[test]
@@ -643,7 +643,7 @@ mod tests {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         let st = |v: &[(&str, bool)]| v.iter().map(|(a, b)| (a.to_string(), *b)).collect::<Vec<_>>();
-        let mut r = Rebotes::default();
+        let mut r = Debounce::default();
         // Devices already connected at startup aren't announced.
         assert!(r.step(at(0), &st(&[("a", true), ("b", false)])).is_empty());
         // b connects: not announced until it lasts 2 s.
@@ -670,12 +670,12 @@ mod tests {
 
     #[test]
     fn format_and_order() {
-        assert_eq!(con_bateria("AirPods Pro", Some(80), false), "AirPods Pro · 80 %");
-        assert_eq!(con_bateria("AirPods Pro", Some(80), true), "AirPods Pro · 80%");
-        assert_eq!(con_bateria("Teclado K380", None, false), "Teclado K380");
+        assert_eq!(with_battery("AirPods Pro", Some(80), false), "AirPods Pro · 80 %");
+        assert_eq!(with_battery("AirPods Pro", Some(80), true), "AirPods Pro · 80%");
+        assert_eq!(with_battery("Teclado K380", None, false), "Teclado K380");
         let mut v = demo_devs();
         v.reverse();
-        ordenar(&mut v);
+        sort(&mut v);
         let names: Vec<&str> = v.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["AirPods Pro", "MX Master 3S", "Teclado K380", "JBL Flip 6"]);
     }

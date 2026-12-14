@@ -16,7 +16,7 @@ thread_local! {
     static WINDOW: RefCell<isize> = const { RefCell::new(0) };
 }
 
-pub fn abierto() -> Option<HWND> {
+pub fn find_window() -> Option<HWND> {
     unsafe { FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION"), None).ok().filter(|h| !h.0.is_null()) }
 }
 
@@ -49,7 +49,7 @@ fn msg_window() -> Option<HWND> {
 }
 
 /// Query layout Everything expects: five DWORDs, then the NUL-terminated UTF-16 text.
-pub fn consulta(reply: u32, text: &str, max: u32) -> Vec<u8> {
+pub fn query(reply: u32, text: &str, max: u32) -> Vec<u8> {
     let mut b = Vec::new();
     for x in [reply, REPLY_ID, MATCH_PATH_NO, 0, max] { b.extend_from_slice(&x.to_le_bytes()); }
     for u in text.encode_utf16().chain(std::iter::once(0)) { b.extend_from_slice(&u.to_le_bytes()); }
@@ -67,7 +67,7 @@ fn wstr_at(b: &[u8], i: usize) -> Option<String> {
 
 /// Parses the reply: 7-DWORD header, then per item (flags, name offset, folder offset) from the start.
 /// Returns (full path, name).
-pub fn leer(b: &[u8]) -> Vec<(String, String)> {
+pub fn parse(b: &[u8]) -> Vec<(String, String)> {
     let n = u32_at(b, 20).unwrap_or(0).min(200) as usize;
     (0..n).filter_map(|i| {
         let base = 28 + i * 12;
@@ -79,11 +79,11 @@ pub fn leer(b: &[u8]) -> Vec<(String, String)> {
 }
 
 /// Searches with Everything (at most `max`); None if it is not running or does not answer in 400 ms.
-pub fn buscar(text: &str, max: u32) -> Option<Vec<(String, String)>> {
-    let ev = abierto()?;
+pub fn search(text: &str, max: u32) -> Option<Vec<(String, String)>> {
+    let ev = find_window()?;
     let me = msg_window()?;
     REPLY.with(|r| *r.borrow_mut() = None);
-    let q = consulta(me.0 as usize as u32, text, max);
+    let q = query(me.0 as usize as u32, text, max);
     let cd = COPYDATASTRUCT { dwData: COPYDATA_QUERYW, cbData: q.len() as u32, lpData: q.as_ptr() as *mut _ };
     let mut res = 0usize;
     unsafe {
@@ -97,7 +97,7 @@ pub fn buscar(text: &str, max: u32) -> Option<Vec<(String, String)>> {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
-    REPLY.with(|r| r.borrow_mut().take()).map(|b| leer(&b))
+    REPLY.with(|r| r.borrow_mut().take()).map(|b| parse(&b))
 }
 
 #[cfg(test)]
@@ -105,7 +105,7 @@ mod tests {
     use super::*;
     #[test]
     fn query_and_reply() {
-        let q = consulta(0x1234, "ab", 5);
+        let q = query(0x1234, "ab", 5);
         assert_eq!(q.len(), 20 + 6);
         assert_eq!(&q[..4], &0x1234u32.to_le_bytes());
         assert_eq!(&q[20..], &[b'a', 0, b'b', 0, 0, 0]);
@@ -120,7 +120,7 @@ mod tests {
             b[base + 4..base + 8].copy_from_slice(&n.to_le_bytes());
             b[base + 8..base + 12].copy_from_slice(&d.to_le_bytes());
         }
-        assert_eq!(leer(&b), vec![("C:\\Docs\\informe.pdf".to_string(), "informe.pdf".to_string()), ("D:\\Música".to_string(), "Música".to_string())]);
-        assert!(leer(&[0u8; 10]).is_empty());
+        assert_eq!(parse(&b), vec![("C:\\Docs\\informe.pdf".to_string(), "informe.pdf".to_string()), ("D:\\Música".to_string(), "Música".to_string())]);
+        assert!(parse(&[0u8; 10]).is_empty());
     }
 }

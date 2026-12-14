@@ -62,7 +62,7 @@ impl Widget for SkyW {
         let white = ui.brush(rgba(1.0, 1.0, 1.0, 0.98));
         let soft = ui.brush(rgba(1.0, 1.0, 1.0, 0.78));
         // In Small, the city leaves room for the icon on the right
-        let city_w = if l.sz == Sz::Pequeno { w - 36.0 - 30.0 } else if l.sz == Sz::Banda { 200.0 } else { w - 36.0 - 40.0 };
+        let city_w = if l.sz == Sz::Small { w - 36.0 - 30.0 } else if l.sz == Sz::Wide { 200.0 } else { w - 36.0 - 40.0 };
         ui.text(&ui.f.name, &fit(ui, &ui.f.name, &city, city_w), 18.0, 14.0, 20.0, &white);
         let Some(cur) = cur else { ui.text(&ui.f.sub, i18n::t("Cargando el tiempo…"), 18.0, 44.0, 20.0, &soft); return; };
         // Temperature slides up on appear
@@ -73,13 +73,13 @@ impl Widget for SkyW {
         let mm = fc.as_ref().and_then(|f| f.days.first()).map(|d0| i18n::tf("Máx {}°  Mín {}°", &[&format!("{:.0}", d0.3), &format!("{:.0}", d0.2)]));
         match l.sz {
             // City, temperature with icon; sky and high/low at the bottom
-            Sz::Pequeno => {
+            Sz::Small => {
                 weather::draw_icon_anim(ui.rt, &ui.p, &ui.f.icon_l, w - 42.0, 12.0, 26.0, 26.0, cur.code, cur.is_day, &white, Some(t));
                 ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, desc, w - 36.0), 18.0, h - 56.0, 18.0, &white);
                 if let Some(mm) = &mm { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, mm, w - 36.0), 18.0, h - 36.0, 18.0, &soft); }
             }
             // Current on the left; after a hairline, twelve hours in a row
-            Sz::Banda => {
+            Sz::Wide => {
                 let tw = ui.p.width(&d.huge, &temp);
                 weather::draw_icon_anim(ui.rt, &ui.p, &ui.f.icon_l, 16.0 + tw + 12.0, 52.0, 26.0, 26.0, cur.code, cur.is_day, &white, Some(t));
                 ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, desc, 200.0), 18.0, h - 58.0, 18.0, &white);
@@ -97,7 +97,7 @@ impl Widget for SkyW {
                 if let Some(mm) = &mm { ui.text_r(&ui.f.sub, mm, w - 18.0, 60.0, 18.0, &soft); }
                 // No forecast: say so at the bottom (otherwise half the card is empty)
                 let Some(f) = &fc else { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, i18n::t("Sin previsión por ahora"), w - 36.0), 18.0, h - 40.0, 18.0, &soft); return };
-                if l.sz != Sz::Grande { sky_hours(ui, f, 18.0, w - 18.0, h - 66.0, 6, t, &white, &soft); return; }
+                if l.sz != Sz::Large { sky_hours(ui, f, 18.0, w - 18.0, h - 66.0, 6, t, &white, &soft); return; }
                 sky_hours(ui, f, 18.0, w - 18.0, 96.0, 6, t, &white, &soft);
                 unsafe { ui.rt.FillRectangle(&rect(18.0, 166.0, w - 18.0, 167.0), &ui.brush(rgba(1.0, 1.0, 1.0, 0.18))); }
                 let days: Vec<_> = f.days.iter().take(5).collect();
@@ -152,7 +152,7 @@ impl Widget for MinWeatherW {
         self.r.draw(ui, &f, &temp, 8.0, y0 + 4.0 + 10.0 * (1.0 - k), 96.0, &white, false);
         let word = crate::weather_desc(cur.code).to_lowercase();
         let city = sys::config_value("ciudad").unwrap_or_default();
-        let lw = if l.sz == Sz::Pequeno { w - 28.0 } else { 190.0 };
+        let lw = if l.sz == Sz::Small { w - 28.0 } else { 190.0 };
         ui.text(&vf.word, &fit(ui, &vf.word, &word, lw), 14.0, y0 + 104.0, 26.0, &ui.white);
         if !city.is_empty() { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &city, lw), 14.0, y0 + 128.0, 18.0, &ui.dim); }
         unsafe { ui.rt.PopLayer(); }
@@ -160,7 +160,7 @@ impl Widget for MinWeatherW {
         let Some(fc) = fc else { return };
         match l.sz {
             // Next hours in a column on the right: time in gray, degrees in white
-            Sz::Mediano => {
+            Sz::Medium => {
                 for (i, hr) in fc.hours.iter().skip(1).step_by(2).take(4).enumerate() {
                     let ki = ez(t, 0.2 + 0.06 * i as f32, 0.45);
                     popup::push_alpha(ui.rt, ki);
@@ -171,7 +171,7 @@ impl Widget for MinWeatherW {
                 }
             }
             // Upcoming days in a row: day in gray, thin high and dimmed low
-            Sz::Banda => {
+            Sz::Wide => {
                 let days: Vec<_> = fc.days.iter().skip(1).take(6).collect();
                 if days.is_empty() { return; }
                 let (x0, x1) = (250.0, w - 16.0);
@@ -281,13 +281,13 @@ impl Widget for TodayW {
         }
         // Upcoming countdown dates beside (Medium) or below (Tall)
         match l.sz {
-            Sz::Mediano => {
+            Sz::Medium => {
                 unsafe { ui.rt.FillRectangle(&rect(w, 22.0, w + 1.0 / ui.s.max(0.5), l.h - 22.0), &ui.card_edge); }
                 // Two lines (name and when): on one line names got cut
                 next_dates(ui, w + 18.0, l.w - 18.0, 18.0, 40.0, 3, true, t);
             }
             // As many as fit whole (with their second line) down to the bottom edge
-            Sz::Alto => next_dates(ui, 18.0, l.w - 18.0, h + 8.0, 44.0, ((l.h - 14.0 - h - 8.0) / 44.0).floor().max(1.0) as usize, true, t),
+            Sz::Tall => next_dates(ui, 18.0, l.w - 18.0, h + 8.0, 44.0, ((l.h - 14.0 - h - 8.0) / 44.0).floor().max(1.0) as usize, true, t),
             _ => {}
         }
     }
@@ -324,13 +324,13 @@ impl Widget for RingsW {
         let n = if bat.is_some() { 4 } else { 3 };
         match l.sz {
             // Big CPU ring; memory and disk on one line below
-            Sz::Pequeno => {
+            Sz::Small => {
                 draw(ui, 0, w / 2.0, 70.0, 46.0, 8.0, self.disp[0]);
                 let line = format!("RAM {:.0}%  ·  {} {:.0}%", self.disp[1] * 100.0, i18n::t("Disco"), self.disp[2] * 100.0);
                 ui.text_c(&ui.f.small, &line, w / 2.0, h - 26.0, 16.0, &ui.faint);
             }
             // Rings in a row; after a divider on the right, big network rates
-            Sz::Banda => {
+            Sz::Wide => {
                 let x1 = w - 190.0;
                 let cw = x1 / n as f32;
                 for i in 0..n { draw(ui, i, cw * i as f32 + cw / 2.0, 70.0, 42.0, 7.0, self.disp[i]); }
@@ -342,7 +342,7 @@ impl Widget for RingsW {
                 }
             }
             // 2×2 grid (fourth is battery if present), network at the bottom
-            Sz::Grande => {
+            Sz::Large => {
                 for i in 0..n {
                     let (cx, cy) = (w / 4.0 + (i % 2) as f32 * w / 2.0, 92.0 + (i / 2) as f32 * 150.0);
                     draw(ui, i, cx, cy, 50.0, 8.0, self.disp[i]);
@@ -435,7 +435,7 @@ impl Widget for CoverW {
         }
         let white = ui.brush(rgba(1.0, 1.0, 1.0, 0.98));
         let soft = ui.brush(rgba(1.0, 1.0, 1.0, 0.72));
-        if l.sz == Sz::Pequeno {
+        if l.sz == Sz::Small {
             // Small: two-line song and only play/pause, bottom right
             let tw = w - 18.0 - 52.0;
             ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, &m.title, tw), 14.0, h - 48.0, 18.0, &white);

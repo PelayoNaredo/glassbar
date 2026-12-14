@@ -560,7 +560,7 @@ impl Basket {
 
     fn tick(&mut self) {
         if !self.visible { unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_ID); } return; }
-        let dt = crate::card::paso(self.last.elapsed().as_secs_f32().min(0.1));
+        let dt = crate::card::step(self.last.elapsed().as_secs_f32().min(0.1));
         self.last = Instant::now();
         if let Some((t, _, _)) = self.exit {
             if ms_since(t) >= EXIT_MS { self.hide(); } else { self.render(); }
@@ -711,7 +711,7 @@ impl Basket {
 
 /// User font or Segoe UI Variable if installed, else Segoe UI. NUL-terminated for PCWSTR.
 fn pick_family(dw: &IDWriteFactory) -> Vec<u16> {
-    let chosen = crate::tipografia_elegida();
+    let chosen = crate::chosen_typeface();
     let want = chosen.as_deref().unwrap_or("Segoe UI Variable Text");
     let wide0 = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let found = unsafe {
