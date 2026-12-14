@@ -355,8 +355,24 @@ pub fn config_path() -> String { config_dir() + "\\config.ini" }
 
 pub fn config_value(k: &str) -> Option<String> {
     if demo() && k == "ciudad" { return Some("Madrid".into()); }
-    let txt = std::fs::read_to_string(config_path()).ok()?;
-    txt.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()))
+    cached_read(&config_path(), |txt| txt.lines().find_map(|l| Some(l.trim().strip_prefix(k)?.trim().strip_prefix('=')?.trim().to_string()))).flatten()
+}
+
+/// Last config.ini read: (path, modified, length, text). Reused while the file's date and size stay the same.
+static CONFIG_CACHE: std::sync::Mutex<Option<(String, Option<std::time::SystemTime>, u64, String)>> = std::sync::Mutex::new(None);
+
+/// Forgets the cached config.ini (call after writing it).
+pub fn invalidate_config_cache() { *CONFIG_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None; }
+
+/// Runs `f` on the text of `path`, read again only if its date or size changed. None if unreadable.
+fn cached_read<R>(path: &str, f: impl FnOnce(&str) -> R) -> Option<R> {
+    let md = std::fs::metadata(path).ok()?;
+    let (mt, len) = (md.modified().ok(), md.len());
+    let mut g = CONFIG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if !g.as_ref().is_some_and(|c| c.0 == path && c.1 == mt && c.2 == len && mt.is_some()) {
+        *g = Some((path.to_string(), mt, len, std::fs::read_to_string(path).ok()?));
+    }
+    g.as_ref().map(|c| f(&c.3))
 }
 
 /// config.ini section for each key (by prefix), so the file is readable by hand.
@@ -423,7 +439,7 @@ pub fn sort_config() {
     let p = config_path();
     let Ok(old) = std::fs::read_to_string(&p) else { return };
     let sorted_text = sorted(&old);
-    if sorted_text != old { let _ = std::fs::write(&p, sorted_text); }
+    if sorted_text != old { let _ = std::fs::write(&p, sorted_text); invalidate_config_cache(); }
 }
 
 fn sorted(old: &str) -> String {
@@ -460,6 +476,7 @@ pub fn remove_config_value(k: &str) {
     let Ok(old) = std::fs::read_to_string(&p) else { return };
     let lines: Vec<&str> = old.lines().filter(|l| l.trim().strip_prefix(k).is_none_or(|r| !r.trim_start().starts_with('='))).collect();
     let _ = std::fs::write(&p, lines.join("\n") + "\n");
+    invalidate_config_cache();
 }
 
 pub fn edit_config() {
@@ -468,8 +485,31 @@ pub fn edit_config() {
     if !std::path::Path::new(&p).exists() {
         let _ = std::fs::create_dir_all(config_dir());
         let _ = std::fs::write(&p, "# Ciudad para el tiempo (o usa lat = ... y lon = ...)\nciudad = Madrid\n");
+        invalidate_config_cache();
     }
     open_args("notepad.exe", &format!("\"{p}\""));
+}
+
+#[cfg(test)]
+mod config_cache_tests {
+    #[test]
+    fn rereads_when_the_file_changes() {
+        let d = std::env::temp_dir().join(format!("glassbar-cfg-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let p = d.join("config.ini");
+        let ps = p.to_string_lossy().to_string();
+        std::fs::write(&p, "a = 1\n").unwrap();
+        assert_eq!(super::cached_read(&ps, str::to_string).as_deref(), Some("a = 1\n"));
+        // Different size: noticed without invalidating
+        std::fs::write(&p, "a = 22\n").unwrap();
+        assert_eq!(super::cached_read(&ps, str::to_string).as_deref(), Some("a = 22\n"));
+        // Same size: the explicit invalidation covers a write within the same timestamp
+        std::fs::write(&p, "a = 33\n").unwrap();
+        super::invalidate_config_cache();
+        assert_eq!(super::cached_read(&ps, str::to_string).as_deref(), Some("a = 33\n"));
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(super::cached_read(&ps, str::to_string), None);
+    }
 }
 
 #[cfg(test)]

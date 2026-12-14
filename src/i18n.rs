@@ -82,6 +82,7 @@ pub fn set_mode(m: i8) {
     lines.push(format!("idioma = {c}"));
     let _ = std::fs::create_dir_all(crate::sys::config_dir());
     let _ = std::fs::write(&cfg, lines.join("\n") + "\n");
+    crate::sys::invalidate_config_cache();
 }
 
 #[derive(Default)]
