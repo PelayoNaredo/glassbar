@@ -1,30 +1,23 @@
-//! El fondo de pantalla real que queda debajo de cada widget. Los widgets viven a nivel de escritorio,
-//! así que lo que hay detrás de ellos es el fondo de pantalla: aquí se lee (la ruta que da Windows y su
-//! modo de ajuste: rellenar, ajustar, expandir, centrar, mosaico o extender), se recorta el trozo exacto
-//! bajo la ventana de cada widget y se deja como imagen de Direct2D. Las piezas de cristal de los
-//! diseños deforman ese recorte, así el vidrio dobla lo que de verdad tiene detrás.
-//!
-//! El recorte se rehace solo si se mueve el widget, cambia el monitor o cambia el fondo (se comprueba
-//! la ruta, la fecha del archivo y el modo cada pocos segundos). La imagen decodificada se suelta al
-//! rato de no usarse.
+//! The real wallpaper under each widget, cropped per window (honouring the Windows fit mode) as a
+//! Direct2D bitmap so glass pieces refract what is actually behind them. Re-cropped only on change.
 
 use super::*;
 use popup::Ui;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Cada cuánto se mira si ha cambiado el fondo (ruta, fecha, modo de ajuste o color).
+/// How often to check whether the wallpaper changed (path, date, fit mode or colour).
 const CHECK_S: f32 = 3.0;
-/// La imagen decodificada se suelta tras este rato sin recortar nada nuevo.
+/// The decoded image is dropped after this long without new crops.
 const IDLE_S: f32 = 30.0;
-/// Lado mayor con el que se guarda la imagen decodificada (de sobra para lo que se ve tras un cristal).
+/// Longest side of the decoded image (plenty for what shows through glass).
 const MAX_SIDE: u32 = 2560;
 
-/// Modo de ajuste del fondo (Configuración > Personalización > Fondo).
+/// Wallpaper fit mode (Settings > Personalization > Background).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Fit { Fill, Fit, Stretch, Center, Tile, Span }
 
-/// Imagen BGRA premultiplicada.
+/// Premultiplied BGRA image.
 pub(crate) struct Img { pub w: u32, pub h: u32, pub px: Vec<u8> }
 
 #[derive(Clone, PartialEq)]
@@ -34,18 +27,18 @@ struct State { cfg: Cfg, stamp: u64, checked: Instant, img: Option<Rc<Img>>, use
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
-    /// Recorte ya subido a la GPU por ventana: (huella, lienzo, imagen)
+    /// Per-window crop already on the GPU: (fingerprint, render target, bitmap)
     static CROPS: RefCell<HashMap<isize, (u64, windows::core::IUnknown, ID2D1Bitmap)>> = RefCell::new(HashMap::new());
-    /// Render fuera de pantalla (`desk::shot`): sitio de la ventana imaginaria y monitor, en píxeles
+    /// Offscreen render (`desk::shot`): virtual window rect and monitor, in pixels
     static SHOT_WIN: std::cell::Cell<Option<(R, R)>> = const { std::cell::Cell::new(None) };
-    /// Render fuera de pantalla con un fondo liso en vez del de pantalla (p. ej. claro, para la tinta oscura)
+    /// Offscreen render with a plain colour instead of the wallpaper (e.g. light, for dark ink)
     static SHOT_PLAIN: std::cell::Cell<Option<[u8; 3]>> = const { std::cell::Cell::new(None) };
 }
 
-/// Para el render fuera de pantalla: fondo liso de ese color en vez del fondo de pantalla.
+/// Offscreen render: use a plain colour instead of the wallpaper.
 pub(crate) fn set_shot_plain(c: Option<[u8; 3]>) { SHOT_PLAIN.with(|p| p.set(c)); }
 
-/// Para el render fuera de pantalla: el widget que se pinta «está» en `win` dentro del monitor `mon`.
+/// Offscreen render: the painted widget "sits" at `win` inside monitor `mon`.
 pub(crate) fn set_shot_window(v: Option<(R, R)>) { SHOT_WIN.with(|c| c.set(v)); }
 
 fn hash(parts: &[u64]) -> u64 {
@@ -56,7 +49,7 @@ fn hash(parts: &[u64]) -> u64 {
 
 fn hash_str(s: &str) -> u64 { hash(&s.bytes().map(|b| b as u64).collect::<Vec<_>>()) }
 
-/// Valor de texto de HKEY_CURRENT_USER.
+/// String value under HKEY_CURRENT_USER.
 fn reg_hkcu(key: &str, val: &str) -> Option<String> {
     use windows::Win32::System::Registry::*;
     unsafe {
@@ -67,32 +60,32 @@ fn reg_hkcu(key: &str, val: &str) -> Option<String> {
     }
 }
 
-/// Modo de ajuste a partir de WallpaperStyle y TileWallpaper del registro.
+/// Fit mode from the WallpaperStyle and TileWallpaper registry values.
 pub(crate) fn fit_of(style: &str, tile: &str) -> Fit {
     if tile.trim() == "1" { return Fit::Tile; }
     match style.trim() { "6" => Fit::Fit, "2" => Fit::Stretch, "0" => Fit::Center, "22" => Fit::Span, _ => Fit::Fill }
 }
 
-/// «r g b» (Panel de control\Colores\Background) → color; negro si no se entiende.
+/// «r g b» (Control Panel\Colors\Background) → colour; black if unparseable.
 pub(crate) fn color_of(s: &str) -> [u8; 3] {
     let v: Vec<u8> = s.split_whitespace().filter_map(|p| p.parse().ok()).collect();
     if v.len() == 3 { [v[0], v[1], v[2]] } else { [0, 0, 0] }
 }
 
-/// El color más llamativo del fondo de pantalla, ajustado para servir de acento (ni muy oscuro ni
-/// muy claro). None si el fondo es gris o no se puede leer. Se guarda hasta que cambie el fondo.
+/// Most prominent wallpaper colour, adjusted to work as an accent. None if grey or unreadable.
+/// Cached until the wallpaper changes.
 pub fn acento_del_fondo() -> Option<u32> {
     static CACHE: std::sync::Mutex<Option<(String, Option<u32>)>> = std::sync::Mutex::new(None);
     let cfg = read_cfg();
-    let clave = format!("{}|{}", cfg.path, stamp_of(&cfg));
-    if let Some((k, c)) = CACHE.lock().unwrap().as_ref() { if *k == clave { return *c; } }
+    let key = format!("{}|{}", cfg.path, stamp_of(&cfg));
+    if let Some((k, c)) = CACHE.lock().unwrap().as_ref() { if *k == key { return *c; } }
     let c = decode(&cfg.path).and_then(|img| acento_de(&img.px));
-    *CACHE.lock().unwrap() = Some((clave, c));
+    *CACHE.lock().unwrap() = Some((key, c));
     c
 }
 
-/// De píxeles BGRA: el tono que más pesa (por saturación y brillo) en 24 sectores, con su color medio,
-/// llevado a una luminosidad usable.
+/// From BGRA pixels: heaviest hue (weighted by saturation and value) over 24 sectors, using its mean
+/// colour brought to a usable brightness.
 pub fn acento_de(px: &[u8]) -> Option<u32> {
     let mut sect = [(0f32, 0f32, 0f32, 0f32); 24];
     for p in px.chunks_exact(4).step_by(7) {
@@ -108,11 +101,11 @@ pub fn acento_de(px: &[u8]) -> Option<u32> {
     let (w, r, g, b) = sect.iter().copied().fold((0.0, 0.0, 0.0, 0.0), |a, s| if s.0 > a.0 { s } else { a });
     if w <= 0.0 { return None; }
     let (r, g, b) = (r / w, g / w, b / w);
-    // Al brillo de los acentos de serie: el canal más alto a ~0,93 y saturación de al menos 0,6
+    // Match the built-in accents: top channel ~0.93, saturation at least 0.6
     let mx = r.max(g).max(b).max(1e-3);
     const V: f32 = 0.93;
     let s = 1.0 - r.min(g).min(b) / mx;
-    // En HSV cada canal es V·(1 − S·x): estirar (V − canal) sube la saturación sin cambiar el tono
+    // In HSV each channel is V·(1 − S·x): scaling (V − channel) raises saturation, keeps the hue
     let k = if s > 0.0 { s.max(0.6) / s } else { 1.0 };
     let f = |c: f32| V - (V - c / mx * V) * k;
     let q = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u32;
@@ -120,13 +113,13 @@ pub fn acento_de(px: &[u8]) -> Option<u32> {
 }
 
 #[cfg(test)]
-mod acento {
+mod accent_tests {
     fn px(c: [u8; 3], n: usize) -> Vec<u8> { std::iter::repeat_n([c[2], c[1], c[0], 255], n).flatten().collect() }
     #[test]
-    fn del_fondo() {
-        // Gris: no hay acento
+    fn from_wallpaper() {
+        // Grey: no accent
         assert_eq!(super::acento_de(&px([120, 120, 120], 700)), None);
-        // Mucho azul apagado y un poco de naranja vivo: gana el que más pesa, llevado a brillo de acento
+        // Lots of dull blue and a bit of bright orange: the heavier one wins, brightened
         let mut v = px([40, 60, 110], 7000);
         v.extend(px([250, 130, 20], 700));
         let c = super::acento_de(&v).unwrap();
@@ -136,13 +129,13 @@ mod acento {
     }
 }
 
-/// Lo que Windows dice del fondo ahora mismo.
+/// Current wallpaper settings from Windows.
 fn read_cfg() -> Cfg {
     let mut buf = [0u16; 520];
     unsafe { let _ = SystemParametersInfoW(SPI_GETDESKWALLPAPER, buf.len() as u32, Some(buf.as_mut_ptr() as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
     let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
     let mut path = String::from_utf16_lossy(&buf[..n]).trim().to_string();
-    // Si el original ya no existe, Windows sigue enseñando su copia convertida
+    // If the original is gone, Windows keeps showing its transcoded copy
     if !path.is_empty() && !std::path::Path::new(&path).exists() {
         let tr = std::env::var("APPDATA").unwrap_or_default() + "\\Microsoft\\Windows\\Themes\\TranscodedWallpaper";
         path = if std::path::Path::new(&tr).exists() { tr } else { String::new() };
@@ -153,13 +146,13 @@ fn read_cfg() -> Cfg {
     Cfg { path, fit, bg }
 }
 
-/// Huella del fondo: cambia con la ruta, la fecha y el tamaño del archivo, el modo y el color.
+/// Wallpaper fingerprint: path, file date and size, fit mode and colour.
 fn stamp_of(c: &Cfg) -> u64 {
     let (mt, len) = std::fs::metadata(&c.path).ok().map(|m| (m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0), m.len())).unwrap_or((0, 0));
     hash(&[hash_str(&c.path), mt, len, c.fit as u64, u32::from_le_bytes([c.bg[0], c.bg[1], c.bg[2], 0]) as u64])
 }
 
-/// Decodifica el fondo (reducido si es enorme) a BGRA premultiplicado.
+/// Decodes the wallpaper (downscaled if huge) to premultiplied BGRA.
 fn decode(path: &str) -> Option<Img> {
     if path.is_empty() { return None; }
     unsafe {
@@ -181,11 +174,11 @@ fn decode(path: &str) -> Option<Img> {
     }
 }
 
-/// Rectángulo en píxeles de pantalla: (x, y, ancho, alto).
+/// Screen-pixel rect: (x, y, width, height).
 pub(crate) type R = (i32, i32, i32, i32);
 
-/// Dónde cae la imagen en la pantalla: (escala x, escala y, origen x, origen y) para un área (el monitor,
-/// o todo el escritorio virtual si es «extender»).
+/// Image placement (scale x, scale y, origin x, origin y) for an area (the monitor, or the whole
+/// virtual desktop for Span).
 pub(crate) fn placement(iw: u32, ih: u32, fit: Fit, area: R) -> (f32, f32, f32, f32) {
     let (ax, ay, aw, ah) = (area.0 as f32, area.1 as f32, area.2 as f32, area.3 as f32);
     let (iw, ih) = (iw as f32, ih as f32);
@@ -199,7 +192,7 @@ pub(crate) fn placement(iw: u32, ih: u32, fit: Fit, area: R) -> (f32, f32, f32, 
     (sx, sy, ax + (aw - iw * sx) / 2.0, ay + (ah - ih * sy) / 2.0)
 }
 
-/// El trozo de fondo que queda bajo `win` (BGRA premultiplicado, opaco). Sin imagen, el color de fondo.
+/// Wallpaper piece under `win` (opaque premultiplied BGRA). Without an image, the background colour.
 pub(crate) fn crop(img: Option<&Img>, fit: Fit, bg: [u8; 3], area: R, win: R) -> Vec<u8> {
     let (ww, wh) = (win.2.max(1) as usize, win.3.max(1) as usize);
     let mut out = vec![0u8; ww * wh * 4];
@@ -223,7 +216,7 @@ pub(crate) fn crop(img: Option<&Img>, fit: Fit, bg: [u8; 3], area: R, win: R) ->
             let sx_ = win.0 as f32 + i as f32 + 0.5;
             let u = (sx_ - ox) / sx - 0.5;
             let o = (j * ww + i) * 4;
-            // Fuera de la imagen (ajustar o centrar): el color de fondo de Windows
+            // Outside the image (Fit or Center): Windows' background colour
             if !tile && (u < -0.5 || v < -0.5 || u > img.w as f32 - 0.5 || v > img.h as f32 - 0.5) {
                 out[o..o + 4].copy_from_slice(&bgpx);
                 continue;
@@ -243,7 +236,7 @@ pub(crate) fn crop(img: Option<&Img>, fit: Fit, bg: [u8; 3], area: R, win: R) ->
     out
 }
 
-/// Fondo actual (comprobado cada pocos segundos) y su huella.
+/// Current wallpaper (rechecked every few seconds) and its fingerprint.
 fn current() -> (Cfg, u64) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -257,14 +250,13 @@ fn current() -> (Cfg, u64) {
             }
         }
         let st = s.as_mut().unwrap();
-        // Sin usar un rato: la imagen grande se suelta (los recortes ya están en la GPU)
+        // Idle for a while: drop the big image (crops are already on the GPU)
         if st.img.is_some() && st.used.elapsed().as_secs_f32() > IDLE_S { st.img = None; }
         (st.cfg.clone(), st.stamp)
     })
 }
 
-/// ¿La imagen es negra entera? Los fondos animados (Wallpaper Engine y parecidos) dejan a Windows una
-/// imagen negra mientras pintan el suyo, así que el cristal refractaría negro.
+/// Is the image all black? Animated wallpapers (Wallpaper Engine etc.) leave Windows a black image.
 fn is_black(img: &Img) -> bool {
     let n = (img.px.len() / 4).max(1);
     let step = (n / 4096).max(1);
@@ -273,9 +265,8 @@ fn is_black(img: &Img) -> bool {
     sum / (k.max(1) * 3) < 4
 }
 
-/// El fondo que se ve de verdad. Si el de Windows es negro (fondo animado: Wallpaper Engine y parecidos
-/// pintan el suyo y dejan a Windows una imagen negra), no hay imagen fiable: None, y el cristal refracta
-/// solo el contenido del widget en vez de un fondo inventado.
+/// The visible wallpaper. None if Windows' copy is black (animated wallpaper): glass then refracts
+/// only the widget content instead of a made-up backdrop.
 fn decode_usable(path: &str) -> Option<Img> {
     decode(path).filter(|img| !is_black(img))
 }
@@ -290,19 +281,18 @@ fn image(path: &str) -> Option<Rc<Img>> {
     })
 }
 
-/// Trozo de fondo de pantalla bajo el widget que se está pintando, como imagen de Direct2D del mismo
-/// tamaño que la ventana (en DIP: todo el widget), y su huella (cambia si cambia el recorte). None si
-/// no se está pintando un widget.
+/// Wallpaper piece under the widget being painted, as a window-sized D2D bitmap, plus its fingerprint.
+/// None if no widget is being painted.
 pub fn under(ui: &Ui) -> Option<(ID2D1Bitmap, u64)> { under_rt(ui.rt, ui.s, desk::current_hwnd()) }
 
-/// Lo mismo para cualquier ventana (el Dock): trozo de fondo bajo `hwnd` en el lienzo `rt` de escala `s`.
+/// Same for any window (the Dock): wallpaper under `hwnd` for render target `rt` at scale `s`.
 pub(crate) fn under_rt(rt: &ID2D1RenderTarget, s: f32, hwnd: Option<HWND>) -> Option<(ID2D1Bitmap, u64)> {
     use windows::core::Interface;
     let (cfg, stamp) = current();
     let span = || unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
     let (win, area, k): (R, R, isize) = if let Some((win, mon)) = SHOT_WIN.with(|c| c.get()) {
-        // Render fuera de pantalla: una ventana imaginaria en ese sitio del monitor (que es imaginario
-        // también: con «extender», el fondo se extiende sobre él y no sobre el escritorio real)
+        // Offscreen render: a virtual window on a virtual monitor (with Span the wallpaper spans it,
+        // not the real desktop)
         (win, mon, -1)
     } else {
         let hwnd = hwnd?;
@@ -323,7 +313,7 @@ pub(crate) fn under_rt(rt: &ID2D1RenderTarget, s: f32, hwnd: Option<HWND>) -> Op
     if let Some(b) = CROPS.with(|c| c.borrow().get(&k).filter(|e| e.0 == key && e.1 == unk).map(|e| e.2.clone())) { return Some((b, key)); }
     let plain = if k == -1 { SHOT_PLAIN.with(|p| p.get()) } else { None };
     let img = if plain.is_some() { None } else { image(&cfg.path) };
-    // Fondo animado o ilegible: nada que refractar (mejor transparente que un recorte negro)
+    // Animated or unreadable wallpaper: nothing to refract (transparent beats a black crop)
     if plain.is_none() && img.is_none() { return None; }
     let px = crop(img.as_deref(), cfg.fit, plain.unwrap_or(cfg.bg), area, win);
     let s = s.max(0.5);
@@ -337,8 +327,8 @@ pub(crate) fn under_rt(rt: &ID2D1RenderTarget, s: f32, hwnd: Option<HWND>) -> Op
     Some((bmp, key))
 }
 
-/// Pinta el fondo bajo el widget como fondo opaco (solo en las capturas de prueba: MACBAR_DEMO con
-/// MACBAR_WIDGETS, donde el widget sale encima de otras ventanas y así la captura es la del escritorio).
+/// Paints the wallpaper as an opaque backdrop, only for test screenshots (MACBAR_DEMO with
+/// MACBAR_WIDGETS, where the widget sits above other windows).
 pub fn paint_test_backdrop(ui: &Ui, w: f32, h: f32) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*ON.get_or_init(|| sys::demo() && std::env::var_os("MACBAR_WIDGETS").is_some()) { return; }
@@ -352,7 +342,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modo_de_ajuste_y_color() {
+    fn fit_mode_and_colour() {
         assert_eq!(fit_of("10", "0"), Fit::Fill);
         assert_eq!(fit_of("6", "0"), Fit::Fit);
         assert_eq!(fit_of("2", "0"), Fit::Stretch);
@@ -365,34 +355,34 @@ mod tests {
     }
 
     #[test]
-    fn colocacion_del_fondo() {
-        // Imagen 2:1 en monitor 16:9 rellenando: escala por alto y se recorta por los lados
+    fn wallpaper_placement() {
+        // 2:1 image on 16:9 with Fill: scaled by height, cropped at the sides
         let (sx, sy, ox, oy) = placement(2000, 1000, Fit::Fill, (0, 0, 1920, 1080));
         assert!((sx - 1.08).abs() < 1e-4 && (sy - 1.08).abs() < 1e-4);
         assert!(ox < 0.0 && oy.abs() < 1e-3);
-        // Ajustar: escala por ancho y quedan bandas arriba y abajo
+        // Fit: scaled by width, bands above and below
         let (s, _, ox, oy) = placement(2000, 1000, Fit::Fit, (0, 0, 1920, 1080));
         assert!((s - 0.96).abs() < 1e-4 && ox.abs() < 1e-3 && oy > 0.0);
-        // Segundo monitor a la derecha: el origen va con el monitor
+        // Second monitor on the right: origin follows the monitor
         let (_, _, ox, _) = placement(1920, 1080, Fit::Fill, (1920, 0, 1920, 1080));
         assert!((ox - 1920.0).abs() < 1e-3);
     }
 
     #[test]
-    fn recorte_del_fondo() {
-        // Imagen 2×2: rojo, verde / azul, blanco; centrada en un área de 10×10 con fondo gris
+    fn wallpaper_crop() {
+        // 2×2 image (red, green / blue, white) centred in 10×10 on a grey background
         let px = vec![0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255];
         let img = Img { w: 2, h: 2, px };
         let out = crop(Some(&img), Fit::Center, [9, 9, 9], (0, 0, 10, 10), (0, 0, 10, 10));
         assert_eq!(out.len(), 400);
-        // Esquina: color de fondo; píxel (4,4): rojo puro (arriba a la izquierda de la imagen)
+        // Corner: background colour; pixel (4,4): pure red (image top-left)
         assert_eq!(&out[0..4], &[9, 9, 9, 255]);
         let o = (4 * 10 + 4) * 4;
         assert_eq!(&out[o..o + 4], &[0, 0, 255, 255]);
-        // Mosaico: se repite
+        // Tile: repeats
         let t = crop(Some(&img), Fit::Tile, [0, 0, 0], (0, 0, 10, 10), (2, 2, 2, 2));
         assert_eq!(&t[0..4], &[0, 0, 255, 255]);
-        // Sin imagen: todo del color de fondo (en BGRA)
+        // No image: all background colour (BGRA)
         let c = crop(None, Fit::Fill, [10, 20, 30], (0, 0, 4, 4), (0, 0, 2, 2));
         assert_eq!(&c[0..4], &[30, 20, 10, 255]);
     }

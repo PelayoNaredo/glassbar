@@ -1,7 +1,5 @@
-//! Los seis widgets grandes del escritorio: calendario, tiempo, música con letra en vivo, sistema,
-//! almacenamiento con papelera y proyectos (en local y en GitHub).
-//! Todos son **responsive** (`Widget::layouts`): cada uno pide su tamaño con `desk::lay` y, según sea,
-//! recoloca su contenido y añade o quita bloques. `W` y `H` son sus medidas.
+//! The big desktop widgets: calendar, weather, music, system, storage, projects and phone.
+//! All are responsive (`Widget::layouts`): each reads its size with `desk::lay` and rearranges.
 #![allow(non_snake_case)]
 
 use super::*;
@@ -12,7 +10,7 @@ use std::os::windows::process::CommandExt;
 
 const PAD: f32 = 20.0;
 
-// Glifos de Segoe Fluent Icons
+// Segoe Fluent Icons glyphs
 const G_PREV: &str = "\u{E892}";
 const G_NEXT: &str = "\u{E893}";
 const G_PLAY: &str = "\u{E768}";
@@ -38,37 +36,27 @@ pub trait Widget {
     fn paint(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32);
     fn click(&mut self, id: Option<u32>, right: bool, pt: POINT) -> Option<Box<dyn FnOnce()>>;
     fn wheel(&mut self, _d: i32) -> bool { false }
-    /// Cada segundo. true = repintar.
+    /// Every second. true = repaint.
     fn tick(&mut self) -> bool { true }
-    /// true mientras haga falta animar (pide fotogramas).
+    /// true while animation frames are needed.
     fn animating(&self, t: f32) -> bool { t < 1.3 }
-    /// true durante una transición corta que merece 60 fotogramas (lo continuo va a 30).
+    /// true during a short transition worth 60 fps (continuous motion runs at 30).
     fn smooth(&self) -> bool { false }
-    /// Milisegundos entre fotogramas de lo continuo (gráficas que se deslizan, letra…).
+    /// Ms between frames for continuous motion (sliding graphs, lyrics...).
     fn frame_ms(&self) -> u32 { 33 }
-    /// Con capa fija: `paint` dibuja en una imagen que solo se rehace cuando `layer_stale` lo pide, y
-    /// `paint_live` dibuja encima, en cada fotograma, solo lo que se mueve.
+    /// Layered mode: `paint` draws into a cached image rebuilt when `layer_stale`; `paint_live` draws
+    /// only the moving parts on top every frame.
     fn layered(&self) -> bool { false }
     fn layer_stale(&self) -> bool { true }
     fn paint_live(&mut self, _ui: &mut Ui, _d: &DFonts, _t: f32, _dt: f32) {}
-    /// true si hay que repintar con cada movimiento del ratón (sondas que siguen al cursor).
+    /// true to repaint on every mouse move (probes that follow the cursor).
     fn follows_mouse(&self) -> bool { false }
-    /// true si el widget ya maqueta con su tamaño real (`desk::Sz`), es decir, es **responsive**.
-    ///
-    /// - false (por defecto): sigue pintando con sus medidas de siempre (`size(Kind::X)` en estos
-    ///   ficheros es `desk::layout_size`, que entonces devuelve `desk::legacy_size`) y `desk` lo escala
-    ///   sin deformar y centrado para caber en el tamaño elegido. Provisional hasta F2-F5.
-    /// - true: `size(Kind::X)` pasa a devolver las medidas reales del tamaño elegido y no se escala
-    ///   nada. El widget decide qué bloques caben con `let l = desk::lay(Kind::X);` y
-    ///   `match l.sz { Sz::Pequeno => …, Sz::Mediano => …, … }`, con los ayudantes de `desk::Lay`
-    ///   (`PAD` = 20, `inner()`, `is_wide()`, `is_tall()`, `cols()`, `rows()`, `cell(c, r, nc, nr)`).
-    ///   Al cambiar de tamaño se crea un widget nuevo (`deskw::new`), así que el estado que dependa
-    ///   del tamaño puede calcularse al construirlo o en cada `paint`.
+    /// true if the widget lays out at its real size (`desk::Sz`). If false, `desk` scales its legacy
+    /// layout to fit. A size change creates a new widget (`deskw::new`).
     fn layouts(&self) -> bool { false }
 }
 
-// ---------------------------------------------------------------- piezas animadas comunes
-/// Texto que "rueda" al cambiar: el viejo sube y se desvanece mientras el nuevo entra desde abajo.
+/// Text that rolls on change: the old one slides up and fades while the new one enters from below.
 #[derive(Default)]
 pub(crate) struct Roll { cur: String, prev: String, at: Option<Instant> }
 
@@ -83,7 +71,7 @@ impl Roll {
     }
     fn k(&self) -> f32 { self.at.map(|a| (a.elapsed().as_secs_f32() / ROLL_S).min(1.0)).unwrap_or(1.0) }
     pub(crate) fn busy(&self) -> bool { self.k() < 1.0 }
-    /// Dibuja alineado a la izquierda (`right` = false) o a la derecha.
+    /// Left-aligned, or right-aligned with `right`.
     pub(crate) fn draw(&mut self, ui: &Ui, f: &IDWriteTextFormat, s: &str, x: f32, top: f32, bh: f32, b: &ID2D1Brush, right: bool) {
         self.set(s);
         let k = self.k();
@@ -99,8 +87,7 @@ impl Roll {
         put(&self.cur.clone(), dist * (1.0 - e), if k < 1.0 { e } else { 1.0 });
     }
 
-    /// Como el reloj de la barra: solo ruedan las cifras que cambian («70 %» → «71 %»: el 1), lo de
-    /// delante y lo de detrás se quedan quietos. Alineado a la izquierda en `x`.
+    /// Like the bar clock: only the changing digits roll («70 %» → «71 %»). Left-aligned at `x`.
     pub(crate) fn draw_digits(&mut self, ui: &Ui, f: &IDWriteTextFormat, s: &str, x: f32, top: f32, bh: f32, b: &ID2D1Brush) {
         self.set(s);
         let k = self.k();
@@ -118,7 +105,7 @@ impl Roll {
         if !head.is_empty() { ui.text(f, &head, x, top, bh, b); }
         if !tail.is_empty() { ui.text(f, &tail, hx + mw, top, bh, b); }
         let e = popup::ease_out(k);
-        // (con movimiento reducido, solo el fundido cruzado en su sitio)
+        // Reduced motion: crossfade in place
         let dist = if crate::deskv3::reduced() { 0.0 } else { bh * 0.45 };
         unsafe {
             ui.rt.PushAxisAlignedClip(&rect(hx - 1.0, top - 2.0, hx + mw.max(ui.p.width(f, &old_mid)) + 2.0, top + bh + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -133,16 +120,15 @@ impl Roll {
     }
 }
 
-/// Cifra que se enseña con calma: media de las últimas muestras y, como mucho, un cambio cada
-/// `HOLD_S` (si el cambio es pequeño, aún más tarde). Así no tiembla con cada segundo.
+/// Calm number: averages recent samples and changes at most every `HOLD_S` (later for small
+/// changes), so it does not jitter every second.
 #[derive(Default)]
 pub(crate) struct Calm { v: f32, at: Option<Instant>, pub(crate) roll: Roll }
 
 const HOLD_S: f32 = 2.0;
 
 impl Calm {
-    /// `v`: valor nuevo; `small`: diferencia por debajo de la cual se espera más (hasta 3 × `HOLD_S`).
-    /// Devuelve el valor a enseñar.
+    /// `small`: below this difference it waits longer (up to 3 × `HOLD_S`). Returns the value to show.
     pub(crate) fn feed(&mut self, v: f32, small: f32) -> f32 {
         let el = self.at.map(|a| a.elapsed().as_secs_f32()).unwrap_or(f32::MAX);
         let d = (v - self.v).abs();
@@ -151,16 +137,16 @@ impl Calm {
     }
 }
 
-/// Media de las últimas `n` muestras.
+/// Mean of the last `n` samples.
 pub(crate) fn recent(v: &[f32], n: usize) -> f32 {
     let t = &v[v.len().saturating_sub(n)..];
     if t.is_empty() { 0.0 } else { t.iter().sum::<f32>() / t.len() as f32 }
 }
 
-/// Transformación actual del lienzo (para componer escalas locales encima).
+/// Current canvas transform, to compose local scales on top.
 pub(crate) fn cur_transform(ui: &Ui) -> Matrix3x2 { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m }
 
-/// Botón de texto que se hunde un poco al pulsarlo (envuelve `Ui::button`).
+/// Text button that sinks slightly when pressed (wraps `Ui::button`).
 fn pbutton(ui: &mut Ui, r: D2D_RECT_F, glyph: Option<&str>, label: &str, id: u32, active: bool) {
     let p = desk::press(id);
     let base = cur_transform(ui);
@@ -210,7 +196,6 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
     }
 }
 
-// ---------------------------------------------------------------- utilidades de dibujo
 fn ez(t: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((t - delay) / dur).clamp(0.0, 1.0)) }
 
 fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
@@ -220,7 +205,7 @@ fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
 }
 
 thread_local! {
-    /// Trazo redondeado por fábrica de Direct2D (cada widget tiene la suya): se crea una vez
+    /// Round stroke style per Direct2D factory (each widget has its own), created once
     static STROKES: RefCell<HashMap<usize, ID2D1StrokeStyle>> = RefCell::new(HashMap::new());
 }
 
@@ -236,7 +221,7 @@ fn round_stroke(rt: &ID2D1RenderTarget) -> Option<ID2D1StrokeStyle> {
     }
 }
 
-/// Polilínea suavizada (curvas de Bézier entre puntos). Con `base`, se cierra hacia abajo para rellenar.
+/// Smoothed polyline (Bézier between points). With `base`, closed downwards for filling.
 fn smooth_path(rt: &ID2D1RenderTarget, pts: &[(f32, f32)], base: Option<f32>) -> Option<ID2D1PathGeometry> {
     if pts.len() < 2 { return None; }
     unsafe {
@@ -275,7 +260,7 @@ pub(crate) fn draw_art(rt: &ID2D1RenderTarget, bmp: &ID2D1Bitmap, side: u32, x: 
 
 fn ellipse(x: f32, y: f32, r: f32) -> D2D1_ELLIPSE { D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r } }
 
-/// Cabecera común: título a la izquierda y un texto suave a la derecha.
+/// Shared header: title on the left, soft text on the right.
 pub(crate) fn header(ui: &Ui, d: &DFonts, title: &str, right: &str, w: f32) {
     ui.text(&d.title, title, PAD, PAD - 2.0, 22.0, &ui.white);
     if !right.is_empty() { ui.text_r(&ui.f.sub, right, w - PAD, PAD - 2.0, 22.0, &ui.dim); }
@@ -289,9 +274,9 @@ fn bar(ui: &Ui, x: f32, y: f32, w: f32, h: f32, frac: f32, fill: &ID2D1Brush) {
     }
 }
 
-/// Botón redondo con un glifo (controles de música, flechas del calendario).
+/// Round glyph button (music controls, calendar arrows).
 fn round_btn(ui: &mut Ui, f: &IDWriteTextFormat, g: &str, cx: f32, cy: f32, r: f32, id: u32, filled: bool) {
-    // Se hunde al pulsarlo y crece un pelín al pasar el ratón
+    // Sinks when pressed, grows slightly on hover
     let k = ui.heat(id);
     let base = cur_transform(ui);
     let sc = (1.0 + 0.06 * k) * (1.0 - 0.14 * desk::press(id));
@@ -305,16 +290,14 @@ fn round_btn_inner(ui: &mut Ui, f: &IDWriteTextFormat, g: &str, cx: f32, cy: f32
         if filled { ui.rt.FillEllipse(&ellipse(cx, cy, r), &ui.wa(0.92)); }
         else if k > 0.01 { ui.rt.FillEllipse(&ellipse(cx, cy, r), &ui.wa(0.10 * k)); }
     }
-    // Relleno: círculo de tinta con el glifo del color contrario
+    // Filled: ink circle with the glyph in the opposite color
     let b = if filled { let c = 0.08 + 0.9 * ui.ink; ui.brush(rgba(c, c, c + 0.01, 1.0)) } else { ui.white.clone() };
     ui.glyph(f, g, cx - r, cy - r, r * 2.0, r * 2.0, &b);
     ui.hit(rect(cx - r, cy - r, cx + r, cy + r), id);
 }
 
 
-// ---------------------------------------------------------------- piezas comunes de los tamaños
-/// Texto recortado con «…» para que quepa en `maxw` DIP (los tamaños estrechos quitan letras, nunca
-/// encogen la letra).
+/// Truncates with «…» to fit `maxw` DIP (narrow sizes drop letters, never shrink the font).
 fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     if maxw <= 0.0 { return String::new(); }
     if ui.p.width(f, s) <= maxw { return s.to_string(); }
@@ -327,7 +310,7 @@ fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     String::new()
 }
 
-/// Parte un texto en dos líneas de `maxw` DIP como mucho (por palabras; la segunda se recorta).
+/// Splits into at most two lines of `maxw` DIP by words; the second is truncated.
 fn wrap2(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> (String, String) {
     if ui.p.width(f, s) <= maxw { return (s.to_string(), String::new()); }
     let words: Vec<&str> = s.split_whitespace().collect();
@@ -343,15 +326,14 @@ fn wrap2(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> (String, String)
     (a, fit(ui, f, &words[used..].join(" "), maxw))
 }
 
-/// Línea fina horizontal entre `x0` y `x1` (como `Ui::sep`, pero solo en un trozo).
+/// Thin horizontal line between `x0` and `x1`.
 fn hline(ui: &Ui, x0: f32, x1: f32, y: f32) { unsafe { ui.rt.FillRectangle(&rect(x0, y, x1, y + 1.0 / ui.s), &ui.card_edge); } }
-/// Línea fina vertical que separa columnas.
 fn vline(ui: &Ui, x: f32, y0: f32, y1: f32) { unsafe { ui.rt.FillRectangle(&rect(x, y0, x + 1.0 / ui.s, y1), &ui.card_edge); } }
 
-/// Rótulo de sección en versalitas suaves («A CONTINUACIÓN»).
+/// Soft small-caps section caption.
 fn caption(ui: &Ui, s: &str, x: f32, y: f32) { ui.text(&ui.f.small, s, x, y, 16.0, &ui.faint); }
 
-/// Anillo de progreso: pista y arco desde las 12, con los extremos redondeados.
+/// Progress ring: track plus a round-capped arc from 12 o'clock.
 pub(crate) fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, th: f32, frac: f32, b: &ID2D1Brush) {
     unsafe {
         ui.rt.DrawEllipse(&ellipse(cx, cy, r), &ui.track, th, None);
@@ -359,10 +341,10 @@ pub(crate) fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, th: f32, frac: f32, b: &ID
     }
 }
 
-/// Relleno de un medidor: blanco y, del 90 % para arriba, naranja (como los discos casi llenos).
+/// Meter fill: white, orange from 90 % up.
 fn fill_brush(ui: &Ui, frac: f32) -> ID2D1Brush { if frac >= 0.9 { ui.brush(rgba(1.0, 0.62, 0.26, 1.0)) } else { ui.white.clone() } }
 
-/// Anillo con su cifra dentro y el rótulo debajo (sistema, discos).
+/// Ring with its value inside and the label below.
 fn ring_stat(ui: &Ui, d: &DFonts, cx: f32, cy: f32, r: f32, frac: f32, val: &str, label: &str) {
     let th = if r >= 40.0 { 9.0 } else if r >= 32.0 { 7.0 } else { 6.0 };
     ring(ui, cx, cy, r, th, frac, &fill_brush(ui, frac));
@@ -371,7 +353,7 @@ fn ring_stat(ui: &Ui, d: &DFonts, cx: f32, cy: f32, r: f32, frac: f32, val: &str
     if !label.is_empty() { ui.text_c(&ui.f.small, &fit(ui, &ui.f.small, label, r * 2.0 + 30.0), cx, cy + r + th / 2.0 + 6.0, 16.0, &ui.dim); }
 }
 
-/// Recuadro suave con un dato: rótulo arriba, valor grande y una línea de detalle.
+/// Soft tile: caption, big value and a detail line.
 fn tile(ui: &Ui, d: &DFonts, r: D2D_RECT_F, label: &str, value: &str, sub: &str, k: f32) {
     popup::push_alpha(ui.rt, k);
     unsafe { ui.rt.FillRoundedRectangle(&rrect(r, 12.0), &ui.wa(0.06)); }
@@ -383,10 +365,8 @@ fn tile(ui: &Ui, d: &DFonts, r: D2D_RECT_F, label: &str, value: &str, sub: &str,
     ui.rt_pop();
 }
 
-// ---------------------------------------------------------------- calendario
-/// `slide`: avance del cambio de mes (±1 → 0); `dir`: hacia dónde (para dibujar también el mes que se va);
-/// `timer_on`: fundido entre los botones de enfoque y el temporizador en marcha; `events`: próximas
-/// fechas (las de la Cuenta atrás: nombre y día civil), que se releen cada pocos segundos.
+/// `slide`: month change progress (±1 → 0); `dir`: direction; `timer_on`: fade between focus buttons
+/// and the running timer; `events`: upcoming Countdown dates (name, civil day), reread every few seconds.
 #[derive(Default)]
 struct CalendarW { month_off: i32, slide: f32, dir: f32, r_time: Roll, r_date: Roll, r_title: Roll, r_left: Roll, timer_on: f32, ring: f32, events: Vec<(String, i64)>, ev_at: Option<Instant> }
 
@@ -394,10 +374,10 @@ fn days_in(y: i32, m: u32) -> u32 {
     match m { 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31, 4 | 6 | 9 | 11 => 30, _ => if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 { 29 } else { 28 } }
 }
 
-/// Semana ISO 8601.
+/// ISO 8601 week.
 fn iso_week(y: i32, m: u32, d: u32) -> u32 {
     let doy: u32 = (1..m).map(|mm| days_in(y, mm)).sum::<u32>() + d;
-    let wd = (calendar::weekday(y, m, d) + 6) % 7 + 1; // 1 = lunes
+    let wd = (calendar::weekday(y, m, d) + 6) % 7 + 1; // 1 = Monday
     let w = (doy as i32 - wd as i32 + 10) / 7;
     if w < 1 { return iso_week(y - 1, 12, 31); }
     let jan1 = (calendar::weekday(y, 1, 1) + 6) % 7 + 1;
@@ -406,7 +386,7 @@ fn iso_week(y: i32, m: u32, d: u32) -> u32 {
     if w > max { 1 } else { w as u32 }
 }
 
-/// Año y mes desplazados `off` meses desde (y, m).
+/// Year and month shifted `off` months from (y, m).
 fn month_add(y: i32, m: u32, off: i32) -> (i32, u32) {
     let mut y = y;
     let mut mm = m as i32 + off;
@@ -415,28 +395,27 @@ fn month_add(y: i32, m: u32, off: i32) -> (i32, u32) {
     (y, mm as u32)
 }
 
-/// «hoy», «mañana», «en 5 días».
+/// «today», «tomorrow», «in 5 days».
 pub(crate) fn days_left(n: i64) -> String {
     match n { 0 => i18n::t("hoy").into(), 1 => i18n::t("mañana").into(), n => i18n::tf("en {} días", &[&n]) }
 }
 
-/// «Sáb 21 dic» / «Sat Dec 21».
 fn date_short(day: i64) -> String {
     let (y, m, d) = crate::deskw3::civil_from_days(day);
     let wd = i18n::weekday_short(calendar::weekday(y, m, d) as usize);
-    let mes = i18n::month_short((m - 1) as usize);
-    format!("{wd} {}", i18n::fecha(i18n::Patron::Corta, "", d as u32, mes, 0))
+    let mon = i18n::month_short((m - 1) as usize);
+    format!("{wd} {}", i18n::fecha(i18n::Patron::Corta, "", d as u32, mon, 0))
 }
 
 impl CalendarW {
     fn go(&mut self, d: i32) {
         self.month_off += d;
-        // Si ya se estaba deslizando, sigue desde donde iba (no salta)
+        // If already sliding, continue from where it was
         self.slide = (self.slide + d as f32).clamp(-1.6, 1.6);
         self.dir = d as f32;
     }
 
-    /// Relee las fechas de la Cuenta atrás (cada 5 s como mucho: leen widgets.ini).
+    /// Rereads the Countdown dates (at most every 5 s: they read widgets.ini).
     fn refresh_events(&mut self) {
         if self.ev_at.is_some_and(|a| a.elapsed().as_secs_f32() < 5.0) { return; }
         self.ev_at = Some(Instant::now());
@@ -445,15 +424,14 @@ impl CalendarW {
 
     fn event_on(&self, day: i64) -> Option<&str> { self.events.iter().find(|e| e.1 == day).map(|e| e.0.as_str()) }
 
-    /// Rejilla de un mes desplazada `dx`, con opacidad `a`. `t` lleva la cascada de entrada. `x0`/`gw`:
-    /// dónde empieza y cuánto mide; `hy`: fila de las letras; `ch`: alto de cada semana. Los días con
-    /// una fecha llevan un punto.
+    /// Month grid shifted by `dx` with opacity `a`; `t` drives the entry cascade. `hy`: weekday row,
+    /// `ch`: week row height. Days with a date get a dot.
     fn grid(&self, ui: &mut Ui, y: i32, m: u32, dx: f32, a: f32, t: f32, x0: f32, gw: f32, hy: f32, ch: f32, small: bool) {
         if a <= 0.01 { return; }
         let now = desk::local_now();
         let (ty, tm, td) = (now.wYear as i32, now.wMonth as u32, now.wDay as u32);
         let cw = gw / 7.0;
-        let first = (calendar::weekday(y, m, 1) + 6) % 7; // 0 = lunes
+        let first = (calendar::weekday(y, m, 1) + 6) % 7; // 0 = Monday
         let rr = (ch * 0.48).min(cw * 0.5).min(12.0);
         let f = if small { ui.f.small.clone() } else { ui.f.lbl.clone() };
         popup::push_alpha(ui.rt, a);
@@ -466,7 +444,7 @@ impl CalendarW {
             let today = y == ty && m == tm && day == td;
             let past = (y, m, day) < (ty, tm, td);
             if today {
-                // Hoy: el círculo azul entra con un pequeño rebote y late una vez
+                // Today: the accent circle pops in with a small bounce and pulses once
                 let pop = crate::ease_back(((t - 0.35) / 0.4).clamp(0.0, 1.0));
                 let beat = ((t - 0.75) / 0.5).clamp(0.0, 1.0);
                 let halo = (beat * std::f32::consts::PI).sin();
@@ -475,13 +453,13 @@ impl CalendarW {
                     ui.rt.FillEllipse(&ellipse(cx, cy, rr * pop), &ui.on);
                 }
             }
-            // Al pasar el ratón, un círculo suave tras el día (solo en el mes que está quieto)
+            // Hover circle behind the day (only on the resting month)
             let id = 300 + day;
             let hk = if dx.abs() < 1.0 { ui.heat(id) } else { 0.0 };
             if hk > 0.01 && !today { unsafe { ui.rt.FillEllipse(&ellipse(cx, cy, rr - 1.0 + 1.5 * hk), &ui.wa(0.12 * hk)); } }
             let b = if today { ui.white.clone() } else if c >= 5 { ui.wa((0.42 + 0.4 * hk) * k) } else if past { ui.wa((0.55 + 0.4 * hk) * k) } else { ui.wa(0.95 * k) };
             ui.text_c(&f, &day.to_string(), cx, cy - 8.0, 16.0, &b);
-            // Fecha apuntada ese día: un punto debajo del número
+            // Dot under days with a date
             if self.event_on(civil(y, m, day)).is_some() {
                 let b = if today { ui.white.clone() } else { ui.on.clone() };
                 unsafe { ui.rt.FillEllipse(&ellipse(cx, cy + rr * 0.78, 1.8), &b); }
@@ -491,8 +469,8 @@ impl CalendarW {
         unsafe { ui.rt.PopLayer(); }
     }
 
-    /// Mes que se ve (con flechas o rueda): título, letras de los días y la rejilla, que se desliza al
-    /// cambiar de mes. `gy`: fila del título; `ch`: alto de cada semana.
+    /// Visible month: title, weekday letters and the grid, which slides on month change.
+    /// `gy`: title row; `ch`: week row height.
     fn month(&mut self, ui: &mut Ui, t: f32, x0: f32, x1: f32, gy: f32, ch: f32, small: bool, arrows: bool) {
         let now = desk::local_now();
         let (ty, tm) = (now.wYear as i32, now.wMonth as u32);
@@ -513,7 +491,7 @@ impl CalendarW {
         for (i, l) in i18n::weekday_letters().iter().enumerate() {
             ui.text_c(&ui.f.small, l, x0 + cw * (i as f32 + 0.5), hy, 16.0, &ui.faint);
         }
-        // Cambio de mes: el nuevo entra por un lado mientras el anterior sale por el otro
+        // Month change: new month enters from one side while the old one leaves
         let s = self.slide;
         unsafe { ui.rt.PushAxisAlignedClip(&rect(x0 - 6.0, hy + 14.0, x1 + 6.0, hy + 30.0 + 6.0 * ch), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
         if s.abs() > 0.002 && self.dir != 0.0 {
@@ -525,23 +503,22 @@ impl CalendarW {
         unsafe { ui.rt.PopAxisAlignedClip(); }
     }
 
-    /// Cabecera de los tamaños grandes: día de la semana y fecha a la izquierda, semana y hora a la derecha.
+    /// Large-size header: weekday and date on the left, week number and time on the right.
     fn header(&mut self, ui: &mut Ui, d: &DFonts, x0: f32, x1: f32) {
         let now = desk::local_now();
         let (ty, tm, td) = (now.wYear as i32, now.wMonth as u32, now.wDay as u32);
         let red = ui.brush(rgba(1.0, 0.42, 0.40, 1.0));
         ui.text(&ui.f.lbl, &i18n::weekday(now.wDayOfWeek as usize).to_uppercase(), x0, PAD - 4.0, 18.0, &red);
-        // Fecha y hora ruedan al cambiar (cada minuto, a medianoche…)
+        // Date and time roll when they change
         let white = ui.white.clone();
-        // "18 de noviembre" / "November 18"
-        let mes = i18n::month((tm - 1) as usize);
-        let fecha = i18n::fecha(i18n::Patron::DiaMes, "", td as u32, mes, 0);
-        self.r_date.draw(ui, &d.big, &fecha, x0, PAD + 16.0, 34.0, &white, false);
+        let mon = i18n::month((tm - 1) as usize);
+        let date_s = i18n::fecha(i18n::Patron::DiaMes, "", td as u32, mon, 0);
+        self.r_date.draw(ui, &d.big, &date_s, x0, PAD + 16.0, 34.0, &white, false);
         self.r_time.draw(ui, &d.big, &format!("{:02}:{:02}", now.wHour, now.wMinute), x1, PAD + 16.0, 34.0, &white, true);
         ui.text_r(&ui.f.sub, &i18n::tf("Semana {}", &[&iso_week(ty, tm, td)]), x1, PAD - 4.0, 18.0, &ui.dim);
     }
 
-    /// Día grande (tamaños pequeños): día de la semana en rojo, el número y el mes.
+    /// Big day (small sizes): weekday in red, the number and the month.
     fn day_block(&self, ui: &Ui, d: &DFonts, x: f32, y: f32, t: f32) {
         let now = desk::local_now();
         let red = ui.brush(rgba(1.0, 0.42, 0.40, 1.0));
@@ -554,12 +531,12 @@ impl CalendarW {
         ui.text(&ui.f.name, &format!("{}{} {}", mn[..1].to_uppercase(), &mn[1..], now.wYear), x, y + 66.0, 20.0, &ui.dim);
     }
 
-    /// La semana de hoy, de lunes a domingo: día, número (hoy en el círculo de acento) y, con `names`,
-    /// el nombre de la fecha que caiga ese día (si no, un punto).
+    /// This week, Monday to Sunday: weekday, number (today in the accent circle) and, with `names`,
+    /// the name of the date on that day (otherwise a dot).
     fn week(&self, ui: &mut Ui, x0: f32, x1: f32, y: f32, names: bool, t: f32) {
         let today = crate::deskw3::today();
         let now = desk::local_now();
-        let wd = (now.wDayOfWeek as i64 + 6) % 7; // 0 = lunes
+        let wd = (now.wDayOfWeek as i64 + 6) % 7; // 0 = Monday
         let cw = (x1 - x0) / 7.0;
         for i in 0..7i64 {
             let day = today - wd + i;
@@ -582,8 +559,8 @@ impl CalendarW {
         }
     }
 
-    /// Próximas fechas en filas de `rh` desde `y` (como mucho `n`): nombre, cuánto falta y qué día.
-    /// Al pulsar una, el calendario salta a su mes. Sin fechas, cómo añadirlas.
+    /// Up to `n` upcoming dates in rows of `rh` from `y`: name, time left and day. Clicking one jumps
+    /// to its month. With no dates, a hint on how to add them.
     fn agenda(&self, ui: &mut Ui, x0: f32, x1: f32, y: f32, n: usize, rh: f32, t: f32) {
         let today = crate::deskw3::today();
         if self.events.is_empty() {
@@ -606,7 +583,7 @@ impl CalendarW {
             unsafe { ui.rt.FillEllipse(&ellipse(x0 + 3.0 + 2.0 * hk, yy + 9.0, 3.0), &ui.on); }
             let when = days_left(day - today);
             if x1 - x0 < 200.0 {
-                // Estrecho: el nombre entero arriba y, debajo, cuánto falta
+                // Narrow: full name on top, time left below
                 ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, name, x1 - x0 - 14.0), x0 + 14.0, yy, 18.0, &ui.white);
                 if rh >= 32.0 { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &when, x1 - x0 - 14.0), x0 + 14.0, yy + 17.0, 16.0, &ui.dim); }
             } else {
@@ -620,7 +597,7 @@ impl CalendarW {
         }
     }
 
-    /// Temporizador rápido: los botones y la cuenta atrás se funden entre sí (fila desde `by`).
+    /// Quick timer: buttons and countdown crossfade (row from `by`).
     fn timer(&mut self, ui: &mut Ui, d: &DFonts, dt: f32, x0: f32, x1: f32, by: f32) {
         hline(ui, x0 - 4.0, x1 + 4.0, by - 12.0);
         let left = live::timer_left();
@@ -643,7 +620,7 @@ impl CalendarW {
         if self.timer_on > 0.01 {
             let (l, total) = left.unwrap_or((0, 1));
             let frac = if total > 0 { l as f32 / total as f32 } else { 0.0 };
-            // El anillo se vacía con suavidad entre segundo y segundo
+            // The ring drains smoothly between seconds
             approach(&mut self.ring, frac, dt, 0.25);
             let dy = -8.0 * (1.0 - self.timer_on);
             popup::push_alpha(ui.rt, self.timer_on);
@@ -661,7 +638,7 @@ impl CalendarW {
     }
 }
 
-/// Día civil (el de `deskw3`) de una fecha.
+/// Civil day number of a date (see `deskw3`).
 fn civil(y: i32, m: u32, d: u32) -> i64 { crate::deskw3::days_from_civil(y, m, d) }
 
 impl Widget for CalendarW {
@@ -674,7 +651,7 @@ impl Widget for CalendarW {
         let week_no = i18n::tf("Semana {}", &[&iso_week(now.wYear as i32, now.wMonth as u32, now.wDay as u32)]);
         let today = crate::deskw3::today();
         match l.sz {
-            // Día grande y la próxima fecha
+            // Big day and the next date
             Sz::Pequeno => {
                 self.day_block(ui, d, PAD, PAD, t);
                 match self.events.first() {
@@ -687,7 +664,7 @@ impl Widget for CalendarW {
                     None => ui.text(&ui.f.sub, &week_no, PAD, H - PAD - 16.0, 16.0, &ui.faint),
                 }
             }
-            // Día grande y las tres próximas fechas
+            // Big day and the next three dates
             Sz::Mediano => {
                 self.day_block(ui, d, PAD, PAD, t);
                 ui.text(&ui.f.sub, &week_no, PAD, H - PAD - 16.0, 16.0, &ui.faint);
@@ -695,7 +672,7 @@ impl Widget for CalendarW {
                 caption(ui, i18n::t("PRÓXIMAS FECHAS"), 186.0, PAD - 4.0);
                 self.agenda(ui, 186.0, W - PAD, PAD + 20.0, 3, 37.0, t);
             }
-            // Día grande, la semana en línea con sus fechas y lo que viene después
+            // Big day, the week with its dates, and what comes next
             Sz::Banda => {
                 self.day_block(ui, d, PAD, PAD, t);
                 ui.text(&ui.f.sub, &week_no, PAD, H - PAD - 16.0, 16.0, &ui.faint);
@@ -704,14 +681,13 @@ impl Widget for CalendarW {
                 self.week(ui, x0, W - PAD, PAD - 4.0, true, t);
                 hline(ui, x0, W - PAD, 100.0);
                 caption(ui, i18n::t("PRÓXIMAS FECHAS"), x0, 108.0);
-                // Las siguientes, una al lado de otra
+                // The rest, side by side
                 let n = self.events.len().min(3);
                 if n == 0 {
                     ui.text(&ui.f.sub, i18n::t("Sin fechas a la vista · añádelas en Cuenta atrás"), x0, 128.0, 18.0, &ui.dim);
                     ui.hit(rect(x0, 104.0, W - PAD, H - PAD), 39);
                 }
-                // Cada fecha, con el ancho que pide (nombre y cuánto falta): con tres columnas iguales, un
-                // nombre largo se cortaba aunque a las otras les sobrara sitio
+                // Each date gets the width it needs: equal columns truncated long names even with room to spare
                 let avail = W - PAD - x0;
                 let want: Vec<f32> = self.events.iter().take(3).map(|(name, day)| ui.p.width(&ui.f.lbl, name) + ui.p.width(&ui.f.sub, &days_left(day - today)) + 40.0).collect();
                 let sum: f32 = want.iter().sum();
@@ -725,7 +701,7 @@ impl Widget for CalendarW {
                     popup::push_alpha(ui.rt, k);
                     ui.card_k(r, hk);
                     unsafe { ui.rt.FillEllipse(&ellipse(x + 3.0, 137.0, 3.0), &ui.on); }
-                    // Nombre y cuánto falta; el día, si cabe
+                    // Name and time left; the day if it fits
                     let full = format!("{} · {}", days_left(day - today), date_short(*day));
                     let short = days_left(day - today);
                     let nm = fit(ui, &ui.f.lbl, name, cw - 24.0 - ui.p.width(&ui.f.sub, &short) - 10.0);
@@ -737,24 +713,24 @@ impl Widget for CalendarW {
                     ui.hit(r, 40 + i as u32);
                 }
             }
-            // Mes pequeño y las dos próximas fechas
+            // Small month and the next two dates
             Sz::Alto => {
                 let red = ui.brush(rgba(1.0, 0.42, 0.40, 1.0));
                 ui.text(&ui.f.lbl, &i18n::weekday(now.wDayOfWeek as usize).to_uppercase(), PAD, PAD - 4.0, 18.0, &red);
-                let fecha = i18n::fecha(i18n::Patron::Corta, "", now.wDay as u32, i18n::month_short((now.wMonth - 1) as usize), 0);
+                let date_s = i18n::fecha(i18n::Patron::Corta, "", now.wDay as u32, i18n::month_short((now.wMonth - 1) as usize), 0);
                 let white = ui.white.clone();
-                self.r_date.draw(ui, &d.big, &fecha, PAD, PAD + 14.0, 34.0, &white, false);
+                self.r_date.draw(ui, &d.big, &date_s, PAD, PAD + 14.0, 34.0, &white, false);
                 self.month(ui, t, PAD, W - PAD, 76.0, 22.0, true, false);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 262.0);
                 self.agenda(ui, PAD, W - PAD, 272.0, 2, 36.0, t);
             }
-            // Mes completo con sus fechas marcadas y el temporizador de enfoque
+            // Full month with marked dates and the focus timer
             Sz::Grande => {
                 self.header(ui, d, PAD, W - PAD);
                 self.month(ui, t, PAD, W - PAD, 92.0, 25.0, false, true);
                 self.timer(ui, d, dt, PAD, W - PAD, H - PAD - 34.0);
             }
-            // Mes, próximas fechas y temporizador
+            // Month, upcoming dates and timer
             Sz::Columna => {
                 self.header(ui, d, PAD, W - PAD);
                 self.month(ui, t, PAD, W - PAD, 92.0, 25.0, false, true);
@@ -763,7 +739,7 @@ impl Widget for CalendarW {
                 self.agenda(ui, PAD, W - PAD, 332.0, 4, 37.0, t);
                 self.timer(ui, d, dt, PAD, W - PAD, H - PAD - 34.0);
             }
-            // Mes a la izquierda; la semana, las próximas fechas y el temporizador a la derecha
+            // Month on the left; week, upcoming dates and timer on the right
             Sz::Extragrande => {
                 let mx = 340.0;
                 self.header(ui, d, PAD, mx);
@@ -780,7 +756,7 @@ impl Widget for CalendarW {
         }
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        // Right click opens the widget menu, not its action
         if right { return None; }
         match id? {
             1 => { self.go(-1); None }
@@ -788,7 +764,7 @@ impl Widget for CalendarW {
             30 => Some(Box::new(live::timer_stop)),
             i @ 31..=33 => { let m = [5u32, 15, 25][(i - 31) as usize]; Some(Box::new(move || live::timer_start(m * 60))) }
             39 => Some(Box::new(crate::deskw3::countdown_edit)),
-            // Una fecha: el calendario salta a su mes
+            // A date: jump to its month
             i @ 40..=49 => {
                 let (_, day) = self.events.get((i - 40) as usize)?.clone();
                 let (y, m, _) = crate::deskw3::civil_from_days(day);
@@ -800,7 +776,7 @@ impl Widget for CalendarW {
             _ => { if self.month_off != 0 { let d = -self.month_off; self.month_off = 0; self.slide = (d as f32).clamp(-1.0, 1.0); self.dir = d.signum() as f32; } None }
         }
     }
-    // La rueda cambia de mes donde se ve un mes
+    // Wheel changes month wherever a month is shown
     fn wheel(&mut self, d: i32) -> bool {
         if matches!(desk::lay(Kind::Calendar).sz, Sz::Pequeno | Sz::Mediano | Sz::Banda) { return false; }
         self.go(if d < 0 { 1 } else { -1 });
@@ -814,7 +790,7 @@ impl Widget for CalendarW {
     fn layouts(&self) -> bool { true }
 }
 
-/// Arco en el sentido de las agujas desde las 12 (fracción 0..1).
+/// Clockwise arc from 12 o'clock (fraction 0..1).
 fn arc_geo(rt: &ID2D1RenderTarget, cx: f32, cy: f32, r: f32, frac: f32) -> Option<ID2D1PathGeometry> {
     let frac = frac.clamp(0.001, 0.999);
     unsafe {
@@ -834,24 +810,23 @@ fn arc_geo(rt: &ID2D1RenderTarget, cx: f32, cy: f32, r: f32, frac: f32) -> Optio
 trait UiExt { fn rt_pop(&self); }
 impl UiExt for Ui<'_> { fn rt_pop(&self) { unsafe { self.rt.PopLayer(); } } }
 
-// ---------------------------------------------------------------- tiempo
-/// `curve`/`lo`/`hi`: la curva que se ve, que se transforma con suavidad cuando llega otra previsión;
-/// `probe`: hora bajo el ratón (desliza de una a otra) y su opacidad.
+/// `curve`/`lo`/`hi`: the displayed curve, which morphs when a new forecast arrives;
+/// `probe`: hovered hour (slides between hours) and its opacity.
 #[derive(Default)]
 struct WeatherW { curve: Vec<f32>, lo: f32, hi: f32, r_temp: Roll, r_desc: Roll, probe_x: f32, probe_a: f32, morph: bool,
-    /// Dónde quedaron las horas del sol (para que la máxima de la curva no las pise)
+    /// Where the sun times ended up (so the curve max label avoids them)
     sun_r: Option<D2D_RECT_F> }
 
 impl WeatherW {
-    /// Temperatura grande con el icono a su derecha (`top`: arriba de la cifra). Al aparecer, la
-    /// temperatura cuenta desde unos grados menos; luego rueda cuando cambia. Devuelve dónde acaba.
+    /// Big temperature with its icon on the right (`top`: top of the digits). Counts up from a few
+    /// degrees on entry, then rolls on change. Returns where it ends.
     fn now(&mut self, ui: &mut Ui, d: &DFonts, cur: &Weather, t: f32, x: f32, top: f32) -> f32 {
         let white = ui.white.clone();
         let temp = format!("{:.0}°", cur.temp - 6.0 * (1.0 - ez(t, 0.1, 0.8)));
         if t < 0.95 { ui.text(&d.huge, &temp, x - 2.0, top, 50.0, &white); self.r_temp.cur = temp.clone(); }
         else { self.r_temp.draw(ui, &d.huge, &temp, x - 2.0, top, 50.0, &white, false); }
         let tw = ui.p.width(&d.huge, &temp);
-        // El icono entra con un pequeño salto
+        // Icon enters with a small hop
         let ip = crate::ease_back(ez(t, 0.2, 0.5));
         let (ix, iy, isz) = (x + tw + 4.0, top - 4.0, 58.0);
         unsafe {
@@ -863,7 +838,7 @@ impl WeatherW {
         ix + isz
     }
 
-    /// Bloque de los tamaños de una celda de ancho: ciudad, temperatura con icono, cielo y máx/mín.
+    /// One-cell-wide block: city, temperature with icon, sky and max/min.
     fn compact(&mut self, ui: &mut Ui, d: &DFonts, cur: &Weather, fc: Option<&weather::Forecast>, city: &str, t: f32, x0: f32, x1: f32) {
         ui.text(&d.title, &fit(ui, &d.title, city, x1 - x0), x0, PAD - 2.0, 22.0, &ui.white);
         self.now(ui, d, cur, t, x0, PAD + 26.0);
@@ -876,8 +851,8 @@ impl WeatherW {
         }
     }
 
-    /// Cabecera de los tamaños grandes (como el widget de siempre): ciudad y cielo arriba, la
-    /// temperatura con su icono y, a la derecha, los detalles que quepan; debajo, sol y luna.
+    /// Large-size header: city and sky, temperature with icon and whatever details fit on the right;
+    /// sunrise and sunset below.
     fn top(&mut self, ui: &mut Ui, d: &DFonts, cur: &Weather, f: &weather::Forecast, city: &str, t: f32, x0: f32, x1: f32) {
         let white = ui.white.clone();
         let ftitle = d.title.clone();
@@ -886,7 +861,7 @@ impl WeatherW {
         ui.text(&d.title, &fit(ui, &d.title, city, x1 - x0 - dw - 16.0), x0, PAD - 2.0, 22.0, &ui.white);
         self.r_desc.draw(ui, &ftitle, desc, x1, PAD - 2.0, 22.0, &white, true);
         let end = self.now(ui, d, cur, t, x0, PAD + 22.0);
-        // A la derecha, de más a menos importante: solo las líneas que caben enteras
+        // Right side, by importance: only lines that fit whole
         let room = x1 - end - 12.0;
         let mut lines: Vec<String> = Vec::new();
         if let Some(d0) = f.days.first() { lines.push(i18n::tf("Máx {}°  ·  Mín {}°", &[&format!("{:.0}", d0.3), &format!("{:.0}", d0.2)])); }
@@ -903,7 +878,7 @@ impl WeatherW {
             ui.text_r(&ui.f.sub, s, x1, y, 18.0, &ui.dim);
             y += 18.0;
         }
-        // Amanecer y anochecer, bajo la temperatura
+        // Sunrise and sunset under the temperature
         if let Some((rise, set)) = &f.sun {
             let ks = ez(t, 0.3, 0.4);
             popup::push_alpha(ui.rt, ks);
@@ -918,8 +893,8 @@ impl WeatherW {
         } else { self.sun_r = None; }
     }
 
-    /// Curva de las próximas 24 h entre `x0` y `x1` (de `top` a `bot`), con lluvia, máxima y mínima,
-    /// las horas debajo y una sonda que sigue al ratón.
+    /// Next-24 h curve between `x0` and `x1` (`top` to `bot`) with rain, max/min, hour labels and a
+    /// probe that follows the mouse.
     fn curve(&mut self, ui: &mut Ui, f: &weather::Forecast, t: f32, dt: f32, x0: f32, x1: f32, top: f32, bot: f32) {
         let n = f.hours.len().min(25);
         if n < 2 { return; }
@@ -927,7 +902,7 @@ impl WeatherW {
         let temps: Vec<f32> = f.hours.iter().take(n).map(|h| h.1).collect();
         let lo_t = temps.iter().cloned().fold(f32::MAX, f32::min);
         let hi_t = temps.iter().cloned().fold(f32::MIN, f32::max).max(lo_t + 1.0);
-        // La curva que se ve va hacia la nueva: al llegar otra previsión se transforma, no salta
+        // The displayed curve eases toward the new one instead of jumping
         if self.curve.len() != n { self.curve = temps.clone(); self.lo = lo_t; self.hi = hi_t; }
         let mut mv = false;
         for i in 0..n { mv |= approach(&mut self.curve[i], temps[i], dt, 0.35); }
@@ -937,37 +912,37 @@ impl WeatherW {
         let (lo, hi) = (self.lo, self.hi.max(self.lo + 1.0));
         let step = gw / (n - 1) as f32;
         let pts: Vec<(f32, f32)> = self.curve.iter().enumerate().map(|(i, v)| (x0 + i as f32 * step, bot - 16.0 - (v - lo) / (hi - lo) * (bot - top - 32.0))).collect();
-        // Zonas para el ratón: una por hora
+        // One hover zone per hour
         for i in 0..n {
             let x = x0 + i as f32 * step;
             ui.hit(rect(x - step / 2.0, top - 10.0, x + step / 2.0, bot + 20.0), 100 + i as u32);
         }
-        // Barras de lluvia al fondo
+        // Rain bars in the background
         for (i, r) in f.rain.iter().take(n).enumerate() {
             if *r < 5.0 { continue; }
             let h = r / 100.0 * 26.0 * ez(t, 0.2 + i as f32 * 0.01, 0.4);
             let x = x0 + i as f32 * step;
             unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(x - 3.0, bot - h, x + 3.0, bot), 2.0), &ui.brush(rgba(0.48, 0.72, 1.0, 0.45))); }
         }
-        // La curva se dibuja de izquierda a derecha al aparecer
+        // Curve draws left to right on entry
         let k = ez(t, 0.15, 1.0);
         unsafe {
             ui.rt.PushAxisAlignedClip(&rect(x0 - PAD, top - 10.0, x0 + gw * k + 8.0, bot + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             if let Some(a) = smooth_path(ui.rt, &pts, Some(bot)) { ui.rt.FillGeometry(&a, &ui.p.vgrad(top, bot, ui.ic(0.13), ui.ic(0.0)), None); }
             if let Some(l) = smooth_path(ui.rt, &pts, None) {
-                // Caliente arriba (naranja), frío abajo (azul)
+                // Warm on top (orange), cold at the bottom (blue)
                 let g = ui.p.vgrad(top, bot - 16.0, rgba(1.0, 0.70, 0.36, 1.0), rgba(0.49, 0.72, 1.0, 1.0));
                 ui.rt.DrawGeometry(&l, &g, 3.0, round_stroke(ui.rt).as_ref());
             }
             ui.rt.PopAxisAlignedClip();
         }
-        // Ahora: punto que late
+        // Now: pulsing dot
         let pulse = 0.5 + 0.5 * (t * 2.4).sin();
         unsafe {
             ui.rt.FillEllipse(&ellipse(pts[0].0, pts[0].1, 5.0 + 4.0 * pulse), &ui.wa(0.18 * (1.0 - pulse)));
             ui.rt.FillEllipse(&ellipse(pts[0].0, pts[0].1, 4.5), &ui.white);
         }
-        // Máxima y mínima rotuladas
+        // Max and min labels
         let imax = temps.iter().enumerate().fold(0, |b, (i, v)| if *v > temps[b] { i } else { b });
         let imin = temps.iter().enumerate().fold(0, |b, (i, v)| if *v < temps[b] { i } else { b });
         for (i, below) in [(imax, false), (imin, true)] {
@@ -976,25 +951,23 @@ impl WeatherW {
             let s = format!("{:.0}°", temps[i]);
             let x = x.clamp(x0 + 10.0, x1 - 10.0);
             let mut ty = if below { y + 6.0 } else { y - 22.0 };
-            // La máxima, encima de la curva, podía pisar las horas del sol (a la izquierda, justo encima):
-            // entonces va debajo del punto
+            // The max label could overlap the sun times above-left: then it goes below the dot
             let hw = ui.p.width(&ui.f.small, &s) / 2.0 + 4.0;
             if !below && self.sun_r.is_some_and(|r| x + hw > r.left && x - hw < r.right && ty < r.bottom + 2.0 && ty + 16.0 > r.top) { ty = y + 8.0; }
             ui.text_c(&ui.f.small, &s, x, ty, 16.0, &ui.white);
         }
-        // Horas (cada 3, o cada 6 si la curva es estrecha)
+        // Hours every 3 (every 6 if narrow)
         let every = if gw / (n - 1) as f32 * 3.0 < 34.0 { 6 } else { 3 };
         for i in (0..n).step_by(every) {
             let label = if i == 0 { i18n::t("Ahora").to_string() } else { format!("{}", f.hours[i].0) };
             let x = (x0 + i as f32 * step).clamp(x0 + 14.0, x1 - 10.0);
-            // Bajo la sonda, las horas se apagan para dejar sitio a su etiqueta
+            // Under the probe, hour labels fade to make room for its label
             let near = (1.0 - ((x - self.probe_x).abs() / 40.0)).clamp(0.0, 1.0) * self.probe_a;
             popup::push_alpha(ui.rt, 1.0 - near);
             ui.text_c(&ui.f.small, &label, x, bot + 4.0, 16.0, &ui.dim);
             ui.rt_pop();
         }
-        // Sonda: al pasar el ratón por la curva, una línea fina sigue al cursor y muestra la hora,
-        // su temperatura y la probabilidad de lluvia
+        // Probe: a thin line follows the cursor showing hour, temperature and rain chance
         let hov = ui.hover.filter(|h| (100..100 + n as u32).contains(h)).map(|h| (h - 100) as usize);
         let mut pm = false;
         if let Some(i) = hov {
@@ -1003,7 +976,7 @@ impl WeatherW {
             pm |= approach(&mut self.probe_x, tx, dt, 0.06);
         }
         pm |= approach(&mut self.probe_a, if hov.is_some() { 1.0 } else { 0.0 }, dt, 0.08);
-        // Quieta bajo el ratón no pide fotogramas: solo mientras se desliza o aparece
+        // Resting under the mouse needs no frames, only while sliding or appearing
         self.morph |= pm;
         if self.probe_a > 0.01 {
             let fi = ((self.probe_x - x0) / step).clamp(0.0, (n - 1) as f32);
@@ -1027,7 +1000,7 @@ impl WeatherW {
     }
 }
 
-/// Próximas `n` horas en columnas: hora, icono, temperatura y, si puede llover, la probabilidad.
+/// Next `n` hours in columns: hour, icon, temperature and rain chance if any.
 fn hour_cols(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize, t: f32) {
     let n = n.min(f.hours.len());
     if n == 0 { return; }
@@ -1049,7 +1022,7 @@ fn hour_cols(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize,
     }
 }
 
-/// Próximos días en columnas (como el widget de siempre): día, icono, máxima y mínima.
+/// Next days in columns: day, icon, max and min.
 fn day_cols(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize, t: f32) {
     let days: Vec<_> = f.days.iter().take(n).collect();
     let cw = (x1 - x0) / days.len().max(1) as f32;
@@ -1067,7 +1040,7 @@ fn day_cols(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize, 
     }
 }
 
-/// Próximos días en filas: día, icono, mínima y máxima (con la barra de su margen si hay sitio).
+/// Next days in rows: day, icon, min and max (with its range bar if there is room).
 fn day_rows(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize, rh: f32, t: f32) {
     let days: Vec<_> = f.days.iter().take(n).collect();
     let lo = days.iter().map(|d| d.2).fold(f32::MAX, f32::min);
@@ -1083,7 +1056,7 @@ fn day_rows(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize, 
         weather::draw_icon(ui.rt, &ui.p, &ui.f.icon_l, x0 + 40.0, mid - 14.0, 28.0, 28.0, *code, true, &b);
         ui.text_r(&ui.f.lbl, &format!("{:.0}°", mx), x1, mid - 9.0, 18.0, &ui.white);
         if wide {
-            // Barra del margen de cada día sobre el de toda la semana
+            // Each day's range bar against the whole week's
             let (bx0, bx1) = (x0 + 116.0, x1 - 34.0);
             let bw = bx1 - bx0;
             let (a, b2) = (bx0 + (mn - lo) / (hi - lo) * bw, bx0 + (mx - lo) / (hi - lo) * bw);
@@ -1100,20 +1073,20 @@ fn day_rows(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize, 
     }
 }
 
-/// Detalles en recuadros: lluvia, sol, mañana y el margen de las próximas 24 h (los que haya datos).
+/// Detail tiles: rain, sun, tomorrow and next-24 h range (those with data).
 fn weather_tiles(ui: &Ui, d: &DFonts, f: &weather::Forecast, rs: &[D2D_RECT_F], t: f32) {
     let mut tiles: Vec<(String, String, String)> = Vec::new();
     let rain_now = f.rain.first().copied().unwrap_or(0.0);
     let rain_max = f.rain.iter().take(12).cloned().fold(0.0f32, f32::max);
-    // Si en las próximas 2 h empieza o para de llover, eso; si no, el máximo de las 12 h
+    // If rain starts or stops within 2 h, that; otherwise the 12 h max
     let sub = weather::texto_lluvia(&f.lluvia15).unwrap_or_else(|| i18n::tf("Hasta {} % en 12 h", &[&format!("{rain_max:.0}")]));
     tiles.push((i18n::t("LLUVIA").into(), format!("{rain_now:.0} %"), sub));
-    // Con el índice UV máximo de hoy, si lo hay
+    // Today's max UV index, if available
     if let Some((rise, set)) = &f.sun {
         let sub = match f.uv { Some(uv) => i18n::tf("Se pone a las {} · UV {}", &[set, &format!("{uv:.0}")]), None => i18n::tf("Se pone a las {}", &[set]) };
         tiles.push((i18n::t("SOL").into(), rise.clone(), sub));
     }
-    // Calidad del aire si la hay (mañana ya sale en las columnas de los días); si no, mañana
+    // Air quality if available (tomorrow already appears in the day columns); otherwise tomorrow
     if let Some(a) = f.aire {
         tiles.push((i18n::t("AIRE").into(), i18n::t(weather::banda_aire(a)).into(), i18n::tf("Índice europeo {}", &[&format!("{a:.0}")])));
     } else if let Some(d1) = f.days.get(1) { tiles.push((i18n::t("MAÑANA").into(), format!("{:.0}° / {:.0}°", d1.3, d1.2), weather_desc(d1.1).to_string())); }
@@ -1136,7 +1109,7 @@ impl Widget for WeatherW {
         let city = sys::config_value("ciudad").unwrap_or_else(|| i18n::t("Tu ubicación").into());
         let cur = *WEATHER.lock().unwrap();
         let fc = weather::FORECAST.lock().unwrap().clone();
-        // Todo el widget actualiza al pulsar (por debajo de las zonas de las horas)
+        // Click anywhere refreshes (below the hour zones)
         ui.hit(rect(0.0, 0.0, W, H), 1);
         let Some(cur) = cur else {
             ui.text(&d.title, &fit(ui, &d.title, &city, W - PAD * 2.0), PAD, PAD - 2.0, 22.0, &ui.white);
@@ -1145,12 +1118,12 @@ impl Widget for WeatherW {
             if !b.is_empty() { ui.text(&ui.f.sub, &b, PAD, PAD + 48.0, 20.0, &ui.dim); }
             return;
         };
-        // Pequeño (o sin previsión aún): ciudad, temperatura con icono, cielo y máx/mín
+        // Small (or no forecast yet): city, temperature with icon, sky and max/min
         let Some(f) = fc.as_ref().filter(|_| l.sz != Sz::Pequeno) else {
             self.compact(ui, d, &cur, fc.as_ref(), &city, t, PAD, if l.sz == Sz::Pequeno { W - PAD } else { 150.0 });
-            // Sin previsión en un tamaño grande: se dice (si no, el resto del widget era un hueco)
+            // No forecast on a large size: say so instead of leaving a blank area
             if l.sz != Sz::Pequeno {
-                // (al lado en Mediano y Banda; debajo, a todo el ancho, en los altos)
+                // (beside it on Mediano and Banda; below, full width, on tall sizes)
                 let beside = matches!(l.sz, Sz::Mediano | Sz::Banda);
                 let (x0, y0) = if beside { (180.0, PAD) } else { (PAD, 150.0) };
                 let (cx, cy) = ((x0 + W - PAD) / 2.0, (y0 + H - PAD) / 2.0);
@@ -1165,27 +1138,27 @@ impl Widget for WeatherW {
             return;
         };
         match (l.sz, Some(f)) {
-            // Lo mismo y, al lado, las próximas horas (4 en Mediano, 12 en Banda)
+            // Same, plus upcoming hours beside it (4 on Mediano, 12 on Banda)
             (Sz::Mediano | Sz::Banda, Some(f)) => {
                 self.compact(ui, d, &cur, Some(f), &city, t, PAD, 150.0);
                 vline(ui, 170.0, PAD + 4.0, H - PAD - 4.0);
                 let n = if l.sz == Sz::Mediano { 4 } else { 12 };
                 hour_cols(ui, f, 180.0, W - PAD + 6.0, PAD + 26.0, n, t);
             }
-            // Temperatura arriba y los próximos 5 días en filas
+            // Temperature on top and the next 5 days in rows
             (Sz::Alto, Some(f)) => {
                 self.compact(ui, d, &cur, Some(f), &city, t, PAD, W - PAD);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 160.0);
                 day_rows(ui, f, PAD, W - PAD, 166.0, 5, 34.8, t);
             }
-            // Cabecera, curva de 24 h y 5 días
+            // Header, 24 h curve and 5 days
             (Sz::Grande, Some(f)) => {
                 self.top(ui, d, &cur, f, &city, t, PAD, W - PAD);
                 self.curve(ui, f, t, dt, PAD, W - PAD, 112.0, 206.0);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 232.0);
                 day_cols(ui, f, PAD, W - PAD, 240.0, 5, t);
             }
-            // Lo del Grande con todos los días y los detalles debajo
+            // Grande content with all days and the details below
             (Sz::Columna, Some(f)) => {
                 self.top(ui, d, &cur, f, &city, t, PAD, W - PAD);
                 self.curve(ui, f, t, dt, PAD, W - PAD, 112.0, 206.0);
@@ -1196,7 +1169,7 @@ impl Widget for WeatherW {
                 let rs: Vec<D2D_RECT_F> = (0..4).map(|i| { let (c, r) = ((i % 2) as f32, (i / 2) as f32); rect(PAD + c * (cw + 10.0), 358.0 + r * (ch + 10.0), PAD + c * (cw + 10.0) + cw, 358.0 + r * (ch + 10.0) + ch) }).collect();
                 weather_tiles(ui, d, f, &rs, t);
             }
-            // Cabecera, curva y días a la izquierda; los detalles en columna a la derecha
+            // Header, curve and days on the left; details in a column on the right
             (Sz::Extragrande, Some(f)) => {
                 let x1 = 460.0;
                 self.top(ui, d, &cur, f, &city, t, PAD, x1);
@@ -1212,24 +1185,23 @@ impl Widget for WeatherW {
         }
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        // Right click opens the widget menu, not its action
         if right { return None; }
         if id.is_some_and(|i| i == 1 || i >= 100) { WEATHER_NOW.store(true, Ordering::Relaxed); }
         None
     }
     fn tick(&mut self) -> bool { true }
-    // El icono animado y el punto que late van al ritmo del tic de cada segundo (casi sin CPU); las
-    // transiciones (curva nueva, sonda, textos que ruedan) piden fotogramas solo mientras duran
+    // Animated icon and pulsing dot follow the 1 s tick (near zero CPU); transitions request
+    // frames only while they run
     fn animating(&self, t: f32) -> bool { t < 1.4 || self.morph || self.r_temp.busy() || self.r_desc.busy() }
     fn smooth(&self) -> bool { self.morph || self.r_temp.busy() || self.r_desc.busy() }
     fn layouts(&self) -> bool { true }
 }
 
-// ---------------------------------------------------------------- música con letra en vivo
 #[derive(Default)]
 struct MusicW {
     art: Option<(u64, ID2D1Bitmap)>,
-    /// Carátula anterior mientras se funde con la nueva
+    /// Previous cover while it crossfades with the new one
     prev_art: Option<ID2D1Bitmap>,
     art_at: Option<Instant>,
     tint: [f32; 3],
@@ -1237,24 +1209,24 @@ struct MusicW {
     cur: Option<usize>,
     shift: f32,
     key: String,
-    /// Cuándo cambió la canción (entran el título y la cola)
+    /// When the song changed (title and queue enter)
     title_at: Option<Instant>,
-    /// Pulso del botón de reproducir al pulsarlo
+    /// Play button pulse when pressed
     pulse_at: Option<Instant>,
-    /// Paso de pausa a reproducir en el botón (1 = sonando)
+    /// Pause-to-play morph on the button (1 = playing)
     play_k: f32,
-    /// Se está viendo algo que se mueve solo (el espectro), no la cola
+    /// Showing something self-moving (the spectrum), not the queue
     live_view: bool,
-    /// El ratón está sobre la línea de tiempo (su marca sigue al cursor)
+    /// Mouse over the timeline (its marker follows the cursor)
     seek_hover: bool,
     playing: bool,
-    /// Dónde está la línea de tiempo (x de inicio y de fin), para saber a qué punto saltar al pulsarla
+    /// Timeline extent (start and end x), to map a click to a position
     tl: (f32, f32),
-    /// Alturas del espectro que se ven (suben rápido y caen despacio)
+    /// Displayed spectrum heights (rise fast, fall slowly)
     spec: Vec<f32>,
 }
 
-/// a · b (primero a, luego b) para transformaciones 2D de Direct2D.
+/// a · b (a first, then b) for Direct2D 2D transforms.
 pub(crate) fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     Matrix3x2 {
         M11: a.M11 * b.M11 + a.M12 * b.M21, M12: a.M11 * b.M12 + a.M12 * b.M22,
@@ -1263,11 +1235,11 @@ pub(crate) fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     }
 }
 
-/// Escala `s` con el punto (x, y) fijo.
+/// Scale `s` around the fixed point (x, y).
 fn scale_at(s: f32, x: f32, y: f32) -> Matrix3x2 { Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: x * (1.0 - s), M32: y * (1.0 - s) } }
 
 impl MusicW {
-    /// Carátula de lado `s`: cuando cambia, la nueva entra con un "pop" mientras la anterior se desvanece.
+    /// Cover of side `s`: a new one pops in while the old one fades out.
     fn cover(&mut self, ui: &mut Ui, d: &DFonts, x: f32, y: f32, s: f32) {
         let fade = self.art_at.map(|a| (a.elapsed().as_secs_f32() / 0.5).min(1.0)).unwrap_or(1.0);
         if fade >= 1.0 { self.prev_art = None; }
@@ -1294,7 +1266,7 @@ impl MusicW {
         ui.hit(rect(x, y, x + s, y + s), 4);
     }
 
-    /// Botón central de reproducir/pausa: late al pulsarlo y el icono gira al cambiar.
+    /// Central play/pause button: pulses when pressed and the icon spins on change.
     fn play_btn(&mut self, ui: &mut Ui, d: &DFonts, dt: f32, cx: f32, cy: f32, r: f32) {
         let fm = &d.glyph_m.clone();
         let pulse = self.pulse_at.map(|a| a.elapsed().as_secs_f32()).filter(|s| *s < 0.35).map(|s| (s / 0.35 * std::f32::consts::PI).sin()).unwrap_or(0.0);
@@ -1321,7 +1293,7 @@ impl MusicW {
         }
     }
 
-    /// Anterior, reproducir y siguiente, centrados en `cx`.
+    /// Previous, play and next, centred on `cx`.
     fn controls(&mut self, ui: &mut Ui, d: &DFonts, dt: f32, cx: f32, cy: f32, big: bool) {
         let fm = &d.glyph_m.clone();
         let (gap, rs, rm) = if big { (64.0, 20.0, 22.0) } else { (48.0, 17.0, 19.0) };
@@ -1330,20 +1302,20 @@ impl MusicW {
         round_btn(ui, fm, G_NEXT, cx + gap, cy, rs, 3, false);
     }
 
-    /// Línea de tiempo de `x0` a `x1`: los tiempos debajo o, con `inline`, a los lados.
+    /// Timeline from `x0` to `x1`: times below or, with `inline`, at the sides.
     fn timeline(&mut self, ui: &mut Ui, secs: Option<(f32, f32)>, x0: f32, x1: f32, py: f32, inline: bool) {
         let Some((p, e)) = secs else { self.seek_hover = false; return };
         let (lt, rt) = (live::mmss(p as u32), live::mmss(e as u32));
         let (bx0, bx1) = if inline { (x0 + ui.p.width(&ui.f.small, &lt) + 10.0, x1 - ui.p.width(&ui.f.small, &rt) - 10.0) } else { (x0, x1) };
         self.tl = (bx0, bx1);
         let fr = (p / e.max(1.0)).clamp(0.0, 1.0);
-        // Al pasar el ratón la línea engorda y aparece su cabeza
+        // On hover the line thickens and its head appears
         let hk = ui.heat(6);
         let th = 4.0 + 2.0 * hk;
         bar(ui, bx0, py - th / 2.0 + 2.0, bx1 - bx0, th, fr, &ui.white.clone());
         let hx = bx0 + (bx1 - bx0) * fr;
         unsafe { ui.rt.FillEllipse(&ellipse(hx, py + 2.0, 2.0 + 5.0 * hk), &ui.white); }
-        // Bajo el ratón: marca y minuto exacto al que se saltaría pulsando
+        // Under the mouse: marker and the exact minute a click would seek to
         let (mx, _) = desk::mouse_at();
         if hk > 0.01 && mx >= bx0 && mx <= bx1 {
             let f2 = (mx - bx0) / (bx1 - bx0);
@@ -1369,7 +1341,7 @@ impl MusicW {
         }
     }
 
-    /// Título y artista desde `y` (con `big`, el título en grande; si no, en dos líneas si hace falta).
+    /// Title and artist from `y` (with `big`, large title; otherwise two lines if needed).
     fn song(&self, ui: &mut Ui, d: &DFonts, m: &MediaInfo, since: f32, x: f32, w: f32, y: f32, big: bool, accent: &ID2D1Brush) -> f32 {
         let kt = ez(since, 0.0, 0.45);
         let ka = ez(since, 0.06, 0.45);
@@ -1394,13 +1366,13 @@ impl MusicW {
         yy + 18.0
     }
 
-    /// Próximos temas de `top` a `bot` (en cascada al cambiar de canción); sin cola, de qué álbum es y
-    /// cuánto queda.
+    /// Upcoming tracks from `top` to `bot` (cascading on song change); with no queue, the album and
+    /// time left.
     fn queue(&mut self, ui: &mut Ui, d: &DFonts, m: &MediaInfo, secs: Option<(f32, f32)>, since: f32, lx: f32, x1: f32, top: f32, bot: f32) {
         let lw = x1 - lx;
         let next = upcoming(&m.title);
         if next.is_empty() {
-            // Sin cola a la vista: de qué álbum es y cuánto queda, en grande (no un hueco vacío)
+            // No queue: show album and time left large instead of a blank area
             let ka = ez(since, 0.1, 0.4);
             popup::push_alpha(ui.rt, ka);
             let mut y = top + 2.0 + 8.0 * (1.0 - ka);
@@ -1427,8 +1399,7 @@ impl MusicW {
         for (i, q) in next.iter().take(fit_n).enumerate() {
             let kq = ez(since, 0.12 + i as f32 * 0.07, 0.4);
             let y = top + 24.0 + i as f32 * rh + 10.0 * (1.0 - kq);
-            // Al pasar el ratón la fila se ilumina, su texto se desplaza un poco y aparece el ▶; al
-            // pulsarla, ese tema empieza a sonar
+            // On hover the row lights up, its text shifts and ▶ appears; clicking plays that track
             let id = 200 + i as u32;
             let hk = ui.heat(id);
             let row = rect(lx - 8.0, y - 3.0, x1 + 8.0, y + rh - 3.0);
@@ -1450,11 +1421,11 @@ impl MusicW {
         }
     }
 
-    /// Espectro de lo que suena en barras redondeadas de `x0` a `x1`, apoyadas en `bot`.
+    /// Spectrum as rounded bars from `x0` to `x1`, resting on `bot`.
     fn spectrum(&mut self, ui: &Ui, x0: f32, x1: f32, top: f32, bot: f32, t: f32, dt: f32) {
         crate::audioviz::want();
         let mut lv = *crate::audioviz::LEVELS.lock().unwrap();
-        // En la demo, sin nada sonando de verdad, una forma que respira (para las capturas)
+        // Demo with nothing really playing: a breathing shape (for screenshots)
         if sys::demo() && lv.iter().sum::<f32>() < 0.2 {
             for (i, v) in lv.iter_mut().enumerate() { let x = i as f32; *v = (0.55 - x * 0.011 + 0.22 * (x * 0.7 + t * 3.1).sin() * (x * 0.23 + t * 1.3).cos()).clamp(0.04, 1.0); }
         }
@@ -1502,7 +1473,7 @@ impl Widget for MusicW {
         }
         let since = self.title_at.map(|a| a.elapsed().as_secs_f32()).unwrap_or(9.0).min(t + 0.0);
 
-        // Carátula nueva: se carga y se toma su color
+        // New cover: load it and take its color
         if self.art.as_ref().map(|a| a.0) != Some(m.art_ver) {
             let new = ART_BIG.lock().unwrap().as_ref().filter(|a| a.0 == m.art_ver).and_then(|(v, px)| bitmap(ui.rt, px, ART_BIG_PX).map(|b| (*v, b)));
             if new.is_some() || ART_BIG.lock().unwrap().is_none() {
@@ -1518,20 +1489,20 @@ impl Widget for MusicW {
         if !desk::floating() {
             unsafe { ui.rt.FillRectangle(&rect(0.0, 0.0, W, H), &ui.p.vgrad(0.0, H, rgba(r * 0.55, g * 0.55, b * 0.55, 0.55), rgba(r * 0.2, g * 0.2, b * 0.2, 0.15))); }
         }
-        // (con tinta oscura, el color de la carátula oscurecido: aclarado no se leía sobre fondos claros)
+        // With dark ink, darken the cover color (lightened it was unreadable on light backgrounds)
         let lift = |c: f32| (c * 0.6 + 0.4).min(1.0) * (1.0 - ui.ink) + c * 0.55 * ui.ink;
         let accent = ui.brush(rgba(lift(r), lift(g), lift(b), 1.0));
         let secs = media_secs(m.playing);
 
         match l.sz {
-            // Carátula entera y el botón de reproducir encima
+            // Full cover with the play button on top
             Sz::Pequeno => {
                 let s = W - PAD * 2.0;
                 self.cover(ui, d, PAD, PAD, s);
                 unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(PAD, PAD + s * 0.55, PAD + s, PAD + s), 14.0), &ui.p.vgrad(PAD + s * 0.55, PAD + s, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.35))); }
                 self.play_btn(ui, d, dt, PAD + s - 24.0, PAD + s - 24.0, 18.0);
             }
-            // Carátula, canción y controles
+            // Cover, song and controls
             Sz::Mediano => {
                 let s = H - PAD * 2.0;
                 self.cover(ui, d, PAD, PAD, s);
@@ -1539,7 +1510,7 @@ impl Widget for MusicW {
                 self.song(ui, d, &m, since, lx, W - PAD - lx, PAD, false, &accent);
                 self.controls(ui, d, dt, lx + (W - PAD - lx) / 2.0, H - PAD - 20.0, false);
             }
-            // Carátula, canción con controles y progreso, y la cola a la derecha
+            // Cover, song with controls and progress, queue on the right
             Sz::Banda => {
                 let s = H - PAD * 2.0;
                 self.cover(ui, d, PAD, PAD, s);
@@ -1550,7 +1521,7 @@ impl Widget for MusicW {
                 vline(ui, 466.0, PAD, H - PAD);
                 self.queue(ui, d, &m, secs, since, 490.0, W - PAD, PAD - 6.0, H - PAD + 4.0);
             }
-            // Carátula arriba, canción, progreso y controles
+            // Cover on top, song, progress and controls
             Sz::Alto => {
                 let s = W - PAD * 2.0;
                 self.cover(ui, d, PAD, PAD, s);
@@ -1558,7 +1529,7 @@ impl Widget for MusicW {
                 self.timeline(ui, secs, PAD, W - PAD, 262.0, false);
                 self.controls(ui, d, dt, W / 2.0, H - PAD - 22.0, false);
             }
-            // Carátula y canción, progreso, controles y el tema siguiente
+            // Cover and song, progress, controls and the next track
             Sz::Grande | Sz::Columna => {
                 let s = 150.0;
                 self.cover(ui, d, PAD, PAD, s);
@@ -1571,7 +1542,7 @@ impl Widget for MusicW {
                 self.controls(ui, d, dt, W / 2.0, PAD + s + 76.0, true);
                 hline(ui, PAD - 4.0, W - PAD + 4.0, PAD + s + 106.0);
                 let top = PAD + s + 114.0;
-                // Columna con la cola corta (o sin cola): lo que sobra abajo lo llena el espectro
+                // Column with a short (or no) queue: the spectrum fills the rest below
                 let rows = upcoming(&m.title).len();
                 let used = if rows == 0 { 130.0 } else { 24.0 + rows as f32 * 38.0 };
                 let spare = H - PAD - (top + used);
@@ -1584,7 +1555,7 @@ impl Widget for MusicW {
                     self.queue(ui, d, &m, secs, since, PAD, W - PAD, top, H - PAD + 4.0);
                 }
             }
-            // Como el widget de siempre: carátula grande, canción y cola, el espectro, y debajo el progreso y los controles
+            // Classic layout: big cover, song and queue, spectrum, then progress and controls
             Sz::Extragrande => {
                 let asz = H - PAD - 92.0;
                 self.cover(ui, d, PAD, PAD, asz);
@@ -1600,11 +1571,11 @@ impl Widget for MusicW {
         }
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        // Right click opens the widget menu, not its action
         if right { return None; }
         match id? {
             1 => Some(Box::new(|| media(Cmd::Prev))),
-            // Línea de tiempo: salta al punto pulsado (y la barra se mueve ya, sin esperar al reproductor)
+            // Timeline: seek to the clicked point (bar moves now, without waiting for the player)
             6 => {
                 let (x0, x1) = self.tl;
                 let f = ((desk::click_at().0 - x0) / (x1 - x0).max(1.0)).clamp(0.0, 1.0);
@@ -1618,7 +1589,7 @@ impl Widget for MusicW {
             2 => { self.pulse_at = Some(Instant::now()); Some(Box::new(|| media(Cmd::Toggle))) }
             3 => Some(Box::new(|| media(Cmd::Next))),
             4 => { let app = MEDIA.lock().unwrap().as_ref().map(|m| m.app.clone()).unwrap_or_default(); Some(Box::new(move || open_player(&app))) }
-            // Tema de la cola: que suene ese (lo pulsa el hilo de la cola en YouTube Music)
+            // Queue track: play it (the YouTube Music queue thread does the click)
             i @ 200..=230 => {
                 let title = MEDIA.lock().unwrap().as_ref().map(|m| m.title.clone()).unwrap_or_default();
                 let q = upcoming(&title).get((i - 200) as usize).map(|q| q.title.clone())?;
@@ -1630,7 +1601,7 @@ impl Widget for MusicW {
         }
     }
     fn animating(&self, t: f32) -> bool {
-        // Sonando, solo hace falta animar sin parar el espectro; la cola es quieta
+        // While playing only the spectrum animates nonstop; the queue is static
         t < 1.3 || self.shift.abs() > 0.5 || (self.playing && self.live_view) || self.tint != self.tint_to
             || self.art_at.is_some_and(|a| a.elapsed().as_secs_f32() < 0.6)
             || self.title_at.is_some_and(|a| a.elapsed().as_secs_f32() < 1.2)
@@ -1639,7 +1610,7 @@ impl Widget for MusicW {
             || self.spec.iter().any(|s| *s > 0.01)
     }
     fn follows_mouse(&self) -> bool { self.seek_hover }
-    // Cambio de canción o de pausa a reproducir: a 60 fotogramas mientras dura
+    // Song change or pause-to-play: 60 fps while it lasts
     fn smooth(&self) -> bool {
         self.art_at.is_some_and(|a| a.elapsed().as_secs_f32() < 0.6)
             || self.title_at.is_some_and(|a| a.elapsed().as_secs_f32() < 1.0)
@@ -1650,11 +1621,11 @@ impl Widget for MusicW {
     fn layouts(&self) -> bool { true }
 }
 
-/// Temas que vienen detrás del que suena (si se encuentra en la cola; si no, la cola tal cual).
+/// Tracks after the current one (if found in the queue; otherwise the queue as is).
 fn upcoming(title: &str) -> Vec<QItem> {
     let q = QUEUE.lock().unwrap().clone();
-    // Windows y YouTube Music no siempre escriben igual el título ("Otro levvel" frente a
-    // "Otro levvel (con alejo)"): se comparan sin paréntesis, signos ni mayúsculas
+    // Windows and YouTube Music format titles differently ("Otro levvel" vs "Otro levvel (con alejo)"):
+    // compare without parentheses, punctuation or case
     let norm = |s: &str| -> String {
         let mut out = String::new();
         let mut depth = 0;
@@ -1670,11 +1641,11 @@ fn upcoming(title: &str) -> Vec<QItem> {
     match hit { Some(i) => q[i + 1..].to_vec(), None => Vec::new() }
 }
 
-/// "Spotify.exe" → "Spotify"; navegadores con YouTube Music → "YouTube Music".
+/// "Spotify.exe" → "Spotify"; browsers running YouTube Music → "YouTube Music".
 pub(crate) fn player_name(app: &str) -> String {
     let a = app.to_lowercase();
     if a.contains("spotify") { return "Spotify".into(); }
-    // La app de YouTube Music (instalada desde el navegador) se anuncia como el navegador
+    // The installed YouTube Music PWA reports itself as the browser
     if !QUEUE.lock().unwrap().is_empty() || deskdata::ytm_open() { return "YouTube Music".into(); }
     if ["brave", "chrome", "msedge", "firefox", "opera", "vivaldi"].iter().any(|b| a.contains(b)) { return i18n::t("Navegador").into(); }
     if a.contains("youtube") { return "YouTube Music".into(); }
@@ -1683,27 +1654,23 @@ pub(crate) fn player_name(app: &str) -> String {
     s.to_string()
 }
 
-// ---------------------------------------------------------------- sistema
-/// `disp`: cifras que se ven (CPU, RAM, bajada, subida), que corren con suavidad hacia el valor real.
-/// `apps`: fila animada de cada app (y, barra, opacidad, % actual).
-/// `graph`: imagen con las curvas (lienzo con el que se creó, muestra que dibuja, la imagen).
-/// `live`: medidas y último valor para pintar la gráfica encima de la capa fija; `layer_at`: muestra
-/// con la que se pintó la capa. `rv`: lo que marcan los anillos y barras (CPU, memoria, disco,
-/// batería, de 0 a 1), que corre hacia el valor real; `nums`: dónde van las cifras que cuentan en
-/// `paint_live` (x, y, cuál de `disp`, grande).
+/// `disp`: displayed numbers (CPU, RAM, down, up) easing to the real value. `apps`: animated row per
+/// app. `graph`: cached curve image. `live`: data to paint the graph over the static layer.
+/// `rv`: ring/bar values (CPU, memory, disk, battery, 0..1) easing to real; `nums`: where counting
+/// numbers go in `paint_live` (x, y, `disp` index, big).
 #[derive(Default)]
 struct SystemW {
     disp: [f32; 4], apps: HashMap<String, (f32, f32, f32, f32)>, moving: bool,
     graph: Option<(Option<windows::core::IUnknown>, Option<Instant>, ID2D1BitmapRenderTarget)>,
     live: Option<(f32, f32, f32, f32, f32, f32, f32, f32, Option<Instant>)>,
     layer_at: Option<Instant>,
-    /// Sonda de la gráfica: opacidad, posición y si sigue al ratón
+    /// Graph probe: opacity, position and whether it follows the mouse
     probe_a: f32, probe_x: f32, probe_on: bool,
     rv: [f32; 4],
     nums: Vec<(f32, f32, usize, bool)>,
-    /// Las cifras grandes ya en calma (media y espera) y su rodado
+    /// Big numbers already calmed (average and hold) and their roll
     calm: [Calm; 4],
-    /// «Memoria · 22,0 GB de 31,0 GB»: se rehace como mucho cada 5 s (si no, la décima bailaba cada segundo)
+    /// «Memory · 22.0 GB of 31.0 GB»: rebuilt at most every 5 s, or the decimal flickers each second
     mem_lbl: (String, Option<Instant>),
 }
 
@@ -1712,10 +1679,10 @@ fn uptime_text(s: u64) -> String {
     if d > 0 { i18n::tf("Encendido {} d {} h", &[&d, &h]) } else if h > 0 { i18n::tf("Encendido {} h {} min", &[&h, &m]) } else { i18n::tf("Encendido {} min", &[&m]) }
 }
 
-/// Batería del equipo: (porcentaje, enchufado). None si no tiene (en la demo, una inventada).
+/// PC battery: (percent, plugged in). None if there is none (made up in the demo).
 pub(crate) fn pc_battery() -> Option<(u8, bool)> { if sys::demo() { Some((72, true)) } else { crate::battery() } }
 
-/// Disco principal (el primero): fracción usada, letra y espacio libre.
+/// Main (first) disk: used fraction, letter and free space.
 fn main_disk() -> Option<(f32, String, u64)> {
     let st = STORE.lock().unwrap();
     let dr = st.as_ref()?.drives.first()?.clone();
@@ -1723,13 +1690,13 @@ fn main_disk() -> Option<(f32, String, u64)> {
 }
 
 impl SystemW {
-    /// Valores reales de los medidores (CPU, memoria, disco, batería; -1 si no hay batería).
+    /// Real meter values (CPU, memory, disk, battery; -1 without a battery).
     fn real(s: &SysData) -> [f32; 4] {
         [recent(&s.cpu, 3) / 100.0, recent(&s.ram, 3) / 100.0,
             main_disk().map(|d| d.0).unwrap_or(0.0), pc_battery().map(|b| b.0 as f32 / 100.0).unwrap_or(-1.0)]
     }
 
-    /// Anillos en fila de `x0` a `x1` (CPU, memoria, disco y, si hay sitio y batería, batería).
+    /// Rings in a row from `x0` to `x1` (CPU, memory, disk and, if room and present, battery).
     fn rings(&self, ui: &Ui, d: &DFonts, x0: f32, x1: f32, cy: f32, r: f32, n: usize) {
         let labels = [i18n::t("Procesador"), i18n::t("Memoria"), i18n::t("Disco"), i18n::t("Batería")];
         let n = if self.rv[3] < 0.0 { n.min(3) } else { n };
@@ -1741,7 +1708,7 @@ impl SystemW {
         }
     }
 
-    /// Red: bajada y subida en grande a la izquierda y las barras del último medio minuto a la derecha.
+    /// Network: down and up large on the left, bars of the last half minute on the right.
     fn net(&self, ui: &Ui, d: &DFonts, s: &SysData, x0: f32, x1: f32, y: f32, y1: f32, vals_w: f32) {
         ui.glyph(&ui.f.icon, G_DOWN, x0 - 2.0, y, 16.0, 16.0, &ui.faint);
         caption(ui, i18n::t("RED"), x0 + 16.0, y);
@@ -1754,7 +1721,7 @@ impl SystemW {
     }
 
     fn net_bars(&self, ui: &Ui, s: &SysData, x0: f32, x1: f32, bt: f32, bb: f32) {
-        // Una barra cada 7 DIP como poco (en los huecos estrechos, menos segundos)
+        // At least 7 DIP per bar (fewer seconds when narrow)
         let nb = (((x1 - x0) / 7.0) as usize).clamp(8, 30);
         let vals: Vec<f32> = s.down.iter().rev().take(nb).rev().cloned().collect();
         let mx = vals.iter().cloned().fold(50_000.0f32, f32::max) * 1.15;
@@ -1767,8 +1734,8 @@ impl SystemW {
         }
     }
 
-    /// Las apps que más gastan (`n` filas desde `by`). Cada app conserva su fila animada: si cambia el
-    /// orden, se deslizan a su nuevo puesto; las que entran aparecen y las que salen se desvanecen.
+    /// Top apps (`n` rows from `by`). Each app keeps its animated row: on reorder they slide, new ones
+    /// fade in and leaving ones fade out.
     fn top_apps(&mut self, ui: &Ui, s: &SysData, ax: f32, x1: f32, by: f32, n: usize, dt: f32) {
         caption(ui, i18n::t("LO QUE MÁS GASTA"), ax, by - 2.0);
         let rank: Vec<(String, f32)> = s.top.iter().take(n).cloned().collect();
@@ -1798,9 +1765,8 @@ impl SystemW {
         }
     }
 
-    /// Gráfica del último minuto de `x0` a `x1` (de `gt` a `gb`): las curvas se dibujan en una imagen
-    /// solo cuando llega una muestra nueva (una vez por segundo); entre una y otra, `paint_live` la
-    /// desliza entera, que a la GPU no le cuesta nada. Debajo, su leyenda.
+    /// Last-minute graph from `x0` to `x1` (`gt` to `gb`): curves are drawn into an image only when a
+    /// sample arrives (1 Hz); `paint_live` slides it in between, which is free on the GPU. Legend below.
     fn graph(&mut self, ui: &Ui, s: &SysData, t: f32, x0: f32, x1: f32, gt: f32, gb: f32) {
         for i in 0..4 {
             let yy = gt + (gb - gt) * i as f32 / 3.0;
@@ -1839,10 +1805,9 @@ impl SystemW {
                 self.graph = Some((rtk, s.at, bt));
             }
         }
-        // La imagen de las curvas y el punto vivo se pintan en `paint_live` (cada fotograma); aquí solo
-        // se apuntan las medidas y el último valor
+        // Curve image and live dot are painted in `paint_live`; here we only record metrics
         self.live = Some((x0, x1, gt, gb, step, bw, bh, s.cpu.last().copied().unwrap_or(0.0) * k, s.at));
-        // Leyenda bajo la gráfica
+        // Legend under the graph
         unsafe {
             ui.rt.FillRoundedRectangle(&rrect(rect(x0, gb + 13.0, x0 + 12.0, gb + 16.0), 1.5), &ui.white);
             ui.rt.FillRoundedRectangle(&rrect(rect(x0 + 66.0, gb + 13.0, x0 + 78.0, gb + 16.0), 1.5), &ui.wa(0.45));
@@ -1862,7 +1827,7 @@ impl Widget for SystemW {
         self.live = None;
         self.nums.clear();
         self.layer_at = s.at;
-        // Los medidores corren hacia el valor real (al aparecer, desde cero)
+        // Meters ease toward the real value (from zero on entry)
         let real = Self::real(&s);
         for i in 0..4 {
             if real[i] < 0.0 { self.rv[i] = -1.0; continue; }
@@ -1872,22 +1837,22 @@ impl Widget for SystemW {
         let up = if s.uptime > 0 { uptime_text(s.uptime) } else { String::new() };
         let bat = pc_battery();
         match l.sz {
-            // El anillo de la CPU
+            // CPU ring
             Sz::Pequeno => {
                 let v = self.rv[0];
                 ring_stat(ui, d, W / 2.0, PAD + 52.0, 46.0, v, &format!("{:.0}%", v * 100.0), "");
                 ui.text_c(&ui.f.small, i18n::t("Procesador"), W / 2.0, H - PAD - 14.0, 16.0, &ui.dim);
             }
-            // CPU, memoria y disco
+            // CPU, memory and disk
             Sz::Mediano => self.rings(ui, d, PAD - 6.0, W - PAD + 6.0, PAD + 50.0, 38.0, 3),
-            // Los anillos y la red
+            // Rings and network
             Sz::Banda => {
                 self.rings(ui, d, PAD - 6.0, 400.0, PAD + 50.0, 38.0, 4);
                 vline(ui, 420.0, PAD, H - PAD);
                 self.net(ui, d, &s, 444.0, W - PAD, PAD - 2.0, H - PAD - 22.0, 150.0);
                 if !up.is_empty() { ui.text(&ui.f.small, &up, 444.0, H - PAD - 16.0, 16.0, &ui.faint); }
             }
-            // Tres barras verticales: CPU, memoria y disco
+            // Three vertical bars: CPU, memory and disk
             Sz::Alto => {
                 header(ui, d, i18n::t("Sistema"), "", W);
                 if !up.is_empty() { ui.text(&ui.f.small, &fit(ui, &ui.f.small, &up, W - PAD * 2.0), PAD, PAD + 22.0, 16.0, &ui.faint); }
@@ -1911,7 +1876,7 @@ impl Widget for SystemW {
                     ui.text_c(&ui.f.small, &fit(ui, &ui.f.small, &s2, W - PAD * 2.0), W / 2.0, H - PAD - 12.0, 16.0, &ui.faint);
                 }
             }
-            // Anillos (con batería), red y lo que más gasta
+            // Rings (with battery), network and top apps
             Sz::Grande => {
                 header(ui, d, i18n::t("Sistema"), &up, W);
                 self.rings(ui, d, PAD - 6.0, W - PAD + 6.0, PAD + 76.0, 30.0, 4);
@@ -1920,7 +1885,7 @@ impl Widget for SystemW {
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 248.0);
                 self.top_apps(ui, &s, PAD, W - PAD, 258.0, 3, dt);
             }
-            // Lo del Grande con la gráfica del último minuto
+            // Grande content plus the last-minute graph
             Sz::Columna => {
                 header(ui, d, i18n::t("Sistema"), &up, W);
                 self.rings(ui, d, PAD - 6.0, W - PAD + 6.0, PAD + 76.0, 30.0, 4);
@@ -1931,12 +1896,12 @@ impl Widget for SystemW {
                 hline(ui, PAD - 4.0, W - PAD + 4.0, 416.0);
                 self.top_apps(ui, &s, PAD, W - PAD, 426.0, 3, dt);
             }
-            // Todo: cifras grandes, gráfica del último minuto, red y lo que más gasta
+            // Everything: big numbers, graph, network and top apps
             Sz::Extragrande => {
                 let right = match bat { Some((p, _)) if !up.is_empty() => format!("{up}  ·  {}", i18n::tf("Batería {} %", &[&p])), _ => up.clone() };
                 header(ui, d, i18n::t("Sistema"), &right, W);
-                // Cifras: los rótulos van en la capa fija y las cifras, que cuentan hacia el valor nuevo,
-                // se pintan encima en cada fotograma (`paint_live`); el disco cambia poco y va aquí
+                // Labels go in the static layer; counting numbers are painted each frame in `paint_live`.
+                // Disk changes little and is drawn here
                 let y = PAD + 30.0;
                 let iw = W - PAD * 2.0;
                 let xs = [0.0, 0.15, 0.62, 0.81];
@@ -1968,33 +1933,32 @@ impl Widget for SystemW {
         ui.hit(rect(0.0, 0.0, W, H), 1);
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        // Right click opens the widget menu, not its action
         if right { return None; }
-        // Abre el Administrador de tareas
+        // Opens Task Manager
         if id == Some(1) { return Some(Box::new(|| sys::open("taskmgr.exe"))); }
         None
     }
-    // Con gráfica o cifras que cuentan, sin parar; si no, solo mientras los medidores se mueven (las
-    // muestras llegan con el tic de cada segundo)
+    // With a graph or counting numbers, nonstop; otherwise only while meters move (samples arrive
+    // with the 1 s tick)
     fn animating(&self, t: f32) -> bool { t < 1.5 || self.moving || self.live.is_some() || !self.nums.is_empty() }
-    // Con las curvas ya en una imagen, deslizarla cuesta poco: va a 60 fotogramas
+    // Sliding a cached curve image is cheap: 60 fps
     fn frame_ms(&self) -> u32 { if self.live.is_some() { 15 } else { 33 } }
     fn layered(&self) -> bool { true }
-    // La capa fija (anillos, rótulos, red, apps) se rehace al llegar cada muestra o mientras algo se anima
+    // Static layer (rings, labels, network, apps) is rebuilt per sample or while something animates
     fn layer_stale(&self) -> bool { self.moving || SYS.lock().unwrap().as_ref().map(|s| s.at) != Some(self.layer_at) }
     fn paint_live(&mut self, ui: &mut Ui, d: &DFonts, t: f32, dt: f32) {
-        // Cifras grandes: cuentan hacia el valor nuevo en vez de saltar (al aparecer, desde cero)
-        // Al aparecer cuentan desde cero; luego van en calma: media de unos segundos, un cambio cada dos
-        // como poco, y solo ruedan las cifras que cambian (como el reloj de la barra)
+        // Big numbers count from zero on entry, then stay calm (few-second average, at most one change
+        // every two seconds) and only the changing digits roll
         let real = SYS.lock().unwrap().as_ref().map(|s| [recent(&s.cpu, 3), recent(&s.ram, 3), recent(&s.down, 3), recent(&s.up, 3)]).unwrap_or([0.0; 4]);
         let intro = t < 1.2;
         let fmt = |i: usize, v: f32| if i < 2 { format!("{v:.0}%") } else { fmt_rate(v) };
         let mut vals: [String; 4] = Default::default();
         for i in 0..4 {
             if intro { approach(&mut self.disp[i], real[i], dt, 0.25); vals[i] = fmt(i, self.disp[i]); continue; }
-            // (porcentajes: menos de 3 puntos espera más; red: menos de un 25 % de diferencia)
+            // (percentages: under 3 points waits longer; network: under 25 % difference)
             let small = if i < 2 { 3.0 } else { (self.disp[i] * 0.25).max(2048.0) };
-            // (la primera vez parte de lo que contó, sin saltar)
+            // (first time starts from what it counted, no jump)
             let v = if self.calm[i].at.is_none() { self.disp[i] } else { real[i] };
             self.disp[i] = self.calm[i].feed(v, small);
             vals[i] = fmt(i, self.disp[i]);
@@ -2014,14 +1978,14 @@ impl Widget for SystemW {
                     ui.rt.DrawBitmap(&bmp, Some(&rect(bx, gt - M, bx + bw, gt - M + bh)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                 }
             }
-            // Punto vivo en la cabeza de la CPU: con cada muestra nueva suelta una onda que se abre y se apaga
+            // Live dot at the CPU head: each new sample emits a ripple that expands and fades
             let x = x0 + (HIST - 1) as f32 * step - frac * step - step;
             let y = gb - (last / 100.0).clamp(0.0, 1.0) * (gb - gt);
             ui.rt.FillEllipse(&ellipse(x, y, 3.5 + 9.0 * popup::ease_out(frac)), &ui.wa(0.30 * (1.0 - frac)));
             ui.rt.FillEllipse(&ellipse(x, y, 3.5), &ui.white);
             ui.rt.PopAxisAlignedClip();
         }
-        // Sonda: con el ratón sobre la gráfica, una línea sigue al cursor con la CPU y la memoria de ese segundo
+        // Probe: with the mouse over the graph, a line follows the cursor with CPU and memory at that second
         let (mx, my) = desk::mouse_at();
         let inside = mx >= x0 && mx <= x1 && my >= gt - 6.0 && my <= gb + 2.0;
         approach(&mut self.probe_a, if inside { 1.0 } else { 0.0 }, dt, 0.08);
@@ -2059,21 +2023,19 @@ impl Widget for SystemW {
     fn layouts(&self) -> bool { true }
 }
 
-// ---------------------------------------------------------------- almacenamiento y papelera
-/// `fills`: relleno que se ve de cada disco (va hacia el real); `shake`: sacudida de la papelera
-/// cuando cambia lo que tiene.
+/// `fills`: displayed fill per disk (eases to real); `shake`: recycle bin shake when its contents
+/// change.
 #[derive(Default)]
 pub(crate) struct StorageW { fills: Vec<f32>, r_bin: Roll, r_free: Vec<Roll>, last_items: Option<u64>, shake: Option<Instant>, moving: bool }
 
-/// «Windows (C:)» / «Disco (D:)».
+/// «Windows (C:)» / «Disk (D:)».
 fn drive_name(dr: &Drive) -> String {
     let letter = dr.root.trim_end_matches('\\');
     if dr.label.is_empty() { i18n::tf("Disco ({})", &[&letter]) } else { format!("{} ({letter})", dr.label) }
 }
 
 impl StorageW {
-    /// Disco en fila (el de siempre): icono, nombre, libre a la derecha y la barra; con `used`, una
-    /// línea más con lo usado.
+    /// Disk row: icon, name, free space on the right and the bar; with `used`, an extra used line.
     fn drive_row(&mut self, ui: &mut Ui, i: usize, dr: &Drive, x0: f32, x1: f32, y: f32, used: bool) {
         let frac = (dr.total - dr.free) as f32 / dr.total.max(1) as f32;
         let id = 40 + i as u32;
@@ -2094,7 +2056,7 @@ impl StorageW {
             ui.text(&ui.f.sub, &i18n::tf("{} usados · {} %", &[&fmt_bytes(dr.total - dr.free), &format!("{:.0}", frac * 100.0)]), x0, y + 42.0, 16.0, &ui.faint);
         }
         if hk > 0.01 && !used {
-            // Al pasar el ratón: cuánto está lleno, al final del relleno
+            // On hover: how full it is, at the end of the fill
             let lab = i18n::tf("{} % usado", &[&format!("{:.0}", frac * 100.0)]);
             let lw = ui.p.width(&ui.f.small, &lab) + 14.0;
             let ex = x0 + (x1 - x0) * self.fills[i];
@@ -2107,7 +2069,7 @@ impl StorageW {
         ui.hit(rect(x0 - 8.0, y - 4.0, x1 + 8.0, y + h), id);
     }
 
-    /// Disco como anillo con el % usado dentro, el nombre y lo libre debajo.
+    /// Disk as a ring with used % inside, name and free space below.
     fn drive_ring(&self, ui: &mut Ui, d: &DFonts, i: usize, dr: &Drive, cx: f32, cy: f32, r: f32, w: f32) {
         let id = 40 + i as u32;
         let hk = ui.heat(id);
@@ -2122,15 +2084,15 @@ impl StorageW {
         ui.hit(rect(cx - w / 2.0, cy - r - 8.0, cx + w / 2.0, y + 36.0), id);
     }
 
-    /// Papelera: el cubo (se sacude cuando cambia lo que tiene), cuánto tiene y, con `buttons`,
-    /// Abrir y Vaciar a la derecha.
+    /// Recycle bin: the can (shakes when contents change), its size and, with `buttons`, Open and
+    /// Empty on the right.
     pub(crate) fn bin(&mut self, ui: &mut Ui, d: &DFonts, st: &StoreData, x0: f32, x1: f32, by: f32, buttons: bool) {
         let sh = self.shake.map(|s| s.elapsed().as_secs_f32()).filter(|s| *s < 0.7);
         unsafe {
             ui.rt.FillRoundedRectangle(&rrect(rect(x0, by + 4.0, x0 + 44.0, by + 48.0), 12.0), &ui.wa(0.09));
             let base = cur_transform(ui);
             if let Some(s) = sh {
-                // Balanceo amortiguado alrededor de la base del cubo
+                // Damped sway around the base of the can
                 let ang = 0.28 * (s * 26.0).sin() * (1.0 - s / 0.7).powi(2);
                 let (c, sn) = (ang.cos(), ang.sin());
                 let (px, py) = (x0 + 22.0, by + 40.0);
@@ -2144,14 +2106,14 @@ impl StorageW {
         let bw = if buttons { 92.0 } else { 0.0 };
         ui.text(&ui.f.name, i18n::t("Papelera"), tx, by + 6.0, 20.0, &ui.white);
         let mut sub = if st.bin_items == 0 { i18n::t("Vacía").to_string() } else if st.bin_items == 1 { i18n::tf("1 elemento · {}", &[&fmt_bytes(st.bin_size)]) } else { i18n::tf("{} elementos · {}", &[&st.bin_items, &fmt_bytes(st.bin_size)]) };
-        // Estrecho: solo cuánto ocupa
+        // Narrow: only its size
         if ui.p.width(&ui.f.sub, &sub) > x1 - tx - bw && st.bin_items > 0 { sub = fmt_bytes(st.bin_size); }
         let sub = fit(ui, &ui.f.sub, &sub, x1 - tx - bw);
         let dim = ui.dim.clone();
         let fsub = ui.f.sub.clone();
         self.r_bin.draw(ui, &fsub, &sub, tx, by + 28.0, 18.0, &dim, false);
         if buttons {
-            // El cubo y su texto abren la papelera; a la derecha, vaciarla
+            // Can and text open the bin; empty button on the right
             let r = rect(x0 - 8.0, by, x1 - bw, by + 52.0);
             let k = ui.heat(10);
             ui.card_k(r, k);
@@ -2165,10 +2127,10 @@ impl StorageW {
         }
     }
 
-    /// Rojo de «Vaciar…»: suave sobre tinta clara y más oscuro con tinta oscura (si no, no se leía).
+    /// Red for «Vaciar…»: soft on light ink, darker on dark ink (otherwise unreadable).
 fn bin_red(ink: f32, a: f32) -> D2D1_COLOR_F { rgba(1.0 - 0.22 * ink, 0.55 - 0.37 * ink, 0.55 - 0.37 * ink, a) }
 
-/// Abrir y Vaciar (en rojo suave; Windows pide confirmación antes de borrar) de `x0` a `x1`.
+/// Open and Empty buttons from `x0` to `x1` (Windows confirms before deleting).
     pub(crate) fn bin_buttons(&mut self, ui: &mut Ui, st: &StoreData, x0: f32, x1: f32, y: f32) {
         let mid = x0 + (x1 - x0) * 0.44;
         pbutton(ui, rect(x0, y, mid - 4.0, y + 30.0), None, i18n::t("Abrir"), 10, false);
@@ -2180,7 +2142,7 @@ fn bin_red(ink: f32, a: f32) -> D2D1_COLOR_F { rgba(1.0 - 0.22 * ink, 0.55 - 0.3
         if st.bin_items > 0 { ui.hit(r, 11); }
     }
 
-    /// Lo más grande de la papelera (si tiene algo) desde `fy`; devuelve dónde acaba.
+    /// Largest items in the bin (if any) from `fy`; returns where it ends.
     pub(crate) fn biggest(&self, ui: &Ui, st: &StoreData, t: f32, x0: f32, x1: f32, fy: f32, bottom: f32) -> f32 {
         if st.bin_big.is_empty() { return fy; }
         caption(ui, i18n::t("LO MÁS GRANDE"), x0, fy);
@@ -2200,7 +2162,7 @@ fn bin_red(ink: f32, a: f32) -> D2D1_COLOR_F { rgba(1.0 - 0.22 * ink, 0.55 - 0.3
         end + 12.0
     }
 
-    /// Liberar espacio (Sensor de almacenamiento de Windows) en `fy`, si cabe antes de `bottom`.
+    /// Free up space (Windows Storage Sense) at `fy`, if it fits before `bottom`.
     pub(crate) fn free_up(&self, ui: &mut Ui, st: &StoreData, x0: f32, x1: f32, fy: f32, bottom: f32) {
         if fy + 34.0 > bottom + 4.0 { return; }
         let k = ui.heat(12);
@@ -2214,13 +2176,13 @@ fn bin_red(ink: f32, a: f32) -> D2D1_COLOR_F { rgba(1.0 - 0.22 * ink, 0.55 - 0.3
         ui.hit(r, 12);
     }
 
-    /// Todo el espacio junto: una barra con un tramo por disco y lo libre en total.
+    /// All space combined: one bar with a segment per disk and total free.
     fn total(&self, ui: &Ui, st: &StoreData, x0: f32, x1: f32, y: f32) {
         let (total, free): (u64, u64) = st.drives.iter().fold((0, 0), |a, d| (a.0 + d.total, a.1 + d.free));
         if total == 0 { return; }
         caption(ui, i18n::t("EN TOTAL"), x0, y);
         ui.text_r(&ui.f.sub, &i18n::tf("{} libres de {}", &[&fmt_bytes(free), &fmt_bytes(total)]), x1, y, 16.0, &ui.dim);
-        // Lo usado de todos los discos (sigue a los rellenos animados de cada uno)
+        // Used space of all disks (follows each one's animated fill)
         let used: f32 = st.drives.iter().zip(self.fills.iter()).map(|(dr, f)| dr.total as f32 * f).sum();
         let frac = used / total as f32;
         bar(ui, x0, y + 26.0, x1 - x0, 8.0, frac, &fill_brush(ui, frac));
@@ -2235,7 +2197,7 @@ impl Widget for StorageW {
         let n = st.as_ref().map(|s| s.drives.len()).unwrap_or(0);
         let count = match n { 0 => String::new(), 1 => i18n::t("1 unidad").into(), n => i18n::tf("{} unidades", &[&n]) };
         let Some(st) = st else { header(ui, d, i18n::t("Almacenamiento"), "", W); return };
-        // Al aparecer se llenan en cascada; después siguen al espacio real con suavidad
+        // Fill in a cascade on entry, then follow real space smoothly
         let nd = st.drives.len().min(3);
         self.fills.resize(nd, 0.0);
         self.r_free.resize_with(nd, Roll::default);
@@ -2245,16 +2207,16 @@ impl Widget for StorageW {
             let k = ez(t, 0.15 + i as f32 * 0.12, 0.9);
             if t < 1.1 { self.fills[i] = frac * k; } else { self.moving |= approach(&mut self.fills[i], frac, dt, 0.4); }
         }
-        // La papelera se sacude cuando cambia lo que tiene (se tira algo o se vacía)
+        // Bin shakes when its contents change
         if self.last_items.is_some_and(|l| l != st.bin_items) { self.shake = Some(Instant::now()); }
         self.last_items = Some(st.bin_items);
         let drives: Vec<Drive> = st.drives.iter().take(nd).cloned().collect();
         match l.sz {
-            // El disco principal como anillo
+            // Main disk as a ring
             Sz::Pequeno => {
                 if let Some(dr) = drives.first() { self.drive_ring(ui, d, 0, dr, W / 2.0, PAD + 42.0, 40.0, W - PAD * 2.0); }
             }
-            // Dos discos (o un disco y la papelera)
+            // Two disks (or one disk and the bin)
             Sz::Mediano => {
                 let cw = (W - PAD * 2.0) / 2.0;
                 for (i, dr) in drives.iter().take(2).enumerate() {
@@ -2262,7 +2224,7 @@ impl Widget for StorageW {
                 }
                 if drives.len() == 1 { self.bin(ui, d, &st, PAD + cw + 10.0, W - PAD, H / 2.0 - 26.0, false); }
             }
-            // Todos los discos en línea y la papelera con sus botones
+            // All disks in a row and the bin with its buttons
             Sz::Banda => {
                 let slots = drives.len() as f32 + 1.2;
                 let cw = (W - PAD * 2.0) / slots;
@@ -2285,11 +2247,11 @@ impl Widget for StorageW {
                 self.bin(ui, d, &st, bx, W - PAD, PAD + 4.0, false);
                 self.bin_buttons(ui, &st, bx, W - PAD, H - PAD - 36.0);
             }
-            // Todos los discos en columna y la papelera debajo
+            // All disks in a column and the bin below
             Sz::Alto => {
                 header(ui, d, i18n::t("Almacenamiento"), "", W);
                 let mut y = PAD + 36.0;
-                // Con pocas unidades, más aire entre ellas (si no, quedaba un hueco sobre la papelera)
+                // With few drives, more spacing (otherwise a gap was left above the bin)
                 let step = ((H - PAD - 98.0 - 8.0 - y) / drives.len().max(1) as f32).clamp(66.0, 84.0);
                 for (i, dr) in drives.iter().enumerate() {
                     let id = 40 + i as u32;
@@ -2307,12 +2269,11 @@ impl Widget for StorageW {
                 self.bin(ui, d, &st, PAD, W - PAD, by, false);
                 self.bin_buttons(ui, &st, PAD, W - PAD, H - PAD - 30.0);
             }
-            // Como el widget de siempre: discos con su tamaño, papelera, lo más grande y liberar espacio
+            // Classic layout: disks with sizes, bin, largest items and free up space
             Sz::Grande | Sz::Columna => {
                 header(ui, d, i18n::t("Almacenamiento"), &count, W);
                 let used = l.sz == Sz::Columna;
-                // Lo que sobra abajo se reparte entre los bloques (si no, la columna con dos unidades
-                // dejaba un hueco entre «liberar espacio» y el total)
+                // Spread leftover height across the blocks (otherwise a gap appeared above the total)
                 let row = if used { 76.0 } else { 56.0 };
                 let big_h = if st.bin_big.is_empty() { 0.0 } else { 32.0 + 20.0 * st.bin_big.len() as f32 };
                 let end = PAD + 36.0 + drives.len() as f32 * row + 6.0 + 62.0 + big_h + 34.0;
@@ -2335,7 +2296,7 @@ impl Widget for StorageW {
                     self.free_up(ui, &st, PAD, W - PAD, fy, H - PAD);
                 }
             }
-            // Discos como anillos y el total a la izquierda; papelera, lo más grande y liberar espacio a la derecha
+            // Rings and total on the left; bin, largest items and free up space on the right
             Sz::Extragrande => {
                 header(ui, d, i18n::t("Almacenamiento"), &count, 360.0);
                 let n = drives.len().max(1) as f32;
@@ -2354,14 +2315,14 @@ impl Widget for StorageW {
         }
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        // Right click opens the widget menu, not its action
         if right { return None; }
         match id? {
             10 => Some(Box::new(|| sys::open("shell:RecycleBinFolder"))),
             12 => Some(Box::new(|| sys::open("ms-settings:storagesense"))),
             11 => Some(Box::new(|| {
                 std::thread::spawn(|| {
-                    // Sin opciones: Windows pregunta antes de vaciar (no se puede deshacer)
+                    // No flags: Windows asks before emptying (cannot be undone)
                     unsafe { let _ = SHEmptyRecycleBinW(None, PCWSTR::null(), 0); }
                     STORE_NOW.store(true, Ordering::Relaxed);
                 });
@@ -2380,19 +2341,18 @@ impl Widget for StorageW {
     fn layouts(&self) -> bool { true }
 }
 
-// ---------------------------------------------------------------- proyectos
-/// `tab_at`: cuándo se cambió de pestaña (las filas vuelven a entrar en cascada); `pill`: posición
-/// animada del resaltado de la pestaña (0 = En local, 1 = GitHub).
+/// `tab_at`: when the tab changed (rows cascade in again); `pill`: animated tab highlight
+/// position (0 = local, 1 = GitHub).
 #[derive(Default)]
 struct ProjectsW { tab: u8, scroll: usize, tab_at: Option<Instant>, pill: f32 }
 
 const ROW_H: f32 = 44.0;
 
-/// Una fila de proyecto ya preparada: nombre, detalle, hace cuánto, color del lenguaje, privado.
+/// Prepared project row: name, detail, age, language color, private.
 type PRow = (String, String, String, [f32; 3], bool);
 
-/// Identificadores: fila `ROW_LOCAL + i` / `ROW_GH + i`; sus acciones rápidas, `ACT_LOCAL + i·4 + j` /
-/// `ACT_GH + i·4 + j` (así se sabe de qué lista es aunque se vean las dos a la vez).
+/// Ids: row `ROW_LOCAL + i` / `ROW_GH + i`; quick actions `ACT_LOCAL + i·4 + j` / `ACT_GH + i·4 + j`,
+/// so the list is known even when both are shown.
 const ROW_LOCAL: u32 = 100;
 const ROW_GH: u32 = 300;
 const ACT_LOCAL: u32 = 500;
@@ -2417,7 +2377,7 @@ fn gh_rows(p: &Projects) -> Vec<PRow> {
     }).collect()
 }
 
-/// Qué decir cuando una lista está vacía.
+/// Message for an empty list.
 fn empty_msg(p: &Projects, gh: bool) -> &'static str {
     if !gh { i18n::t(if p.scanned { "No hay proyectos con git en el Escritorio ni en las carpetas habituales" } else { "Buscando proyectos…" }) }
     else { i18n::t(match p.gh_ok { None => "Cargando tus repos de GitHub…", Some(false) => "Instala GitHub CLI e inicia sesión: gh auth login", Some(true) => "No tienes repos en GitHub" }) }
@@ -2431,8 +2391,8 @@ fn spawn_detached(cmd: &str, args: &[&str], dir: Option<&str>, console: bool) ->
     c.spawn().is_ok()
 }
 
-/// Abre la carpeta en VS Code lanzando `Code.exe` directamente (nunca a través de `cmd`, que
-/// interpretaría `&`, `|`… del nombre de la carpeta).
+/// Opens the folder in VS Code by running `Code.exe` directly, never through `cmd`, which would
+/// interpret shell metacharacters in the folder name.
 fn open_vscode(path: &str) {
     let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let pf = std::env::var("ProgramFiles").unwrap_or_default();
@@ -2445,14 +2405,14 @@ fn open_vscode(path: &str) {
 }
 
 fn open_terminal(path: String) {
-    // La carpeta va como directorio de trabajo, nunca en la línea de órdenes: `wt` trata `;` como
-    // separador de comandos y una carpeta con ese carácter podría lanzar otra cosa
+    // Folder goes as the working directory, never on the command line: `wt` treats `;` as a
+    // command separator
     if !spawn_detached("wt", &["-d", "."], Some(&path), false) { spawn_detached("powershell", &["-NoExit"], Some(&path), true); }
 }
 
 impl ProjectsW {
-    /// Filas de una lista de `x0` a `x1` desde `top` (las `n` que empiezan en `skip`), con la fecha y,
-    /// al pasar el ratón, las acciones rápidas.
+    /// List rows from `x0` to `x1` starting at `top` (`n` rows from `skip`), with date and, on hover,
+    /// quick actions.
     fn rows(&self, ui: &mut Ui, rows: &[PRow], gh: bool, skip: usize, n: usize, x0: f32, x1: f32, top: f32, rh: f32, t: f32) {
         let (rid, aid) = if gh { (ROW_GH, ACT_GH) } else { (ROW_LOCAL, ACT_LOCAL) };
         let narrow = x1 - x0 < 200.0;
@@ -2461,13 +2421,13 @@ impl ProjectsW {
             let y = top + vi as f32 * rh + 8.0 * (1.0 - k);
             let id = rid + i as u32;
             popup::push_alpha(ui.rt, k);
-            // La fila sigue encendida mientras el ratón está en ella o en sus botones
+            // Row stays lit while the mouse is on it or its buttons
             let qa = aid + i as u32 * 4;
             let hk = (0..3).map(|j| ui.heat(qa + j)).fold(ui.heat(id), f32::max);
             ui.card_k(rect(x0 - 8.0, y, x1 + 8.0, y + rh - 4.0), hk);
-            // Al pasar el ratón el punto de color crece y el texto se desplaza un poco
+            // On hover the color dot grows and the text shifts slightly
             let tx = x0 + 18.0 + 4.0 * hk;
-            // Estrecho: tres líneas (nombre; lenguaje y rama; cambios y fecha)
+            // Narrow: three lines (name; language and branch; changes and date)
             let ny = y + (rh - 4.0) / 2.0 - if narrow { 26.0 } else { 17.0 };
             unsafe { ui.rt.FillEllipse(&ellipse(x0 + 4.0, ny + 13.0, 5.0 + 1.5 * hk), &ui.brush(rgba(col[0], col[1], col[2], 1.0))); }
             let ww = if narrow { 0.0 } else { ui.p.width(&ui.f.small, when) + 34.0 };
@@ -2484,7 +2444,7 @@ impl ProjectsW {
             } else {
                 ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, sub, x1 - tx - 4.0), tx, ny + 22.0, 16.0, &ui.dim);
             }
-            // Fecha e icono se apartan para dejar sitio a las acciones rápidas
+            // Date and icon move aside to make room for quick actions
             if !narrow {
                 popup::push_alpha(ui.rt, 1.0 - hk);
                 ui.text_r(&ui.f.small, when, x1 - 26.0 + 10.0 * hk, ny + 4.0, 18.0, &ui.faint);
@@ -2496,7 +2456,7 @@ impl ProjectsW {
                 let acts: [&str; 3] = if gh { [G_OPEN, G_ISSUE, G_COPY] } else { [G_FOLDER, G_CODE, G_TERM] };
                 let fi = ui.f.icon.clone();
                 for (j, g) in acts.iter().enumerate() {
-                    // Entran en cascada desde la derecha
+                    // Cascade in from the right
                     let kj = ((hk - j as f32 * 0.12) / 0.76).clamp(0.0, 1.0);
                     let cx = x1 - 12.0 - (2 - j) as f32 * 30.0 + 8.0 * (1.0 - kj);
                     popup::push_alpha(ui.rt, kj);
@@ -2508,7 +2468,7 @@ impl ProjectsW {
         }
     }
 
-    /// Un proyecto como tarjeta (Pequeño y Banda): nombre grande, lenguaje y rama, cambios y fecha.
+    /// Project as a card (Pequeño and Banda): big name, language and branch, changes and date.
     fn card(&self, ui: &mut Ui, d: &DFonts, r: &Repo, i: usize, b: D2D_RECT_F, t: f32, k0: f32) {
         let id = ROW_LOCAL + i as u32;
         let hk = ui.heat(id);
@@ -2535,11 +2495,11 @@ impl Widget for ProjectsW {
         let l = desk::lay(Kind::Projects);
         let (W, H) = (l.w, l.h);
         let p = PROJ.lock().unwrap().clone();
-        // Tras cambiar de pestaña, las filas vuelven a entrar en cascada
+        // After a tab change, rows cascade in again
         let tt = self.tab_at.map(|a| a.elapsed().as_secs_f32()).map_or(t, |s| s.min(t));
         let (loc, gh) = (local_rows(&p), gh_rows(&p));
         match l.sz {
-            // El último proyecto en el que se trabajó
+            // Most recently worked-on project
             Sz::Pequeno => {
                 caption(ui, i18n::t("PROYECTOS"), PAD, PAD - 4.0);
                 match p.local.first() {
@@ -2547,13 +2507,13 @@ impl Widget for ProjectsW {
                     None => { let (a, b) = wrap2(ui, &ui.f.sub, empty_msg(&p, false), W - PAD * 2.0); ui.text(&ui.f.sub, &a, PAD, PAD + 30.0, 18.0, &ui.dim); ui.text(&ui.f.sub, &b, PAD, PAD + 48.0, 18.0, &ui.dim); }
                 }
             }
-            // Los 3 más recientes
+            // 3 most recent
             Sz::Mediano => {
                 header(ui, d, i18n::t("Proyectos"), i18n::t("En local"), W);
                 if loc.is_empty() { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, empty_msg(&p, false), W - PAD * 2.0), PAD, PAD + 50.0, 20.0, &ui.dim); }
                 self.rows(ui, &loc, false, 0, 3, PAD, W - PAD, PAD + 22.0, 37.0, t);
             }
-            // Los 4 más recientes, en tarjetas
+            // 4 most recent, as cards
             Sz::Banda => {
                 header(ui, d, i18n::t("Proyectos"), i18n::t("En local"), W);
                 if loc.is_empty() { ui.text(&ui.f.sub, empty_msg(&p, false), PAD, PAD + 50.0, 20.0, &ui.dim); }
@@ -2564,17 +2524,17 @@ impl Widget for ProjectsW {
                     self.card(ui, d, r, i, rect(x - 4.0, PAD + 30.0, x + cw + 4.0, H - PAD + 6.0), t, 0.08 + i as f32 * 0.05);
                 }
             }
-            // Los 5 más recientes, en filas estrechas
+            // 5 most recent, in narrow rows
             Sz::Alto => {
                 header(ui, d, i18n::t("Proyectos"), "", W);
                 if loc.is_empty() { let (a, b) = wrap2(ui, &ui.f.sub, empty_msg(&p, false), W - PAD * 2.0); ui.text(&ui.f.sub, &a, PAD, PAD + 40.0, 18.0, &ui.dim); ui.text(&ui.f.sub, &b, PAD, PAD + 58.0, 18.0, &ui.dim); }
                 self.rows(ui, &loc, false, 0, 5, PAD, W - PAD, PAD + 32.0, 58.0, t);
             }
-            // Como el widget de siempre: pestañas En local / GitHub con rama, cambios y estrellas
+            // Classic layout: local / GitHub tabs with branch, changes and stars
             Sz::Grande => {
                 let ROWS = ((H - PAD - 34.0 - 40.0) / ROW_H) as usize;
                 ui.text(&d.title, i18n::t("Proyectos"), PAD, PAD - 2.0, 22.0, &ui.white);
-                // Pestañas: el resaltado se desliza de una a otra
+                // Tabs: highlight slides between them
                 let tabs = [i18n::t("En local"), "GitHub"];
                 let mut rs = [rect(0.0, 0.0, 0.0, 0.0); 2];
                 let mut x = W - PAD;
@@ -2601,14 +2561,14 @@ impl Widget for ProjectsW {
                 self.scroll = self.scroll.min(rows.len().saturating_sub(ROWS));
                 if rows.is_empty() { let (a, b) = wrap2(ui, &ui.f.sub, empty_msg(&p, isgh), W - PAD * 2.0); ui.text_c(&ui.f.sub, &a, W / 2.0, H / 2.0 - 10.0, 20.0, &ui.dim); ui.text_c(&ui.f.sub, &b, W / 2.0, H / 2.0 + 8.0, 20.0, &ui.dim); }
                 self.rows(ui, rows, isgh, self.scroll, ROWS, PAD, W - PAD, PAD + 34.0, ROW_H, tt);
-                // Pie: cuántos hay y cómo se usa
+                // Footer: count and usage hint
                 if rows.len() > ROWS {
                     ui.text(&ui.f.small, &i18n::tf("{}–{} de {}", &[&(self.scroll + 1), &(self.scroll + ROWS).min(rows.len()), &rows.len()]), PAD, H - PAD - 14.0, 16.0, &ui.faint);
                 }
-                // (sin la pista en las capturas, `desk::shot`)
+                // (no hint in screenshots, `desk::shot`)
                 if !desk::shot() { ui.text_r(&ui.f.small, i18n::t("Clic derecho: más opciones"), W - PAD, H - PAD - 14.0, 16.0, &ui.faint); }
             }
-            // Las dos listas a la vez: en local arriba y GitHub abajo (Columna) o una al lado de otra (Extragrande)
+            // Both lists at once: local on top and GitHub below (Columna) or side by side (Extragrande)
             Sz::Columna | Sz::Extragrande => {
                 ui.text(&d.title, i18n::t("Proyectos"), PAD, PAD - 2.0, 22.0, &ui.white);
                 if !desk::shot() { ui.text_r(&ui.f.small, i18n::t("Clic derecho: más opciones"), W - PAD, PAD, 18.0, &ui.faint); }
@@ -2623,8 +2583,7 @@ impl Widget for ProjectsW {
                     caption(ui, if isgh { "GITHUB" } else { i18n::t("EN LOCAL") }, x0, y0);
                     let n = ((y1 - y0 - 22.0) / ROW_H) as usize;
                     if rows.is_empty() { let (a, b) = wrap2(ui, &ui.f.sub, empty_msg(&p, isgh), x1 - x0); ui.text(&ui.f.sub, &a, x0, y0 + 26.0, 18.0, &ui.dim); ui.text(&ui.f.sub, &b, x0, y0 + 44.0, 18.0, &ui.dim); }
-                    // Si la lista llena la sección, las filas se reparten el alto (antes sobraba casi una
-                    // fila de hueco al pie)
+                    // If the list fills the section, rows share the height (otherwise almost a row was left empty)
                     let rh = if n > 0 && rows.len() >= n { ((y1 - y0 - 22.0) / n as f32).min(ROW_H * 1.2) } else { ROW_H };
                     self.rows(ui, rows, isgh, 0, n, x0, x1, y0 + 22.0, rh, t);
                     if rows.len() > n { ui.text_r(&ui.f.small, &i18n::tf("{} de {}", &[&n, &rows.len()]), x1, y0, 16.0, &ui.faint); }
@@ -2644,7 +2603,7 @@ impl Widget for ProjectsW {
         }
         if id < ROW_LOCAL { return None; }
         let p = PROJ.lock().unwrap().clone();
-        // Acciones rápidas de una fila (base + fila·4 + botón)
+        // Row quick actions (base + row·4 + button)
         if id >= ACT_LOCAL {
             let gh = id >= ACT_GH;
             let rel = id - if gh { ACT_GH } else { ACT_LOCAL };
@@ -2664,7 +2623,7 @@ impl Widget for ProjectsW {
                 if r.remote.is_some() { items.push("Ver en GitHub"); }
                 items.push("");
                 items.push("Copiar ruta");
-                // Se enseña traducido; se compara con el texto original
+                // Shown translated; compared against the original text
                 let shown: Vec<&str> = items.iter().map(|s| i18n::t(*s)).collect();
                 match desk::context_menu(&shown, pt).map(|k| items[k]) {
                     Some("Abrir en el Explorador") => sys::open(&r.path),
@@ -2684,7 +2643,7 @@ impl Widget for ProjectsW {
                 if local.is_some() { items.push(""); items.push("Abrir la carpeta local"); }
                 items.push("");
                 items.push("Copiar URL");
-                // Se enseña traducido; se compara con el texto original
+                // Shown translated; compared against the original text
                 let shown: Vec<&str> = items.iter().map(|s| i18n::t(*s)).collect();
                 match desk::context_menu(&shown, pt).map(|k| items[k]) {
                     Some("Abrir en GitHub") => sys::open(&g.url),
@@ -2697,7 +2656,7 @@ impl Widget for ProjectsW {
             }))
         }
     }
-    // La rueda solo desplaza la lista con pestañas (en los demás tamaños se ve todo lo que cabe)
+    // Wheel scrolls only the tabbed list (other sizes show everything that fits)
     fn wheel(&mut self, d: i32) -> bool {
         if desk::lay(Kind::Projects).sz != Sz::Grande { return false; }
         if d < 0 { self.scroll += 1; } else { self.scroll = self.scroll.saturating_sub(1); }
@@ -2709,11 +2668,11 @@ impl Widget for ProjectsW {
     fn layouts(&self) -> bool { true }
 }
 
-/// Copia texto marcado como privado: no entra en el historial de Windows (Win+V), ni en el portapapeles
-/// en la nube, ni lo leen los gestores de portapapeles que respetan la marca (el de Glassbar incluido).
+/// Copies text flagged private: kept out of Windows clipboard history (Win+V), cloud clipboard and
+/// clipboard managers that honour the flag (Glassbar's included).
 pub(crate) fn copy_secret(s: &str) { copy_with(s, true) }
 
-/// Copia texto al portapapeles (CF_UNICODETEXT).
+/// Copies text to the clipboard (CF_UNICODETEXT).
 pub(crate) fn copy_text(s: &str) { copy_with(s, false) }
 
 fn copy_with(s: &str, private: bool) {
@@ -2732,7 +2691,7 @@ fn copy_with(s: &str, private: bool) {
             }
         }
         if private {
-            // Formatos de marca: DWORD 0 = no guardar ni subir; el de exclusión basta con que exista
+            // Flag formats: DWORD 0 = do not keep or upload; the exclusion one only needs to exist
             for name in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard"), w!("ExcludeClipboardContentFromMonitorProcessing")] {
                 let fmt = RegisterClipboardFormatW(name);
                 if fmt == 0 { continue; }
@@ -2746,8 +2705,7 @@ fn copy_with(s: &str, private: bool) {
     }
 }
 
-// ---------------------------------------------------------------- móvil (Enlace Móvil)
-/// `bmps`: miniaturas ya convertidas en imágenes; `sync_at`: cuándo se pulsó actualizar (el botón gira).
+/// `bmps`: thumbnails already converted to images; `sync_at`: when refresh was clicked (button spins).
 #[derive(Default)]
 struct PhoneW { moving: bool, bmps: HashMap<String, ID2D1Bitmap>, bmp_rt: crate::RtKey, sync_at: Option<Instant> }
 
@@ -2757,7 +2715,7 @@ const G_CALL: &str = "\u{E717}";
 const G_PHOTO: &str = "\u{E91B}";
 const G_BELL: &str = "\u{EA8F}";
 
-/// Pila dibujada de 24 × 10 (el relleno es la carga; roja con poca).
+/// Drawn 24 × 10 battery (fill is the charge; red when low).
 fn battery_icon(ui: &Ui, x: f32, y: f32, pct: u8) {
     unsafe {
         let r = rect(x, y, x + 22.0, y + 10.0);
@@ -2769,7 +2727,7 @@ fn battery_icon(ui: &Ui, x: f32, y: f32, pct: u8) {
 }
 
 impl PhoneW {
-    /// Miniatura como imagen de Direct2D (se rehace si cambia el lienzo).
+    /// Thumbnail as a Direct2D bitmap (rebuilt if the canvas changes).
     fn bmp(&mut self, rt: &ID2D1RenderTarget, key: &str, px: &Arc<Vec<u8>>) -> Option<ID2D1Bitmap> {
         if self.bmp_rt.fresh(rt) { self.bmps.clear(); }
         if self.bmps.len() > 12 { self.bmps.clear(); }
@@ -2778,8 +2736,8 @@ impl PhoneW {
         self.bmps.insert(key.to_string(), b.clone());
         Some(b)
     }
-    /// Igual, para imágenes que no son cuadradas (el fondo del móvil). La clave lleva la dirección de los
-    /// datos: al elegir otro fondo cambia y se rehace.
+    /// Same for non-square images (phone wallpaper). The key includes the data address, so choosing
+    /// another wallpaper rebuilds it.
     fn bmp_wh(&mut self, rt: &ID2D1RenderTarget, key: &str, px: &Arc<Vec<u8>>, w: u32, h: u32) -> Option<ID2D1Bitmap> {
         if self.bmp_rt.fresh(rt) { self.bmps.clear(); }
         let key = format!("{key}:{:x}", Arc::as_ptr(px) as usize);
@@ -2790,7 +2748,7 @@ impl PhoneW {
         Some(b)
     }
 
-    /// El móvil con su fondo (o un degradado y la pista de que se puede poner uno). Al pulsarlo se elige fondo.
+    /// Phone with its wallpaper (or a gradient and a hint to set one). Clicking picks a wallpaper.
     fn frame(&mut self, ui: &mut Ui, st: &crate::phone::PhoneState, fx: f32, fy: f32, fw: f32, fh: f32, t: f32) {
         let k0 = ez(t, 0.0, 0.5);
         let hk = ui.heat(14);
@@ -2806,7 +2764,7 @@ impl PhoneW {
                 }
             },
             None => unsafe {
-                // Sin fondo elegido: un degradado suave y una pista de que se puede poner uno
+                // No wallpaper chosen: soft gradient and a hint
                 let g = ui.p.vgrad(fy, fy + fh, rgba(0.36, 0.45, 0.62, 0.55), rgba(0.10, 0.12, 0.18, 0.55));
                 ui.rt.FillRoundedRectangle(&fr, &g);
                 ui.glyph(&ui.f.icon_l, G_PHOTO, fx, fy + fh / 2.0 - 24.0, fw, 28.0, &ui.wa(0.55));
@@ -2818,13 +2776,13 @@ impl PhoneW {
         ui.hit(rect(fx, fy, fx + fw, fy + fh), 14);
     }
 
-    /// Nombre, conexión y batería, el estado con el botón de actualizar y cuántos avisos tiene (desde `x0`).
+    /// Name, connection and battery, status with the refresh button and notification count (from `x0`).
     fn status(&mut self, ui: &mut Ui, d: &DFonts, st: &crate::phone::PhoneState, x0: f32, x1: f32, fy: f32, t: f32) {
         let k1 = ez(t, 0.08, 0.45);
         popup::push_alpha(ui.rt, k1);
         let name = if st.name.is_empty() { i18n::t("Tu móvil").to_string() } else { st.name.clone() };
         ui.text(&d.title, &fit(ui, &d.title, &name, x1 - x0), x0 + 8.0 * (1.0 - k1), fy + 2.0, 26.0, &ui.white);
-        // Iconos de estado: conexión y batería (la batería solo si se conoce)
+        // Status icons: connection and battery (battery only if known)
         let iy = fy + 30.0;
         let on = if st.running { ui.white.clone() } else { ui.wa(0.35) };
         ui.glyph(&ui.f.icon, "\u{E701}", x0, iy, 18.0, 22.0, &on);
@@ -2832,7 +2790,7 @@ impl PhoneW {
             battery_icon(ui, x0 + 26.0, iy + 6.0, pct);
             ui.text(&ui.f.name, &format!("{pct} %"), x0 + 58.0, iy, 22.0, &ui.white);
         }
-        // Estado: "Conectado" con su marca y, a la derecha, actualizar
+        // Status: "Connected" with its check and refresh on the right
         let py = fy + 60.0;
         let pr = rect(x0, py, x1, py + 38.0);
         unsafe { ui.rt.FillRoundedRectangle(&rrect(pr, 10.0), &ui.wa(0.08)); }
@@ -2840,7 +2798,7 @@ impl PhoneW {
         unsafe { ui.rt.FillEllipse(&ellipse(x0 + 17.0, py + 19.0, 3.5), &ui.brush(okc)); }
         ui.text(&ui.f.name, if st.running { i18n::t("Conectado") } else { i18n::t("Sin conectar") }, x0 + 29.0, py, 38.0, &ui.white);
         unsafe { ui.rt.FillRectangle(&rect(x1 - 44.0, py + 8.0, x1 - 43.0, py + 30.0), &ui.wa(0.15)); }
-        // El botón de actualizar gira un poco mientras se busca de nuevo
+        // Refresh button spins while syncing
         let base = cur_transform(ui);
         let spin = self.sync_at.map(|s| s.elapsed().as_secs_f32()).filter(|s| *s < 0.8);
         let (scx, scy) = (x1 - 22.0, py + 19.0);
@@ -2852,7 +2810,7 @@ impl PhoneW {
         }
         round_btn(ui, &ui.f.icon.clone(), "\u{E72C}", scx, scy, 16.0, 15, false);
         unsafe { ui.rt.SetTransform(&base); }
-        // Debajo: cuántas notificaciones tiene el móvil (solo el número; el contenido se ve en Enlace Móvil)
+        // Below: phone notification count (number only; content is shown in Phone Link)
         let nn = if st.notifs.is_empty() { st.unread as usize } else { st.notifs.len() };
         let mut sx = x0 + 2.0;
         let ny = py + 44.0;
@@ -2875,7 +2833,7 @@ impl PhoneW {
         ui.rt_pop();
     }
 
-    /// Accesos (mensajes, llamadas, fotos y Enlace Móvil) en `cols` columnas de botones de `bh` de alto.
+    /// Shortcuts (messages, calls, photos, Phone Link) in `cols` columns of `bh`-tall buttons.
     fn access(&self, ui: &mut Ui, x0: f32, x1: f32, ay: f32, cols: usize, bh: f32, t: f32) {
         let gap = 8.0;
         let bw = (x1 - x0 - gap * (cols - 1) as f32) / cols as f32;
@@ -2902,7 +2860,7 @@ impl PhoneW {
         }
     }
 
-    /// Fotos recientes (las últimas de la cámara, capturas e Imágenes del móvil) en fila de `x0` a `x1`.
+    /// Recent photos (camera, screenshots and pictures) in a row from `x0` to `x1`.
     fn photos(&mut self, ui: &mut Ui, st: &crate::phone::PhoneState, x0: f32, x1: f32, py: f32, t: f32) -> f32 {
         let gap = 8.0;
         let side = (x1 - x0 - gap * 2.0) / 3.0;
@@ -2911,7 +2869,7 @@ impl PhoneW {
             let k = ez(t, 0.22 + i as f32 * 0.07, 0.45);
             let hk = ui.heat(id);
             let x = x0 + i as f32 * (side + gap);
-            // Entra creciendo un poco; al pasar el ratón se acerca
+            // Grows in slightly; zooms on hover
             let sc = (0.92 + 0.08 * k) * (1.0 + 0.04 * hk);
             let (cx, cy) = (x + side / 2.0, py + side / 2.0);
             let base = cur_transform(ui);
@@ -2944,7 +2902,7 @@ impl Widget for PhoneW {
         let st = crate::phone::PHONE.lock().unwrap().clone();
         self.moving = false;
         match l.sz {
-            // Batería y conexión
+            // Battery and connection
             Sz::Pequeno => {
                 let k = ez(t, 0.05, 0.45);
                 popup::push_alpha(ui.rt, k);
@@ -2965,14 +2923,14 @@ impl Widget for PhoneW {
                 ui.rt_pop();
                 ui.hit(rect(0.0, 0.0, W, H), 12);
             }
-            // El móvil con su fondo, el estado y cuántos avisos tiene
+            // Phone with wallpaper, status and notification count
             Sz::Mediano => {
                 let fh: f32 = H - PAD * 2.0;
                 let fw = (fh * 0.48).round();
                 self.frame(ui, &st, PAD, PAD, fw, fh, t);
                 self.status(ui, d, &st, PAD + fw + 18.0, W - PAD, PAD, t);
             }
-            // El móvil, el estado y los accesos en rejilla
+            // Phone, status and shortcuts in a grid
             Sz::Alto => {
                 let k1 = ez(t, 0.08, 0.45);
                 popup::push_alpha(ui.rt, k1);
@@ -2996,7 +2954,7 @@ impl Widget for PhoneW {
                 ui.text(&ui.f.lbl, s, W / 2.0 - sw / 2.0 + 12.0, sy, 18.0, &ui.white);
                 self.access(ui, PAD, W - PAD, H - PAD - 84.0, 2, 38.0, t);
             }
-            // Lo del Mediano, los accesos y las fotos recientes
+            // Mediano content, shortcuts and recent photos
             Sz::Grande | Sz::Columna => {
                 let big = l.sz == Sz::Columna;
                 let fh: f32 = if big { 138.0 } else { 124.0 };
@@ -3012,8 +2970,7 @@ impl Widget for PhoneW {
                     let side = ((W - PAD * 2.0 - 16.0) / 3.0).min(H - PAD - (y + 28.0));
                     y = self.photos(ui, &st, PAD, PAD + side * 3.0 + 16.0, y + 28.0, t);
                 }
-                // Columna: los avisos agrupados por app (cuántos de cada una y el último hace cuánto; el
-                // contenido se ve en Enlace Móvil)
+                // Column: notifications grouped by app (count and age of the latest; content is in Phone Link)
                 if big {
                     y += 16.0;
                     hline(ui, PAD - 4.0, W - PAD + 4.0, y - 2.0);
@@ -3055,7 +3012,7 @@ impl Widget for PhoneW {
         }
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        // Right click opens the widget menu, not its action
         if right { return None; }
         match id? {
             10 => Some(Box::new(|| sys::open("sms:"))),

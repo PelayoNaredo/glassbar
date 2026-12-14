@@ -1,6 +1,5 @@
-//! Búsqueda de archivos con Everything (voidtools), si está abierto: responde al instante y ve todo
-//! el disco, no solo lo indexado por Windows. Usa su protocolo de mensajes (WM_COPYDATA, el de
-//! `everything_ipc.h` del SDK): sin DLL ni programas añadidos.
+//! File search through Everything (voidtools) when it is running: instant and sees the whole disk.
+//! Uses its WM_COPYDATA protocol (`everything_ipc.h` in the SDK), no DLL needed.
 
 use std::cell::RefCell;
 use windows::core::w;
@@ -9,15 +8,14 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const COPYDATA_QUERYW: usize = 2;
-const REPLY_ID: u32 = 0x6C61_7362; // cualquier número: vuelve en la respuesta
+const REPLY_ID: u32 = 0x6C61_7362; // any number: it comes back in the reply
 const MATCH_PATH_NO: u32 = 0;
 
 thread_local! {
-    static RESPUESTA: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
-    static VENTANA: RefCell<isize> = const { RefCell::new(0) };
+    static REPLY: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+    static WINDOW: RefCell<isize> = const { RefCell::new(0) };
 }
 
-/// ¿Está Everything abierto?
 pub fn abierto() -> Option<HWND> {
     unsafe { FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION"), None).ok().filter(|h| !h.0.is_null()) }
 }
@@ -28,7 +26,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             let cd = &*(lp.0 as *const COPYDATASTRUCT);
             if cd.dwData == REPLY_ID as usize && !cd.lpData.is_null() {
                 let b = std::slice::from_raw_parts(cd.lpData as *const u8, cd.cbData as usize).to_vec();
-                RESPUESTA.with(|r| *r.borrow_mut() = Some(b));
+                REPLY.with(|r| *r.borrow_mut() = Some(b));
                 return LRESULT(1);
             }
         }
@@ -36,9 +34,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
     }
 }
 
-/// Ventana solo de mensajes de este hilo, para recibir la respuesta.
-fn ventana() -> Option<HWND> {
-    VENTANA.with(|v| {
+/// Message-only window on this thread that receives the reply.
+fn msg_window() -> Option<HWND> {
+    WINDOW.with(|v| {
         if *v.borrow() != 0 { return Some(HWND(*v.borrow() as _)); }
         unsafe {
             let wc = WNDCLASSW { lpfnWndProc: Some(proc_), lpszClassName: w!("GlassbarEverything"), ..Default::default() };
@@ -50,68 +48,68 @@ fn ventana() -> Option<HWND> {
     })
 }
 
-/// La consulta tal como la espera Everything: cinco DWORD y el texto UTF-16 con su cero.
-pub fn consulta(reply: u32, texto: &str, max: u32) -> Vec<u8> {
+/// Query layout Everything expects: five DWORDs, then the NUL-terminated UTF-16 text.
+pub fn consulta(reply: u32, text: &str, max: u32) -> Vec<u8> {
     let mut b = Vec::new();
     for x in [reply, REPLY_ID, MATCH_PATH_NO, 0, max] { b.extend_from_slice(&x.to_le_bytes()); }
-    for u in texto.encode_utf16().chain(std::iter::once(0)) { b.extend_from_slice(&u.to_le_bytes()); }
+    for u in text.encode_utf16().chain(std::iter::once(0)) { b.extend_from_slice(&u.to_le_bytes()); }
     b
 }
 
-fn u32_en(b: &[u8], i: usize) -> Option<u32> { Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?)) }
+fn u32_at(b: &[u8], i: usize) -> Option<u32> { Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?)) }
 
-fn wstr_en(b: &[u8], i: usize) -> Option<String> {
+fn wstr_at(b: &[u8], i: usize) -> Option<String> {
     let mut v = Vec::new();
     let mut k = i;
     loop { let c = u16::from_le_bytes(b.get(k..k + 2)?.try_into().ok()?); if c == 0 { break; } v.push(c); k += 2; }
     Some(String::from_utf16_lossy(&v))
 }
 
-/// Lee la lista de la respuesta: 7 DWORD de cabecera y, por elemento, (marcas, nombre, carpeta)
-/// con los textos dados por su posición desde el principio. → (ruta completa, nombre).
+/// Parses the reply: 7-DWORD header, then per item (flags, name offset, folder offset) from the start.
+/// Returns (full path, name).
 pub fn leer(b: &[u8]) -> Vec<(String, String)> {
-    let n = u32_en(b, 20).unwrap_or(0).min(200) as usize;
+    let n = u32_at(b, 20).unwrap_or(0).min(200) as usize;
     (0..n).filter_map(|i| {
         let base = 28 + i * 12;
-        let (nom, dir) = (u32_en(b, base + 4)? as usize, u32_en(b, base + 8)? as usize);
-        let (nombre, carpeta) = (wstr_en(b, nom)?, wstr_en(b, dir)?);
-        let ruta = if carpeta.is_empty() { nombre.clone() } else { format!("{}\\{}", carpeta.trim_end_matches('\\'), nombre) };
-        Some((ruta, nombre))
+        let (name_off, dir_off) = (u32_at(b, base + 4)? as usize, u32_at(b, base + 8)? as usize);
+        let (name, folder) = (wstr_at(b, name_off)?, wstr_at(b, dir_off)?);
+        let path = if folder.is_empty() { name.clone() } else { format!("{}\\{}", folder.trim_end_matches('\\'), name) };
+        Some((path, name))
     }).collect()
 }
 
-/// Busca con Everything (como mucho `max`); None si no está abierto o no contesta en 400 ms.
-pub fn buscar(texto: &str, max: u32) -> Option<Vec<(String, String)>> {
+/// Searches with Everything (at most `max`); None if it is not running or does not answer in 400 ms.
+pub fn buscar(text: &str, max: u32) -> Option<Vec<(String, String)>> {
     let ev = abierto()?;
-    let yo = ventana()?;
-    RESPUESTA.with(|r| *r.borrow_mut() = None);
-    let q = consulta(yo.0 as usize as u32, texto, max);
+    let me = msg_window()?;
+    REPLY.with(|r| *r.borrow_mut() = None);
+    let q = consulta(me.0 as usize as u32, text, max);
     let cd = COPYDATASTRUCT { dwData: COPYDATA_QUERYW, cbData: q.len() as u32, lpData: q.as_ptr() as *mut _ };
     let mut res = 0usize;
     unsafe {
-        let ok = SendMessageTimeoutW(ev, WM_COPYDATA, WPARAM(yo.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 400, Some(&mut res));
+        let ok = SendMessageTimeoutW(ev, WM_COPYDATA, WPARAM(me.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 400, Some(&mut res));
         if ok.0 == 0 || res == 0 { return None; }
-        // La respuesta llega con otro WM_COPYDATA: casi siempre durante el envío; si no, se espera un poco
+        // The reply is another WM_COPYDATA, usually delivered during the send; otherwise wait a bit
         let t0 = std::time::Instant::now();
-        while RESPUESTA.with(|r| r.borrow().is_none()) && t0.elapsed().as_millis() < 400 {
+        while REPLY.with(|r| r.borrow().is_none()) && t0.elapsed().as_millis() < 400 {
             let mut m = MSG::default();
-            while PeekMessageW(&mut m, Some(yo), 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
+            while PeekMessageW(&mut m, Some(me), 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
-    RESPUESTA.with(|r| r.borrow_mut().take()).map(|b| leer(&b))
+    REPLY.with(|r| r.borrow_mut().take()).map(|b| leer(&b))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn consulta_y_respuesta() {
+    fn query_and_reply() {
         let q = consulta(0x1234, "ab", 5);
         assert_eq!(q.len(), 20 + 6);
         assert_eq!(&q[..4], &0x1234u32.to_le_bytes());
         assert_eq!(&q[20..], &[b'a', 0, b'b', 0, 0, 0]);
-        // Respuesta inventada con dos elementos
+        // Fake reply with two items
         let mut b = vec![0u8; 28 + 2 * 12];
         b[20..24].copy_from_slice(&2u32.to_le_bytes());
         let mut put = |s: &str, b: &mut Vec<u8>| { let at = b.len(); for u in s.encode_utf16().chain([0]) { b.extend_from_slice(&u.to_le_bytes()); } at as u32 };

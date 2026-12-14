@@ -1,16 +1,15 @@
-//! Acciones sobre los archivos de la bandeja (como DynaDrop o Droppy): comprimir en ZIP, convertir
-//! imágenes a PNG o JPG y copiar el texto de una imagen con el OCR de Windows. Todo en un hilo aparte;
-//! el resultado entra en la bandeja y la isla lo avisa.
+//! Shelf file actions (like DynaDrop or Droppy): zip, convert images, OCR to clipboard and more.
+//! Each runs on its own thread; the result goes to the shelf and the island reports it.
 
 use super::*;
 
-/// Formatos de imagen que se pueden convertir o leer con OCR.
+/// Image formats that can be converted or OCRed.
 pub fn is_image(path: &str) -> bool {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "gif" | "tif" | "tiff" | "webp" | "heic" | "jxr" | "ico")
 }
 
-/// Ruta libre junto a `dir` con ese nombre: «x.png», «x (2).png», «x (3).png»…
+/// Free path in `dir`: «x.png», «x (2).png», «x (3).png»…
 pub fn unique(dir: &std::path::Path, stem: &str, ext: &str) -> std::path::PathBuf {
     let mut p = dir.join(format!("{stem}.{ext}"));
     let mut n = 2;
@@ -23,7 +22,7 @@ fn done(ok: bool, what: u8, out: Option<String>) {
     live::show(live::Hud::FileOp(what, ok), 2600);
 }
 
-/// Comprime los archivos en un ZIP junto al primero (con el tar.exe que trae Windows).
+/// Zips the files next to the first one, using Windows' bundled tar.exe.
 pub fn zip(paths: Vec<String>) {
     std::thread::spawn(move || {
         let Some(first) = paths.first().map(std::path::PathBuf::from) else { return };
@@ -36,19 +35,19 @@ pub fn zip(paths: Vec<String>) {
 }
 
 fn zip_to(paths: &[String], out: &std::path::Path) -> bool {
-    // Un -C por archivo: dentro del ZIP cada uno va con su nombre, sin la ruta entera
+    // One -C per file so each entry is stored by name, without the full path
     let mut cmd = std::process::Command::new("tar.exe");
     cmd.arg("-a").arg("-c").arg("-f").arg(out);
     for p in paths {
         let pb = std::path::Path::new(p);
-        // «.\nombre»: un archivo que empiece por «-» o «@» nunca se lee como opción ni como lista de tar
+        // «.\name»: a file starting with «-» or «@» is never parsed as a tar option or list file
         if let (Some(d), Some(n)) = (pb.parent(), pb.file_name()) { cmd.arg("-C").arg(d).arg(std::path::Path::new(".").join(n)); }
     }
     use std::os::windows::process::CommandExt;
     cmd.creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */).status().is_ok_and(|s| s.success()) && out.exists()
 }
 
-/// Convierte una imagen a PNG (`png` = true) o a JPG, al lado de la original.
+/// Converts an image to PNG (`png` = true) or JPG next to the original.
 pub fn convert(path: String, png: bool) {
     std::thread::spawn(move || {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
@@ -91,7 +90,7 @@ fn encode(src: &str, out: &str, png: bool) -> Option<()> {
     }
 }
 
-/// Lee el texto de una imagen con el OCR de Windows (idiomas del perfil) y lo copia.
+/// OCRs an image with Windows OCR (profile languages) and copies the text.
 pub fn ocr(path: String) {
     std::thread::spawn(move || {
         unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
@@ -106,7 +105,7 @@ pub fn ocr(path: String) {
     });
 }
 
-/// Texto de una imagen con el OCR de Windows (idiomas del perfil), línea a línea.
+/// Image text via Windows OCR, one line per recognized line.
 fn ocr_text(path: &str) -> Option<String> {
     use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat};
     let file = windows::Storage::StorageFile::GetFileFromPathAsync(&HSTRING::from(path)).ok()?.join().ok()?;
@@ -114,7 +113,7 @@ fn ocr_text(path: &str) -> Option<String> {
     let dec = BitmapDecoder::CreateAsync(&stream).ok()?.join().ok()?;
     let bmp = dec.GetSoftwareBitmapConvertedAsync(BitmapPixelFormat::Bgra8, BitmapAlphaMode::Premultiplied).ok()?.join().ok()?;
     let eng = windows::Media::Ocr::OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
-    // Línea a línea (el texto de corrido lo junta todo con espacios)
+    // Per line: the flat Text property joins everything with spaces
     let res = eng.RecognizeAsync(&bmp).ok()?.join().ok()?;
     let lines = res.Lines().ok()?;
     let mut out = Vec::new();
@@ -128,7 +127,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn imagenes_y_nombres() {
+    fn images_and_names() {
         assert!(is_image("C:\\x\\Foto.JPG"));
         assert!(is_image("a.webp"));
         assert!(!is_image("informe.pdf"));
@@ -142,9 +141,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Las tres acciones de verdad, sobre copias en una carpeta temporal
+    /// The real actions, on copies in a temp folder
     #[test]
-    fn convertir_comprimir_y_leer() {
+    fn convert_zip_and_ocr() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
         let dir = std::env::temp_dir().join(format!("glassbar_ops_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
@@ -159,32 +158,32 @@ mod tests {
         let z = dir.join("todo.zip");
         assert!(zip_to(&[png.to_string_lossy().to_string(), jpg.to_string_lossy().to_string()], &z));
         assert!(std::fs::metadata(&z).unwrap().len() > 1000);
-        // Un nombre que parece una opción de tar se comprime como archivo normal
-        let raro = dir.join("-raro.png");
-        std::fs::copy(&src, &raro).unwrap();
-        let z2 = dir.join("raro.zip");
-        assert!(zip_to(&[raro.to_string_lossy().to_string()], &z2));
+        // A name that looks like a tar option is zipped as a normal file
+        let odd = dir.join("-odd.png");
+        std::fs::copy(&src, &odd).unwrap();
+        let z2 = dir.join("odd.zip");
+        assert!(zip_to(&[odd.to_string_lossy().to_string()], &z2));
         assert!(std::fs::metadata(&z2).unwrap().len() > 1000);
-        // La captura del buscador tiene texto: el OCR tiene que encontrar algo
+        // The search screenshot has text, so OCR must find something
         let t = ocr_text(&png.to_string_lossy());
         assert!(t.as_ref().is_some_and(|t| t.len() > 5), "OCR: {t:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
-/// Vídeos que se pueden comprimir (con ffmpeg, si está instalado).
+/// Videos that can be shrunk with ffmpeg (if installed).
 pub fn is_video(path: &str) -> bool {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "avi" | "webm" | "m4v" | "wmv")
 }
 
-/// ¿Hay ffmpeg en el PATH? (se mira una vez)
+/// Is ffmpeg on PATH? (checked once)
 pub fn ffmpeg() -> bool {
-    static HAY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *HAY.get_or_init(|| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("ffmpeg.exe").is_file())))
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("ffmpeg.exe").is_file())))
 }
 
-/// Reduce una imagen a la mitad de ancho y alto (PNG al lado de la original).
+/// Halves an image's width and height (PNG next to the original).
 pub fn halve(path: String) {
     std::thread::spawn(move || {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
@@ -229,7 +228,7 @@ fn scaled(src: &str, out: &str, k: f32) -> Option<()> {
     }
 }
 
-/// SHA-256 del archivo, copiado (para comprobar una descarga).
+/// Copies the file's SHA-256 (to verify a download).
 pub fn hash(path: String) {
     std::thread::spawn(move || {
         let ok = match std::fs::read(&path) {
@@ -240,7 +239,7 @@ pub fn hash(path: String) {
     });
 }
 
-/// Comprime un vídeo con ffmpeg (H.264, calidad 28) en un MP4 al lado del original.
+/// Shrinks a video with ffmpeg (H.264, CRF 28) into an MP4 next to the original.
 pub fn shrink_video(path: String) {
     std::thread::spawn(move || {
         let src = std::path::PathBuf::from(&path);
@@ -257,10 +256,10 @@ pub fn shrink_video(path: String) {
 }
 
 #[cfg(test)]
-mod mitad {
-    /// Una imagen BMP de 4×2 se reduce a 2×1 y sale un PNG.
+mod halve_tests {
+    /// A 4×2 BMP becomes a 2×1 PNG.
     #[test]
-    fn mitad_de_una_imagen() {
+    fn halve_an_image() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         let dir = std::env::temp_dir();
         let src = dir.join(format!("glassbar_mitad_{}.bmp", std::process::id()));
@@ -283,10 +282,8 @@ mod mitad {
     }
 }
 
-// ---------------------------------------------------------------- acciones a medida
-/// Acciones propias para un archivo: los scripts de `acciones\<extensión>\` y de `acciones\todos\` en la
-/// carpeta de Glassbar (.ps1, .cmd, .bat o .exe). El nombre del script es el texto del menú. Se ejecutan
-/// con la ruta del archivo como único argumento.
+/// Custom actions: scripts in `acciones\<ext>\` and `acciones\todos\` (.ps1/.cmd/.bat/.exe); the file
+/// name is the menu label and the target path is the only argument.
 pub fn custom_actions_in(base: &std::path::Path, path: &str) -> Vec<(String, std::path::PathBuf)> {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let mut v = Vec::new();
@@ -310,23 +307,23 @@ pub fn custom_actions(path: &str) -> Vec<(String, std::path::PathBuf)> {
     custom_actions_in(std::path::Path::new(&(sys::config_dir() + "\\acciones")), path)
 }
 
-/// Ejecuta una acción a medida sobre el archivo (sin ventana para los .ps1; los .cmd y .bat, la suya).
+/// Runs a custom action (no window for .ps1; .cmd/.bat keep theirs).
 pub fn run_custom(script: std::path::PathBuf, path: String) {
     use std::os::windows::process::CommandExt;
     let x = script.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let r = match x.as_str() {
         "ps1" => std::process::Command::new("powershell.exe").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).arg(&path).creation_flags(0x0800_0000).spawn(),
-        // (.cmd y .bat también directos: Rust escapa el argumento para cmd y se niega si no puede hacerlo
-        // con seguridad; pasarlo por «cmd /c» dejaba que un nombre con «&» ejecutara otra cosa)
+        // .cmd/.bat run directly too: Rust escapes the argument for cmd (or refuses); going through
+        // «cmd /c» let a name containing «&» run another command
         _ => std::process::Command::new(&script).arg(&path).spawn(),
     };
     if r.is_err() { live::show(live::Hud::FileOp(7, false), 2600); }
 }
 
 #[cfg(test)]
-mod a_medida {
+mod custom_tests {
     #[test]
-    fn acciones_por_extension() {
+    fn actions_by_extension() {
         let base = std::env::temp_dir().join(format!("glassbar_acciones_{}", std::process::id()));
         std::fs::create_dir_all(base.join("png")).unwrap();
         std::fs::create_dir_all(base.join("todos")).unwrap();

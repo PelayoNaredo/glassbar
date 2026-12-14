@@ -1,90 +1,69 @@
-//! Perfiles de widgets: disposiciones completas guardadas (qué widgets están puestos, con qué tamaño,
-//! diseño, sitio y si están fijados). No son los perfiles generales de Glassbar (`profiles.rs`, que
-//! reinician la app): esto solo cambia los widgets, con la vista previa del orden y animación.
-//!
-//! - Seis predefinidos («Esencial», «Productividad», «Música», «Información», «Panel completo» y
-//!   «Mínimo») y los del usuario, en `%APPDATA%\glassbar\widgets_perfiles.ini` (widgets.ini no se toca).
-//! - El sitio se guarda en celdas de la rejilla (170 + 20 DIP) dentro del bloque, más el anclaje (la
-//!   esquina más cercana) y la distancia del bloque a esa esquina: así vale en otras resoluciones y DPI.
-//!   Si no cabe (pantalla pequeña), se adapta con el empaquetado de «Ordenar widgets».
-//! - Aplicar: los que sobran se desvanecen, los nuevos aparecen y los que siguen viajan (o cambian de
-//!   tamaño) con el muelle. «Deshacer orden» vuelve a la disposición completa de antes.
-//!
-//! Prueba visual: `MACBAR_WPROFILE=productividad` lo aplica a los 2 s y `MACBAR_WPROFILE=productividad,preview`
-//! enseña su vista previa (sin escribir widgets.ini ni los perfiles).
+//! Widget profiles: saved full layouts (kind, size, design, grid position, pin), stored in
+//! `widgets_perfiles.ini` relative to the nearest corner so they survive other resolutions and DPI.
 
 use super::*;
 use crate::desk::grid;
 
-/// Un widget de un perfil: clase, tamaño, diseño, esquina en celdas dentro del bloque y si va fijado.
+/// Profile widget: kind, size, design, top-left in cells within the block, pinned.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PW { pub kind: Kind, pub sz: Sz, pub var: usize, pub x: f32, pub y: f32, pub pin: bool }
 
-/// Un perfil de widgets.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Perfil {
-    /// Nombre (el de los predefinidos, en español: se traduce al enseñarlo)
+    /// Built-in names are Spanish translation keys
     pub name: String,
     pub builtin: bool,
-    /// Esquina (o lado) desde la que se coloca el bloque y distancia a ella en celdas
+    /// Corner (or side) the block is anchored to, and its distance in cells
     pub anchor: Anchor,
     pub off: (f32, f32),
-    /// Con zona, se reparte siempre con el empaquetado (p. ej. «Toda la pantalla»)
+    /// With a zone it is always laid out by the packer (e.g. full screen)
     pub zone: Option<Zone>,
     pub items: Vec<PW>,
 }
 
-/// Nombres de los predefinidos (en español, como claves de la traducción).
+/// Built-in profile names (Spanish, used as translation keys).
 const BUILTIN_NAMES: [&str; 6] = ["Esencial", "Productividad", "Música", "Información", "Panel completo", "Mínimo"];
 
 impl Perfil {
-    /// Nombre para enseñar.
+    /// Display name.
     pub fn label(&self) -> String {
         match BUILTIN_NAMES.iter().find(|n| self.builtin && **n == self.name) { Some(n) => i18n::t(*n).to_string(), None => self.name.clone() }
     }
-    /// Nombre en inglés (para buscar en los dos idiomas).
+    /// English name, so search works in both languages.
     fn name_en(&self) -> String {
         if !self.builtin { return self.name.clone(); }
         crate::i18n_tabla::EN.iter().find(|(es, _)| *es == self.name).map(|(_, e)| e.to_string()).unwrap_or_else(|| self.name.clone())
     }
 }
 
-/// Estado completo de un widget en una disposición: lo que hay que dejar puesto (`r` = sitio, o `None`
-/// si no se ve) con su tamaño, diseño y fijado.
+/// Full widget state in a layout; `r` is None when the widget is not shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Target { pub kind: Kind, pub sz: Sz, pub var: usize, pub pin: bool, pub r: Option<RECT> }
 
-// ---------------------------------------------------------------- predefinidos
 fn w(kind: Kind, sz: Sz, var: usize, x: f32, y: f32) -> PW { PW { kind, sz, var, x, y, pin: false } }
 
-/// Los predefinidos, pensados para quedar compactos (bloques rectangulares sin huecos o con uno solo en la
-/// esquina) y caber en 1920×1080 al 100 % y en 2560×1600 al 150 % (cinco filas y diez columnas).
+/// Built-ins: compact blocks that fit 1920×1080 at 100 % and 2560×1600 at 150 % (5 rows × 10 cols).
 pub(crate) fn builtins() -> Vec<Perfil> {
     use Kind::*;
     use Sz::*;
     let p = |name: &str, anchor: Anchor, zone: Option<Zone>, items: Vec<PW>| Perfil { name: name.into(), builtin: true, anchor, off: (0.0, 0.0), zone, items };
     vec![
-        // 3×2: el tiempo con cielo y el calendario de hoy arriba; la música en vinilo y los anillos del sistema
         p("Esencial", Anchor::TopRight, None, vec![
             w(Weather, Mediano, 1, 0.0, 0.0), w(Calendar, Pequeno, 1, 2.0, 0.0),
             w(Music, Mediano, 2, 0.0, 1.0), w(System, Pequeno, 1, 2.0, 1.0),
         ]),
-        // 5×3 sin huecos: mes y proyectos en grande con las tareas en medio; debajo relojes, cuenta atrás y sistema
         p("Productividad", Anchor::TopLeft, None, vec![
             w(Calendar, Grande, 0, 0.0, 0.0), w(Todo, Alto, 0, 2.0, 0.0), w(Projects, Grande, 0, 3.0, 0.0),
             w(Clocks, Mediano, 0, 0.0, 2.0), w(Countdown, Pequeno, 0, 2.0, 2.0), w(System, Mediano, 1, 3.0, 2.0),
         ]),
-        // 5×3 con un hueco en la esquina: vinilo en grande, el visualizador de cristal debajo; polaroid y tiempo al lado
         p("Música", Anchor::TopRight, None, vec![
             w(Music, Extragrande, 2, 0.0, 0.0), w(Photos, Pequeno, 1, 4.0, 0.0), w(Weather, Pequeno, 1, 4.0, 1.0),
             w(Visual, Banda, 2, 0.0, 2.0),
         ]),
-        // 6×3 sin huecos: dos columnas de lectura y el tiempo y el calendario a la derecha
         p("Información", Anchor::TopRight, None, vec![
             w(News, Columna, 0, 0.0, 0.0), w(Stocks, Columna, 0, 2.0, 0.0),
             w(Weather, Grande, 1, 4.0, 0.0), w(Calendar, Mediano, 0, 4.0, 2.0),
         ]),
-        // 8×4 sin huecos, repartido por toda la pantalla
         p("Panel completo", Anchor::TopLeft, Some(Zone::Full), vec![
             w(Calendar, Grande, 0, 0.0, 0.0), w(Music, Grande, 1, 2.0, 0.0), w(Projects, Grande, 0, 4.0, 0.0), w(Todo, Alto, 0, 6.0, 0.0), w(Stocks, Alto, 0, 7.0, 0.0),
             w(Weather, Mediano, 1, 0.0, 2.0), w(Storage, Mediano, 1, 0.0, 3.0),
@@ -92,18 +71,15 @@ pub(crate) fn builtins() -> Vec<Perfil> {
             w(Clocks, Mediano, 0, 4.0, 2.0), w(Countdown, Pequeno, 0, 4.0, 3.0), w(Photos, Pequeno, 1, 5.0, 3.0),
             w(News, Grande, 0, 6.0, 2.0),
         ]),
-        // 3×1: el ojo del reloj y el tiempo mínimo
         p("Mínimo", Anchor::TopRight, None, vec![
             w(Clocks, Pequeno, 1, 0.0, 0.0), w(Weather, Mediano, 2, 1.0, 0.0),
         ]),
     ]
 }
 
-// ---------------------------------------------------------------- geometría
-/// Rectángulos de un perfil en un monitor sin adaptarlo (en el orden de `items`) y si caben dentro del
-/// área con margen sin pisarse.
+/// Unadapted profile rects on a monitor (in `items` order) and whether they fit without overlap.
 pub(crate) fn place_rects(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
-    // Paso, margen y medidas en píxeles enteros: la misma rejilla que al ordenar (`grid`)
+    // Whole-pixel pitch, margin and sizes: same grid as arranging (`grid`)
     let step = grid::pitch_px(s) as f32;
     let m = grid::margin_px(s);
     let inner = RECT { left: wa.left + m, top: wa.top + m, right: wa.right - m, bottom: wa.bottom - m };
@@ -115,7 +91,7 @@ pub(crate) fn place_rects(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
     let pos = |side: pack::Side, a: i32, b: i32, len: i32, off: f32| -> i32 {
         let o = (off.max(0.0) * step).round() as i32;
         let v = match side { pack::Side::Start => a + o, pack::Side::End => b - o - len, pack::Side::Mid => (a + b - len) / 2 };
-        // Si la distancia guardada lo saca del área, se acerca a la esquina
+        // If the saved offset pushes it out, pull it towards the corner
         if len <= b - a { v.min(b - len).max(a) } else { a }
     };
     let ox = pos(hs, inner.left, inner.right, bw, p.off.0);
@@ -126,8 +102,8 @@ pub(crate) fn place_rects(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
     (rs, fits)
 }
 
-/// Rectángulos finales de un perfil en un monitor: los suyos si caben; si no (o si reparte por una zona),
-/// los del empaquetado partiendo de ellos. El `bool` dice si todos quedaron sin pisarse.
+/// Final rects: the profile's own if they fit, otherwise (or with a zone) packed from them.
+/// The bool says whether nothing overlaps.
 pub(crate) fn layout_for(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
     let (rs, fits) = place_rects(p, wa, s);
     if fits && p.zone.is_none() { return (rs, true); }
@@ -136,8 +112,7 @@ pub(crate) fn layout_for(p: &Perfil, wa: RECT, s: f32) -> (Vec<RECT>, bool) {
     pack::layouts(wa, s, &its, o, 1).swap_remove(0)
 }
 
-/// Perfil a partir de una disposición (clase, tamaño, diseño, fijado y rectángulo) en un monitor: el
-/// bloque en celdas y la esquina más cercana con su distancia.
+/// Builds a profile from a live layout: block in cells plus nearest corner and its distance.
 pub(crate) fn from_layout(name: &str, wa: RECT, s: f32, v: &[(Kind, Sz, usize, bool, RECT)]) -> Perfil {
     let step = grid::pitch_px(s) as f32;
     let m = grid::margin_px(s);
@@ -156,8 +131,7 @@ pub(crate) fn from_layout(name: &str, wa: RECT, s: f32, v: &[(Kind, Sz, usize, b
     Perfil { name: name.into(), builtin: false, anchor, off: (r2((ox as f32 / step).max(0.0)), r2((oy as f32 / step).max(0.0))), zone: None, items }
 }
 
-// ---------------------------------------------------------------- fichero
-/// Quita lo que rompería el fichero (saltos de línea, corchetes) y recorta.
+/// Strips what would break the file (newlines, brackets) and truncates.
 pub(crate) fn clean_name(s: &str) -> String {
     let t: String = s.chars().map(|c| if c.is_control() || c == '[' || c == ']' { ' ' } else { c }).collect();
     t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect()
@@ -191,7 +165,7 @@ pub(crate) fn from_ini(txt: &str) -> Vec<Perfil> {
                 let var: usize = f[2].parse().unwrap_or(0);
                 let (Ok(x), Ok(y)) = (f[3].parse::<f32>(), f[4].parse::<f32>()) else { continue };
                 if !x.is_finite() || !y.is_finite() || p.items.iter().any(|i| i.kind == kind) { continue; }
-                // Un diseño que no admite el tamaño (o que ya no existe) pasa al que sí
+                // A design that does not support the size (or no longer exists) falls back to one that does
                 let var = if var < variants(kind).len() && sizes(kind, var).contains(&sz) { var } else { compatible_variants(kind, sz).first().copied().unwrap_or(0) };
                 p.items.push(PW { kind, sz, var, x: x.clamp(0.0, 40.0), y: y.clamp(0.0, 40.0), pin: f[5] == "1" });
             }
@@ -202,12 +176,12 @@ pub(crate) fn from_ini(txt: &str) -> Vec<Perfil> {
     out
 }
 
-/// Para el buscador: minúsculas y sin tildes.
+/// For search: lowercase, accents removed.
 pub(crate) fn fold(s: &str) -> String {
     s.to_lowercase().chars().map(|c| match c { 'á' | 'à' | 'ä' => 'a', 'é' | 'è' | 'ë' => 'e', 'í' | 'ì' | 'ï' => 'i', 'ó' | 'ò' | 'ö' => 'o', 'ú' | 'ù' | 'ü' => 'u', c => c }).collect()
 }
 
-/// Índices de los perfiles que encajan con lo escrito tras «perfil» o «layout» (todos si no hay nada).
+/// Profiles matching the text after «perfil»/«layout» (all if empty).
 pub(crate) fn matching(list: &[(String, String)], q: &str) -> Option<Vec<usize>> {
     let q = fold(q.trim());
     let rest = ["perfiles", "perfil", "layouts", "layout", "disposicion"].iter().find_map(|w| q.strip_prefix(w).filter(|r| r.is_empty() || r.starts_with(' ')))?;
@@ -215,11 +189,10 @@ pub(crate) fn matching(list: &[(String, String)], q: &str) -> Option<Vec<usize>>
     Some(list.iter().enumerate().filter(|(_, (a, b))| rest.is_empty() || fold(a).contains(rest) || fold(b).contains(rest)).map(|(i, _)| i).collect())
 }
 
-// ---------------------------------------------------------------- lista (Windows)
 fn path() -> String { sys::config_dir() + "\\widgets_perfiles.ini" }
 
 thread_local! {
-    /// Perfiles del usuario (leídos una vez)
+    /// User profiles (read once)
     static USER: RefCell<Option<Vec<Perfil>>> = const { RefCell::new(None) };
 }
 
@@ -235,14 +208,13 @@ fn set_user(v: Vec<Perfil>) {
     USER.with(|u| *u.borrow_mut() = Some(v));
 }
 
-/// Todos: los predefinidos y luego los del usuario.
+/// Built-ins first, then user profiles.
 pub(crate) fn list() -> Vec<Perfil> { let mut v = builtins(); v.extend(user()); v }
 
-/// Para menús y Configuración: nombre de cada perfil y si es del usuario.
+/// For menus and Settings: name and whether it is user-defined.
 pub fn names() -> Vec<(String, bool)> { list().iter().map(|p| (p.label(), !p.builtin)).collect() }
 
-/// Para la Configuración: cuántos widgets tiene cada perfil y su miniatura (rectángulos del bloque en 0..1,
-/// con la proporción del bloque: ancho / alto).
+/// For Settings: widget count, thumbnail rects in 0..1 and the block aspect ratio.
 pub fn thumbs() -> Vec<(usize, Vec<[f32; 4]>, f32)> {
     list().iter().map(|p| {
         let bw = p.items.iter().map(|i| i.x + i.sz.cells().0 as f32).fold(0.0f32, f32::max).max(1.0);
@@ -253,13 +225,13 @@ pub fn thumbs() -> Vec<(usize, Vec<[f32; 4]>, f32)> {
     }).collect()
 }
 
-/// Índice del perfil con ese nombre (en español, inglés o el del usuario; sin tildes ni mayúsculas).
+/// Index of the profile with that name (Spanish, English or user name; accent/case-insensitive).
 pub(crate) fn find(name: &str) -> Option<usize> {
     let n = fold(name.trim());
     list().iter().position(|p| fold(&p.name) == n || fold(&p.label()) == n || fold(&p.name_en()) == n)
 }
 
-/// Para el buscador (`perfil música`, `layout music`, `perfiles`): título y código de cada perfil que encaja.
+/// Search results (`perfil música`, `layout music`, `perfiles`): title and code per match.
 pub fn search_items(q: &str) -> Vec<(String, String)> {
     let l = list();
     let names: Vec<(String, String)> = l.iter().map(|p| (p.name.clone(), p.name_en())).collect();
@@ -267,12 +239,12 @@ pub fn search_items(q: &str) -> Vec<(String, String)> {
     idx.into_iter().take(8).map(|i| (i18n::tf("Perfil de widgets «{}»", &[&l[i].label()]), format!("wprof:{i}"))).collect()
 }
 
-/// Monitor donde se aplican los perfiles: el de la barra.
+/// Profiles apply on the bar's monitor.
 pub(crate) fn target_mon() -> Mon {
     unsafe { mon_info(MonitorFromWindow(bar_hwnd(), MONITOR_DEFAULTTOPRIMARY)).0 }
 }
 
-/// Lo que hay ahora (todos los widgets, puestos o no): para deshacer y para guardar un perfil.
+/// Current state of every widget (shown or not), for undo and saving.
 pub(crate) fn snapshot() -> Vec<Target> {
     ALL.iter().map(|k| {
         let r = DESKS.with(|d| d.borrow().iter().find(|w| w.kind == *k && w.dying.is_none()).map(|w| win_rect(w.hwnd)));
@@ -280,7 +252,7 @@ pub(crate) fn snapshot() -> Vec<Target> {
     }).collect()
 }
 
-/// Lo que dejaría el perfil `i` (los que no están en él, quitados) y si cabe todo.
+/// Target state for profile `i` (widgets not in it removed) and whether it all fits.
 pub(crate) fn targets(i: usize) -> Option<(Vec<Target>, bool, Perfil)> {
     let p = list().into_iter().nth(i)?;
     let mon = target_mon();
@@ -292,13 +264,13 @@ pub(crate) fn targets(i: usize) -> Option<(Vec<Target>, bool, Perfil)> {
     Some((v, ok, p))
 }
 
-/// Guarda lo de ahora como perfil del usuario (con el mismo nombre, lo sustituye). Devuelve su índice.
+/// Saves the current layout as a user profile (replacing one with the same name). Returns its index.
 pub fn save_current(name: &str) -> Option<usize> {
     let name = clean_name(name);
     if name.is_empty() { return None; }
     let live: Vec<(Kind, Sz, usize, bool, RECT)> = snapshot().into_iter().filter_map(|t| Some((t.kind, t.sz, t.var, t.pin, t.r?))).collect();
     if live.is_empty() { return None; }
-    // El monitor con el centro del bloque
+    // Monitor containing the block centre
     let bl = live.iter().map(|e| e.4.left).min().unwrap_or(0);
     let bt = live.iter().map(|e| e.4.top).min().unwrap_or(0);
     let br = live.iter().map(|e| e.4.right).max().unwrap_or(0);
@@ -313,7 +285,7 @@ pub fn save_current(name: &str) -> Option<usize> {
     Some(builtins().len() + j)
 }
 
-/// Cambia el nombre de un perfil del usuario (índice de `list`).
+/// Renames a user profile (index into `list`).
 pub fn rename(i: usize, name: &str) {
     let name = clean_name(name);
     let Some(j) = i.checked_sub(builtins().len()) else { return };
@@ -323,25 +295,23 @@ pub fn rename(i: usize, name: &str) {
     set_user(u);
 }
 
-/// Borra un perfil del usuario (índice de `list`).
+/// Deletes a user profile (index into `list`).
 pub fn delete(i: usize) {
     let Some(j) = i.checked_sub(builtins().len()) else { return };
     let mut u = user();
     if j < u.len() { u.remove(j); set_user(u); }
 }
 
-// ---------------------------------------------------------------- aplicar
-/// Lleva los widgets a una disposición completa: los que sobran se van con su animación, los nuevos
-/// aparecen en cascada, los que siguen con el mismo tamaño y diseño viajan con el muelle y los que lo
-/// cambian se transforman. `undo`: guarda lo de antes para «Deshacer orden».
+/// Moves to a full layout: extras retire, new ones cascade in, same size/design ones spring over,
+/// changed ones morph. `undo`: keep the previous state for «Deshacer orden».
 pub(crate) fn transition(to: &[Target], undo: bool) {
     let before = snapshot();
     if undo { UNDO.with(|u| *u.borrow_mut() = Some(Undo::Full(before.clone()))); }
     preview::close();
     ensure_ready();
-    // El perfil dice él solo qué se ve y dónde: las pilas se deshacen
+    // The profile alone decides what is shown, so stacks are dissolved
     super::super::pila::clear();
-    // Tamaños, diseños y fijados de todos (también de los que se quitan: así deshacer lo deja todo igual)
+    // Size, design and pin for all (removed ones too, so undo restores everything)
     let mut kv: Vec<(String, String)> = Vec::new();
     for t in to {
         kv.push((format!("tam_{}", t.kind.key()), t.sz.key().to_string()));
@@ -380,17 +350,17 @@ pub(crate) fn transition(to: &[Target], undo: bool) {
     if moves.is_empty() { save(true); } else { move_all(moves); }
 }
 
-/// Aplica el perfil `i` directamente (con deshacer).
+/// Applies profile `i` directly (undoable).
 pub fn apply(i: usize) {
     let Some((t, ok, _)) = targets(i) else { return };
     transition(&t, true);
     live::show(live::Hud::Arrange(if ok { 5 } else { 1 }), if ok { 5000 } else { 4000 });
 }
 
-/// Vista previa del perfil `i` (la misma del orden, con flechas para pasar de perfil).
+/// Preview of profile `i` (the arrange preview, with arrows to switch profiles).
 pub fn preview(i: usize) { preview::open_profile(i); }
 
-/// Prueba visual (`MACBAR_WPROFILE=nombre[,preview]`).
+/// Visual test hook (`MACBAR_WPROFILE=name[,preview]`).
 pub(crate) fn env_spec() -> Option<(String, bool)> {
     let v = std::env::var("MACBAR_WPROFILE").ok()?;
     let mut it = v.split(',');
@@ -410,32 +380,32 @@ mod tests {
 
     fn r(l: i32, t: i32, w: i32, h: i32) -> RECT { RECT { left: l, top: t, right: l + w, bottom: t + h } }
 
-    /// 1920×1080 al 100 % (barra arriba y de tareas abajo) y 2560×1600 al 150 %.
+    /// 1920×1080 at 100 % (bar on top, taskbar below) and 2560×1600 at 150 %.
     fn screens() -> [(RECT, f32); 2] { [(r(0, 30, 1920, 1002), ZOOM), (r(0, 45, 2560, 1507), 1.5 * ZOOM)] }
 
     #[test]
-    fn predefinidos_bien_hechos() {
+    fn builtins_are_well_formed() {
         let b = builtins();
         assert_eq!(b.len(), 6);
         for p in &b {
             assert!(!p.items.is_empty(), "{}", p.name);
             for (i, it) in p.items.iter().enumerate() {
-                // El diseño admite el tamaño y no hay dos iguales
+                // Design supports the size and no kind repeats
                 assert!(sizes(it.kind, it.var).contains(&it.sz), "{}: {:?} {:?} diseño {}", p.name, it.kind, it.sz, it.var);
                 assert!(p.items.iter().skip(i + 1).all(|o| o.kind != it.kind), "{} repite {:?}", p.name, it.kind);
             }
-            // En celdas no se pisan
+            // No overlap in cells
             let cells: Vec<(u32, u32, u32, u32)> = p.items.iter().map(|i| (i.x as u32, i.y as u32, i.sz.cells().0, i.sz.cells().1)).collect();
             for (i, a) in cells.iter().enumerate() { for c in cells.iter().skip(i + 1) {
                 assert!(a.0 + a.2 <= c.0 || c.0 + c.2 <= a.0 || a.1 + a.3 <= c.1 || c.1 + c.3 <= a.1, "{}: se pisan en celdas", p.name);
             } }
         }
-        // Los nombres para buscar y para la traducción son distintos entre sí
+        // Names are distinct for search and translation
         for (i, a) in b.iter().enumerate() { assert!(b.iter().skip(i + 1).all(|c| fold(&c.name) != fold(&a.name))); }
     }
 
     #[test]
-    fn caben_en_las_dos_pantallas() {
+    fn fit_both_screens() {
         for (wa, s) in screens() {
             for p in builtins() {
                 let (rs, ok) = layout_for(&p, wa, s);
@@ -445,15 +415,15 @@ mod tests {
                     assert!(a.left >= wa.left + m - 1 && a.top >= wa.top + m - 1 && a.right <= wa.right - m + 1 && a.bottom <= wa.bottom - m + 1, "{} {i} fuera: {a:?}", p.name);
                     for c in rs.iter().skip(i + 1) { assert!(!overlaps(a, c), "{}", p.name); }
                 }
-                // Los que no reparten, tal cual se diseñaron (sin pasar por el empaquetado)
+                // Zone-less ones fit as designed, without the packer
                 if p.zone.is_none() { assert!(place_rects(&p, wa, s).1, "{}", p.name); }
             }
         }
     }
 
     #[test]
-    fn se_adapta_si_no_cabe() {
-        // Un 1024×768 al 125 %: Información (6 columnas, 3 filas) no cabe tal cual y lo adapta el empaquetado
+    fn adapts_when_it_does_not_fit() {
+        // 1024×768 at 125 %: «Información» (6×3) does not fit as is, the packer adapts it
         let (wa, s) = (r(0, 30, 1024, 690), 1.25 * ZOOM);
         let p = builtins().into_iter().find(|p| p.name == "Información").unwrap();
         assert!(!place_rects(&p, wa, s).1);
@@ -465,8 +435,8 @@ mod tests {
     }
 
     #[test]
-    fn guardar_y_volver_a_otra_resolucion() {
-        // Un bloque arriba a la derecha en 2560×1600 al 150 %...
+    fn save_and_restore_at_other_resolution() {
+        // A top-right block at 2560×1600 150 %...
         let (wa, s) = screens()[1];
         let p0 = builtins().into_iter().find(|p| p.name == "Esencial").unwrap();
         let (rs, _) = layout_for(&p0, wa, s);
@@ -475,7 +445,7 @@ mod tests {
         assert_eq!(p.anchor, Anchor::TopRight);
         assert!(p.off.0.abs() < 0.01 && p.off.1.abs() < 0.01, "{:?}", p.off);
         assert!(p.items[1].pin);
-        // ...queda igual en su pantalla y en la esquina de arriba a la derecha en 1920×1080
+        // ...is identical there and stays top-right at 1920×1080
         assert_eq!(place_rects(&p, wa, s).0, rs);
         let (wa2, s2) = screens()[0];
         let (r2, ok) = place_rects(&p, wa2, s2);
@@ -483,25 +453,25 @@ mod tests {
         let m = (pack::MARGIN * s2).round() as i32;
         assert_eq!(r2.iter().map(|q| q.right).max().unwrap(), wa2.right - m);
         assert_eq!(r2.iter().map(|q| q.top).min().unwrap(), wa2.top + m);
-        // Y por el fichero va y vuelve
+        // And round-trips through the file
         let txt = to_ini(&[p.clone()]);
         assert_eq!(from_ini(&txt), vec![p]);
     }
 
     #[test]
-    fn fichero_raro() {
+    fn malformed_file() {
         let txt = "basura\n[perfil]\nnombre = Uno\nwidget = tiempo,mediano,1,0,0,0\nwidget = tiempo,grande,0,1,1,0\nwidget = nada,grande,0,0,0,0\nwidget = musica,gigante,0,0,0,0\nwidget = sistema,pequeno,9,2,0,1\n[perfil]\nnombre =\nwidget = tiempo,mediano,0,0,0,0\n[perfil]\nnombre = Sin widgets\n";
         let v = from_ini(txt);
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].items.len(), 2, "{:?}", v[0].items);
-        // Diseño que no existe: el primero que admite el tamaño
+        // Missing design: first one that supports the size
         assert_eq!(v[0].items[1].var, 0);
         assert!(v[0].items[1].pin);
         assert_eq!(clean_name("  a\r\nb [c]  "), "a b c");
     }
 
     #[test]
-    fn buscar_por_nombre() {
+    fn search_by_name() {
         let l: Vec<(String, String)> = vec![("Productividad".into(), "Productivity".into()), ("Música".into(), "Music".into()), ("Mi escritorio".into(), "Mi escritorio".into())];
         assert_eq!(matching(&l, "perfil musica"), Some(vec![1]));
         assert_eq!(matching(&l, "layout prod"), Some(vec![0]));

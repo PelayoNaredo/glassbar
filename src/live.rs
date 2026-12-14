@@ -1,5 +1,5 @@
-//! "Actividades en vivo" de la isla (como la Dynamic Island): volumen, brillo, cargador y temporizador,
-//! más el estado de la red para el icono de la barra. Todo por eventos o con sondeos muy baratos.
+//! Island "live activities" (volume, brightness, power, timer...) and network state for the bar icon.
+//! Event-driven or very cheap polling.
 
 use super::*;
 use windows::core::BSTR;
@@ -8,98 +8,94 @@ use windows::Win32::System::Wmi::*;
 
 pub const WM_HUD: u32 = WM_USER + 5;
 pub const WM_NET: u32 = WM_USER + 6;
-/// Cambió el escritorio virtual (o se leyó por primera vez): los widgets por escritorio se ponen al día.
+/// Virtual desktop changed (or read for the first time): per-desktop widgets refresh.
 pub const WM_VDESK: u32 = WM_USER + 7;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hud { Volume(f32, bool), Bright(f32), Power(u8, bool), TimerDone, Net(bool), LowBat(u8), Caps(bool), Audio, Claude(u8), Download, Shot, Usb(bool), Copied, Shelf,
     Mic(bool), Num(bool), Lang, Desk(u8, u8), Mem(u8), Profile(u8), Present(bool),
-    /// Notificación nueva del móvil, cámara o micrófono que empiezan a usarse, batería llena, ahorro de
-    /// batería, red Wi-Fi a la que se conecta y disco casi lleno
+    /// New phone notification, camera/mic starting to be used, battery full, battery saver,
+    /// Wi-Fi network joined and disk almost full
     Phone, CamOn, MicOn, Full, Saver(bool), Wifi, Disk(u8),
-    /// Pomodoro: empieza un bloque (true = concentración, false = descanso) de tantos minutos;
-    /// cafeína encendida o apagada; color copiado con el cuentagotas
+    /// Pomodoro block starts (true = focus, false = break) of N minutes; caffeine on/off;
+    /// colour copied with the eyedropper
     Pomo(bool, u8), Caffeine(bool), Color(u32),
-    /// Procesador por encima del umbral durante dos minutos seguidos
+    /// CPU above the threshold for two minutes straight
     Cpu(u8),
-    /// Acción de la bandeja terminada: 0 = ZIP, 1 = PNG, 2 = JPG, 3 = OCR; y si salió bien
+    /// Shelf action finished: 0 = ZIP, 1 = PNG, 2 = JPG, 3 = OCR; and whether it succeeded
     FileOp(u8, bool),
-    /// Empieza una descarga
     DlStart,
-    /// Cara del escritorio: true = iconos, false = widgets
+    /// Desktop face: true = icons, false = widgets
     Face(bool),
-    /// Dispositivo Bluetooth emparejado que se conecta (true) o se desconecta, y su tipo
-    /// (`bluetooth::Tipo`); el texto está en `bluetooth::NOTE`
+    /// Paired Bluetooth device connected (true) or disconnected, and its `bluetooth::Tipo`;
+    /// text in `bluetooth::NOTE`
     Bt(bool, u8),
-    /// «Ordenar widgets»: 0 = ordenados (un clic lo deshace), 1 = no caben todos, 2 = orden deshecho,
-    /// 3 = recolocados al soltar uno encima de otro, 4 = perfil de widgets guardado, 5 = perfil aplicado
+    /// 0 = arranged (a click undoes), 1 = not all fit, 2 = undone, 3 = rearranged on drop,
+    /// 4 = widget profile saved, 5 = profile applied
     Arrange(u8),
-    /// Aviso de precio de la bolsa (true = sube de la cifra); el texto está en `stocks::ALERT_NOTE`
+    /// Stock price alert (true = rose above); text in `stocks::ALERT_NOTE`
     Stock(bool),
-    /// El uso semanal de Codex cruzó el 50, 75 o 90 %
+    /// Weekly Codex usage crossed 50, 75 or 90 %
     Codex(u8),
-    /// Hay una versión nueva de Glassbar (`actualizar::nueva`)
+    /// New Glassbar version available (`actualizar::nueva`)
     Update,
-    /// Primera vez que arranca una versión nueva: un clic abre sus novedades
+    /// First launch of a new version: a click opens the release notes
     Novedades,
-    /// Una actividad de `glassbar activity` terminó (true) o falló; el título está en `actividad::FIN`
+    /// A `glassbar activity` finished (true) or failed; title in `actividad::FIN`
     ActFin(bool),
-    /// Aviso de una automatización; el texto está en `automatizar::AVISO`
+    /// Automation notice; text in `automatizar::AVISO`
     Auto,
-    /// Temporizador con nombre, alarma o vuelta del cronómetro (`relojes::AVISO`; 1 = cronómetro)
+    /// Named timer, alarm or stopwatch lap (`relojes::AVISO`; 1 = stopwatch)
     Reloj(u8),
-    /// Un asistente de IA (`asistentes::Ia` como número) terminó (false) o pide permiso (true)
+    /// An AI assistant (`asistentes::Ia` as a number) finished (false) or asks for permission (true)
     Agente(u8, bool),
-    /// Evento del calendario: empieza ya (true) o en 5 min, y si trae enlace para unirse; está en `eventos::AVISO`
+    /// Calendar event: starting now (true) or in 5 min, and whether it has a join link; in `eventos::AVISO`
     Evento(bool, bool),
-    /// Aviso de una app de Windows (texto en `avisos_win::AVISO`)
+    /// Windows app notification (text in `avisos_win::AVISO`)
     AvisoWin,
-    /// Una app empieza a grabar o compartir la pantalla
+    /// An app starts recording or sharing the screen
     Graba,
-    /// Empieza a imprimirse un documento (true; el nombre en `PRINT_DOC`) o terminan todos (false)
+    /// A document starts printing (true; name in `PRINT_DOC`) or all jobs finished (false)
     Print(bool),
-    /// Terminó una ejecución de GitHub Actions (true = bien); el texto en `ci::NOTA`
+    /// GitHub Actions run finished (true = success); text in `ci::NOTA`
     Ci(bool),
-    /// Traducción hecha y copiada (true; el texto en `traducir::NOTA`) o que no se pudo hacer
+    /// Translation done and copied (true; text in `traducir::NOTA`) or failed
     Traduce(bool),
-    /// Aviso corto con su glifo y su texto (en `NOTA`): lo usan acciones sueltas (recuperar de la Papelera…)
+    /// Short notice with a glyph and text (in `NOTA`), used by one-off actions
     Nota(&'static str) }
 
-/// Texto del aviso `Hud::Nota`.
+/// Text for `Hud::Nota`.
 pub static NOTA: Mutex<String> = Mutex::new(String::new());
-/// Enseña en la isla un aviso corto con ese glifo de Segoe Fluent Icons.
-pub fn nota(glifo: &'static str, texto: &str) {
-    *NOTA.lock().unwrap() = texto.to_string();
-    show(Hud::Nota(glifo), 2600);
+/// Shows a short island notice with a Segoe Fluent Icons glyph.
+pub fn nota(glyph: &'static str, text: &str) {
+    *NOTA.lock().unwrap() = text.to_string();
+    show(Hud::Nota(glyph), 2600);
 }
 
-/// Última notificación del móvil que se enseñó: (app, título)
+/// Last phone notification shown: (app, title)
 pub static PHONE_NOTE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
-/// Red Wi-Fi a la que se acaba de conectar
 pub static WIFI_NAME: Mutex<String> = Mutex::new(String::new());
 
-/// Nombre del idioma de teclado recién elegido (para Hud::Lang).
+/// Just-selected keyboard language name (for Hud::Lang).
 pub static LANG: Mutex<String> = Mutex::new(String::new());
-/// Nombre del escritorio virtual al que se acaba de cambiar.
 pub static DESK_NAME: Mutex<String> = Mutex::new(String::new());
-/// Escritorio del que se viene (la píldora de los puntos se desliza desde ahí).
+/// Desktop we came from (the dots pill slides from there).
 pub static DESK_FROM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
-/// Momento del último cambio de volumen (la barra "se hincha" un instante).
+/// Time of the last volume change (the bar briefly "swells").
 pub static VOL_BUMP: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// Último archivo avisado (descarga o captura): ruta, miniatura y versión (para la caché de la isla).
+/// Last notified file (download or screenshot): path, thumbnail and version (for the island cache).
 pub static LAST_FILE: Mutex<Option<(String, Option<Arc<Vec<u8>>>, u64)>> = Mutex::new(None);
-/// Letra de la última unidad USB conectada o quitada.
+/// Drive letter of the last USB drive plugged in or removed.
 pub static USB_LETTER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(b'?');
 
-/// Nombre de la salida de audio nueva (para el aviso Hud::Audio).
+/// New audio output name (for Hud::Audio).
 pub static AUDIO_NAME: Mutex<String> = Mutex::new(String::new());
 
-/// Aviso que la isla muestra ahora mismo y hasta cuándo.
+/// Notice the island shows right now and until when.
 pub static HUD: Mutex<Option<(Hud, Instant)>> = Mutex::new(None);
 
-// ---------------------------------------------------------------- qué avisos salen e historial
-/// Tipos de aviso que se pueden apagar uno a uno: (clave en `avisos_off`, nombre).
+/// Notice types that can be muted individually: (key in `avisos_off`, name).
 pub const CATEGORIAS: [(&str, &str); 14] = [
     ("volumen", "Volumen y brillo"), ("bateria", "Batería y carga"), ("red", "Red y Wi-Fi"),
     ("teclado", "Mayúsculas e idioma del teclado"), ("escritorios", "Cambio de escritorio"), ("copiado", "Copiado y colores"),
@@ -107,7 +103,7 @@ pub const CATEGORIAS: [(&str, &str); 14] = [
     ("sistema", "Procesador, memoria y disco"), ("ia", "Asistentes de IA"), ("bolsa", "Bolsa"), ("calendario", "Calendario"), ("ci", "GitHub Actions"),
 ];
 
-/// A qué tipo pertenece un aviso (None: siempre sale, como el fin del temporizador).
+/// None: always shown (e.g. timer done).
 pub fn categoria(h: Hud) -> Option<usize> {
     use Hud::*;
     Some(match h {
@@ -129,109 +125,107 @@ pub fn categoria(h: Hud) -> Option<usize> {
     })
 }
 
-static APAGADOS: Mutex<Option<Vec<String>>> = Mutex::new(None);
-fn apagados() -> Vec<String> {
-    APAGADOS.lock().unwrap().get_or_insert_with(|| sys::config_value("avisos_off").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
+static MUTED: Mutex<Option<Vec<String>>> = Mutex::new(None);
+fn muted() -> Vec<String> {
+    MUTED.lock().unwrap().get_or_insert_with(|| sys::config_value("avisos_off").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
 }
-pub fn categoria_on(i: usize) -> bool { !apagados().iter().any(|k| k == CATEGORIAS[i].0) }
+pub fn categoria_on(i: usize) -> bool { !muted().iter().any(|k| k == CATEGORIAS[i].0) }
 pub fn set_categoria(i: usize, on: bool) {
-    let mut v = apagados();
+    let mut v = muted();
     v.retain(|k| k != CATEGORIAS[i].0);
     if !on { v.push(CATEGORIAS[i].0.to_string()); }
     if v.is_empty() { sys::remove_config_value("avisos_off") } else { sys::set_config_value("avisos_off", &v.join(",")) }
-    *APAGADOS.lock().unwrap() = None;
+    *MUTED.lock().unwrap() = None;
 }
 
-/// ¿Va al historial? Lo que se quiere poder mirar luego (no el volumen ni las mayúsculas).
+/// Whether it goes to the history: things worth looking at later (not volume or caps lock).
 pub fn en_historial(h: Hud) -> bool {
     use Hud::*;
     matches!(h, TimerDone | Net(_) | LowBat(_) | Usb(_) | Download | Shot | Phone | Full | Saver(_) | Wifi | Disk(_) | Cpu(_) | Mem(_)
         | Bt(..) | Stock(_) | Codex(_) | Claude(_) | Update | ActFin(_) | Auto | Reloj(_) | Agente(..) | Evento(..) | AvisoWin | CamOn | MicOn | FileOp(..) | Graba | Print(_) | Ci(_) | Traduce(true) | Nota(_))
 }
 
-/// ¿Sonido del sistema con los avisos que van al historial? («avisos_sonido = 1»)
-static SONIDO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// System sound for notices that go to the history (`avisos_sonido = 1`). 0 = unread, 1 = on, 2 = off.
+static SOUND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub fn sonido_on() -> bool {
-    let v = SONIDO.load(Ordering::Relaxed);
+    let v = SOUND.load(Ordering::Relaxed);
     if v != 0 { return v == 1; }
     let on = sys::config_value("avisos_sonido").is_some_and(|v| v.trim() == "1");
-    SONIDO.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    SOUND.store(if on { 1 } else { 2 }, Ordering::Relaxed);
     on
 }
 pub fn set_sonido(on: bool) {
-    SONIDO.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+    SOUND.store(if on { 1 } else { 2 }, Ordering::Relaxed);
     if on { sys::set_config_value("avisos_sonido", "1") } else { sys::remove_config_value("avisos_sonido") }
     if on { sonar(); }
 }
-/// El sonido de notificación de Windows (el que el usuario tenga puesto), sin esperar.
+/// The user's Windows notification sound, async.
 pub fn sonar() {
     use windows::Win32::Media::Audio::*;
     unsafe { let _ = PlaySoundW(windows::core::w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT); }
 }
 
-/// Últimos avisos: (hora «14:05», glifo, texto), el más nuevo al final.
+/// Recent notices: (time "14:05", glyph, text), newest last.
 pub static HISTORIAL: Mutex<Vec<(String, &'static str, String)>> = Mutex::new(Vec::new());
 
-pub fn anotar(glifo: &'static str, texto: String) {
+pub fn anotar(glyph: &'static str, text: String) {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    let hora = format!("{}:{:02}", t.wHour, t.wMinute);
+    let time = format!("{}:{:02}", t.wHour, t.wMinute);
     let mut h = HISTORIAL.lock().unwrap();
-    // El mismo aviso repetido en el mismo minuto (una descarga, la batería…) no se apunta dos veces
-    if h.last().is_some_and(|l| l.2 == texto && l.0 == hora) { return; }
-    h.push((hora, glifo, texto));
+    // The same notice repeated within the same minute is logged once
+    if h.last().is_some_and(|l| l.2 == text && l.0 == time) { return; }
+    h.push((time, glyph, text));
     if h.len() > 30 { h.remove(0); }
 }
 
-// ---------------------------------------------------------------- enfoque
-/// Enfoque: la isla calla sus avisos un rato (los de tipo apagable, los de apps y los de Bluetooth); el
-/// temporizador, las alarmas y la batería baja siguen. No toca las notificaciones de Windows.
-/// Se guarda como hora Unix de fin («enfoque_hasta») para que sobreviva a un reinicio.
-static ENFOQUE: Mutex<Option<Option<u64>>> = Mutex::new(None);
+/// Focus mode: the island mutes mutable/app/Bluetooth notices; timers, alarms and low battery still show.
+/// Stored as a Unix end time (`enfoque_hasta`) so it survives a restart.
+static FOCUS: Mutex<Option<Option<u64>>> = Mutex::new(None);
 
 fn unix() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
-/// Minutos que le quedan al enfoque (None = apagado).
+/// Minutes of focus left (None = off).
 pub fn enfoque() -> Option<u32> {
-    let fin = *ENFOQUE.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
-    let fin = fin?;
-    let ahora = unix();
-    (fin > ahora).then(|| (fin - ahora).div_ceil(60) as u32)
+    let end = *FOCUS.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
+    let end = end?;
+    let now = unix();
+    (end > now).then(|| (end - now).div_ceil(60) as u32)
 }
 
-/// «45», «45 min», «1 h», «1,5 h», «90m» o nada (una hora) → minutos (entre 1 y 24 h).
+/// "45", "45 min", "1 h", "1,5 h", "90m" or empty (one hour) → minutes, between 1 and 24 h.
 pub fn minutos_de(s: &str) -> Option<u32> {
     let s = s.trim().replace(',', ".");
     if s.is_empty() { return Some(60); }
-    let (num, horas) = if let Some(n) = s.strip_suffix("horas").or(s.strip_suffix("hora")).or(s.strip_suffix("h")) { (n.trim().to_string(), true) }
+    let (num, hours) = if let Some(n) = s.strip_suffix("horas").or(s.strip_suffix("hora")).or(s.strip_suffix("h")) { (n.trim().to_string(), true) }
         else { (s.trim_end_matches("minutos").trim_end_matches("min").trim_end_matches('m').trim().to_string(), false) };
     let v: f32 = num.parse().ok()?;
-    let m = if horas { v * 60.0 } else { v }.round() as u32;
+    let m = if hours { v * 60.0 } else { v }.round() as u32;
     (1..=24 * 60).contains(&m).then_some(m)
 }
 
-/// Enciende el enfoque `min` minutos (0 = apagarlo). Con un perfil para el enfoque (y perfiles en uso), cambia
-/// a él y apunta el de ahora para volver al acabar.
+/// Turns focus on for `min` minutes (0 = off). If a focus profile is set, switches to it and remembers
+/// the current one to return to.
 pub fn set_enfoque(min: u32) {
-    let fin = (min > 0).then(|| unix() + min as u64 * 60);
-    match fin { Some(f) => sys::set_config_value("enfoque_hasta", &f.to_string()), None => sys::remove_config_value("enfoque_hasta") }
-    *ENFOQUE.lock().unwrap() = Some(fin);
+    let end = (min > 0).then(|| unix() + min as u64 * 60);
+    match end { Some(f) => sys::set_config_value("enfoque_hasta", &f.to_string()), None => sys::remove_config_value("enfoque_hasta") }
+    *FOCUS.lock().unwrap() = Some(end);
     if min > 0 {
         let cur = crate::profiles::active();
         if let (Some(p), Some(a)) = (enfoque_perfil(), cur) {
             if p != a {
-                // Si ya se volvía a otro (enfoque encadenado), se respeta el primero
+                // Chained focus: keep the original profile to return to
                 if sys::config_value("enfoque_volver").is_none() { sys::set_config_value("enfoque_volver", &a.to_string()); }
                 crate::profiles::choose(p);
                 return;
             }
         }
     } else {
-        volver_del_enfoque();
+        leave_focus();
     }
     crate::repaint_bars();
 }
 
-/// Perfil que se pone al empezar el enfoque (None = no se cambia).
+/// Profile applied when focus starts (None = no change).
 pub fn enfoque_perfil() -> Option<usize> {
     sys::config_value("enfoque_perfil").and_then(|v| v.trim().parse().ok()).filter(|i| *i < crate::profiles::NAMES.len())
 }
@@ -239,20 +233,20 @@ pub fn set_enfoque_perfil(p: Option<usize>) {
     match p { Some(p) => sys::set_config_value("enfoque_perfil", &p.to_string()), None => sys::remove_config_value("enfoque_perfil") }
 }
 
-/// Vuelve al perfil de antes del enfoque, si se cambió.
-fn volver_del_enfoque() {
+/// Returns to the pre-focus profile, if it was changed.
+fn leave_focus() {
     let Some(v) = sys::config_value("enfoque_volver") else { return };
     sys::remove_config_value("enfoque_volver");
     if let Ok(a) = v.trim().parse::<usize>() { crate::profiles::choose(a); }
 }
 
-/// Cada tic del reloj: si el enfoque acabó solo, se apaga del todo y se vuelve al perfil de antes.
+/// On each clock tick: if focus expired, turn it fully off and restore the previous profile.
 pub fn enfoque_tick() {
-    let fin = *ENFOQUE.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
-    if fin.is_some_and(|f| f <= unix()) {
-        *ENFOQUE.lock().unwrap() = Some(None);
+    let end = *FOCUS.lock().unwrap().get_or_insert_with(|| sys::config_value("enfoque_hasta").and_then(|v| v.trim().parse().ok()));
+    if end.is_some_and(|f| f <= unix()) {
+        *FOCUS.lock().unwrap() = Some(None);
         sys::remove_config_value("enfoque_hasta");
-        volver_del_enfoque();
+        leave_focus();
         crate::repaint_bars();
     }
 }
@@ -260,7 +254,7 @@ pub fn enfoque_tick() {
 pub fn show(h: Hud, ms: u64) {
     if categoria(h).is_some_and(|c| !categoria_on(c)) { return; }
     if enfoque().is_some() && (categoria(h).is_some_and(|c| c != 1 || !matches!(h, Hud::LowBat(_))) || matches!(h, Hud::AvisoWin | Hud::Phone | Hud::Bt(..) | Hud::Auto)) { return; }
-    // En modo presentación solo pasa lo imprescindible
+    // Presentation mode: only essentials
     if crate::profiles::presenting() && !matches!(h, Hud::TimerDone | Hud::Reloj(_) | Hud::LowBat(_) | Hud::Present(_)) { return; }
     *HUD.lock().unwrap() = Some((h, Instant::now() + Duration::from_millis(ms)));
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(0), LPARAM(0)); }
@@ -277,21 +271,20 @@ pub fn current() -> Option<Hud> {
 
 pub fn dismiss() { *HUD.lock().unwrap() = None; }
 
-// ---------------------------------------------------------------- temporizador
-/// (fin, duración total en segundos)
+/// (end, total duration in seconds)
 static TIMER: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
-/// En pausa: (segundos que quedaban, duración total).
+/// Paused: (seconds left, total duration).
 static PAUSED: Mutex<Option<(u32, u32)>> = Mutex::new(None);
-/// Duración del último temporizador normal que terminó y cuándo (para «Repetir»).
+/// Duration and finish time of the last plain timer (for "Repeat").
 pub static LAST_DONE: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
-/// Bloques de concentración terminados hoy: (día del mes, cuántos).
+/// Focus blocks finished today: (day of month, count).
 static POMO_TODAY: Mutex<(u16, u32)> = Mutex::new((0, 0));
 
 fn poke_bar() { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); } }
 
 pub fn timer_paused() -> bool { PAUSED.lock().unwrap().is_some() }
 
-/// Pausa o reanuda el temporizador (también el pomodoro).
+/// Also works for the pomodoro.
 pub fn timer_pause_toggle() {
     let mut p = PAUSED.lock().unwrap();
     let mut t = TIMER.lock().unwrap();
@@ -305,14 +298,14 @@ pub fn timer_pause_toggle() {
     poke_bar();
 }
 
-/// Suma segundos al temporizador (en marcha o en pausa); la duración total crece igual.
+/// Adds seconds to the running or paused timer; the total grows too.
 pub fn timer_add(secs: u32) {
     if let Some((left, total)) = PAUSED.lock().unwrap().as_mut() { *left += secs; *total += secs; }
     if let Some((end, total)) = TIMER.lock().unwrap().as_mut() { *end += Duration::from_secs(secs as u64); *total += secs; }
     poke_bar();
 }
 
-/// Pomodoro: termina la fase actual ya (pasa al descanso o a la concentración siguiente).
+/// Ends the current pomodoro phase now.
 pub fn pomo_skip() {
     if POMO.load(Ordering::Relaxed) == 0 { return; }
     if let Some((_, total)) = PAUSED.lock().unwrap().take() { *TIMER.lock().unwrap() = Some((Instant::now(), total)); }
@@ -320,7 +313,6 @@ pub fn pomo_skip() {
     poke_bar();
 }
 
-/// Bloques de concentración terminados hoy.
 pub fn pomo_today() -> u32 {
     let d = unsafe { GetLocalTime() }.wDay;
     let t = POMO_TODAY.lock().unwrap();
@@ -355,16 +347,15 @@ pub fn timer_stop() {
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); }
 }
 
-// ---------------------------------------------------------------- pomodoro
-/// Fase del temporizador: 0 = normal, 1 = concentración, 2 = descanso.
+/// Timer phase: 0 = plain, 1 = focus, 2 = break.
 pub static POMO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-/// Bloques de concentración terminados en esta tanda (cada 4, descanso largo).
+/// Focus blocks done in this run (every 4th gets a long break).
 pub static POMO_DONE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub const POMO_FOCUS: u32 = 25;
 pub const POMO_SHORT: u32 = 5;
 pub const POMO_LONG: u32 = 15;
 
-/// Minutos del descanso que toca tras terminar `done` bloques de concentración.
+/// Break minutes after `done` focus blocks.
 pub fn pomo_break(done: u8) -> u32 { if done > 0 && done % 4 == 0 { POMO_LONG } else { POMO_SHORT } }
 
 pub fn pomodoro_start() {
@@ -374,8 +365,7 @@ pub fn pomodoro_start() {
     show(Hud::Pomo(true, POMO_FOCUS as u8), 2600);
 }
 
-/// Segundos que quedan y duración total. Si acaba de terminar, lo avisa y lo quita
-/// (o, en un pomodoro, pasa al bloque siguiente).
+/// (seconds left, total). On expiry it notifies and clears (or moves to the next pomodoro block).
 pub fn timer_left() -> Option<(u32, u32)> {
     if let Some(p) = *PAUSED.lock().unwrap() { return Some(p); }
     let mut t = TIMER.lock().unwrap();
@@ -415,18 +405,16 @@ pub fn timer_left() -> Option<(u32, u32)> {
     Some(((end - now).as_secs_f32().ceil() as u32, total))
 }
 
-// ---------------------------------------------------------------- cafeína
-/// None = apagada; Some(None) = sin límite; Some(Some(fin)) = hasta esa hora.
+/// None = off; Some(None) = no limit; Some(Some(end)) = until then.
 static CAFFEINE: Mutex<Option<Option<Instant>>> = Mutex::new(None);
 
 pub fn caffeine_on() -> bool { CAFFEINE.lock().unwrap().is_some() }
 
-/// Minutos que le quedan (None si no tiene límite o está apagada).
+/// Minutes left (None if unlimited or off).
 pub fn caffeine_left() -> Option<u32> {
     (*CAFFEINE.lock().unwrap()).flatten().map(|end| (end.saturating_duration_since(Instant::now()).as_secs_f32() / 60.0).ceil() as u32)
 }
 
-/// Enciende la cafeína (con límite en minutos o sin él) o la apaga con `None` en `on`.
 pub fn caffeine_set(on: bool, mins: Option<u32>) {
     *CAFFEINE.lock().unwrap() = on.then(|| mins.map(|m| Instant::now() + Duration::from_secs(m as u64 * 60)));
     caffeine_thread();
@@ -435,7 +423,7 @@ pub fn caffeine_set(on: bool, mins: Option<u32>) {
 
 pub fn caffeine_toggle() { caffeine_set(!caffeine_on(), None); }
 
-/// Un hilo propio mantiene el estado de ejecución (es por hilo) mientras dure la cafeína.
+/// Dedicated thread because the execution state is per-thread.
 fn caffeine_thread() {
     use windows::Win32::System::Power::*;
     static STARTED: std::sync::Once = std::sync::Once::new();
@@ -468,7 +456,6 @@ fn caffeine_thread() {
 
 pub fn mmss(s: u32) -> String { if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } }
 
-// ---------------------------------------------------------------- volumen
 fn endpoint() -> Option<IAudioEndpointVolume> {
     unsafe {
         let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
@@ -476,8 +463,7 @@ fn endpoint() -> Option<IAudioEndpointVolume> {
     }
 }
 
-/// Mira el volumen 5 veces por segundo (una lectura cuesta microsegundos) y avisa si cambia.
-/// Id y nombre de la salida de audio por defecto.
+/// (id, name) of the default audio output.
 fn default_device() -> Option<(String, String)> {
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     unsafe {
@@ -492,8 +478,6 @@ fn default_device() -> Option<(String, String)> {
     }
 }
 
-/// Mira el volumen 5 veces por segundo (una lectura cuesta microsegundos) y avisa si cambia.
-/// Cada segundo comprueba además si cambió la salida de audio (auriculares, altavoz Bluetooth…).
 fn capture_endpoint() -> Option<IAudioEndpointVolume> {
     unsafe {
         let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
@@ -501,6 +485,7 @@ fn capture_endpoint() -> Option<IAudioEndpointVolume> {
     }
 }
 
+/// Polls volume 5 times a second (a read costs microseconds); checks the output device every second.
 fn volume_thread() {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let mut ep = None;
@@ -515,14 +500,14 @@ fn volume_thread() {
         if n % 5 == 0 {
             if let Some((id, name)) = default_device() {
                 if dev_id.as_ref().is_some_and(|d| *d != id) {
-                    // Salida nueva: su volumen distinto no es un cambio de volumen
+                    // New output: its different level is not a volume change
                     ep = endpoint(); last = None;
                     *AUDIO_NAME.lock().unwrap() = name;
                     show(Hud::Audio, 2600);
                 }
                 dev_id = Some(id);
             }
-            // Micrófono: silenciado / activado (cada segundo; el micro por defecto puede cambiar)
+            // Mic mute state; the endpoint is refreshed every 5 s since the default mic can change
             if n % 25 == 0 { mic_ep = None; }
             if mic_ep.is_none() { mic_ep = capture_endpoint(); mic_last = None; }
             if let Some(m) = &mic_ep {
@@ -542,7 +527,7 @@ fn volume_thread() {
     }
 }
 
-// ---------------------------------------------------------------- bloq mayús (gancho de teclado en su propio hilo)
+// Caps/Num Lock via a low-level keyboard hook on its own thread
 static CAPS_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static CAPS_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -562,14 +547,14 @@ unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
                     }
                 } else { NUM_DOWN.store(false, Ordering::Relaxed); }
             }
-            // Win+Alt+1…9: la app de ese sitio del Dock (si el Dock lo tiene encendido)
             let m = wp.0 as u32;
-            // Fragmentos de texto (solo teclas de verdad: lo que se escribe al expandir llega inyectado)
+            // Text snippets: real keys only (the expansion itself arrives injected)
             if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::fragmentos::tecla(k.vkCode, k.scanCode); }
+            // Win+Alt+1…9: Dock app at that slot
             if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && (0x31..=0x39).contains(&k.vkCode)
                 && GetAsyncKeyState(VK_MENU.0 as i32) < 0 && (GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0)
                 && crate::dock::atajo_numero((k.vkCode - 0x31) as usize) {
-                // (una tecla vacía para que al soltar Win no se abra Inicio)
+                // Dummy key so releasing Win doesn't open Start
                 let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), ..Default::default() } } };
                 let u = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: KEYEVENTF_KEYUP, ..Default::default() } } };
                 SendInput(&[i, u], size_of::<INPUT>() as i32);
@@ -578,7 +563,7 @@ unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             if k.vkCode == VK_CAPITAL.0 as u32 {
                 let m = wp.0 as u32;
                 if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {
-                    // Solo la primera pulsación (al mantenerla, Windows repite el "abajo")
+                    // First press only; holding the key auto-repeats keydown
                     if !CAPS_DOWN.swap(true, Ordering::Relaxed) {
                         let on = !CAPS_ON.fetch_xor(true, Ordering::Relaxed);
                         show(Hud::Caps(on), 1400);
@@ -597,7 +582,7 @@ fn keyboard_thread() {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }    }
 }
-// ---------------------------------------------------------------- brillo (eventos WMI, sin sondeo)
+/// WMI brightness events, no polling.
 fn brightness_thread() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -614,7 +599,7 @@ fn brightness_thread() {
             use windows::Win32::System::Variant::{VariantClear, VariantToInt32, VARIANT};
             let mut v = VARIANT::default();
             if o.Get(w!("Brightness"), 0, &mut v, None, None).is_ok() {
-                // Los pasos del brillo automático no son un ajuste del usuario: ni isla ni aprendizaje
+                // Our own auto-brightness steps aren't user adjustments: no island, no learning
                 if let Ok(b) = VariantToInt32(&v) {
                     if !crate::brillo::es_propio() {
                         let b = b as f32 / 100.0;
@@ -628,12 +613,11 @@ fn brightness_thread() {
     }
 }
 
-// ---------------------------------------------------------------- red (icono de la barra)
 #[derive(Clone, Copy, PartialEq, Default)]
 pub struct Net { pub wifi_quality: Option<u32>, pub online: bool, pub radio_off: bool }
 pub static NET: Mutex<Net> = Mutex::new(Net { wifi_quality: None, online: true, radio_off: false });
 
-/// Calidad (0..100) de la red Wi-Fi conectada.
+/// Connected Wi-Fi quality (0..100).
 pub fn wifi_quality() -> Option<u32> {
     use windows::Win32::NetworkManagement::WiFi::*;
     unsafe {
@@ -674,10 +658,10 @@ fn net_thread() {
     let mut was_online: Option<bool> = None;
     let mut last_ssid: Option<String> = None;
     loop {
-        // Micrófono y cámara en uso: cada 2 s (leer el registro cuesta microsegundos)
+        // Mic and camera in use, every 2 s (registry reads are cheap)
         let mic_app = in_use_app("microphone");
         let (mic, cam) = (mic_app.is_some(), in_use("webcam"));
-        // Llamada: el micrófono lo usa una app de llamadas (se mantiene el inicio mientras siga la misma)
+        // Call: a calling app uses the mic (start time kept while it's the same app)
         if !sys::demo() {
             let now_call = mic_app.as_deref().and_then(call_app);
             let mut c = CALL.lock().unwrap();
@@ -690,25 +674,25 @@ fn net_thread() {
         }
         let pc = MIC.swap(mic, Ordering::Relaxed) != mic;
         let cc = CAM.swap(cam, Ordering::Relaxed) != cam;
-        // Al empezar a usarse (no al soltarlos) la isla lo dice un momento, como el aviso de privacidad de iOS
+        // Notify on start of use only, like iOS's privacy indicator
         if n > 0 && cc && cam { show(Hud::CamOn, 2200); } else if n > 0 && pc && mic { show(Hud::MicOn, 2200); }
         if pc || cc { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); } }
-        // Pantalla grabándose o compartiéndose: punto rojo con el tiempo junto a la isla
-        let graba = if sys::demo() { std::env::var_os("MACBAR_GRABATEST").is_some() } else { graba_pantalla() };
-        let antes = { let mut g = GRABA.lock().unwrap(); let antes = g.is_some(); if graba != antes { *g = graba.then(Instant::now); } antes };
-        if graba != antes {
-            if graba && n > 0 { show(Hud::Graba, 2600); }
+        // Screen being recorded or shared: red dot with elapsed time next to the island
+        let recording = if sys::demo() { std::env::var_os("MACBAR_GRABATEST").is_some() } else { screen_captured() };
+        let before = { let mut g = GRABA.lock().unwrap(); let before = g.is_some(); if recording != before { *g = recording.then(Instant::now); } before };
+        if recording != before {
+            if recording && n > 0 { show(Hud::Graba, 2600); }
             unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); }
         }
-        // Impresión: cada 6 s (solo impresoras de este equipo)
+        // Printing: every 6 s, local printers only
         if n % 3 == 1 && !sys::demo() {
-            static TRABAJOS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let (j, doc) = impresion();
-            let antes = TRABAJOS.swap(j, Ordering::Relaxed);
-            if j > 0 && antes == 0 { *PRINT_DOC.lock().unwrap() = doc; show(Hud::Print(true), 3000); }
-            else if j == 0 && antes > 0 { show(Hud::Print(false), 2400); }
+            static JOBS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let (j, doc) = print_jobs();
+            let before = JOBS.swap(j, Ordering::Relaxed);
+            if j > 0 && before == 0 { *PRINT_DOC.lock().unwrap() = doc; show(Hud::Print(true), 3000); }
+            else if j == 0 && before > 0 { show(Hud::Print(false), 2400); }
         }
-        // Red: cada 4 s; la radio Wi-Fi, cada ~30 s
+        // Network every 4 s; Wi-Fi radio every ~30 s
         if n % 2 == 0 {
             let radio_off = if n % 15 == 0 || NET.lock().unwrap().radio_off {
                 Radio::GetRadiosAsync().and_then(|o| o.join()).ok().and_then(|l| {
@@ -717,8 +701,7 @@ fn net_thread() {
             } else { NET.lock().unwrap().radio_off };
             let st = Net { wifi_quality: wifi_quality(), online: online(), radio_off };
             let changed = { let mut g = NET.lock().unwrap(); let c = *g != st; *g = st; c };
-            // Se conecta o se pierde la conexión: la isla lo cuenta
-            // Wi-Fi nueva (cambio de red o reconexión): se dice a cuál
+            // Announce joining a new Wi-Fi network, otherwise going online/offline
             let ssid = if sys::demo() { String::new() } else { crate::ccenter::wifi_ssid() };
             let joined = !ssid.is_empty() && last_ssid.as_ref().is_some_and(|l| *l != ssid);
             last_ssid = Some(ssid.clone());
@@ -732,11 +715,10 @@ fn net_thread() {
     }
 }
 
-// ---------------------------------------------------------------- llamadas
-/// Llamada en curso: nombre de la app, ejecutable (para traerla al frente) y desde cuándo.
+/// Ongoing call: app name, executable (to bring it to front) and start time.
 pub static CALL: Mutex<Option<(String, String, Instant)>> = Mutex::new(None);
 
-/// ¿Esa app (clave del registro de privacidad) es de llamadas? Devuelve su nombre bonito y su ejecutable.
+/// If the app (privacy registry key) is a calling app, returns (display name, executable).
 pub fn call_app(key: &str) -> Option<(String, String)> {
     let low = key.to_lowercase();
     let exe = low.rsplit('#').next().unwrap_or(&low).to_string();
@@ -745,7 +727,7 @@ pub fn call_app(key: &str) -> Option<(String, String)> {
     APPS.iter().find(|(k, _)| low.contains(k)).map(|(_, n)| (n.to_string(), exe))
 }
 
-/// Trae al frente la ventana de la app de la llamada (la primera visible de ese ejecutable).
+/// Brings the first visible window of the calling app to front.
 pub fn focus_call() {
     let Some(exe) = CALL.lock().unwrap().as_ref().map(|c| c.1.clone()) else { return };
     unsafe {
@@ -762,7 +744,7 @@ pub fn focus_call() {
     }
 }
 
-/// Micrófono de entrada silenciado (para el botón de la llamada).
+/// Input mic mute state (for the call button).
 pub fn mic_muted() -> Option<bool> {
     unsafe {
         let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
@@ -771,7 +753,7 @@ pub fn mic_muted() -> Option<bool> {
     }
 }
 
-/// Silencia o activa el micrófono (el de comunicaciones por defecto) y lo avisa en la isla.
+/// Toggles the default communications mic and shows it on the island.
 pub fn toggle_mic() {
     unsafe {
         let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return };
@@ -782,22 +764,21 @@ pub fn toggle_mic() {
     }
 }
 
-// ---------------------------------------------------------------- privacidad (punto naranja / verde)
+// Privacy indicators (orange / green dot)
 pub static MIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static CAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Desde cuándo una app graba o comparte la pantalla (None = nadie).
+/// Since when an app records or shares the screen (None = nobody).
 pub static GRABA: Mutex<Option<Instant>> = Mutex::new(None);
-/// Documento que se está imprimiendo.
 pub static PRINT_DOC: Mutex<String> = Mutex::new(String::new());
 
-/// ¿Alguna app (que no sea Glassbar) captura la pantalla con la API de Windows? Lo apunta Windows en
-/// la misma lista de privacidad que la cámara (Teams, la Recortes al grabar, OBS con esa captura…).
-fn graba_pantalla() -> bool {
+/// Whether another app captures the screen via the Windows API; Windows logs it in the same
+/// privacy store as the camera.
+fn screen_captured() -> bool {
     ["graphicsCaptureProgrammatic", "graphicsCaptureWithoutBorder"].iter().any(|c| in_use_app(c).is_some_and(|a| !a.to_lowercase().contains("glassbar")))
 }
 
-/// Trabajos en las impresoras de este equipo: (cuántos, nombre del primero).
-fn impresion() -> (u32, String) {
+/// Jobs on local printers: (count, name of the first).
+fn print_jobs() -> (u32, String) {
     use windows::Win32::Graphics::Printing::*;
     unsafe {
         let (mut need, mut n) = (0u32, 0u32);
@@ -828,12 +809,11 @@ fn impresion() -> (u32, String) {
     }
 }
 
-/// ¿Alguna app usa ahora el micrófono o la cámara? Windows lo apunta en el registro
-/// (LastUsedTimeStop = 0 mientras se usa), tanto para apps de la Tienda como de escritorio.
+/// Windows sets LastUsedTimeStop = 0 in the registry while a capability is in use.
 fn in_use(cap: &str) -> bool { in_use_app(cap).is_some() }
 
-/// La app que usa ahora el micrófono o la cámara: su clave del registro (ruta con «#» en las de
-/// escritorio, nombre del paquete en las de la Tienda).
+/// Registry key of the app using `cap` now: a path with '#' for desktop apps, the package name for
+/// Store apps.
 fn in_use_app(cap: &str) -> Option<String> {
     use windows::Win32::System::Registry::*;
     fn scan(root: HKEY, path: &str, deep: bool) -> Option<String> {
@@ -865,16 +845,14 @@ fn in_use_app(cap: &str) -> Option<String> {
     }
     scan(HKEY_CURRENT_USER, &format!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\{cap}"), true)
 }
-/// Glifo del icono de red según la señal real.
 pub fn net_glyph(n: &Net) -> (&'static str, bool) {
     match n.wifi_quality {
         Some(q) => (match q { 0..=30 => "\u{E872}", 31..=55 => "\u{E873}", 56..=78 => "\u{E874}", _ => "\u{E701}" }, n.online),
-        None if n.online => ("\u{E839}", true),        // por cable
-        None => ("\u{F384}", false),                     // sin conexión
+        None if n.online => ("\u{E839}", true),        // wired
+        None => ("\u{F384}", false),                     // offline
     }
 }
 
-// ---------------------------------------------------------------- idioma del teclado, escritorios virtuales y memoria
 fn reg_bin(path: &str, value: &str) -> Option<Vec<u8>> {
     use windows::Win32::System::Registry::*;
     unsafe {
@@ -905,19 +883,19 @@ fn guid_of(b: &[u8]) -> String {
     format!("{{{g:?}}}")
 }
 
-/// Id del escritorio virtual actual (su GUID, en minúsculas y sin llaves); None si Windows no lo dice.
+/// Current virtual desktop GUID, lowercase without braces.
 pub fn desktop_id() -> Option<String> {
     let cur = reg_bin("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops", "CurrentVirtualDesktop")?;
     if cur.len() != 16 { return None; }
     Some(guid_of(&cur).trim_matches(|c| c == '{' || c == '}').to_lowercase())
 }
 
-/// Escritorios virtuales en orden: (nombre, ¿es el actual?). Con uno solo (o si Windows no lo dice), uno.
+/// Virtual desktops in order: (name, is current). Falls back to a single one.
 pub fn escritorios() -> Vec<(String, bool)> {
     const VD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
-    let uno = || vec![(crate::i18n::tf("Escritorio {}", &[&1]), true)];
-    let (Some(cur), Some(ids)) = (reg_bin(VD, "CurrentVirtualDesktop"), reg_bin(VD, "VirtualDesktopIDs")) else { return uno() };
-    if ids.len() < 16 { return uno(); }
+    let single = || vec![(crate::i18n::tf("Escritorio {}", &[&1]), true)];
+    let (Some(cur), Some(ids)) = (reg_bin(VD, "CurrentVirtualDesktop"), reg_bin(VD, "VirtualDesktopIDs")) else { return single() };
+    if ids.len() < 16 { return single(); }
     ids.chunks(16).filter(|c| c.len() == 16).enumerate().map(|(i, c)| {
         let name = reg_sz(&format!("{VD}\\Desktops\\{}", guid_of(c)), "Name").filter(|s| !s.is_empty())
             .unwrap_or_else(|| crate::i18n::tf("Escritorio {}", &[&(i + 1)]));
@@ -925,7 +903,7 @@ pub fn escritorios() -> Vec<(String, bool)> {
     }).collect()
 }
 
-/// (índice desde 1, total) del escritorio virtual actual; None con un solo escritorio.
+/// (1-based index, total, name) of the current virtual desktop; None with a single desktop.
 fn desktop_now() -> Option<(u8, u8, String)> {
     const VD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
     let cur = reg_bin(VD, "CurrentVirtualDesktop")?;
@@ -938,15 +916,14 @@ fn desktop_now() -> Option<(u8, u8, String)> {
     Some(((i + 1) as u8, total as u8, name))
 }
 
-/// Para la barra: (código del idioma del teclado de la ventana activa, número del escritorio virtual y
-/// cuántos hay). Se lee como mucho dos veces por segundo (el registro no es gratis a 60 fotogramas).
-/// El idioma solo si hay más de una distribución instalada; el escritorio, solo con dos o más.
+/// (keyboard language code of the active window, (desktop index, count)), each only when there's more
+/// than one. Cached for 500 ms: registry reads aren't free at 60 fps.
 pub fn barra_contexto() -> (Option<String>, Option<(u8, u8)>) {
     static C: Mutex<Option<(Instant, Option<String>, Option<(u8, u8)>)>> = Mutex::new(None);
     let mut g = C.lock().unwrap();
     if let Some((t, a, b)) = g.as_ref() { if t.elapsed() < Duration::from_millis(500) { return (a.clone(), *b); } }
     if sys::demo() { *g = Some((Instant::now(), Some("ES".into()), Some((2, 3)))); return (Some("ES".into()), Some((2, 3))); }
-    let tecl = unsafe {
+    let kb = unsafe {
         let n = GetKeyboardLayoutList(None);
         if n > 1 {
             let fg = HWND(crate::LAST_FG.load(Ordering::Relaxed) as *mut _);
@@ -954,12 +931,12 @@ pub fn barra_contexto() -> (Option<String>, Option<(u8, u8)>) {
             lang_name(hkl).rsplit(" · ").next().map(|s| s.to_string()).filter(|s| !s.is_empty())
         } else { None }
     };
-    let esc = desktop_now().map(|(i, t, _)| (i, t));
-    *g = Some((Instant::now(), tecl.clone(), esc));
-    (tecl, esc)
+    let desk = desktop_now().map(|(i, t, _)| (i, t));
+    *g = Some((Instant::now(), kb.clone(), desk));
+    (kb, desk)
 }
 
-/// Nombre ("Español") y código corto ("ES") de una distribución de teclado.
+/// "Español · ES": native name and short code of a keyboard layout.
 fn lang_name(hkl: isize) -> String {
     use windows::Win32::Globalization::*;
     unsafe {
@@ -983,7 +960,7 @@ fn context_thread() {
     let mut last_desk: Option<u8> = None;
     let mut last_vd: Option<String> = None;
     let mut mem_warned = false;
-    // Procesador: muestras cada 5 s; si pasa del umbral 2 min seguidos, avisa (y se rearma por debajo del 70 %)
+    // CPU sampled every 5 s; warns after 2 min above the threshold, re-arms below 70 %
     let cpu_cfg = || sys::config_value("alerta_cpu").and_then(|v| v.parse::<u32>().ok()).unwrap_or(90);
     let mut cpu_limit = cpu_cfg();
     let mut cpu_prev: Option<(u64, u64)> = None;
@@ -994,7 +971,7 @@ fn context_thread() {
         std::thread::sleep(Duration::from_millis(250));
         n += 1;
         unsafe {
-            // Idioma: solo cuenta si cambia dentro de la MISMA ventana (Win+Espacio, Alt+Mayús)
+            // Language: only counts if it changes within the SAME window (Win+Space, Alt+Shift)
             let fg = GetForegroundWindow();
             if !fg.is_invalid() && fg != bar_hwnd() {
                 let tid = GetWindowThreadProcessId(fg, None);
@@ -1006,7 +983,6 @@ fn context_thread() {
                 last_fg = fg; last_hkl = hkl;
             }
         }
-        // Escritorios virtuales (Win+Ctrl+flechas)
         let d = desktop_now();
         let idx = d.as_ref().map(|x| x.0);
         if let Some((i, t, name)) = d {
@@ -1017,13 +993,13 @@ fn context_thread() {
             }
         }
         last_desk = idx;
-        // Widgets por escritorio: cada vez que cambia el escritorio (y la primera vez que se lee)
+        // Per-desktop widgets: on every desktop change and on first read
         let id = desktop_id();
         if id.is_some() && id != last_vd {
             last_vd = id;
             unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_VDESK, WPARAM(0), LPARAM(0)); }
         }
-        // Se relee: la ventana de Configuración puede cambiar el umbral sin reiniciar
+        // Re-read: Settings can change the threshold at runtime
         if n % 20 == 0 { cpu_limit = cpu_cfg(); }
         if n % 20 == 0 && cpu_limit > 0 {
             if let Some(pct) = cpu_sample(&mut cpu_prev) {
@@ -1032,7 +1008,7 @@ fn context_thread() {
                 if pct < 70 { cpu_warned = false; }
             }
         }
-        // Memoria: avisa una vez al pasar del 90 % y se rearma al bajar del 80 %
+        // Memory: warn once above 90 %, re-arm below 80 %
         if n % 8 == 0 {
             let mut ms = windows::Win32::System::SystemInformation::MEMORYSTATUSEX { dwLength: std::mem::size_of::<windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32, ..Default::default() };
             if unsafe { windows::Win32::System::SystemInformation::GlobalMemoryStatusEx(&mut ms) }.is_ok() {
@@ -1044,12 +1020,12 @@ fn context_thread() {
     }
 }
 
-/// Uso del procesador (%) desde la muestra anterior (tiempos de reposo y totales del sistema).
+/// CPU usage (%) since the previous sample.
 fn cpu_sample(prev: &mut Option<(u64, u64)>) -> Option<u32> {
     let (mut idle, mut kern, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
     unsafe { windows::Win32::System::Threading::GetSystemTimes(Some(&mut idle), Some(&mut kern), Some(&mut user)).ok()?; }
     let v = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
-    // El tiempo de núcleo ya incluye el de reposo
+    // Kernel time already includes idle time
     let (i, t) = (v(idle), v(kern) + v(user));
     let out = prev.map(|(pi, pt)| { let dt = t.saturating_sub(pt).max(1); 100 - (i.saturating_sub(pi) * 100 / dt).min(100) as u32 });
     *prev = Some((i, t));
@@ -1066,7 +1042,6 @@ pub fn start() {
     std::thread::spawn(dl_thread);
 }
 
-// ---------------------------------------------------------------- descargas y capturas (sin sondeo: avisos del sistema de archivos)
 pub(crate) fn known_folder(id: &windows::core::GUID) -> Option<String> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None).ok()?;
@@ -1080,12 +1055,13 @@ fn list(dir: &str) -> std::collections::HashSet<String> {
     std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default()
 }
 
-/// Archivos a medio descargar o temporales: no cuentan
+/// Partial downloads and temp files don't count
 fn partial(name: &str) -> bool {
     let n = name.to_lowercase();
     n.starts_with('.') || n.starts_with('~') || [".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload"].iter().any(|e| n.ends_with(e))
 }
 
+/// Downloads and Screenshots via file-system change notifications, no polling.
 fn watch_thread() {
     use windows::Win32::Storage::FileSystem::*;
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
@@ -1099,7 +1075,7 @@ fn watch_thread() {
         let r = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
         let i = (r.0 as usize).wrapping_sub(WAIT_OBJECT_0.0 as usize);
         if i >= handles.len() { std::thread::sleep(Duration::from_secs(1)); continue; }
-        // Se deja terminar de escribir antes de mirar
+        // Let the writer finish first
         std::thread::sleep(Duration::from_millis(600));
         let (dir, kind) = &dirs[i];
         let now = list(dir);
@@ -1107,7 +1083,7 @@ fn watch_thread() {
         seen[i] = now;
         if let Some(name) = fresh.last() {
             let path = format!("{dir}\\{name}");
-            // Tamaño estable: el archivo ya está completo
+            // Wait for a stable size: the file is complete
             let size = || std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             let mut s0 = size();
             for _ in 0..10 { std::thread::sleep(Duration::from_millis(400)); let s1 = size(); if s1 == s0 && s1 > 0 { break; } s0 = s1; }
@@ -1121,8 +1097,7 @@ fn watch_thread() {
         unsafe { let _ = FindNextChangeNotification(handles[i]); }
     }
 }
-// ---------------------------------------------------------------- tiempo hasta cargar del todo
-/// Minutos que faltan para llenar la batería al ritmo de carga de ahora (None si no carga o no se sabe).
+/// Minutes to full at the current charge rate (None if not charging or unknown).
 pub fn charge_eta() -> Option<u32> {
     if sys::demo() { return Some(74); }
     use windows::Devices::Power::Battery;
@@ -1133,22 +1108,20 @@ pub fn charge_eta() -> Option<u32> {
     eta_minutes(rate, rem, full)
 }
 
-/// Minutos hasta lleno con esa potencia de carga (mW) y esas capacidades (mWh).
+/// `rate` in mW, capacities in mWh.
 pub fn eta_minutes(rate: i32, rem: i32, full: i32) -> Option<u32> {
     if rate <= 0 || full <= 0 || rem >= full { return None; }
     let m = ((full - rem) as f64 / rate as f64 * 60.0).round() as u32;
     (1..=24 * 60).contains(&m).then_some(m)
 }
 
-/// «1 h 20 min», «35 min».
+/// "1 h 20 min", "35 min".
 pub fn hm(m: u32) -> String { if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") } }
 
-// ---------------------------------------------------------------- descarga en curso
-/// Descarga en marcha: nombre (sin la extensión temporal), bytes ya bajados y velocidad (bytes/s).
+/// Download in progress: name (without temp extension), bytes so far and speed (bytes/s).
 pub static DL: Mutex<Option<(String, u64, f32)>> = Mutex::new(None);
 
-/// Nombre limpio de un archivo a medio bajar («foto.jpg.crdownload» → «foto.jpg»; Chrome a veces usa
-/// «Unconfirmed 1234.crdownload» mientras pregunta).
+/// "photo.jpg.crdownload" → "photo.jpg".
 pub fn dl_name(n: &str) -> String {
     let low = n.to_lowercase();
     for e in [".crdownload", ".part", ".partial", ".download", ".opdownload"] {
@@ -1157,12 +1130,12 @@ pub fn dl_name(n: &str) -> String {
     n.to_string()
 }
 
-/// Cada segundo mira si en Descargas hay un archivo a medio bajar que esté creciendo.
+/// Every second, looks for a growing partial file in Downloads.
 fn dl_thread() {
     use windows::Win32::UI::Shell::FOLDERID_Downloads;
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     if sys::demo() && std::env::var_os("MACBAR_DLTEST").is_some() {
-        // Prueba visual: una descarga inventada que crece a ~6 MB/s durante 12 s
+        // Visual test: fake download growing at ~6 MB/s for 12 s
         std::thread::sleep(Duration::from_secs(2));
         show(Hud::DlStart, 2400);
         for i in 0..12u64 {
@@ -1179,7 +1152,7 @@ fn dl_thread() {
     let mut was = false;
     loop {
         std::thread::sleep(Duration::from_secs(1));
-        // El que más recientemente ha cambiado, si ha cambiado hace menos de 8 s
+        // Most recently modified, if within the last 8 s
         let best = std::fs::read_dir(&dir).ok().and_then(|rd| rd.flatten().filter_map(|e| {
             let n = e.file_name().to_string_lossy().to_string();
             let low = n.to_lowercase();
@@ -1198,21 +1171,19 @@ fn dl_thread() {
         let started = now.is_some() && !was;
         was = now.is_some();
         let changed = { let mut g = DL.lock().unwrap(); let c = g.is_some() != now.is_some() || g.as_ref().map(|x| x.1) != now.as_ref().map(|x| x.1); *g = now; c };
-        // Al empezar, la isla lo dice un momento aunque esté sonando música
         if started { show(Hud::DlStart, 2400); }
         if changed { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); } }
     }
 }
 
-/// «45,2 MB», «870 KB», «1,3 GB».
+/// "45.2 MB", "870 KB" (decimal comma per locale).
 pub fn human_bytes(b: f64) -> String {
     let (v, u) = if b >= 1e9 { (b / 1e9, "GB") } else if b >= 1e6 { (b / 1e6, "MB") } else { (b / 1e3, "KB") };
     let s = if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
     format!("{} {u}", if !crate::i18n::coma() { s } else { s.replace('.', ",") })
 }
 
-// ---------------------------------------------------------------- rueda sobre el notch = volumen
-/// Sube o baja el volumen (paso de 2 %) y lo enseña al momento en la isla.
+/// Mouse wheel over the notch: 2 % steps.
 pub fn nudge_volume(steps: i32) {
     if let Some(v) = endpoint() {
         unsafe {
@@ -1225,18 +1196,16 @@ pub fn nudge_volume(steps: i32) {
     }
 }
 
-// ---------------------------------------------------------------- bandeja de archivos (soltar en el notch)
-/// Archivos guardados en la bandeja: ruta y su icono (64 px) ya convertido.
+/// Files dropped on the notch shelf: path and converted 64 px icon.
 pub static SHELF: Mutex<Vec<(String, Option<Arc<Vec<u8>>>)>> = Mutex::new(Vec::new());
 pub static SHELF_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Miniatura de un archivo: la del propio explorador (fotos, vídeos, PDF… y, si no tiene, su icono
-/// grande), recortada en cuadrado. Si falla, el icono normal.
+/// Explorer thumbnail cropped square; falls back to the regular icon.
 pub fn file_icon(path: &str) -> Option<Vec<u8>> {
     unsafe {
         let wic: Option<IWICImagingFactory> = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok();
         if let (Some(wic), Ok(f)) = (&wic, SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(&HSTRING::from(path), None::<&windows::Win32::System::Com::IBindCtx>)) {
-            // Al doble de tamaño: aunque la foto no sea cuadrada, el recorte central queda nítido
+            // Double size so the centre crop stays sharp on non-square images
             if let Ok(hb) = f.GetImage(SIZE { cx: 2 * ART_PX as i32, cy: 2 * ART_PX as i32 }, SIIGBF_RESIZETOFIT) {
                 let src = wic.CreateBitmapFromHBITMAP(hb, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok();
                 let _ = DeleteObject(hb.into());
@@ -1247,7 +1216,6 @@ pub fn file_icon(path: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Icono del explorador para un archivo (el mismo que se ve en las carpetas).
 fn file_icon_small(path: &str) -> Option<Vec<u8>> {
     unsafe {
         let mut fi = SHFILEINFOW::default();
@@ -1275,16 +1243,14 @@ pub fn shelf_add(paths: Vec<String>) {
     if n > 0 { show(Hud::Shelf, 1800); }
 }
 
-/// Quita un archivo de la bandeja.
 pub fn shelf_remove(path: &str) { SHELF.lock().unwrap().retain(|x| x.0 != path); SHELF_VER.fetch_add(1, Ordering::Relaxed); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } }
 
 pub fn shelf_clear() { SHELF.lock().unwrap().clear(); SHELF_VER.fetch_add(1, Ordering::Relaxed); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } }
 
-// ---------------------------------------------------------------- portapapeles
-/// Vista previa de lo último copiado (texto recortado, "Imagen" o "N archivos").
+/// Preview of the last copied item (truncated text, image or file count).
 pub static CLIP: Mutex<String> = Mutex::new(String::new());
 
-/// Se llama con WM_CLIPBOARDUPDATE: lee QUÉ se copió (solo para el aviso) y lo enseña.
+/// On WM_CLIPBOARDUPDATE: reads what was copied, only to describe it in the notice.
 pub fn clipboard_changed(hwnd: HWND) {
     use windows::Win32::System::DataExchange::*;
     use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
@@ -1292,7 +1258,7 @@ pub fn clipboard_changed(hwnd: HWND) {
         let mut desc = String::new();
         for _ in 0..3 {
             if OpenClipboard(Some(hwnd)).is_ok() {
-                // Gestores de contraseñas y apps sensibles marcan lo copiado como privado: ni se lee ni se avisa
+                // Password managers mark copies as private: neither read nor announced
                 let private = [
                     windows::core::w!("ExcludeClipboardContentFromMonitorProcessing"),
                     windows::core::w!("CanIncludeInClipboardHistory"),
@@ -1333,11 +1299,11 @@ mod tests_dl {
     use super::*;
 
     #[test]
-    fn descargas_y_carga() {
+    fn downloads_and_charging() {
         assert_eq!(dl_name("foto.jpg.crdownload"), "foto.jpg");
         assert_eq!(dl_name("juego.zip.part"), "juego.zip");
         assert_eq!(dl_name("normal.pdf"), "normal.pdf");
-        // 50 Wh de 60, cargando a 20 W: 30 min
+        // 50 of 60 Wh at 20 W: 30 min
         assert_eq!(eta_minutes(20_000, 50_000, 60_000), Some(30));
         assert_eq!(eta_minutes(0, 50_000, 60_000), None);
         assert_eq!(eta_minutes(20_000, 60_000, 60_000), None);
@@ -1348,9 +1314,9 @@ mod tests_dl {
     }
 }
 #[cfg(test)]
-mod enfoque_tests {
+mod focus_tests {
     #[test]
-    fn minutos() {
+    fn minutes() {
         use super::minutos_de as m;
         assert_eq!(m(""), Some(60));
         assert_eq!(m("45"), Some(45));
@@ -1365,9 +1331,9 @@ mod enfoque_tests {
 }
 
 #[cfg(test)]
-mod lectura_real {
-    /// Solo lee: `cargo test -- --ignored graba_e_imprime --nocapture`.
+mod live_read {
+    /// Read-only: `cargo test -- --ignored capture_and_print --nocapture`.
     #[test]
     #[ignore]
-    fn graba_e_imprime() { println!("graba={} impresion={:?}", super::graba_pantalla(), super::impresion()); }
+    fn capture_and_print() { println!("graba={} impresion={:?}", super::screen_captured(), super::print_jobs()); }
 }
