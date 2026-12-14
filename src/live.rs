@@ -668,13 +668,38 @@ fn brightness_thread() {
 pub struct Net { pub wifi_quality: Option<u32>, pub online: bool, pub radio_off: bool }
 pub static NET: Mutex<Net> = Mutex::new(Net { wifi_quality: None, online: true, radio_off: false });
 
-/// Connected Wi-Fi quality (0..100).
-pub fn wifi_quality() -> Option<u32> {
+/// Whether a cached reading still holds: no change event since, and younger than `ttl`.
+fn still_fresh(age: Duration, dirty: bool, ttl: Duration) -> bool { !dirty && age < ttl }
+
+static WLAN_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+unsafe extern "system" fn wlan_note(_: *mut windows::Win32::NetworkManagement::WiFi::L2_NOTIFICATION_DATA, _: *mut core::ffi::c_void) { WLAN_DIRTY.store(true, Ordering::Relaxed); }
+
+/// WLAN client handle kept open (0 = none), whether its notifications arrive, last open attempt and reading.
+struct Wlan { h: isize, notified: bool, tried: Option<Instant>, last: Option<(Instant, String, Option<u32>)> }
+static WLAN: Mutex<Wlan> = Mutex::new(Wlan { h: 0, notified: false, tried: None, last: None });
+
+/// (SSID, quality 0..100) of the connected Wi-Fi, shared by the bar, Control Center and automations. One WLAN
+/// handle stays open; read again after a WLAN notification (connect, disconnect, signal) or 30 s (2 s without them).
+pub fn wifi_link() -> (String, Option<u32>) {
     use windows::Win32::NetworkManagement::WiFi::*;
+    let mut w = WLAN.lock().unwrap_or_else(|e| e.into_inner());
+    let ttl = Duration::from_secs(if w.notified { 30 } else { 2 });
+    if let Some((t, s, q)) = &w.last && still_fresh(t.elapsed(), WLAN_DIRTY.load(Ordering::Relaxed), ttl) { return (s.clone(), *q); }
     unsafe {
-        let (mut ver, mut h) = (0u32, HANDLE::default());
-        if WlanOpenHandle(2, None, &mut ver, &mut h) != 0 { return None; }
-        let mut out = None;
+        if w.h == 0 && w.tried.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+            w.tried = Some(Instant::now());
+            let (mut ver, mut h) = (0u32, HANDLE::default());
+            if WlanOpenHandle(2, None, &mut ver, &mut h) == 0 {
+                w.h = h.0 as isize;
+                let src = WLAN_NOTIFICATION_SOURCES(WLAN_NOTIFICATION_SOURCE_ACM.0 | WLAN_NOTIFICATION_SOURCE_MSM.0);
+                w.notified = WlanRegisterNotification(h, src, true, Some(wlan_note), None, None, None) == 0;
+            }
+        }
+        if w.h == 0 { return (String::new(), None); }
+        // Cleared before reading: a notification during the read makes the next call read again
+        WLAN_DIRTY.store(false, Ordering::Relaxed);
+        let h = HANDLE(w.h as _);
+        let mut out = (String::new(), None);
         let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
         if WlanEnumInterfaces(h, None, &mut list) == 0 && !list.is_null() {
             let l = &*list;
@@ -682,23 +707,57 @@ pub fn wifi_quality() -> Option<u32> {
                 if i.isState != wlan_interface_state_connected { continue; }
                 let (mut size, mut data) = (0u32, std::ptr::null_mut::<core::ffi::c_void>());
                 if WlanQueryInterface(h, &i.InterfaceGuid, wlan_intf_opcode_current_connection, None, &mut size, &mut data, None) == 0 && !data.is_null() {
-                    out = Some((*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes.wlanSignalQuality);
+                    let a = &(*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes;
+                    out = (String::from_utf8_lossy(&a.dot11Ssid.ucSSID[..(a.dot11Ssid.uSSIDLength as usize).min(32)]).to_string(), Some(a.wlanSignalQuality));
                     WlanFreeMemory(data);
                     break;
                 }
             }
             WlanFreeMemory(list as _);
+        } else {
+            // Handle gone bad (WLAN service restarted): open a new one next time
+            let _ = WlanCloseHandle(h, None);
+            *w = Wlan { h: 0, notified: false, tried: None, last: None };
+            WLAN_DIRTY.store(true, Ordering::Relaxed);
+            return out;
         }
-        let _ = WlanCloseHandle(h, None);
+        w.last = Some((Instant::now(), out.0.clone(), out.1));
         out
     }
 }
 
-fn online() -> bool {
-    use windows::Win32::Networking::NetworkListManager::*;
-    unsafe {
-        let Ok(nlm) = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL) else { return true };
-        nlm.GetConnectivity().map(|c| c.0 & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0) != 0).unwrap_or(true)
+static NLM_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+#[windows::core::implement(windows::Win32::Networking::NetworkListManager::INetworkListManagerEvents)]
+struct NlmEvents;
+impl windows::Win32::Networking::NetworkListManager::INetworkListManagerEvents_Impl for NlmEvents_Impl {
+    fn ConnectivityChanged(&self, _: windows::Win32::Networking::NetworkListManager::NLM_CONNECTIVITY) -> windows::core::Result<()> { NLM_DIRTY.store(true, Ordering::Relaxed); Ok(()) }
+}
+
+/// Internet connectivity from one Network List Manager, with its change events: asked again after an event
+/// or every 60 s (every call without events).
+struct Online { nlm: Option<windows::Win32::Networking::NetworkListManager::INetworkListManager>, evented: bool, last: Option<(Instant, bool)> }
+impl Online {
+    fn new() -> Self {
+        use windows::Win32::Networking::NetworkListManager::*;
+        let nlm = unsafe { CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL).ok() };
+        // The connection point keeps the sink alive for the life of the thread (never unadvised)
+        let evented = nlm.as_ref().and_then(|n| unsafe {
+            let cp = windows::core::Interface::cast::<IConnectionPointContainer>(n).ok()?.FindConnectionPoint(&<INetworkListManagerEvents as windows::core::Interface>::IID).ok()?;
+            let sink: INetworkListManagerEvents = NlmEvents.into();
+            cp.Advise(&sink).ok()
+        }).is_some();
+        Online { nlm, evented, last: None }
+    }
+    fn get(&mut self) -> bool {
+        use windows::Win32::Networking::NetworkListManager::*;
+        let ttl = if self.evented { Duration::from_secs(60) } else { Duration::ZERO };
+        if let Some((t, v)) = self.last && still_fresh(t.elapsed(), NLM_DIRTY.load(Ordering::Relaxed), ttl) { return v; }
+        NLM_DIRTY.store(false, Ordering::Relaxed);
+        let Some(n) = &self.nlm else { return true };
+        let v = unsafe { n.GetConnectivity() }.map(|c| c.0 & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0) != 0).unwrap_or(true);
+        self.last = Some((Instant::now(), v));
+        v
     }
 }
 
@@ -707,6 +766,7 @@ fn net_thread() {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let mut n = 0u32;
     let mut was_online: Option<bool> = None;
+    let mut online = Online::new();
     let mut last_ssid: Option<String> = None;
     loop {
         // Mic and camera in use, every 2 s (registry reads are cheap)
@@ -750,10 +810,11 @@ fn net_thread() {
                     (0..l.Size().unwrap_or(0)).filter_map(|i| l.GetAt(i).ok()).find(|r| r.Kind().ok() == Some(RadioKind::WiFi)).and_then(|r| r.State().ok())
                 }).is_some_and(|s| s != RadioState::On)
             } else { NET.lock().unwrap().radio_off };
-            let st = Net { wifi_quality: wifi_quality(), online: online(), radio_off };
+            let (ssid, quality) = wifi_link();
+            let st = Net { wifi_quality: quality, online: online.get(), radio_off };
             let changed = { let mut g = NET.lock().unwrap(); let c = *g != st; *g = st; c };
             // Announce joining a new Wi-Fi network, otherwise going online/offline
-            let ssid = if sys::demo() { String::new() } else { crate::ccenter::wifi_ssid() };
+            let ssid = if sys::demo() { String::new() } else { ssid };
             let joined = !ssid.is_empty() && last_ssid.as_ref().is_some_and(|l| *l != ssid);
             last_ssid = Some(ssid.clone());
             if joined { *WIFI_NAME.lock().unwrap() = ssid; show(Hud::Wifi, 2400); }
@@ -1401,6 +1462,15 @@ pub fn clipboard_changed(hwnd: HWND) {
 #[cfg(test)]
 mod tests_dl {
     use super::*;
+
+    #[test]
+    fn cached_reading_holds_until_event_or_ttl() {
+        let s = Duration::from_secs;
+        assert!(still_fresh(s(5), false, s(30)));
+        assert!(!still_fresh(s(5), true, s(30)));
+        assert!(!still_fresh(s(30), false, s(30)));
+        assert!(!still_fresh(Duration::ZERO, false, Duration::ZERO));
+    }
 
     #[test]
     fn downloads_and_charging() {

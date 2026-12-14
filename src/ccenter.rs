@@ -224,36 +224,10 @@ fn radio_state(kind: windows::Devices::Radios::RadioKind) -> Option<bool> {
     radios().into_iter().find(|r| r.Kind().ok() == Some(kind)).and_then(|r| r.State().ok()).map(|s| s == RadioState::On)
 }
 
-/// SSID of the connected Wi-Fi network (WLAN API).
+/// SSID of the connected Wi-Fi network (shared cached WLAN reading, see `live::wifi_link`).
 pub(crate) fn wifi_ssid() -> String {
-    use windows::Win32::NetworkManagement::WiFi::*;
     if sys::demo() { return "Casa".into(); }
-    unsafe {
-        let mut ver = 0u32;
-        let mut h = HANDLE::default();
-        if WlanOpenHandle(2, None, &mut ver, &mut h) != 0 { return String::new(); }
-        let mut out = String::new();
-        let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-        if WlanEnumInterfaces(h, None, &mut list) == 0 && !list.is_null() {
-            let l = &*list;
-            let ifs = std::slice::from_raw_parts(l.InterfaceInfo.as_ptr(), l.dwNumberOfItems as usize);
-            for i in ifs {
-                if i.isState != wlan_interface_state_connected { continue; }
-                let mut size = 0u32;
-                let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
-                if WlanQueryInterface(h, &i.InterfaceGuid, wlan_intf_opcode_current_connection, None, &mut size, &mut data, None) == 0 && !data.is_null() {
-                    let a = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
-                    let s = &a.wlanAssociationAttributes.dot11Ssid;
-                    out = String::from_utf8_lossy(&s.ucSSID[..s.uSSIDLength as usize]).to_string();
-                    WlanFreeMemory(data);
-                    break;
-                }
-            }
-            WlanFreeMemory(list as _);
-        }
-        let _ = WlanCloseHandle(h, None);
-        out
-    }
+    crate::live::wifi_link().0
 }
 
 fn worker(rx: std::sync::mpsc::Receiver<Job>) {
