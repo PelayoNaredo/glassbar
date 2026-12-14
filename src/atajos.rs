@@ -1,6 +1,5 @@
-//! Atajos de teclado globales y configurables: el buscador, las herramientas y colocar la ventana
-//! que está delante (mitades, tercios, maximizar…). Se guardan en config.ini como `atajo_<id>`
-//! («Ctrl+Alt+Left»; «no» = sin atajo; sin la clave, el de fábrica).
+//! Configurable global hotkeys, stored in config.ini as `atajo_<id>`
+//! ("Ctrl+Alt+Left"; "no" = none; missing key = factory default).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -9,7 +8,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::{i18n, sys};
 
-/// Primer identificador de `WM_HOTKEY` (el de las caras del escritorio es 0xB0).
+/// First `WM_HOTKEY` id (desktop faces use 0xB0).
 pub const ID0: i32 = 0x4B00;
 
 const ALT: u32 = 1;
@@ -17,11 +16,11 @@ const CTRL: u32 = 2;
 const SHIFT: u32 = 4;
 const WIN: u32 = 8;
 
-/// Qué hace un atajo.
+/// What a hotkey does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Que { Buscar, Ajustes, Control, Mision, Launchpad, Orden(u32), Ventana(&'static str) }
 
-/// (id de config.ini, nombre, atajo de fábrica, qué hace). Los 10 primeros son de Glassbar; el resto, ventanas.
+/// (config.ini id, name, factory default, action). The first `PROPIOS` are Glassbar's; the rest place windows.
 pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("buscador", "Buscador", "Alt+Space", Que::Buscar),
     ("ajustes", "Configuración", "", Que::Ajustes),
@@ -37,7 +36,7 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("v_izquierda", "Mitad izquierda", "Ctrl+Alt+Left", Que::Ventana("left")),
     ("v_derecha", "Mitad derecha", "Ctrl+Alt+Right", Que::Ventana("right")),
     ("v_arriba", "Mitad de arriba", "Ctrl+Alt+Up", Que::Ventana("top")),
-    ("v_abajo", "Mitad de abajo", "Ctrl+Alt+Down", Que::Ventana("bottom")),
+    ("v_abajo", "Mitad de down", "Ctrl+Alt+Down", Que::Ventana("bottom")),
     ("v_maximizar", "Maximizar", "Ctrl+Alt+Enter", Que::Ventana("max")),
     ("v_centrar", "Centrar", "", Que::Ventana("center")),
     ("v_tercio1", "Tercio izquierdo", "", Que::Ventana("l3")),
@@ -46,17 +45,16 @@ pub const TODOS: &[(&str, &str, &str, Que)] = &[
     ("v_dostercios1", "Dos tercios a la izquierda", "", Que::Ventana("l23")),
     ("v_dostercios2", "Dos tercios a la derecha", "", Que::Ventana("r23")),
 ];
-/// Cuántos de `TODOS` son de Glassbar (los demás colocan ventanas).
 pub const PROPIOS: usize = 11;
 
-/// Teclas con nombre (el que se guarda en config.ini).
-const TECLAS: &[(&str, u16)] = &[
+/// Named keys (as stored in config.ini).
+const KEYS: &[(&str, u16)] = &[
     ("Space", VK_SPACE.0), ("Enter", VK_RETURN.0), ("Tab", VK_TAB.0), ("Left", VK_LEFT.0), ("Right", VK_RIGHT.0),
     ("Up", VK_UP.0), ("Down", VK_DOWN.0), ("Home", VK_HOME.0), ("End", VK_END.0), ("PageUp", VK_PRIOR.0),
     ("PageDown", VK_NEXT.0), ("Insert", VK_INSERT.0), ("Delete", VK_DELETE.0),
 ];
 
-/// «Ctrl+Alt+Left» → (modificadores, tecla). Sin tecla o sin modificador (salvo F1–F24) no vale.
+/// "Ctrl+Alt+Left" → (modifiers, key). Needs a key and a modifier (except F1–F24).
 pub fn leer(s: &str) -> Option<(u32, u16)> {
     let (mut m, mut vk) = (0u32, None);
     for p in s.split('+').map(str::trim).filter(|p| !p.is_empty()) {
@@ -64,7 +62,7 @@ pub fn leer(s: &str) -> Option<(u32, u16)> {
             "alt" => m |= ALT, "ctrl" | "control" => m |= CTRL, "shift" | "mayus" => m |= SHIFT, "win" => m |= WIN,
             k => {
                 if vk.is_some() { return None; }
-                vk = Some(if let Some((_, v)) = TECLAS.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)) { *v }
+                vk = Some(if let Some((_, v)) = KEYS.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)) { *v }
                     else if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() { k.as_bytes()[0].to_ascii_uppercase() as u16 }
                     else if let Some(n) = k.strip_prefix('f').and_then(|n| n.parse::<u16>().ok()).filter(|n| (1..=24).contains(n)) { VK_F1.0 + n - 1 }
                     else { return None });
@@ -72,26 +70,26 @@ pub fn leer(s: &str) -> Option<(u32, u16)> {
         }
     }
     let vk = vk?;
-    let funcion = (VK_F1.0..=VK_F24.0).contains(&vk);
-    (m != 0 || funcion).then_some((m, vk))
+    let function_key = (VK_F1.0..=VK_F24.0).contains(&vk);
+    (m != 0 || function_key).then_some((m, vk))
 }
 
-fn nombre_tecla(vk: u16) -> Option<String> {
-    if let Some((n, _)) = TECLAS.iter().find(|(_, v)| *v == vk) { return Some(n.to_string()); }
+fn key_name(vk: u16) -> Option<String> {
+    if let Some((n, _)) = KEYS.iter().find(|(_, v)| *v == vk) { return Some(n.to_string()); }
     if (VK_F1.0..=VK_F24.0).contains(&vk) { return Some(format!("F{}", vk - VK_F1.0 + 1)); }
     let c = vk as u8;
     (vk < 128 && c.is_ascii_alphanumeric()).then(|| (c as char).to_string())
 }
 
-/// (modificadores, tecla) → lo que se guarda.
+/// (modifiers, key) → stored text.
 pub fn escribir(m: u32, vk: u16) -> Option<String> {
     let mut v: Vec<String> = Vec::new();
     for (bit, n) in [(CTRL, "Ctrl"), (ALT, "Alt"), (SHIFT, "Shift"), (WIN, "Win")] { if m & bit != 0 { v.push(n.into()); } }
-    v.push(nombre_tecla(vk)?);
+    v.push(key_name(vk)?);
     Some(v.join("+"))
 }
 
-/// Lo que se enseña: flechas dibujadas y las teclas con nombre en el idioma de la interfaz.
+/// Display form: arrow glyphs and key names in the UI language.
 pub fn bonito(s: &str) -> String {
     s.split('+').map(|p| match p {
         "Left" => "←".to_string(), "Right" => "→".to_string(), "Up" => "↑".to_string(), "Down" => "↓".to_string(),
@@ -101,85 +99,84 @@ pub fn bonito(s: &str) -> String {
     }).collect::<Vec<_>>().join(" + ")
 }
 
-/// Atajo vigente de la acción `i` (vacío = ninguno).
+/// Current hotkey of action `i` (empty = none).
 pub fn de(i: usize) -> String {
-    let (id, _, fabrica, _) = TODOS[i];
+    let (id, _, default, _) = TODOS[i];
     match sys::config_value(&format!("atajo_{id}")) {
         Some(v) if v.eq_ignore_ascii_case("no") => String::new(),
         Some(v) if leer(&v).is_some() => v,
-        _ => fabrica.to_string(),
+        _ => default.to_string(),
     }
 }
 
-/// Por acción: `Some(true)` registrado, `Some(false)` lo tiene otra app, `None` sin atajo.
-static ESTADO: Mutex<Vec<Option<bool>>> = Mutex::new(Vec::new());
-/// Acción cuyo atajo se está grabando en Configuración (−1 = ninguna).
-static GRABANDO: AtomicI32 = AtomicI32::new(-1);
+/// Per action: `Some(true)` registered, `Some(false)` taken by another app, `None` no hotkey.
+static STATUS: Mutex<Vec<Option<bool>>> = Mutex::new(Vec::new());
+/// Action whose hotkey Settings is recording (−1 = none).
+static RECORDING: AtomicI32 = AtomicI32::new(-1);
 
-pub fn estado(i: usize) -> Option<bool> { ESTADO.lock().unwrap().get(i).copied().flatten() }
-pub fn grabando() -> Option<usize> { usize::try_from(GRABANDO.load(Ordering::Relaxed)).ok() }
+pub fn estado(i: usize) -> Option<bool> { STATUS.lock().unwrap().get(i).copied().flatten() }
+pub fn grabando() -> Option<usize> { usize::try_from(RECORDING.load(Ordering::Relaxed)).ok() }
 
-fn quitar_todos() {
+fn unregister_all() {
     let bar = crate::bar_hwnd();
     for i in 0..TODOS.len() { unsafe { let _ = UnregisterHotKey(Some(bar), ID0 + i as i32); } }
 }
 
-/// (Re)registra todos los atajos en la ventana de la barra. Solo desde el hilo de la interfaz.
+/// (Re)registers all hotkeys on the bar window. UI thread only.
 pub fn registrar() {
-    quitar_todos();
+    unregister_all();
     if sys::demo() { return; }
     let bar = crate::bar_hwnd();
     let v = (0..TODOS.len()).map(|i| {
         let (m, vk) = leer(&de(i))?;
         Some(unsafe { RegisterHotKey(Some(bar), ID0 + i as i32, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, vk as u32).is_ok() })
     }).collect();
-    *ESTADO.lock().unwrap() = v;
+    *STATUS.lock().unwrap() = v;
 }
 
-/// Guarda el atajo de `i` («» lo quita) y lo aplica.
+/// Saves and applies the hotkey of `i` ("" removes it).
 pub fn poner(i: usize, combo: &str) {
-    let (id, _, fabrica, _) = TODOS[i];
-    // Quien ya lo tuviera se queda sin él: un atajo solo puede hacer una cosa
+    let (id, _, default, _) = TODOS[i];
+    // A combo can only do one thing: whoever had it loses it
     if !combo.is_empty() {
         for j in (0..TODOS.len()).filter(|j| *j != i) {
             if de(j).eq_ignore_ascii_case(combo) { sys::set_config_value(&format!("atajo_{}", TODOS[j].0), "no"); }
         }
     }
-    let valor = if combo.is_empty() { "no" } else { combo };
-    // Igual que el de fábrica: se guarda igualmente, para que un cambio futuro de fábrica no lo mueva
-    let _ = fabrica;
-    sys::set_config_value(&format!("atajo_{id}"), valor);
+    let value = if combo.is_empty() { "no" } else { combo };
+    // Saved even when equal to the default, so a future default change doesn't move it
+    let _ = default;
+    sys::set_config_value(&format!("atajo_{id}"), value);
     registrar();
 }
 
-/// Configuración empieza a grabar el atajo de `i`: mientras, ninguno está activo (así se puede
-/// pulsar uno que ya exista).
-pub fn grabar(i: usize) { quitar_todos(); GRABANDO.store(i as i32, Ordering::Relaxed); }
+/// Starts recording the hotkey of `i`. All hotkeys are off meanwhile so an existing one can be pressed.
+pub fn grabar(i: usize) { unregister_all(); RECORDING.store(i as i32, Ordering::Relaxed); }
 
-/// Deja de grabar sin cambiar nada.
-pub fn dejar() { if GRABANDO.swap(-1, Ordering::Relaxed) >= 0 { registrar(); } }
+/// Stops recording without changes.
+pub fn dejar() { if RECORDING.swap(-1, Ordering::Relaxed) >= 0 { registrar(); } }
 
-/// Tecla pulsada mientras se graba. `true` si la tecla era para esto (se haya terminado o no).
+/// Key pressed while recording. `true` if the key was consumed (finished or not).
 pub fn tecla(vk: u16) -> bool {
     let Some(i) = grabando() else { return false };
-    let abajo = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) < 0 };
+    let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) < 0 };
     match VIRTUAL_KEY(vk) {
         VK_ESCAPE => { dejar(); return true; }
-        VK_BACK => { GRABANDO.store(-1, Ordering::Relaxed); poner(i, ""); return true; }
+        VK_BACK => { RECORDING.store(-1, Ordering::Relaxed); poner(i, ""); return true; }
         VK_CONTROL | VK_MENU | VK_SHIFT | VK_LWIN | VK_RWIN | VK_LCONTROL | VK_RCONTROL | VK_LMENU | VK_RMENU | VK_LSHIFT | VK_RSHIFT => return true,
         _ => {}
     }
-    let m = if abajo(VK_CONTROL) { CTRL } else { 0 } | if abajo(VK_MENU) { ALT } else { 0 } | if abajo(VK_SHIFT) { SHIFT } else { 0 }
-        | if abajo(VK_LWIN) || abajo(VK_RWIN) { WIN } else { 0 };
-    // Sin modificador (o con una tecla que no se sabe nombrar) se sigue esperando
+    let m = if down(VK_CONTROL) { CTRL } else { 0 } | if down(VK_MENU) { ALT } else { 0 } | if down(VK_SHIFT) { SHIFT } else { 0 }
+        | if down(VK_LWIN) || down(VK_RWIN) { WIN } else { 0 };
+    // No modifier, or an unnamed key: keep waiting
     let Some(combo) = escribir(m, vk).filter(|c| leer(c).is_some()) else { return true };
-    GRABANDO.store(-1, Ordering::Relaxed);
+    RECORDING.store(-1, Ordering::Relaxed);
     poner(i, &combo);
     true
 }
 
-/// ¿Es una ventana que se puede colocar? (ni las de Glassbar ni el escritorio ni la barra de tareas)
-fn colocable(h: HWND) -> bool {
+/// Can this window be placed? (not Glassbar's own, the desktop or the taskbar)
+fn placeable(h: HWND) -> bool {
     unsafe {
         if h.0.is_null() || !IsWindowVisible(h).as_bool() { return false; }
         let mut pid = 0u32;
@@ -187,12 +184,11 @@ fn colocable(h: HWND) -> bool {
         if pid == std::process::id() { return false; }
         let mut buf = [0u16; 64];
         let n = GetClassNameW(h, &mut buf);
-        let clase = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-        !matches!(clase.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+        let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        !matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
     }
 }
 
-/// `WM_HOTKEY` con uno de nuestros identificadores.
 pub fn pulsado(id: i32) {
     let Some(&(_, _, _, que)) = usize::try_from(id - ID0).ok().and_then(|i| TODOS.get(i)) else { return };
     match que {
@@ -202,7 +198,7 @@ pub fn pulsado(id: i32) {
         Que::Mision => crate::mision::alternar(),
         Que::Launchpad => crate::launchpad::alternar(),
         Que::Orden(c) => crate::bar_action(crate::bar_hwnd(), c),
-        Que::Ventana(code) => { let h = unsafe { GetForegroundWindow() }; if colocable(h) { crate::search_extra::win_apply(code, h); } }
+        Que::Ventana(code) => { let h = unsafe { GetForegroundWindow() }; if placeable(h) { crate::search_extra::win_apply(code, h); } }
     }
 }
 
@@ -211,12 +207,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn los_atajos_se_leen_y_se_escriben() {
+    fn shortcuts_parse_and_format() {
         assert_eq!(leer("Ctrl+Alt+Left"), Some((CTRL | ALT, VK_LEFT.0)));
         assert_eq!(leer("alt+space"), Some((ALT, VK_SPACE.0)));
         assert_eq!(leer("Win+Shift+k"), Some((WIN | SHIFT, 'K' as u16)));
         assert_eq!(leer("F9"), Some((0, VK_F9.0)));
-        // Sin modificador, sin tecla o con dos teclas no vale
+        // No modifier, no key, or two keys: invalid
         assert_eq!(leer("K"), None);
         assert_eq!(leer("Ctrl+Alt"), None);
         assert_eq!(leer("Ctrl+A+B"), None);
@@ -226,14 +222,14 @@ mod tests {
     }
 
     #[test]
-    fn los_atajos_de_fabrica_valen_y_no_se_repiten() {
-        let mut vistos = Vec::new();
-        for (id, _, fabrica, _) in TODOS {
-            if fabrica.is_empty() { continue; }
-            let c = leer(fabrica).unwrap_or_else(|| panic!("{id}: {fabrica}"));
-            assert!(!vistos.contains(&c), "{id} repite {fabrica}");
-            assert_eq!(escribir(c.0, c.1).as_deref(), Some(*fabrica));
-            vistos.push(c);
+    fn default_shortcuts_are_valid_and_unique() {
+        let mut seen = Vec::new();
+        for (id, _, default, _) in TODOS {
+            if default.is_empty() { continue; }
+            let c = leer(default).unwrap_or_else(|| panic!("{id}: {default}"));
+            assert!(!seen.contains(&c), "{id} repeats {default}");
+            assert_eq!(escribir(c.0, c.1).as_deref(), Some(*default));
+            seen.push(c);
         }
         assert!(matches!(TODOS[PROPIOS].3, Que::Ventana(_)) && !matches!(TODOS[PROPIOS - 1].3, Que::Ventana(_)));
     }

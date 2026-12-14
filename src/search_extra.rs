@@ -1,14 +1,14 @@
-//! Extras del buscador: historial del portapapeles, conversión de unidades y accesos rápidos
-//! («yt gatos», «gh glassbar», «github.com»…).
+//! Search extras: clipboard history, unit conversion and quick links
+//! ("yt cats", "gh glassbar", "github.com"…).
 
 use super::*;
 
-// ---------------------------------------------------------------- portapapeles
-/// Últimos textos copiados (solo en memoria: no se guardan en disco). (texto, hora unix)
+// ---- Clipboard
+/// Recently copied texts (memory only unless saving is enabled): (text, unix time).
 static CLIPS: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 const CLIP_MAX: usize = 40;
 
-/// Vigila el portapapeles (mira su número de secuencia; no lo abre si no cambió).
+/// Watches the clipboard via its sequence number; doesn't open it unless it changed.
 pub fn clip_start() {
     std::thread::Builder::new().name("portapapeles".into()).spawn(|| {
         use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
@@ -19,7 +19,7 @@ pub fn clip_start() {
             let n = unsafe { GetClipboardSequenceNumber() };
             if n == last { continue; }
             last = n;
-            // Gestores de contraseñas y apps que piden no ser recordadas
+            // Password managers and apps that ask not to be recorded
             if private_clip() { continue; }
             let Some(t) = clip_text(4000) else { continue };
             let t = t.trim().to_string();
@@ -34,14 +34,14 @@ pub fn clip_start() {
     }).ok();
 }
 
-/// Lo copiado, salvo en modo presentación (la pantalla se está enseñando a otros).
+/// Copied texts, except in presentation mode (the screen is being shown to others).
 pub fn clips() -> Vec<(String, u64)> {
     if crate::profiles::presenting() { return Vec::new(); }
     CLIPS.lock().unwrap().clone()
 }
 
-/// ¿Parece una contraseña, clave o token? (una sola «palabra» de 16 a 200 caracteres que mezcla
-/// letras y cifras o símbolos, sin pinta de dirección ni de ruta): esas no se guardan nunca.
+/// Looks like a password, key or token: one "word" of 16-200 chars mixing letters with digits or
+/// symbols, not a URL or path. These are never stored.
 fn looks_secret(s: &str) -> bool {
     let n = s.chars().count();
     if s.contains(char::is_whitespace) || !(16..=200).contains(&n) { return false; }
@@ -51,7 +51,7 @@ fn looks_secret(s: &str) -> bool {
     classes >= 3 || (classes == 2 && has(|c| c.is_ascii_digit()) && n >= 24)
 }
 
-/// ¿Lo copiado pide no entrar en historiales? (formatos estándar que ponen KeePass, 1Password, Proton Pass…)
+/// Whether the clip asks to stay out of histories (standard formats set by KeePass, 1Password…).
 fn private_clip() -> bool {
     use windows::core::w;
     use windows::Win32::System::DataExchange::*;
@@ -63,7 +63,7 @@ fn private_clip() -> bool {
         }
         let id = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
         if id != 0 && IsClipboardFormatAvailable(id).is_ok() {
-            // Un DWORD: 0 = no se puede guardar
+            // A DWORD: 0 = must not be stored
             if OpenClipboard(None).is_err() { return true; }
             let mut no = true;
             if let Ok(h) = GetClipboardData(id) {
@@ -77,12 +77,12 @@ fn private_clip() -> bool {
     false
 }
 
-/// Texto del portapapeles (como mucho `max` caracteres).
+/// Clipboard text (at most `max` chars).
 pub fn clip_text(max: usize) -> Option<String> {
     use windows::Win32::System::DataExchange::*;
     use windows::Win32::System::Memory::*;
     unsafe {
-        // Otro programa puede tenerlo abierto un instante
+        // Another program may hold it open for a moment
         let mut ok = false;
         for _ in 0..5 { if OpenClipboard(None).is_ok() { ok = true; break; } std::thread::sleep(Duration::from_millis(30)); }
         if !ok { return None; }
@@ -100,8 +100,8 @@ pub fn clip_text(max: usize) -> Option<String> {
     }
 }
 
-// ---------------------------------------------------------------- unidades
-/// (nombres, magnitud, factor a la unidad base). La temperatura va aparte.
+// ---- Units
+/// (names, quantity kind, factor to base unit). Temperature is handled separately.
 const UNITS: &[(&[&str], u8, f64)] = &[
     (&["mm", "milimetro", "milimetros", "millimeter", "millimeters"], 0, 0.001),
     (&["cm", "centimetro", "centimetros", "centimeter", "centimeters"], 0, 0.01),
@@ -140,7 +140,7 @@ fn temp(s: &str) -> Option<char> {
     match s { "c" | "ºc" | "°c" | "celsius" | "centigrados" => Some('c'), "f" | "ºf" | "°f" | "fahrenheit" => Some('f'), "k" | "kelvin" => Some('k'), _ => None }
 }
 
-/// Número bonito: sin decimales si es entero, como mucho 4 si no; coma decimal en español.
+/// Pretty number: no decimals if integral, else at most 4; decimal comma in Spanish.
 pub fn fmt_num(v: f64) -> String {
     let t = if (v - v.round()).abs() < 1e-9 && v.abs() < 1e15 { format!("{}", v.round() as i64) } else {
         let d = if v.abs() >= 100.0 { 2 } else { 4 };
@@ -150,13 +150,13 @@ pub fn fmt_num(v: f64) -> String {
     if !i18n::coma() { t } else { t.replace('.', ",") }
 }
 
-/// «10 km a mi», «5kg en lb», «30 c to f», «2,5 h en min» → «6,2137 mi».
+/// "10 km a mi", "5kg en lb", "30 c to f", "2,5 h en min" → "6,2137 mi".
 pub fn convert(q: &str) -> Option<String> {
     let q = q.trim().to_lowercase().replace(',', ".");
     let (lhs, rhs) = [" a ", " en ", " to ", " in ", " -> ", " = "].iter().find_map(|sep| q.split_once(sep))?;
     let lhs = lhs.trim();
     let rhs = rhs.trim();
-    // Número y unidad, juntos o separados
+    // Number and unit, together or separated
     let cut = lhs.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(lhs.len());
     let v: f64 = lhs[..cut].trim().parse().ok()?;
     let from = lhs[cut..].trim();
@@ -173,8 +173,8 @@ pub fn convert(q: &str) -> Option<String> {
     Some(format!("{} {name}", fmt_num(v * fa / fb)))
 }
 
-// ---------------------------------------------------------------- accesos rápidos
-/// (prefijo, nombre, url de búsqueda)
+// ---- Quick links
+/// (prefix, name, search URL)
 const LINKS: &[(&str, &str, &str)] = &[
     ("yt", "YouTube", "https://www.youtube.com/results?search_query="),
     ("gh", "GitHub", "https://github.com/search?q="),
@@ -188,7 +188,7 @@ const LINKS: &[(&str, &str, &str)] = &[
     ("npm", "npm", "https://www.npmjs.com/search?q="),
 ];
 
-/// «yt gatos» → (título, url). También una dirección escrita tal cual («github.com/x»).
+/// "yt cats" → (title, url). Also a bare address ("github.com/x").
 pub fn quicklink(q: &str, enc: fn(&str) -> String) -> Option<(String, String, String)> {
     let q = q.trim();
     if let Some((p, rest)) = q.split_once(' ') {
@@ -200,7 +200,7 @@ pub fn quicklink(q: &str, enc: fn(&str) -> String) -> Option<(String, String, St
             }
         }
     }
-    // Dirección: sin espacios, con punto y una terminación de letras («github.com», «x.dev/algo»)
+    // Address: no spaces, a dot and an alphabetic TLD ("github.com", "x.dev/foo")
     if !q.contains(' ') && q.len() >= 4 && !q.contains('@') {
         let bare = q.trim_start_matches("https://").trim_start_matches("http://");
         let host = bare.split('/').next().unwrap_or("");
@@ -214,8 +214,8 @@ pub fn quicklink(q: &str, enc: fn(&str) -> String) -> Option<(String, String, St
     None
 }
 
-// ---------------------------------------------------------------- ventanas
-/// (código, nombre, palabras clave en español, en inglés): colocar la ventana que estaba delante.
+// ---- Windows
+/// (code, name, Spanish keywords, English keywords): place the previously focused window.
 pub const WIN_ACTS: &[(&str, &str, &str, &str)] = &[
     ("left", "Ventana a la mitad izquierda", "izquierda mitad lado", "left half side"),
     ("right", "Ventana a la mitad derecha", "derecha mitad lado", "right half side"),
@@ -236,7 +236,7 @@ pub const WIN_ACTS: &[(&str, &str, &str, &str)] = &[
     ("min", "Minimizar ventana", "minimizar ocultar", "minimize hide"),
 ];
 
-/// Coloca la ventana `h` según `code`, dentro del área de trabajo de su pantalla.
+/// Places window `h` per `code` within its monitor's work area.
 pub fn win_apply(code: &str, h: HWND) {
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::Graphics::Dwm::*;
@@ -253,7 +253,7 @@ pub fn win_apply(code: &str, h: HWND) {
         let wa = mi.rcWork;
         let (x, y, w, hh) = (wa.left, wa.top, wa.right - wa.left, wa.bottom - wa.top);
         let _ = ShowWindow(h, SW_RESTORE);
-        // Windows 11 deja bordes invisibles alrededor: se mide el marco visible para que encaje justo
+        // Windows 11 has invisible borders: measure the visible frame so it fits exactly
         let mut wr = RECT::default();
         let _ = GetWindowRect(h, &mut wr);
         let mut fr = wr;
@@ -277,15 +277,15 @@ pub fn win_apply(code: &str, h: HWND) {
     }
 }
 
-/// Título de una ventana (para decir a cuál se aplica).
+/// Window title (to say which one an action applies to).
 pub fn win_title(h: HWND) -> String {
     let mut buf = [0u16; 256];
     let n = unsafe { GetWindowTextW(h, &mut buf) };
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
-// ---------------------------------------------------------------- temporizador
-/// «5 min», «temporizador 10», «timer 90s», «25m», «1h 30m» → segundos. Un número suelto no cuenta
-/// (choca con la calculadora): hace falta unidad o la palabra «temporizador».
+// ---- Timer
+/// "5 min", "temporizador 10", "timer 90s", "1h 30m" → seconds. A bare number doesn't count (it
+/// clashes with the calculator): needs a unit or the timer keyword.
 pub fn timer_secs(q: &str) -> Option<u32> {
     let q = q.trim().to_lowercase();
     let (kw, rest) = ["temporizador", "timer", "cuenta atrás", "alarma"].iter()
@@ -311,7 +311,7 @@ pub fn timer_secs(q: &str) -> Option<u32> {
     (total > 0 && total <= 24 * 3600).then_some(total as u32)
 }
 
-/// «cafeína 2 h», «despierto 30 min»: segundos que hay que mantener el equipo despierto.
+/// "cafeína 2 h", "despierto 30 min": seconds to keep the PC awake.
 pub fn caffeine_secs(q: &str) -> Option<u32> {
     let q = q.trim().to_lowercase();
     let rest = ["cafeína", "cafeina", "caffeine", "despierto"].iter().find_map(|k| q.strip_prefix(k))?.trim();
@@ -319,8 +319,8 @@ pub fn caffeine_secs(q: &str) -> Option<u32> {
     timer_secs(&format!("timer {rest}")).filter(|s| *s >= 60)
 }
 
-// ---------------------------------------------------------------- utilidades de desarrollador
-/// Bytes aleatorios del generador criptográfico del sistema (contraseñas y UUID).
+// ---- Developer utilities
+/// Random bytes from the system CSPRNG (passwords and UUIDs).
 fn os_random(buf: &mut [u8]) {
     use windows::Win32::Security::Cryptography::*;
     unsafe { let _ = BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG); }
@@ -336,13 +336,13 @@ fn uuid4() -> String {
 }
 
 fn password(n: usize) -> String {
-    // Sin caracteres que se confunden (0/O, 1/l/I)
+    // No look-alike characters (0/O, 1/l/I)
     const CH: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789-_.!?#";
     loop {
-        // Muestreo por rechazo: sin sesgo hacia los primeros caracteres
+        // Rejection sampling: no bias toward the first characters
         let lim = (256 / CH.len() * CH.len()) as u8;
         let p: String = (0..n).map(|_| loop { let mut b = [0u8; 1]; os_random(&mut b); if b[0] < lim { break CH[b[0] as usize % CH.len()] as char; } }).collect();
-        // Que tenga de todo: minúscula, mayúscula, cifra y símbolo
+        // Require lowercase, uppercase, digit and symbol
         if p.chars().any(|c| c.is_ascii_lowercase()) && p.chars().any(|c| c.is_ascii_uppercase()) && p.chars().any(|c| c.is_ascii_digit()) && p.chars().any(|c| !c.is_alphanumeric()) { return p; }
     }
 }
@@ -372,7 +372,7 @@ pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Días desde 1970-01-01 a (año, mes, día) (algoritmo de Howard Hinnant).
+/// Days since 1970-01-01 to (year, month, day) (Howard Hinnant's algorithm).
 fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -392,16 +392,16 @@ pub fn ts_text(secs: i64) -> String {
 }
 
 fn local_ip() -> Option<String> {
-    // Conectar un socket UDP no manda nada: solo elige la interfaz de salida
+    // Connecting a UDP socket sends nothing; it only picks the outgoing interface
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("8.8.8.8:80").ok()?;
     Some(s.local_addr().ok()?.ip().to_string())
 }
 
-/// Prefijo del texto a copiar que pide copiarlo como privado (fuera de cualquier historial).
+/// Prefix on text to copy that marks it private (kept out of every history).
 pub const SECRET: &str = "\u{1}secreto:";
 
-/// Utilidades al estilo de Raycast: (título, subtítulo, texto que se copia con Intro).
+/// Raycast-style utilities: (title, subtitle, text copied on Enter).
 pub fn dev_tools(q: &str) -> Vec<(String, String, String)> {
     let t = q.trim();
     let low = t.to_lowercase();
@@ -440,8 +440,8 @@ pub fn dev_tools(q: &str) -> Vec<(String, String, String)> {
     out
 }
 
-// ---------------------------------------------------------------- comandos del sistema
-/// (código, nombre, palabras clave en español, en inglés, glifo)
+// ---- System commands
+/// (code, name, Spanish keywords, English keywords, glyph)
 pub const CMDS: &[(&str, &str, &str, &str, &str)] = &[
     ("lock", "Bloquear el equipo", "bloquear bloqueo cerrar sesion", "lock", "\u{E72E}"),
     ("sleep", "Suspender", "suspender dormir reposo", "sleep suspend", "\u{E708}"),
@@ -466,7 +466,7 @@ pub const CMDS: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 pub fn run_cmd(code: &str) {
-    // Uno nuevo con otro en marcha no lo pisa: espera en segundo plano
+    // A new timer doesn't replace a running one: it waits in the background
     if let Some(s) = code.strip_prefix("timer:") { if let Ok(n) = s.parse() { crate::relojes::temporizador("", n); } return; }
     if let Some((s, n)) = code.strip_prefix("timer2:").and_then(|c| c.split_once('|')) { if let Ok(s) = s.parse() { crate::relojes::temporizador(n, s); } return; }
     if let Some(l) = code.strip_prefix("alarma:") { if let Some(a) = crate::relojes::Alarma::de_linea(l) { crate::relojes::poner(a); } return; }
@@ -497,8 +497,7 @@ pub fn run_cmd(code: &str) {
     if let Some((p, _)) = code.strip_prefix("puerto:").and_then(|r| r.split_once('|')) { sys::open(&format!("http://localhost:{p}")); return; }
     if code == "crono" { crate::relojes::crono_empezar(); return; }
     if code == "crono-" { crate::relojes::crono_parar(); return; }
-    // «cafeína 2 h»: despierto durante ese rato
-    // Perfil de widgets: su vista previa
+    // Widget profile: its preview
     if let Some(s) = code.strip_prefix("wprof:") { if let Ok(i) = s.parse() { crate::desk::arrange::perfiles::preview(i); } return; }
     if let Some(s) = code.strip_prefix("caf:") { if let Ok(n) = s.parse::<u32>() { live::caffeine_set(true, Some(n / 60)); } return; }
     match code {
@@ -508,7 +507,7 @@ pub fn run_cmd(code: &str) {
         "mute" => crate::ccenter::toggle_mute(),
         "shot" => sys::open("ms-screenclip:"),
         "desktop" => crate::menus::toggle_desktop(),
-        // Sin «no preguntar»: Windows pide confirmación antes de vaciarla
+        // No "don't ask" flag: Windows confirms before emptying it
         "trash" => unsafe { let _ = windows::Win32::UI::Shell::SHEmptyRecycleBinW(Some(bar_hwnd()), windows::core::PCWSTR::null(), 0); },
         "present" => crate::profiles::toggle_present(),
         "caffeine" => live::caffeine_toggle(),
@@ -527,8 +526,8 @@ pub fn run_cmd(code: &str) {
     }
 }
 
-// ---------------------------------------------------------------- emojis («:fuego»)
-/// (emoji, palabras en español, en inglés)
+// ---- Emojis (":fuego")
+/// (emoji, Spanish words, English words)
 pub const EMOJIS: &[(&str, &str, &str)] = &[
     ("😀", "sonrisa feliz cara", "grin smile happy face"), ("😂", "risa llorar lagrimas jaja", "joy laugh tears lol"),
     ("🤣", "carcajada revolcarse", "rofl laugh"), ("😊", "sonrojado contento", "blush smile"),
@@ -567,7 +566,7 @@ pub const EMOJIS: &[(&str, &str, &str)] = &[
     ("🙌", "manos arriba celebrar", "raised hands"), ("🫡", "saludo militar", "salute"),
 ];
 
-/// Emojis cuyo nombre empieza por lo escrito tras «:» (ya en minúsculas y sin tildes).
+/// Emojis whose name starts with the text after ":" (already lowercased and without accents).
 pub fn emoji_matches(q: &str, fold: fn(&str) -> String) -> Vec<(&'static str, String)> {
     let q = q.trim();
     if q.is_empty() { return EMOJIS.iter().take(8).map(|e| (e.0, first_word(if i18n::en() { e.2 } else { e.1 }))).collect(); }
@@ -579,8 +578,8 @@ pub fn emoji_matches(q: &str, fold: fn(&str) -> String) -> Vec<(&'static str, St
 }
 fn first_word(s: &str) -> String { s.split_whitespace().next().unwrap_or("").to_string() }
 
-// ---------------------------------------------------------------- colores («#FF8800», «rgb(255, 136, 0)»)
-/// (r, g, b) de un color escrito en hexadecimal o rgb().
+// ---- Colors ("#FF8800", "rgb(255, 136, 0)")
+/// (r, g, b) of a hex or rgb() color.
 pub fn color_of(q: &str) -> Option<(u8, u8, u8)> {
     let q = q.trim().to_lowercase();
     if let Some(h) = q.strip_prefix('#') {
@@ -592,7 +591,7 @@ pub fn color_of(q: &str) -> Option<(u8, u8, u8)> {
     (v.len() == 3).then(|| (v[0], v[1], v[2]))
 }
 
-/// Muestra del color: un círculo de `px`×`px` (BGRA premultiplicado) para el icono de la fila.
+/// Color swatch: a `px`×`px` circle (premultiplied BGRA) for the row icon.
 pub fn swatch(c: (u8, u8, u8), px: u32) -> Vec<u8> {
     let mut out = vec![0u8; (px * px * 4) as usize];
     let r = px as f32 / 2.0;
@@ -679,13 +678,13 @@ mod tests {
     }
 }
 
-// ---------------------------------------------------------------- portapapeles fijado y guardado (cifrado)
-/// Textos fijados (Ctrl+Intro en una fila del portapapeles): no caducan y se guardan siempre.
-static FIJADOS: Mutex<Option<Vec<String>>> = Mutex::new(None);
+// ---- Pinned and saved clipboard (encrypted)
+/// Pinned texts (Ctrl+Enter on a clipboard row): never expire and are always saved.
+static PINNED: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
 fn clip_file() -> String { sys::config_dir() + "\\portapapeles.dat" }
 
-/// ¿Se guarda también el historial entre sesiones? («portapapeles_guardar = 1»; de salida, no)
+/// Whether history is also saved across sessions ("portapapeles_guardar = 1"; off by default).
 pub fn clip_keep() -> bool { sys::config_value("portapapeles_guardar").is_some_and(|v| v.trim() == "1") }
 
 pub fn set_clip_keep(on: bool) {
@@ -693,13 +692,13 @@ pub fn set_clip_keep(on: bool) {
     clip_save();
 }
 
-/// Cifra o descifra con la clave de la cuenta de Windows (DPAPI): solo este usuario en este equipo lo lee.
-fn dpapi(data: &[u8], cifrar: bool) -> Option<Vec<u8>> {
+/// Encrypts or decrypts with the Windows account key (DPAPI): only this user on this PC can read it.
+fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
     use windows::Win32::Security::Cryptography::*;
     unsafe {
         let inp = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
         let mut out = CRYPT_INTEGER_BLOB::default();
-        let r = if cifrar { CryptProtectData(&inp, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }
+        let r = if encrypt { CryptProtectData(&inp, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }
             else { CryptUnprotectData(&inp, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
         if r.is_err() || out.pbData.is_null() { return None; }
         let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
@@ -708,12 +707,12 @@ fn dpapi(data: &[u8], cifrar: bool) -> Option<Vec<u8>> {
     }
 }
 
-/// Formato (antes de cifrar): «F\ttexto» por fijado y «H\thora\ttexto» por entrada del historial, con
-/// los saltos de línea y tabuladores escapados.
-pub fn clip_pack(fijados: &[String], hist: &[(String, u64)]) -> String {
+/// Format before encryption: "F\ttext" per pinned item and "H\ttime\ttext" per history entry,
+/// with newlines and tabs escaped.
+pub fn clip_pack(pinned: &[String], hist: &[(String, u64)]) -> String {
     let esc = |s: &str| s.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t");
     let mut s = String::new();
-    for f in fijados { s += &format!("F\t{}\n", esc(f)); }
+    for f in pinned { s += &format!("F\t{}\n", esc(f)); }
     for (t, at) in hist { s += &format!("H\t{at}\t{}\n", esc(t)); }
     s
 }
@@ -729,28 +728,28 @@ pub fn clip_unpack(s: &str) -> (Vec<String>, Vec<(String, u64)>) {
 }
 
 fn clip_save() {
-    let f = FIJADOS.lock().unwrap().clone().unwrap_or_default();
+    let f = PINNED.lock().unwrap().clone().unwrap_or_default();
     let h = if clip_keep() { CLIPS.lock().unwrap().clone() } else { Vec::new() };
     if f.is_empty() && h.is_empty() { let _ = std::fs::remove_file(clip_file()); return; }
     if let Some(b) = dpapi(clip_pack(&f, &h).as_bytes(), true) { let _ = std::fs::write(clip_file(), b); }
 }
 
-/// Lee lo guardado (una vez, al empezar a vigilar el portapapeles).
+/// Loads saved data (once, when the clipboard watcher starts).
 fn clip_load() {
     let (f, h) = std::fs::read(clip_file()).ok().and_then(|b| dpapi(&b, false)).map(|b| clip_unpack(&String::from_utf8_lossy(&b))).unwrap_or_default();
-    *FIJADOS.lock().unwrap() = Some(f);
+    *PINNED.lock().unwrap() = Some(f);
     if clip_keep() && !h.is_empty() { *CLIPS.lock().unwrap() = h; }
 }
 
 pub fn pinned_clips() -> Vec<String> {
     if crate::profiles::presenting() { return Vec::new(); }
-    FIJADOS.lock().unwrap().clone().unwrap_or_default()
+    PINNED.lock().unwrap().clone().unwrap_or_default()
 }
 
-/// Fija o suelta un texto del portapapeles.
+/// Pins or unpins a clipboard text.
 pub fn toggle_pin_clip(t: &str) {
     {
-        let mut g = FIJADOS.lock().unwrap();
+        let mut g = PINNED.lock().unwrap();
         let f = g.get_or_insert_with(Vec::new);
         if let Some(i) = f.iter().position(|x| x == t) { f.remove(i); } else { f.insert(0, t.to_string()); f.truncate(50); }
     }
@@ -758,9 +757,9 @@ pub fn toggle_pin_clip(t: &str) {
 }
 
 #[cfg(test)]
-mod fijados {
+mod pinned_tests {
     #[test]
-    fn empaquetar_y_cifrar() {
+    fn pack_and_encrypt() {
         let f = vec!["hola\nmundo".to_string(), "con\ttab y \\barra".to_string()];
         let h = vec![("uno".to_string(), 1700000000u64), ("dos\r\nlíneas".to_string(), 1700000100)];
         let s = super::clip_pack(&f, &h);
@@ -771,10 +770,9 @@ mod fijados {
     }
 }
 
-// ---------------------------------------------------------------- palabras propias
-/// Palabras clave del usuario en `palabras.txt` («clave = destino», una por línea; «#» comenta).
-/// El destino es una web, una carpeta, un archivo o un programa; «{}» se cambia por lo que se escriba
-/// detrás de la clave («wiki = https://es.wikipedia.org/wiki/{}» → «wiki gato»).
+// ---- User keywords
+/// User keywords in `palabras.txt` ("key = target", one per line; "#" comments). The target is a URL,
+/// folder, file or program; "{}" is replaced by the text after the key ("wiki gato").
 pub fn palabras_txt(s: &str) -> Vec<(String, String)> {
     s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
         .filter_map(|l| { let (k, v) = l.split_once('=')?; let (k, v) = (k.trim().to_lowercase(), v.trim().to_string()); (!k.is_empty() && !k.contains(' ') && !v.is_empty()).then_some((k, v)) })
@@ -783,16 +781,16 @@ pub fn palabras_txt(s: &str) -> Vec<(String, String)> {
 
 pub fn palabras_archivo() -> String { sys::config_dir() + "\\palabras.txt" }
 
-/// (título, destino) si la consulta empieza por una palabra propia.
+/// (title, target) if the query starts with a user keyword.
 pub fn palabra(q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
     let txt = std::fs::read_to_string(palabras_archivo()).ok()?;
     palabra_en(&palabras_txt(&txt), q, enc)
 }
 
-pub fn palabra_en(lista: &[(String, String)], q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
+pub fn palabra_en(list: &[(String, String)], q: &str, enc: fn(&str) -> String) -> Option<(String, String)> {
     let q = q.trim();
     let (k, rest) = q.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((q, ""));
-    let (_, dest) = lista.iter().find(|(c, _)| c.eq_ignore_ascii_case(k))?;
+    let (_, dest) = list.iter().find(|(c, _)| c.eq_ignore_ascii_case(k))?;
     if dest.contains("{}") {
         if rest.is_empty() { return None; }
         let web = dest.starts_with("http");
@@ -803,9 +801,9 @@ pub fn palabra_en(lista: &[(String, String)], q: &str, enc: fn(&str) -> String) 
 }
 
 #[cfg(test)]
-mod palabras {
+mod keyword_tests {
     #[test]
-    fn claves_propias() {
+    fn user_keywords() {
         let l = super::palabras_txt("# mis atajos\nwiki = https://es.wikipedia.org/wiki/{}\nProyectos = C:\\Proyectos\nmal sin igual\nvacía =\n");
         assert_eq!(l.len(), 2);
         let enc = |s: &str| s.replace(' ', "%20");
@@ -816,55 +814,55 @@ mod palabras {
     }
 }
 
-// ---------------------------------------------------------------- aprender del uso
-/// Lo que se eligió para cada texto: (texto escrito, destino, veces). En `aprendido.txt`.
-static APRENDIDO: Mutex<Option<Vec<(String, String, u32)>>> = Mutex::new(None);
-const APRENDIDO_MAX: usize = 300;
+// ---- Learning from usage
+/// What was picked for each typed text: (text, target, count). Stored in `aprendido.txt`.
+static LEARNED: Mutex<Option<Vec<(String, String, u32)>>> = Mutex::new(None);
+const LEARNED_MAX: usize = 300;
 
-fn aprendido_archivo() -> String { sys::config_dir() + "\\aprendido.txt" }
+fn learned_file() -> String { sys::config_dir() + "\\aprendido.txt" }
 
-fn con_aprendido<R>(f: impl FnOnce(&mut Vec<(String, String, u32)>) -> R) -> R {
-    let mut g = APRENDIDO.lock().unwrap();
-    let v = g.get_or_insert_with(|| std::fs::read_to_string(aprendido_archivo()).unwrap_or_default().lines().filter_map(|l| {
+fn with_learned<R>(f: impl FnOnce(&mut Vec<(String, String, u32)>) -> R) -> R {
+    let mut g = LEARNED.lock().unwrap();
+    let v = g.get_or_insert_with(|| std::fs::read_to_string(learned_file()).unwrap_or_default().lines().filter_map(|l| {
         let mut p = l.split('\t');
         Some((p.next()?.to_string(), p.next()?.to_string(), p.next()?.parse().ok()?))
     }).collect());
     f(v)
 }
 
-/// Anota que para `q` (ya plegado) se eligió `destino`.
-pub fn aprender(q: &str, destino: &str) {
+/// Records that `target` was picked for `q` (already folded).
+pub fn aprender(q: &str, target: &str) {
     let q = q.trim();
-    if q.is_empty() || destino.is_empty() || crate::profiles::presenting() { return; }
-    let txt = con_aprendido(|v| {
-        match v.iter_mut().find(|x| x.0 == q && x.1 == destino) {
+    if q.is_empty() || target.is_empty() || crate::profiles::presenting() { return; }
+    let txt = with_learned(|v| {
+        match v.iter_mut().find(|x| x.0 == q && x.1 == target) {
             Some(x) => x.2 = (x.2 + 1).min(50),
-            None => v.push((q.to_string(), destino.to_string(), 1)),
+            None => v.push((q.to_string(), target.to_string(), 1)),
         }
-        // Lo más usado primero; lo de una sola vez y viejo cae por el final
+        // Most used first; old one-offs fall off the end
         v.sort_by(|a, b| b.2.cmp(&a.2));
-        v.truncate(APRENDIDO_MAX);
+        v.truncate(LEARNED_MAX);
         v.iter().map(|(a, b, n)| format!("{}\t{}\t{n}\n", a.replace(['\t', '\n'], " "), b.replace(['\t', '\n'], " "))).collect::<String>()
     });
-    let _ = std::fs::write(aprendido_archivo(), txt);
+    let _ = std::fs::write(learned_file(), txt);
 }
 
-/// Empuje para ese destino al escribir `q`: cuenta lo elegido con un texto que empieza igual.
-pub fn empuje(q: &str, destino: &str) -> i32 {
+/// Boost for that target when typing `q`: counts picks made with a text sharing the prefix.
+pub fn empuje(q: &str, target: &str) -> i32 {
     let q = q.trim();
     if q.is_empty() { return 0; }
-    con_aprendido(|v| empuje_en(v, q, destino))
+    with_learned(|v| empuje_en(v, q, target))
 }
 
-pub fn empuje_en(v: &[(String, String, u32)], q: &str, destino: &str) -> i32 {
-    let n: u32 = v.iter().filter(|x| x.1 == destino && (x.0.starts_with(q) || q.starts_with(x.0.as_str()))).map(|x| x.2).sum();
+pub fn empuje_en(v: &[(String, String, u32)], q: &str, target: &str) -> i32 {
+    let n: u32 = v.iter().filter(|x| x.1 == target && (x.0.starts_with(q) || q.starts_with(x.0.as_str()))).map(|x| x.2).sum();
     (n.min(6) * 50) as i32
 }
 
 #[cfg(test)]
-mod aprende {
+mod learn_tests {
     #[test]
-    fn empuja_lo_elegido() {
+    fn boosts_chosen_target() {
         let v = vec![("co".to_string(), "code".to_string(), 3), ("cal".to_string(), "calc".to_string(), 1), ("codex".to_string(), "codex".to_string(), 9)];
         assert_eq!(super::empuje_en(&v, "c", "code"), 150);
         assert_eq!(super::empuje_en(&v, "cod", "code"), 150);

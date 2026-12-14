@@ -1,5 +1,5 @@
-//! Datos de los widgets del escritorio, cada uno en su hilo: sistema (cada segundo), discos y papelera,
-//! proyectos (carpetas con git y repos de GitHub vía `gh`) y letras sincronizadas (LRCLIB).
+//! Desktop widget data, each source on its own thread: system (every second), drives and recycle bin,
+//! projects (git folders and GitHub repos via `gh`) and the YouTube Music queue.
 
 use super::*;
 use std::os::windows::process::CommandExt;
@@ -8,25 +8,23 @@ use std::sync::atomic::AtomicBool;
 const NO_WINDOW: u32 = 0x0800_0000;
 pub const HIST: usize = 60;
 
-// ---------------------------------------------------------------- sistema
 #[derive(Clone, Default)]
 pub struct SysData {
     pub cpu: Vec<f32>,
     pub ram: Vec<f32>,
     pub ram_used: u64,
     pub ram_total: u64,
-    /// Bytes por segundo de bajada y subida
+    /// Download and upload bytes per second
     pub down: Vec<f32>,
     pub up: Vec<f32>,
-    /// Apps que más CPU gastan: (nombre, %)
+    /// Top CPU apps: (name, %)
     pub top: Vec<(String, f32)>,
     pub uptime: u64,
-    /// Cuándo llegó la última muestra (para desplazar la gráfica con suavidad)
+    /// When the last sample arrived (to scroll the graph smoothly)
     pub at: Option<Instant>,
 }
 pub static SYS: Mutex<Option<SysData>> = Mutex::new(None);
 
-// ---------------------------------------------------------------- discos y papelera
 #[derive(Clone)]
 pub struct Drive { pub root: String, pub label: String, pub total: u64, pub free: u64 }
 #[derive(Clone, Default)]
@@ -34,7 +32,6 @@ pub struct StoreData { pub drives: Vec<Drive>, pub bin_size: u64, pub bin_items:
 pub static STORE: Mutex<Option<StoreData>> = Mutex::new(None);
 pub static STORE_NOW: AtomicBool = AtomicBool::new(false);
 
-// ---------------------------------------------------------------- proyectos
 #[derive(Clone)]
 pub struct Repo { pub name: String, pub path: String, pub branch: String, pub dirty: Option<usize>, pub lang: &'static str, pub color: [f32; 3], pub modified: u64, pub remote: Option<String> }
 #[derive(Clone)]
@@ -43,16 +40,15 @@ pub struct GhRepo { pub name: String, pub private: bool, pub stars: u32, pub pus
 pub struct Projects { pub local: Vec<Repo>, pub gh: Vec<GhRepo>, pub gh_ok: Option<bool>, pub scanned: bool }
 pub static PROJ: Mutex<Projects> = Mutex::new(Projects { local: Vec::new(), gh: Vec::new(), gh_ok: None, scanned: false });
 
-// ---------------------------------------------------------------- cola de YouTube Music
-/// Temas de la cola tal como los muestra YouTube Music: (título, artistas, duración "m:ss").
+/// Queue entries as YouTube Music shows them: (title, artists, duration "m:ss").
 #[derive(Clone)]
 pub struct QItem { pub title: String, pub artists: String, pub dur: String }
 pub static QUEUE: Mutex<Vec<QItem>> = Mutex::new(Vec::new());
-/// Tema de la cola que se pidió reproducir desde el widget (lo atiende el hilo de la cola).
+/// Queue entry the widget asked to play (handled by the queue thread).
 pub static PLAY_REQ: Mutex<Option<String>> = Mutex::new(None);
 
 static STARTED: AtomicBool = AtomicBool::new(false);
-/// ¿Se ve algún widget? (lo actualiza la interfaz). Tapados, los hilos solo toman lo barato.
+/// Is any widget visible? (set by the UI). While covered, threads only do the cheap work.
 pub static VISIBLE: AtomicBool = AtomicBool::new(true);
 
 pub fn start() {
@@ -64,10 +60,10 @@ pub fn start() {
 }
 
 pub static YTM_OPEN: AtomicBool = AtomicBool::new(false);
-/// ¿Hay una ventana de YouTube Music? (lo actualiza el hilo de la cola)
+/// Is there a YouTube Music window? (set by the queue thread)
 pub fn ytm_open() -> bool { YTM_OPEN.load(Ordering::Relaxed) }
 
-/// Ventana de YouTube Music: la app instalada ("YouTube Music") o una pestaña del navegador.
+/// YouTube Music window: the installed app or a browser tab.
 fn ytm_window() -> Option<HWND> {
     sys::app_windows().into_iter().find(|h| {
         let mut buf = [0u16; 256];
@@ -76,8 +72,8 @@ fn ytm_window() -> Option<HWND> {
     })
 }
 
-/// Lee la cola de la ventana con la accesibilidad de Windows (UI Automation). Cada tema aparece como
-/// título (texto), artistas (grupo) y duración "m:ss" (texto): se trocea por las duraciones.
+/// Reads the queue via UI Automation. Each entry shows up as title (text), artists (group) and
+/// duration "m:ss" (text), so the list is split on durations.
 fn read_queue(uia: &windows::Win32::UI::Accessibility::IUIAutomation, h: HWND) -> Option<Vec<QItem>> {
     use windows::Win32::UI::Accessibility::*;
     unsafe {
@@ -102,13 +98,13 @@ fn read_queue(uia: &windows::Win32::UI::Accessibility::IUIAutomation, h: HWND) -
             if *ty != UIA_TextControlTypeId.0 || !is_dur(name) { continue; }
             let seg = &els[start..i];
             start = i + 1;
-            // Título: el texto que va justo detrás del botón "Reproducir…" del tema (así no se cogen rótulos
-            // como "Reproduciendo de" o "Reproducción automática"); si no hay botón, el primer texto
+            // Title: the text right after the entry's "Reproducir…" button (skips labels like "Reproduciendo de");
+            // without a button, the first text
             let after_btn = (1..seg.len()).find(|&j| seg[j].0 == UIA_TextControlTypeId.0 && !seg[j].1.trim().is_empty() && seg[j - 1].0 == UIA_ButtonControlTypeId.0);
             let Some(ti) = after_btn.or_else(|| seg.iter().position(|(t, n)| *t == UIA_TextControlTypeId.0 && !n.trim().is_empty())) else { continue };
             let title = seg[ti].1.clone();
-            // Artistas: los textos que siguen al título ("DUKI", ", ", "KHEA"…) hasta el menú del tema,
-            // sin etiquetas como "Contenido explícito" ni la duración dicha en palabras
+            // Artists: texts after the title up to the entry's menu, skipping labels like "Contenido explícito"
+            // and the spoken-out duration
             let mut artists = String::new();
             for (t, n) in &seg[ti + 1..] {
                 let l = n.to_lowercase();
@@ -125,7 +121,7 @@ fn read_queue(uia: &windows::Win32::UI::Accessibility::IUIAutomation, h: HWND) -
     }
 }
 
-/// Busca el botón "Reproducir <título>" de la cola y lo pulsa (patrón Invoke de UI Automation).
+/// Finds the queue's "Reproducir <title>" button and presses it (UIA Invoke pattern).
 fn play_in_queue(uia: &windows::Win32::UI::Accessibility::IUIAutomation, h: HWND, title: &str) {
     use windows::Win32::UI::Accessibility::*;
     unsafe {
@@ -136,7 +132,7 @@ fn play_in_queue(uia: &windows::Win32::UI::Accessibility::IUIAutomation, h: HWND
         for i in 0..all.Length().unwrap_or(0) {
             let Ok(e) = all.GetElement(i) else { continue };
             let name = e.CurrentName().map(|b| b.to_string()).unwrap_or_default().to_lowercase();
-            // "Reproducir X" (o "Play X" con el idioma en inglés)
+            // "Reproducir X" (or "Play X" with the English UI)
             let Some(rest) = name.strip_prefix("reproducir ").or_else(|| name.strip_prefix("play ")) else { continue };
             if rest.trim() != want { continue; }
             if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) { let _ = p.Invoke(); }
@@ -148,7 +144,7 @@ fn play_in_queue(uia: &windows::Win32::UI::Accessibility::IUIAutomation, h: HWND
 fn queue_thread() {
     use windows::Win32::UI::Accessibility::*;
     if sys::demo() {
-        // Cola inventada (la canción de la demo y lo que viene detrás)
+        // Fake queue (the demo song and what follows)
         let q = |t: &str, a: &str, d: &str| QItem { title: t.into(), artists: a.into(), dur: d.into() };
         *QUEUE.lock().unwrap() = vec![
             q("Tumblr Girls (feat. Christoph Andersson)", "G-Eazy", "4:01"), q("Midnight City", "M83", "4:03"),
@@ -165,18 +161,18 @@ fn queue_thread() {
         let mut last = Instant::now() - Duration::from_secs(60);
         loop {
             std::thread::sleep(Duration::from_millis(250));
-            // Clic en un tema de la cola: se pulsa su botón "Reproducir …" en YouTube Music
+            // Click on a queue entry: press its "Reproducir …" button in YouTube Music
             if let Some(title) = PLAY_REQ.lock().unwrap().take() {
                 if let Some(h) = ytm_window() { play_in_queue(&uia, h, &title); last = Instant::now() - Duration::from_secs(60); }
                 continue;
             }
             if last.elapsed() < Duration::from_millis(1000) { continue; }
             if !VISIBLE.load(Ordering::Relaxed) { continue; }
-            // Con YouTube Music (u otra app) a pantalla completa no se recorre su árbol de accesibilidad: es
-            // grande y la pondría lenta justo cuando se está viendo
+            // Don't walk the accessibility tree of a fullscreen app: it's large and would slow it down while
+            // it's being watched
             if crate::fullscreen() { continue; }
             let k = MEDIA.lock().unwrap().as_ref().map(|m| format!("{}\u{1}{}", m.title, m.artist)).unwrap_or_default();
-            // Cada 6 s, o enseguida si cambió la canción
+            // Every 6 s, or right away if the song changed
             if k == key && last.elapsed() < Duration::from_secs(6) { continue; }
             key = k;
             last = Instant::now();
@@ -184,8 +180,8 @@ fn queue_thread() {
             YTM_OPEN.store(w.is_some(), Ordering::Relaxed);
             let Some(h) = w else { QUEUE.lock().unwrap().clear(); continue };
             if woke != Some(h.0 as isize) {
-                // Chromium solo construye el árbol de la página cuando alguien lo pide por accesibilidad:
-                // esta petición lo "despierta" (también con la ventana minimizada)
+                // Chromium only builds the page tree once someone asks for it via accessibility; this request
+                // wakes it up (even when minimized)
                 let mut obj: *mut core::ffi::c_void = std::ptr::null_mut();
                 let iid = windows::core::GUID::from_u128(0x618736e0_3c3d_11cf_810c_00aa00389b71);
                 let _ = AccessibleObjectFromWindow(h, 0xFFFF_FFFC /* OBJID_CLIENT */, &iid, &mut obj);
@@ -214,7 +210,7 @@ pub(crate) fn net_bytes() -> (u64, u64) {
         if GetIfTable2(&mut t).is_ok() && !t.is_null() {
             let tb = &*t;
             for r in std::slice::from_raw_parts(tb.Table.as_ptr(), tb.NumEntries as usize) {
-                // Solo adaptadores físicos conectados (los virtuales repetirían el mismo tráfico)
+                // Only connected physical adapters (virtual ones would repeat the same traffic)
                 if r.InterfaceAndOperStatusFlags._bitfield & 1 == 0 || r.OperStatus.0 != 1 || r.Type == 24 { continue; }
                 i += r.InOctets;
                 o += r.OutOctets;
@@ -225,7 +221,7 @@ pub(crate) fn net_bytes() -> (u64, u64) {
     (i, o)
 }
 
-/// Tiempo de CPU acumulado por proceso (100 ns), con su nombre.
+/// Accumulated CPU time per process (100 ns units), with its name.
 fn proc_times() -> HashMap<u32, (String, u64)> {
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     let mut out = HashMap::new();
@@ -252,7 +248,7 @@ fn proc_times() -> HashMap<u32, (String, u64)> {
     out
 }
 
-/// "msedgewebview2.exe" → "Msedgewebview2"; unos cuantos nombres conocidos, más bonitos.
+/// "msedgewebview2.exe" → "Msedgewebview2"; a few known names get nicer labels.
 fn pretty_exe(exe: &str) -> String {
     let stem = exe.trim_end_matches(".exe").trim_end_matches(".EXE");
     let known = [("msedge", "Edge"), ("chrome", "Chrome"), ("brave", "Brave"), ("firefox", "Firefox"), ("code", "VS Code"), ("explorer", "Explorador"),
@@ -271,7 +267,7 @@ fn sys_thread() {
     use windows::Win32::System::SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut d = SysData::default();
     if sys::demo() {
-        // Un minuto de historia inventada, para que la gráfica no salga vacía al arrancar
+        // A minute of fake history so the graph isn't empty at start
         for i in 0..HIST {
             let x = i as f32;
             push(&mut d.cpu, 14.0 + 9.0 * (x * 0.31).sin() + 6.0 * (x * 0.83).sin().max(0.0));
@@ -291,7 +287,7 @@ fn sys_thread() {
         std::thread::sleep(Duration::from_millis(1000));
         if !VISIBLE.load(Ordering::Relaxed) { paused = true; continue; }
         if paused {
-            // Al volver a verse se toman referencias nuevas (sin picos falsos de red o CPU)
+            // When visible again, take fresh baselines (no fake network or CPU spikes)
             paused = false;
             last_cpu = sys_times();
             last_net = net_bytes();
@@ -315,8 +311,8 @@ fn sys_thread() {
         let down = net.0.saturating_sub(last_net.0) as f32 / secs;
         let up = net.1.saturating_sub(last_net.1) as f32 / secs;
         last_net = net;
-        // En las capturas (`desk::shot`) sigue la historia inventada: el equipo que las hace está ocupado
-        // (compilando, renderizando) y sus cifras reales no son las de un escritorio de muestra
+        // In screenshots (`desk::shot`) keep the fake history: the machine taking them is busy and its
+        // real numbers aren't those of a sample desktop
         let fake = sys::demo() && desk::shot();
         let x = (HIST as u32 + n) as f32;
         let (cpu, ram, down, up) = if fake {
@@ -329,7 +325,7 @@ fn sys_thread() {
         d.ram_used = if fake { (m.ullTotalPhys as f64 * ram as f64 / 100.0) as u64 } else { m.ullTotalPhys - m.ullAvailPhys };
         d.ram_total = m.ullTotalPhys;
         d.uptime = unsafe { GetTickCount64() } / 1000;
-        // Las apps que más gastan, cada 3 s (abrir cada proceso cuesta algo)
+        // Top apps every 3 s (opening each process isn't free)
         if n % 3 == 0 {
             let p2 = proc_times();
             let c2 = sys_times();
@@ -352,13 +348,12 @@ fn sys_thread() {
             procs_cpu = c2;
         }
         d.at = Some(Instant::now());
-        // (en las capturas en inglés, `desk::shot`, «Browser»)
+        // English screenshots (`desk::shot`) use "Browser"
         if sys::demo() { d.top = vec![((if desk::shot() && i18n::en() { "Browser" } else { "Navegador" }).into(), 6.2), ("Visual Studio Code".into(), 3.1), ("Spotify".into(), 1.4)]; }
         *SYS.lock().unwrap() = Some(d.clone());
     }
 }
 
-// ---------------------------------------------------------------- discos y papelera
 fn drives() -> Vec<Drive> {
     use windows::Win32::Storage::FileSystem::*;
     let mut out = Vec::new();
@@ -383,7 +378,7 @@ fn drives() -> Vec<Drive> {
     out
 }
 
-/// Lo más grande de la papelera: los ficheros `$I…` guardan el tamaño y la ruta original.
+/// Biggest recycle bin items: the `$I…` files store the size and original path.
 fn bin_biggest(drives: &[Drive]) -> Vec<(String, u64)> {
     let Some(sid) = sys::user_sid() else { return Vec::new() };
     let mut v = Vec::new();
@@ -409,8 +404,8 @@ fn bin_biggest(drives: &[Drive]) -> Vec<(String, u64)> {
     v
 }
 
-/// Render fuera de pantalla en inglés (`MACBAR_WIDGETSHOT` con `MACBAR_WIDGETSHOT_IDIOMA=en`): los datos
-/// de la demo también en inglés (fuera de las capturas, la demo no cambia).
+/// Offscreen English render (`MACBAR_WIDGETSHOT` with `MACBAR_WIDGETSHOT_IDIOMA=en`): demo data in
+/// English too (outside screenshots the demo is unchanged).
 fn shot_en() -> bool { desk::shot() && i18n::en() }
 
 pub fn read_store() -> StoreData {
@@ -440,14 +435,13 @@ fn store_thread() {
     }
 }
 
-// ---------------------------------------------------------------- proyectos
 fn mtime(p: &std::path::Path) -> u64 {
     std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 pub fn now_unix() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
-/// Lenguaje por los ficheros de la raíz, con el color de GitHub.
+/// Language from the root files, with GitHub's color.
 fn guess_lang(p: &std::path::Path) -> (&'static str, [f32; 3]) {
     let has = |f: &str| p.join(f).exists();
     let hex = |h: u32| [((h >> 16) & 255) as f32 / 255.0, ((h >> 8) & 255) as f32 / 255.0, (h & 255) as f32 / 255.0];
@@ -492,7 +486,7 @@ fn repo_at(p: &std::path::Path) -> Option<Repo> {
     Some(Repo { name: p.file_name()?.to_string_lossy().to_string(), path: p.to_string_lossy().to_string(), branch, dirty: None, lang, color, modified, remote: git_remote(&git) })
 }
 
-/// Carpetas donde buscar proyectos: `proyectos = ruta; ruta` en config.ini o las habituales.
+/// Folders to scan for projects: `proyectos = path; path` in config.ini, or the usual ones.
 fn roots() -> Vec<std::path::PathBuf> {
     if let Some(v) = sys::config_value("proyectos") {
         return v.split(';').map(|s| std::path::PathBuf::from(s.trim())).filter(|p| p.is_dir()).collect();
@@ -502,17 +496,12 @@ fn roots() -> Vec<std::path::PathBuf> {
         .iter().map(|r| home.join(r)).filter(|p| p.is_dir()).collect()
 }
 
-/// ¿Es seguro preguntarle a git por este repo? Un repo que viene de fuera (p. ej. sacado de un zip) trae
-/// su propio .git/config, y git obedece cosas de ahí que ejecutan programas durante `status` (filtros,
-/// fsmonitor…). En vez de buscar lo peligroso (siempre se escapa algo), solo se acepta lo conocido:
-/// las secciones y claves de un repo normal, sin ficheros de configuración extra ni filtros en sus
-/// atributos. Si no, el proyecto sale sin el recuento de cambios.
+/// Is it safe to run git on this repo? A foreign repo (e.g. from a zip) brings its own .git/config,
+/// which can make `status` run programs (filters, fsmonitor…). Allowlist known keys; else no count.
 fn git_safe(repo: &std::path::Path) -> bool {
     let git = repo.join(".git");
-    // Configuración por rama de trabajo o atributos propios: se descarta sin mirar más
-    // (Un filtro solo se ejecuta si su programa está definido en la configuración: con la lista de
-    // permitidos de abajo, ninguna sección [filter] o [include] pasa. Lo que no se puede revisar desde
-    // aquí, la configuración compartida de otra copia de trabajo, se rechaza entero.)
+    // Per-worktree config or shared config from another worktree can't be checked here: reject. Filters
+    // only run if defined in config, and the allowlist below rejects [filter] and [include].
     if git.join("config.worktree").exists() || git.join("commondir").exists() || git.join("gitdir").exists() { return false; }
     for attrs in [git.join("info").join("attributes"), repo.join(".gitattributes")] {
         if std::fs::read_to_string(&attrs).is_ok_and(|a| a.to_lowercase().contains("filter")) { return false; }
@@ -521,36 +510,36 @@ fn git_safe(repo: &std::path::Path) -> bool {
     const SECTIONS: [&str; 8] = ["core", "remote", "branch", "user", "pull", "push", "fetch", "init"];
     const CORE: [&str; 12] = ["repositoryformatversion", "filemode", "bare", "logallrefupdates", "symlinks", "ignorecase",
         "autocrlf", "safecrlf", "eol", "longpaths", "precomposeunicode", "checkstat"];
-    // git se salta la BOM de UTF-8 al principio: aquí también, o "\u{feff}[filter …]" colaría como clave suelta
+    // git skips a leading UTF-8 BOM; so must we, or "\u{feff}[filter …]" would slip through as a key
     let cfg = cfg.trim_start_matches('\u{feff}');
-    // Una clave de git: letra y luego letras, números o guiones. Cualquier otra cosa no se entiende → se rechaza
+    // A git key: a letter, then letters, digits or dashes. Anything else is rejected
     let key_ok = |k: &str| k.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
     let mut section = String::new();
     for line in cfg.lines() {
         let l = line.trim();
-        // Caracteres invisibles o de control a la izquierda (otra BOM, NUL…): git podría leer ahí una cabecera
+        // Invisible or control chars on the left (another BOM, NUL…): git might read a header there
         if l.starts_with(|c: char| c.is_control() || c == '\u{feff}' || c == '\u{200b}') { return false; }
         if l.is_empty() || l.starts_with('#') || l.starts_with(';') { continue; }
         let mut l = l;
         if let Some(h) = l.strip_prefix('[') {
             section = h.split([']', ' ', '"']).next().unwrap_or("").to_lowercase();
             if !SECTIONS.contains(&section.as_str()) { return false; }
-            // git admite una clave en la misma línea que la cabecera ("[core] fsmonitor = …"): también se revisa
+            // git allows a key on the header line ("[core] fsmonitor = …"): check it too
             let Some(i) = h.find(']') else { return false };
             l = h[i + 1..].trim();
             if l.is_empty() || l.starts_with('#') || l.starts_with(';') { continue; }
         }
         let key = l.split('=').next().unwrap_or("").trim().to_lowercase();
-        // Una línea que no es cabecera ni "clave = valor" (o fuera de toda sección): no se sabe qué hará git con ella
+        // Neither a header nor "key = value" (or outside any section): unknown to us, reject
         if section.is_empty() || !key_ok(&key) { return false; }
         if section == "core" && !CORE.contains(&key.as_str()) { return false; }
-        // En remote/branch/pull… solo lo de siempre (url, fetch, merge, rebase…), nada que lance un programa
+        // In remote/branch/pull… only the usual keys, nothing that launches a program
         if ["uploadpack", "receivepack", "proxy", "vcs", "sshcommand"].iter().any(|k| key.contains(k)) { return false; }
     }
     true
 }
 
-/// Los repos de las carpetas de proyectos, más recientes primero (sin el recuento de cambios).
+/// Repos in the project folders, most recent first (without change counts).
 pub fn repos_locales() -> Vec<Repo> {
     let mut v: Vec<Repo> = Vec::new();
     for root in roots() {
@@ -559,7 +548,7 @@ pub fn repos_locales() -> Vec<Repo> {
             let p = e.path();
             if !p.is_dir() { continue; }
             if let Some(r) = repo_at(&p) { v.push(r); continue; }
-            // Un nivel más (carpetas que agrupan varios proyectos)
+            // One more level (folders grouping several projects)
             if let Ok(rd2) = std::fs::read_dir(&p) {
                 for e2 in rd2.flatten().take(60) {
                     if let Some(r) = repo_at(&e2.path()) { v.push(r); }
@@ -573,14 +562,13 @@ pub fn repos_locales() -> Vec<Repo> {
     v
 }
 
-/// Archivos con cambios sin commitear (`git status`), o None si no se le puede preguntar a git.
+/// Files with uncommitted changes (`git status`), or None if git can't safely be asked.
 pub fn cambios(path: &str) -> Option<usize> {
-    // Un repo que viene de fuera (p. ej. sacado de un zip) trae su propio .git/config, que puede mandar
-    // a git ejecutar programas durante `status` (filtros, fsmonitor, hooks…). Si su configuración
-    // define cualquier cosa así, no se le pregunta a git: se queda sin el recuento de cambios.
+    // A foreign repo's .git/config can make git run programs during `status` (filters, fsmonitor,
+    // hooks…); if it defines anything like that, git isn't run at all.
     if !git_safe(std::path::Path::new(path)) { return None; }
     let o = std::process::Command::new("git")
-        // Sin entrar en submódulos: cada uno tiene su propia configuración, que aquí no se revisa
+        // Skip submodules: each has its own config, which isn't checked here
         .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=NUL", "-c", "core.attributesFile=NUL",
             "-c", "submodule.recurse=false", "-c", "status.submoduleSummary=false", "-C", path, "status", "--porcelain", "--ignore-submodules=all"])
         .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").creation_flags(NO_WINDOW).output().ok()?;
@@ -589,24 +577,24 @@ pub fn cambios(path: &str) -> Option<usize> {
 
 fn scan_local() -> Vec<Repo> {
     let mut v = repos_locales();
-    // Cambios sin guardar solo de los que se ven (git status cuesta)
+    // Uncommitted changes only for the visible ones (git status is costly)
     for r in v.iter_mut().take(8) { r.dirty = cambios(&r.path); }
     v
 }
 
-/// El repo de una ventana: el que tiene su nombre como palabra en el título (VS Code, terminales, el
-/// Explorador…); entre varios, el de nombre más largo.
-pub fn repo_de_titulo(titulo: &str, repos: &[Repo]) -> Option<Repo> {
-    let t = titulo.to_lowercase();
-    let palabra = |n: &str| t.match_indices(n).any(|(i, _)| {
-        let antes = t[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
-        let despues = t[i + n.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
-        antes && despues
+/// A window's repo: the one whose name appears as a word in the title (VS Code, terminals,
+/// Explorer…); among several, the longest name.
+pub fn repo_de_titulo(title: &str, repos: &[Repo]) -> Option<Repo> {
+    let t = title.to_lowercase();
+    let is_word = |n: &str| t.match_indices(n).any(|(i, _)| {
+        let before = t[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
+        let after = t[i + n.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-');
+        before && after
     });
-    repos.iter().filter(|r| r.name.len() >= 2 && palabra(&r.name.to_lowercase())).max_by_key(|r| r.name.len()).cloned()
+    repos.iter().filter(|r| r.name.len() >= 2 && is_word(&r.name.to_lowercase())).max_by_key(|r| r.name.len()).cloned()
 }
 
-/// "2026-11-18T08:29:57Z" → segundos Unix.
+/// "2026-11-18T08:29:57Z" → Unix seconds.
 pub fn iso_to_unix(s: &str) -> u64 {
     let n = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
     let (y, m, d, hh, mm, ss) = (n(0, 4), n(5, 7), n(8, 10), n(11, 13), n(14, 16), n(17, 19));
@@ -619,7 +607,7 @@ pub fn iso_to_unix(s: &str) -> u64 {
     (days * 86400 + hh * 3600 + mm * 60 + ss).max(0) as u64
 }
 
-/// Valor de un campo de texto JSON en un trozo (sin anidamiento).
+/// Value of a JSON string field in a snippet (no nesting).
 pub(crate) fn jstr(obj: &str, key: &str) -> Option<String> {
     let k = format!("\"{key}\":");
     let i = obj.find(&k)? + k.len();
@@ -636,7 +624,7 @@ fn jnum(obj: &str, key: &str) -> Option<f64> {
     rest[..end].parse().ok()
 }
 
-/// Lee una cadena JSON hasta su comilla de cierre. Devuelve (texto, bytes consumidos).
+/// Reads a JSON string up to its closing quote. Returns (text, bytes consumed).
 fn json_unescape(s: &str) -> (String, usize) {
     let mut out = String::new();
     let b: Vec<char> = s.chars().collect();
@@ -666,7 +654,7 @@ fn json_unescape(s: &str) -> (String, usize) {
     (out, i)
 }
 
-/// Trocea un array JSON de objetos (respetando llaves y cadenas).
+/// Splits a JSON array of objects (respecting braces and strings).
 pub(crate) fn json_objects(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut depth, mut start, mut in_str, mut esc) = (0i32, 0usize, false, false);
@@ -694,7 +682,7 @@ fn scan_github() -> Option<Vec<GhRepo>> {
             pushed: jstr(ob, "pushedAt").map(|s| iso_to_unix(&s)).unwrap_or(0), url: jstr(ob, "url")?, color: lang_color(&lang), lang,
         })
     }).collect();
-    // "name" aparece también dentro de primaryLanguage: el del repo es el primero que no es el lenguaje
+    // "name" also appears inside primaryLanguage: the repo's is the first one that isn't the language
     v.sort_by(|a, b| b.pushed.cmp(&a.pushed));
     Some(v)
 }
@@ -705,13 +693,13 @@ fn proj_thread() {
     let mut n = 0u32;
     if sys::demo() {
         let now = now_unix();
-        // En las capturas en inglés, los nombres en español pasan a inglés
+        // In English screenshots, Spanish names become English
         let en = shot_en();
         let tr = |name: &str| -> String { (if !en { name } else { match name { "api-tareas" => "tasks-api", "juego-plataformas" => "platformer", "notas" => "notes", n => n } }).to_string() };
         let r = |name: &str, br: &str, dirty, lang, color, h: u64| Repo { name: tr(name), path: format!("C:\\Proyectos\\{}", tr(name)), branch: br.into(), dirty, lang, color, modified: now - h * 3600, remote: None };
         let g = |name: &str, private, stars, h: u64, lang: &str, color| GhRepo { name: tr(name), private, stars, pushed: now - h * 3600, url: format!("https://github.com/alex/{}", tr(name)), lang: lang.into(), color };
         let mut p = PROJ.lock().unwrap();
-        // Render de estados vacíos: sin proyectos en local y GitHub sin configurar
+        // Empty-state render: no local projects and GitHub not set up
         if desk::shot_empty() { p.gh_ok = Some(false); p.scanned = true; return; }
         p.local = vec![
             r("glassbar", "main", Some(3), "Rust", [0.87, 0.65, 0.52], 1), r("portfolio-web", "main", Some(0), "TypeScript", [0.19, 0.47, 0.78], 20),
@@ -744,12 +732,11 @@ fn proj_thread() {
     }
 }
 
-// ---------------------------------------------------------------- formato
 pub fn fmt_bytes(b: u64) -> String {
     let (v, u) = if b >= 1 << 40 { (b as f64 / (1u64 << 40) as f64, "TB") } else if b >= 1 << 30 { (b as f64 / (1u64 << 30) as f64, "GB") }
         else if b >= 1 << 20 { (b as f64 / (1u64 << 20) as f64, "MB") } else if b >= 1 << 10 { (b as f64 / 1024.0, "KB") } else { (b as f64, "B") };
     let s = if v >= 100.0 || u == "B" { format!("{v:.0}") } else { format!("{v:.1}") };
-    // Coma decimal en español, punto en inglés
+    // Decimal comma in Spanish, point in English
     if !i18n::coma() { format!("{s} {u}") } else { format!("{} {u}", s.replace('.', ",")) }
 }
 
@@ -774,8 +761,8 @@ pub fn ago(unix: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::git_safe;
-    /// Prueba una config en un repo de usar y tirar (y lo borra: si no, quedaba una carpeta por prueba en el temporal).
-    fn seguro(cfg: &str) -> bool {
+    /// Tests a config in a throwaway repo (and deletes it, or each test left a temp folder behind).
+    fn safe(cfg: &str) -> bool {
         let d = repo(cfg);
         let r = git_safe(&d);
         let _ = std::fs::remove_dir_all(&d);
@@ -789,32 +776,32 @@ mod tests {
     }
     #[test]
     fn normal_repo_passes() {
-        assert!(seguro("[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n"));
+        assert!(safe("[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n"));
     }
     #[test]
     fn bom_filter_rejected() {
-        assert!(!seguro("\u{feff}[filter \"x\"]\n\tclean = calc.exe\n"));
-        assert!(!seguro("[core]\n\tbare = false\n\u{feff}[filter \"x\"]\n\tclean = calc.exe\n"));
+        assert!(!safe("\u{feff}[filter \"x\"]\n\tclean = calc.exe\n"));
+        assert!(!safe("[core]\n\tbare = false\n\u{feff}[filter \"x\"]\n\tclean = calc.exe\n"));
     }
     #[test]
     fn junk_lines_rejected() {
-        assert!(!seguro("clean = calc.exe\n"));
-        assert!(!seguro("[core]\n\tbare = false\n\t[weird stuff\n"));
-        assert!(!seguro("[filter \"x\"]\n\tclean = calc.exe\n"));
-        assert!(!seguro("[core]\n\tfsmonitor = calc.exe\n"));
+        assert!(!safe("clean = calc.exe\n"));
+        assert!(!safe("[core]\n\tbare = false\n\t[weird stuff\n"));
+        assert!(!safe("[filter \"x\"]\n\tclean = calc.exe\n"));
+        assert!(!safe("[core]\n\tfsmonitor = calc.exe\n"));
     }
 }
 
 
 #[cfg(test)]
-mod repo_titulo {
+mod repo_from_title {
     fn r(n: &str) -> super::Repo { super::Repo { name: n.into(), path: String::new(), branch: "main".into(), dirty: None, lang: "", color: [0.0; 3], modified: 0, remote: None } }
     #[test]
-    fn por_palabra() {
+    fn by_word() {
         let v = vec![r("macbar"), r("bar"), r("PocketCode"), r("x")];
         assert_eq!(super::repo_de_titulo("main.rs - macbar - Visual Studio Code", &v).map(|r| r.name), Some("macbar".into()));
         assert_eq!(super::repo_de_titulo("PocketCode – MainActivity.kt", &v).map(|r| r.name), Some("PocketCode".into()));
-        // «bar» no casa dentro de «macbar» ni de «sidebar»
+        // "bar" doesn't match inside "macbar" or "sidebar"
         assert_eq!(super::repo_de_titulo("sidebar.css - web", &v).map(|r| r.name), None);
     }
 }

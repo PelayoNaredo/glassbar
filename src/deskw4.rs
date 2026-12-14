@@ -1,6 +1,5 @@
-//! Widgets de la tanda 11: notas adhesivas (y su diseño «Frase del día»), enlaces, hábitos, batería,
-//! red, tiempo de pantalla y GitHub. Todos son responsive (maquetan con `desk::lay`). Lo que se guarda
-//! por usuario va en `sys::config_dir()`; en el modo demo enseñan datos inventados.
+//! Batch-11 widgets: sticky notes (and their "Quote of the day" design), links, habits, batteries,
+//! network, screen time and GitHub. All responsive (`desk::lay`); demo mode shows made-up data.
 
 use super::*;
 use desk::{DFonts, Kind, Sz};
@@ -11,20 +10,20 @@ use std::time::SystemTime;
 
 const PAD: f32 = 20.0;
 
-// ---------------------------------------------------------------- utilidades comunes
-/// Entrada escalonada: 0 hasta `delay`, luego sube en `dur` segundos.
+// ---- Shared helpers
+/// Staggered entry: 0 until `delay`, then rises over `dur` seconds.
 fn ez(t: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((t - delay) / dur).clamp(0.0, 1.0)) }
 
 fn ellipse(x: f32, y: f32, r: f32) -> D2D1_ELLIPSE { D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r } }
 
-/// Avance suave hacia `target`. true mientras se mueve.
+/// Smooth approach toward `target`. True while moving.
 fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
     if (target - *x).abs() < 0.002 { *x = target; return false; }
     *x += (target - *x) * (1.0 - (-dt / tau).exp());
     true
 }
 
-/// Texto recortado con «…» para que quepa en `maxw`.
+/// Text truncated with "…" to fit `maxw`.
 fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     if ui.p.width(f, s) <= maxw { return s.to_string(); }
     let mut cs: Vec<char> = s.chars().collect();
@@ -36,8 +35,8 @@ fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     "…".into()
 }
 
-/// Parte `s` en líneas que caben en `maxw` (por palabras; una palabra más larga que la línea se corta).
-/// Una línea vacía da una fila vacía.
+/// Splits `s` into lines that fit `maxw` (by words; a word longer than the line is cut).
+/// An empty line yields an empty row.
 fn wrap(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -60,20 +59,20 @@ fn wrap(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> Vec<String> {
 
 fn mtime(p: &str) -> Option<SystemTime> { std::fs::metadata(p).and_then(|m| m.modified()).ok() }
 
-/// Escribe de forma atómica (nunca queda un archivo a medias).
+/// Atomic write (never leaves a half-written file).
 fn write_atomic(path: &str, txt: &str) {
     let _ = std::fs::create_dir_all(sys::config_dir());
     let tmp = format!("{path}.tmp");
     if std::fs::write(&tmp, txt).is_ok() { let _ = std::fs::rename(&tmp, path); }
 }
 
-/// Abre un archivo de la carpeta de configuración en el editor por defecto (si no existe, lo crea con `example`).
+/// Opens a config-folder file in the default editor (creating it with `example` if missing).
 fn open_cfg_file(path: String, example: String) {
     if std::fs::metadata(&path).is_err() { write_atomic(&path, &example); }
     sys::open(&path);
 }
 
-/// Fuentes propias de estos widgets: se crean una vez por hilo con la fábrica del lienzo.
+/// These widgets' own fonts: created once per thread with the canvas factory.
 struct NFonts { body: IDWriteTextFormat, quote: [IDWriteTextFormat; 4], mark: IDWriteTextFormat }
 thread_local! { static NF: std::cell::OnceCell<Rc<NFonts>> = const { std::cell::OnceCell::new() }; }
 
@@ -88,7 +87,7 @@ fn nfonts(ui: &Ui) -> Rc<NFonts> {
     }).clone())
 }
 
-// ================================================================ notas adhesivas
+// ---- Sticky notes
 fn notes_path() -> String { sys::config_dir() + "\\notas.txt" }
 
 fn demo_note() -> String {
@@ -103,12 +102,12 @@ fn demo_note() -> String {
     ].join("\n")
 }
 
-/// Una fila ya partida de la nota: título (la primera línea), texto, viñeta o hueco.
+/// A wrapped note row: title (first line), text, bullet, continuation or gap.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Line { Title, Body, Bullet, Cont, Gap }
 
-/// Filas de la nota, partidas para un ancho `maxw`. La primera línea con texto es el título; las que
-/// empiezan por «- », «* » o «• » son viñetas (sus líneas de continuación van sangradas).
+/// Note rows wrapped to `maxw`. The first non-empty line is the title; lines starting with "- ", "* "
+/// or "• " are bullets (their continuation lines are indented).
 fn note_rows(ui: &Ui, f_title: &IDWriteTextFormat, f_body: &IDWriteTextFormat, text: &str, maxw: f32) -> Vec<(Line, String)> {
     let mut out = Vec::new();
     let mut titled = false;
@@ -127,7 +126,7 @@ fn note_rows(ui: &Ui, f_title: &IDWriteTextFormat, f_body: &IDWriteTextFormat, t
             None => for s in wrap(ui, f_body, t, maxw) { out.push((Line::Body, s)); },
         }
     }
-    // Sin huecos al final
+    // No trailing gaps
     while out.last().is_some_and(|r| r.0 == Line::Gap) { out.pop(); }
     out
 }
@@ -155,7 +154,7 @@ impl Widget for NotesW {
         let (w, h) = (l.w, l.h);
         if !self.loaded { self.load(); }
         let nf = nfonts(ui);
-        // Tras cambiar el archivo, la nota vuelve a entrar con su animación
+        // After the file changes, the note animates in again
         let t = self.changed.map(|c| c.elapsed().as_secs_f32()).unwrap_or(t);
         if self.text.is_empty() {
             let k = ez(t, 0.05, 0.5);
@@ -169,7 +168,7 @@ impl Widget for NotesW {
             self.moving = false;
             return;
         }
-        // En los tamaños anchos, si no cabe en una columna, sigue en la de al lado
+        // On wide sizes, overflow continues in the next column
         let (top, bottom) = (PAD - 4.0, h - PAD + 4.0);
         let gapc = 2.0 * PAD;
         let mut cols = 1;
@@ -182,7 +181,7 @@ impl Widget for NotesW {
             rows = note_rows(ui, &d.title, &nf.body, &self.text, colw);
             total = rows.iter().map(|r| row_h(r.0)).sum();
         }
-        // Una columna: si no cabe, se pasa con la rueda
+        // Single column: overflow scrolls with the wheel
         self.max_scroll = if cols == 1 { (total - (bottom - top)).max(0.0) } else { 0.0 };
         self.scroll_to = self.scroll_to.clamp(0.0, self.max_scroll);
         let mut moving = approach(&mut self.scroll, self.scroll_to, dt, 0.09);
@@ -217,14 +216,14 @@ impl Widget for NotesW {
             y += rh;
         }
         unsafe { ui.rt.PopAxisAlignedClip(); }
-        // Lo que no cabe (o lo que queda debajo, con la rueda): una marca discreta abajo a la derecha
+        // Overflow (or more below, via the wheel): a subtle mark at the bottom right
         if cut || (self.max_scroll > 0.0 && self.scroll < self.max_scroll - 1.0) { ui.text_r(&ui.f.sub, "…", w - PAD, h - PAD - 2.0, 16.0, &ui.dim); }
         ui.hit(rect(0.0, 0.0, w, h), 1);
         moving |= self.changed.is_some_and(|c| c.elapsed().as_secs_f32() < 1.2);
         self.moving = moving;
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // Clic: abre notas.txt en el editor de siempre (el widget lo relee al guardar)
+        // Click: opens notas.txt in the usual editor (the widget reloads it on save)
         if right || id != Some(1) || sys::demo() { return None; }
         Some(Box::new(|| open_cfg_file(notes_path(), String::new())))
     }
@@ -244,25 +243,25 @@ impl Widget for NotesW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-// ================================================================ enlaces y carpetas
+// ---- Links and folders
 fn links_path() -> String { sys::config_dir() + "\\enlaces.txt" }
 
-/// Qué es cada destino (para el glifo cuando no hay icono del sistema).
+/// Kind of destination (for the glyph when there's no system icon).
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Dest { Web, Mail, Folder, File, App }
 
-/// «Nombre = destino» por línea (las que empiezan por «#» son comentarios). Sin nombre, el del destino.
+/// "Name = destination" per line ("#" lines are comments). Without a name, derived from the destination.
 fn parse_links(s: &str) -> Vec<(String, String)> {
     s.lines().filter_map(|l| {
         let l = l.trim();
         if l.is_empty() || l.starts_with('#') { return None; }
         let (name, dest) = match l.split_once('=') {
-            // (una URL con «=» en la consulta y sin nombre: todo es el destino)
+            // (a URL with "=" in its query and no name: all of it is the destination)
             Some((n, d)) if !n.contains("://") => (n.trim().to_string(), d.trim().to_string()),
             _ => (String::new(), l.to_string()),
         };
         if dest.is_empty() { return None; }
-        // Sin nombre: el servidor de una web o lo último de la ruta
+        // No name: the website host or the last path component
         let name = if !name.is_empty() { name } else if let Some((_, r)) = dest.split_once("://") {
             r.split(['/', '?', '#']).next().unwrap_or(r).trim_start_matches("www.").to_string()
         } else { dest.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(&dest).to_string() };
@@ -270,7 +269,7 @@ fn parse_links(s: &str) -> Vec<(String, String)> {
     }).collect()
 }
 
-/// Expande `%VARIABLES%` y `~` al principio (la carpeta del usuario).
+/// Expands `%VARIABLES%` and a leading `~` (the user folder).
 fn expand(s: &str) -> String {
     let s = match s.strip_prefix('~') { Some(r) => std::env::var("USERPROFILE").unwrap_or_default() + r, None => s.to_string() };
     let mut out = String::new();
@@ -302,7 +301,7 @@ fn dest_glyph(k: Dest) -> &'static str {
     match k { Dest::Web => "\u{E774}", Dest::Mail => "\u{E715}", Dest::Folder => "\u{E8B7}", Dest::File => "\u{E8A5}", Dest::App => "\u{ECAA}" }
 }
 
-/// Lo que se le pasa al shell para el icono: la ruta, o la del ejecutable si solo es un nombre («notepad.exe»).
+/// What to hand the shell for the icon: the path, or the executable's if it's just a name ("notepad.exe").
 fn icon_target(d: &str) -> Option<String> {
     match dest_kind(d) {
         Dest::Web | Dest::Mail => None,
@@ -316,12 +315,12 @@ fn icon_target(d: &str) -> Option<String> {
 }
 
 const LINK_ICON_PX: u32 = 64;
-/// Iconos del sistema ya leídos (por destino): None = no tiene, se usa el glifo.
+/// System icons already read (per destination): None = has none, use the glyph.
 static LINK_ICONS: Mutex<Option<HashMap<String, Option<Arc<Vec<u8>>>>>> = Mutex::new(None);
 static LINK_ASK: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LINK_THREAD: std::sync::Once = std::sync::Once::new();
 
-/// Pide los iconos de estos destinos al hilo que los lee (con COM, fuera del hilo de los widgets).
+/// Requests icons for these destinations from the reader thread (COM, off the widget thread).
 fn ask_icons(dests: &[String]) {
     {
         let have = LINK_ICONS.lock().unwrap();
@@ -352,9 +351,9 @@ fn links_example() -> String {
         i18n::t("# Un enlace por línea: Nombre = destino (web, carpeta, archivo o app)"), i18n::t("Descargas"), i18n::t("Documentos"), i18n::t("Bloc de notas"))
 }
 
-/// Tamaño de cada acceso (placa del icono) y de su celda en cada tamaño del widget.
+/// Size of each shortcut (icon plate) and its cell for each widget size.
 fn link_cell(sz: Sz) -> (f32, f32, f32) {
-    // (lado de la placa, ancho de celda, alto de celda)
+    // (plate side, cell width, cell height)
     match sz { Sz::Pequeno => (44.0, 62.0, 64.0), _ => (52.0, 80.0, 80.0) }
 }
 
@@ -391,7 +390,7 @@ impl Widget for LinksW {
         let pad = if l.sz == Sz::Pequeno { 12.0 } else { 16.0 };
         let cols = (((w - 2.0 * pad) / cw).floor() as usize).max(1);
         let rows = (((h - 2.0 * pad) / ch).floor() as usize).max(1);
-        // Repartidas a lo ancho y a lo alto (como la pantalla de inicio de un móvil)
+        // Spread across width and height (like a phone home screen)
         let gx = (w - 2.0 * pad - cols as f32 * cw) / cols as f32;
         let gy = (h - 2.0 * pad - rows as f32 * ch) / rows as f32;
         let icons = LINK_ICONS.lock().unwrap().clone().unwrap_or_default();
@@ -440,7 +439,7 @@ impl Widget for LinksW {
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
         let id = id?;
         if sys::demo() { return None; }
-        // Clic derecho en un acceso (o clic en el widget vacío): editar enlaces.txt
+        // Right-click on a shortcut (or click on the empty widget): edit enlaces.txt
         if right || id == 1 {
             if right && id == 1 { return None; }
             return Some(Box::new(|| open_cfg_file(links_path(), links_example())));
@@ -452,14 +451,14 @@ impl Widget for LinksW {
     fn tick(&mut self) -> bool {
         if sys::demo() || !self.loaded { return false; }
         if mtime(&links_path()) != self.mtime { self.load(); return true; }
-        // Mientras llegan los iconos del sistema
+        // While system icons are arriving
         self.waiting
     }
     fn animating(&self, t: f32) -> bool { t < 1.2 }
 }
 
-// ================================================================ frase del día (diseño de Notas)
-/// Frases de dominio público (autores fallecidos hace mucho), sin red: una por día.
+// ---- Quote of the day (Notes design)
+/// Public-domain quotes (long-dead authors), offline: one per day.
 const QUOTES: [(&str, &str); 24] = [
     ("Conócete a ti mismo.", "Templo de Delfos"),
     ("La vida es breve; el arte, largo.", "Hipócrates"),
@@ -487,9 +486,9 @@ const QUOTES: [(&str, &str); 24] = [
     ("Haz lo que debas, pase lo que pase.", "Marco Aurelio"),
 ];
 
-/// La frase del día `days` (días desde 1970), con un salto de `extra` (clic para pasar a otra).
+/// Quote for day `days` (since 1970), offset by `extra` (click for another).
 fn quote_of(days: i64, extra: usize) -> (&'static str, &'static str) {
-    // Paso coprimo con el número de frases: en 24 días seguidos no se repite ninguna
+    // Step coprime with the quote count: no repeats over 24 consecutive days
     let i = ((days.rem_euclid(QUOTES.len() as i64) as usize) * 7 + extra) % QUOTES.len();
     (i18n::t(QUOTES[i].0), QUOTES[i].1)
 }
@@ -507,12 +506,12 @@ impl Widget for QuoteW {
         let (text, who) = quote_of(crate::deskw3::today(), self.extra);
         let small = l.sz == Sz::Pequeno;
         let pad = if small { 16.0 } else { PAD + 4.0 };
-        // Comillas grandes y tenues arriba a la izquierda
+        // Large faint quote marks at the top left
         let km = ez(t, 0.0, 0.6);
         popup::push_alpha(ui.rt, km);
         if !small { ui.text(&nf.mark, "\u{201C}", pad - 4.0, pad - 18.0, 64.0, &ui.wa(0.22)); }
         unsafe { ui.rt.PopLayer(); }
-        // La letra más grande con la que cabe (la autoría, debajo)
+        // Largest font that fits (attribution below)
         let top = if small { pad } else { pad + 30.0 };
         let avail = h - top - pad - 24.0;
         let maxw = w - 2.0 * pad;
@@ -540,7 +539,7 @@ impl Widget for QuoteW {
         ui.hit(rect(0.0, 0.0, w, h), 1);
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // Clic: otra frase (mañana vuelve la del día)
+        // Click: another quote (tomorrow's daily one returns)
         if right || id != Some(1) { return None; }
         self.extra += 1;
         self.at = Some(Instant::now());
@@ -550,7 +549,7 @@ impl Widget for QuoteW {
     fn animating(&self, t: f32) -> bool { t < 1.4 || self.at.is_some_and(|a| a.elapsed().as_secs_f32() < 1.4) }
 }
 
-// ================================================================ reloj analógico (diseño de Relojes)
+// ---- Analog clock (Clocks design)
 #[derive(Default)]
 pub struct AnalogW { sec: i32, sec_prev: i32, tic: Option<Instant>, read: bool }
 
@@ -558,7 +557,7 @@ impl AnalogW {
     fn tic_k(&self) -> f32 { self.tic.map(|t| (t.elapsed().as_secs_f32() / 0.12).min(1.0)).unwrap_or(1.0) }
 }
 
-/// «sábado, 13 de diciembre» / «Saturday, December 13».
+/// "sábado, 13 de diciembre" / "Saturday, December 13".
 fn long_date(n: &SYSTEMTIME) -> String {
     let (wd, m) = (i18n::weekday(n.wDayOfWeek as usize), i18n::month(n.wMonth as usize - 1));
     if i18n::en() { format!("{wd}, {m} {}", n.wDay) } else { format!("{wd}, {} de {m}", n.wDay) }
@@ -602,7 +601,7 @@ impl Widget for AnalogW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-// ================================================================ reloj de paletas (diseño de Relojes)
+// ---- Flip clock (Clocks design)
 #[derive(Default)]
 pub struct FlipClockW { flaps: [crate::deskv2::Flap; 3] }
 
@@ -615,16 +614,16 @@ impl Widget for FlipClockW {
         let hour = match crate::baritems::hora() { crate::baritems::Hora::H12 => (n.wHour + 11) % 12 + 1, _ => n.wHour };
         let secs = l.sz == Sz::Banda;
         let vals = [format!("{hour:02}"), format!("{:02}", n.wMinute), format!("{:02}", n.wSecond)];
-        // Si cambian varias a la vez, giran en cascada (de los segundos a las horas)
+        // When several change at once they flip in cascade (seconds to hours)
         for (i, v) in vals.into_iter().enumerate() { self.flaps[i].set(v, (2 - i) as f32 * 0.06); }
         let f = crate::deskv2::vfonts(ui);
         let nc = if secs { 3 } else { 2 };
         let gap = 12.0;
-        // Bloque de las paletas: en la banda a la izquierda (la fecha a la derecha); si no, arriba
+        // Flap block: on the left in Banda (date on the right); otherwise on top
         let (bw, ch) = match l.sz { Sz::Banda => (430.0, h - 2.0 * PAD - 10.0), Sz::Grande => (w - 2.0 * PAD, 150.0), _ => (w - 2.0 * PAD, h - 2.0 * PAD - 26.0) };
         let cw = ((bw - (nc - 1) as f32 * gap) / nc as f32).floor();
         let y0 = PAD + if l.sz == Sz::Banda { 5.0 } else { 0.0 };
-        // La letra de las paletas es de 46: en paletas grandes, se agranda con ellas
+        // Flap font is 46: on large flaps it grows with them
         let fs = (ch / 80.0).clamp(1.0, 1.9);
         let halo = ui.shadow.take();
         let base = { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m };
@@ -633,7 +632,7 @@ impl Widget for FlipClockW {
             let x = PAD + i as f32 * (cw + gap);
             popup::push_alpha(ui.rt, k);
             let yy = y0 + 8.0 * (1.0 - k);
-            // Se dibuja a la escala `fs` con la caja dividida por ella: el número crece con la paleta
+            // Drawn at scale `fs` with the box divided by it: the number grows with the flap
             let m = Matrix3x2 { M11: fs * base.M11, M12: fs * base.M12, M21: fs * base.M21, M22: fs * base.M22, M31: base.M31 + x * base.M11 + yy * base.M21, M32: base.M32 + x * base.M12 + yy * base.M22 };
             unsafe { ui.rt.SetTransform(&m); }
             crate::deskv2::flip_card(ui, &f.flip, 0.0, 0.0, cw / fs, ch / fs, &self.flaps[i]);
@@ -667,11 +666,11 @@ impl Widget for FlipClockW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-// ================================================================ hábitos y racha diaria
+// ---- Habits and daily streak
 fn habits_path() -> String { sys::config_dir() + "\\habitos.txt" }
 fn habits_log_path() -> String { sys::config_dir() + "\\habitos_hechos.txt" }
 
-/// Un hábito por línea (sin vacías ni comentarios, sin repetir).
+/// One habit per line (no blanks, comments or duplicates).
 fn parse_habits(s: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for l in s.lines().map(|l| l.trim().trim_start_matches('\u{feff}')) {
@@ -681,7 +680,7 @@ fn parse_habits(s: &str) -> Vec<String> {
     out
 }
 
-/// Historial: «2026-12-13<TAB>Hábito» por línea → hábito → días hechos (desde 1970).
+/// Log: "2026-12-13<TAB>Habit" per line → habit → days done (since 1970).
 fn parse_log(s: &str) -> HashMap<String, std::collections::BTreeSet<i64>> {
     let mut m: HashMap<String, std::collections::BTreeSet<i64>> = HashMap::new();
     for l in s.lines() {
@@ -700,7 +699,7 @@ fn fmt_log(m: &HashMap<String, std::collections::BTreeSet<i64>>, today: i64) -> 
     rows.iter().map(|(d, h)| { let (y, mo, dd) = crate::deskw3::civil_from_days(*d); format!("{y:04}-{mo:02}-{dd:02}\t{h}\n") }).collect()
 }
 
-/// Racha: días seguidos hechos hasta hoy (si hoy aún no, cuenta desde ayer: la racha sigue viva).
+/// Streak: consecutive days done up to today (if not yet today, count from yesterday: still alive).
 fn streak(done: &std::collections::BTreeSet<i64>, today: i64) -> u32 {
     let mut d = if done.contains(&today) { today } else { today - 1 };
     let mut n = 0;
@@ -711,7 +710,7 @@ fn streak(done: &std::collections::BTreeSet<i64>, today: i64) -> u32 {
 fn demo_habits(today: i64) -> (Vec<String>, HashMap<String, std::collections::BTreeSet<i64>>) {
     if desk::shot_empty() { return (Vec::new(), HashMap::new()); }
     let names = ["Leer 20 minutos", "Caminar 30 minutos", "Beber dos litros de agua", "Meditar", "Estudiar inglés", "Sin pantallas antes de dormir"];
-    // (racha, hoy hecho, huecos más atrás)
+    // (streak, done today, older gaps)
     let pat = [(12, true), (4, false), (23, true), (2, true), (0, false), (7, false)];
     let mut m = HashMap::new();
     let mut v = Vec::new();
@@ -770,7 +769,7 @@ impl Widget for HabitsW {
         let done = self.list.iter().filter(|x| self.done_today(x)).count();
         moving |= approach(&mut self.prog, done as f32 / n as f32, dt, 0.25);
         if l.sz == Sz::Pequeno {
-            // Anillo del día con cuántos van y la mejor racha debajo
+            // Today's ring with the count and the best streak below
             let (cx, cy, r) = (w / 2.0, h / 2.0 - 10.0, 46.0);
             let k = ez(t, 0.05, 0.8);
             unsafe { ui.rt.DrawEllipse(&ellipse(cx, cy, r), &ui.track, 7.0, None); }
@@ -793,9 +792,9 @@ impl Widget for HabitsW {
         let colw = (w - 2.0 * PAD - (cols - 1) as f32 * gapc) / cols as f32;
         let top = 56.0;
         let rows = (((h - top - 8.0) / HB_ROW).floor() as usize).max(1);
-        // Puntos de los últimos días: cuántos caben a la derecha
+        // Dots for recent days: how many fit on the right
         let ndots = if colw > 300.0 { 7 } else if colw > 220.0 { 5 } else { 0 };
-        // Repartidos por igual entre las columnas
+        // Spread evenly across columns
         let rows = rows.min(n.div_ceil(cols));
         let fname = ui.f.name.clone();
         for (i, name) in self.list.iter().take(rows * cols).enumerate() {
@@ -810,7 +809,7 @@ impl Widget for HabitsW {
             let set = self.log.get(name);
             let today_done = set.is_some_and(|s| s.contains(&self.today));
             let cy = y + HB_ROW / 2.0;
-            // Casilla de hoy: se rellena con un pequeño rebote al marcarla
+            // Today's checkbox: fills with a small bounce when checked
             let pk = self.pop.get(&i).map(|p| (p.elapsed().as_secs_f32() / 0.35).min(1.0)).unwrap_or(1.0);
             if pk < 1.0 { moving = true; }
             let rr = 9.0 * if today_done { crate::ease_back(pk).max(0.0) } else { 1.0 };
@@ -824,7 +823,7 @@ impl Widget for HabitsW {
                     ui.rt.DrawEllipse(&ellipse(x0 + 10.0, cy, 8.25), &ui.wa(0.42 + 0.3 * hot), 1.5, None);
                 }
             }
-            // Racha y días anteriores a la derecha
+            // Streak and previous days on the right
             let st = set.map(|s| streak(s, self.today)).unwrap_or(0);
             let stxt = if st == 0 { String::new() } else { st.to_string() };
             let dots_w = ndots as f32 * 11.0 + if ndots > 0 { 0.0 } else { -10.0 };
@@ -864,7 +863,7 @@ impl Widget for HabitsW {
     }
     fn tick(&mut self) -> bool {
         if !self.loaded || self.moving { return false; }
-        // Al cambiar de día o al editar la lista, se relee
+        // Reload on day change or when the list is edited
         if crate::deskw3::today() != self.today || (!sys::demo() && mtime(&habits_path()) != self.mtime) { self.load(); return true; }
         false
     }
@@ -873,7 +872,7 @@ impl Widget for HabitsW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-/// Arco de progreso desde las 12 en el sentido del reloj (`frac` de 0 a 1), en tinta.
+/// Clockwise progress arc from 12 o'clock (`frac` 0..1), in ink.
 fn arc(ui: &Ui, cx: f32, cy: f32, r: f32, frac: f32, wid: f32) {
     let frac = frac.clamp(0.0, 1.0);
     if frac < 0.004 { return; }
@@ -893,12 +892,12 @@ fn arc(ui: &Ui, cx: f32, cy: f32, r: f32, frac: f32, wid: f32) {
     }
 }
 
-// ================================================================ baterías de todos los dispositivos
-/// Un aparato con batería: glifo, nombre, porcentaje y si está cargando.
+// ---- Batteries of all devices
+/// A battery device: glyph, name, percentage and whether charging.
 #[derive(Clone, PartialEq, Debug)]
 struct Cell { glyph: &'static str, name: String, pct: u8, charging: bool }
 
-/// El equipo (si tiene batería) y los dispositivos Bluetooth conectados que dicen la suya.
+/// This PC (if it has a battery) and connected Bluetooth devices that report theirs.
 fn battery_cells() -> Vec<Cell> {
     if desk::shot_empty() { return Vec::new(); }
     let mut v = Vec::new();
@@ -907,16 +906,16 @@ fn battery_cells() -> Vec<Cell> {
     }
     let mut bt: Vec<Cell> = crate::bluetooth::devs().into_iter().filter(|d| d.connected)
         .filter_map(|d| d.battery.map(|b| Cell { glyph: d.tipo.glyph(), name: d.name.clone(), pct: b.min(100), charging: false })).collect();
-    // Los que tienen menos, primero: son los que hay que cargar
+        // Lowest first: those are the ones to charge
     bt.sort_by_key(|c| c.pct);
     v.extend(bt);
     v
 }
 
-/// Blanco; rojo suave del 20 % para abajo (sin cargar).
+/// White; soft red at 20 % and below (when not charging).
 fn batt_brush(ui: &Ui, c: &Cell) -> ID2D1Brush { if c.pct <= 20 && !c.charging { ui.brush(rgba(1.0, 0.42, 0.38, 1.0)) } else { ui.white.clone() } }
 
-/// Rayo pequeño de «cargando», centrado en (cx, cy) y de alto `s`.
+/// Small "charging" bolt centred at (cx, cy), `s` tall.
 fn bolt(ui: &Ui, cx: f32, cy: f32, s: f32) {
     unsafe {
         let Ok(f) = ui.rt.GetFactory() else { return };
@@ -935,13 +934,13 @@ fn bolt(ui: &Ui, cx: f32, cy: f32, s: f32) {
 pub struct BatteryW { cells: Vec<Cell>, shown: Vec<f32>, loaded: bool, moving: bool }
 
 impl BatteryW {
-    /// Anillo con el glifo dentro (y el rayo si está cargando).
+    /// Ring with the glyph inside (and the bolt when charging).
     fn ring_cell(ui: &Ui, d: &DFonts, c: &Cell, cx: f32, cy: f32, r: f32, v: f32) {
         let th = if r >= 30.0 { 6.0 } else { 5.0 };
         deskw::ring(ui, cx, cy, r, th, v, &batt_brush(ui, c));
         ui.glyph(&d.glyph_m, c.glyph, cx - 14.0, cy - 14.0, 28.0, 28.0, &ui.white);
         if c.charging {
-            // Rayo en una pastilla sobre el anillo, abajo a la derecha
+            // Bolt in a pill over the ring, bottom right
             let (bx, by) = (cx + r * 0.72, cy + r * 0.72);
             unsafe { ui.rt.FillEllipse(&ellipse(bx, by, 8.0), &ui.brush(rgba(0.12, 0.12, 0.13, 0.92))); }
             bolt(ui, bx, by, 11.0);
@@ -968,7 +967,7 @@ impl Widget for BatteryW {
             return;
         }
         match l.sz {
-            // Anillos: 2×2 en el pequeño, en fila en los apaisados bajos
+            // Rings: 2×2 in Pequeno, in a row on short wide sizes
             Sz::Pequeno | Sz::Mediano | Sz::Banda => {
                 let (cols, rows) = match l.sz { Sz::Pequeno => (2, 2), Sz::Mediano => (4, 1), _ => (n.clamp(5, 8), 1) };
                 let slots = cols * rows;
@@ -986,13 +985,13 @@ impl Widget for BatteryW {
                                 if l.sz == Sz::Banda { ui.text_c(&ui.f.small, &fit(ui, &ui.f.small, &c.name, cw - 8.0), cx, cy + r + 28.0, 16.0, &ui.dim); }
                             }
                         }
-                        // Huecos vacíos, como en iOS
+                        // Empty slots, like iOS
                         None => unsafe { ui.rt.DrawEllipse(&ellipse(cx, cy, r), &ui.wa(0.08), 5.0, None); },
                     }
                     unsafe { ui.rt.PopLayer(); }
                 }
             }
-            // Lista: glifo, nombre, barra y porcentaje
+            // List: glyph, name, bar and percentage
             _ => {
                 header(ui, d, i18n::t("Baterías"), "", w);
                 let rh = 58.0;
@@ -1026,7 +1025,7 @@ impl Widget for BatteryW {
     }
     fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
     fn tick(&mut self) -> bool {
-        // Se mira cada segundo: conectar unos auriculares los añade al momento
+        // Polled every second: connecting headphones adds them immediately
         let c = battery_cells();
         if c == self.cells { return false; }
         self.cells = c;
@@ -1037,16 +1036,16 @@ impl Widget for BatteryW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-// ================================================================ red
-/// Una consulta que se lanza con un clic: aún no, en curso, hecha o fallida.
+// ---- Network
+/// A click-triggered query: not yet, running, done or failed.
 #[derive(Clone, PartialEq, Debug, Default)]
 enum Probe { #[default] Idle, Busy(Instant), Done(String), Fail }
 
-/// Lo que se ha pedido con un clic (IP pública y prueba de velocidad). Solo en memoria.
+/// What was requested by click (public IP and speed test). Memory only.
 static NET_PUB: Mutex<Probe> = Mutex::new(Probe::Idle);
 static NET_SPEED: Mutex<Probe> = Mutex::new(Probe::Idle);
 
-/// IP local de la salida por defecto: un socket UDP «conectado» no envía nada, solo elige la ruta.
+/// Local IP of the default route: a "connected" UDP socket sends nothing, it only picks the route.
 fn local_ip() -> Option<String> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("1.1.1.1:80").ok()?;
@@ -1054,17 +1053,17 @@ fn local_ip() -> Option<String> {
     (!ip.is_unspecified()).then(|| ip.to_string())
 }
 
-/// «ip=203.0.113.24» de la respuesta de Cloudflare.
+/// "ip=203.0.113.24" from the Cloudflare response.
 fn parse_trace_ip(s: &str) -> Option<String> {
     s.lines().find_map(|l| l.strip_prefix("ip=")).map(|ip| ip.trim().to_string()).filter(|ip| ip.parse::<std::net::IpAddr>().is_ok())
 }
 
-/// Megabits por segundo de `bytes` descargados en `secs`.
+/// Megabits per second for `bytes` downloaded in `secs`.
 fn mbps(bytes: usize, secs: f32) -> f32 { bytes as f32 * 8.0 / secs.max(0.001) / 1e6 }
 
 fn fmt_mbps(v: f32) -> String { if v >= 100.0 { format!("{v:.0} Mb/s") } else { format!("{v:.1} Mb/s") } }
 
-/// Lanza una consulta en otro hilo (si no hay otra en curso) y guarda el resultado.
+/// Runs a query on another thread (unless one is in progress) and stores the result.
 fn probe(slot: &'static Mutex<Probe>, job: fn() -> Option<String>) {
     {
         let mut g = slot.lock().unwrap();
@@ -1097,7 +1096,7 @@ impl NetW {
         else { self.ssid = crate::ccenter::wifi_ssid(); self.ip = local_ip(); }
         self.read_at = Some(Instant::now());
     }
-    /// Nombre de la conexión: la Wi-Fi, «Cable» o «Sin conexión».
+    /// Connection name: the Wi-Fi, "Cable" or "Sin conexión".
     fn link(&self) -> (&'static str, String) {
         if !self.ssid.is_empty() { ("\u{E701}", self.ssid.clone()) }
         else if self.ip.is_some() { ("\u{E839}", i18n::t("Cable").to_string()) }
@@ -1105,7 +1104,7 @@ impl NetW {
     }
 }
 
-/// Texto de una consulta: lo que dice el clic, en curso con puntos que avanzan, o el resultado.
+/// Query text: the click prompt, in progress with advancing dots, or the result.
 fn probe_text(p: &Probe, idle: &str, busy: &str) -> (String, bool) {
     match p {
         Probe::Idle => (idle.to_string(), false),
@@ -1122,7 +1121,7 @@ impl Widget for NetW {
         let (w, h) = (l.w, l.h);
         if self.read_at.is_none() { self.refresh(); }
         let (glyph, name) = self.link();
-        // En la demostración, una medida ya hecha (la IP pública sigue oculta hasta el clic)
+        // In demo, a measurement already done (public IP stays hidden until clicked)
         if sys::demo() && !desk::shot_empty() { let mut g = NET_SPEED.lock().unwrap(); if *g == Probe::Idle { *g = Probe::Done(fmt_mbps(412.6)); } }
         let pubp = NET_PUB.lock().unwrap().clone();
         let spd = NET_SPEED.lock().unwrap().clone();
@@ -1131,7 +1130,7 @@ impl Widget for NetW {
         let (spd_txt, spd_ok) = probe_text(&spd, i18n::t("Clic para medir"), i18n::t("Midiendo"));
         let ip = self.ip.clone().unwrap_or_else(|| "—".into());
         if l.sz == Sz::Pequeno {
-            // La conexión arriba y la velocidad en grande: un clic la mide
+            // Connection on top and speed large: a click measures it
             let k = ez(t, 0.05, 0.5);
             popup::push_alpha(ui.rt, k);
             ui.glyph(&d.glyph_m, glyph, PAD - 4.0, PAD - 2.0, 28.0, 28.0, &ui.white);
@@ -1149,7 +1148,7 @@ impl Widget for NetW {
             return;
         }
         header(ui, d, i18n::t("Red"), "", w);
-        // Filas: conexión, IP local, IP pública (clic) y, si no hay recuadro grande, velocidad (clic)
+        // Rows: connection, local IP, public IP (click) and, without the big box, speed (click)
         let wide = matches!(l.sz, Sz::Banda | Sz::Extragrande);
         let narrow = w < 250.0;
         let x1 = if wide { w / 2.0 - PAD } else { w - PAD };
@@ -1170,7 +1169,7 @@ impl Widget for NetW {
             if *id > 0 { ui.card_k(rect(PAD - 8.0, y + 1.0, x1 + 8.0, y + rh - 1.0), hot); }
             let vb = if *strong { ui.white.clone() } else { ui.wa(0.5 + 0.3 * hot) };
             if narrow {
-                // Estrecho: el rótulo encima y el valor debajo
+                // Narrow: label above, value below
                 ui.text(&ui.f.small, lab, PAD, y + 3.0, 16.0, &ui.dim);
                 ui.text(&ui.f.name, &fit(ui, &ui.f.name, val, x1 - PAD), PAD, y + 19.0, 24.0, &vb);
             } else {
@@ -1180,7 +1179,7 @@ impl Widget for NetW {
             unsafe { ui.rt.PopLayer(); }
             if *id > 0 { ui.hit(rect(PAD - 8.0, y, x1 + 8.0, y + rh), *id); }
         }
-        // Velocidad en grande (a la derecha en las apaisadas, debajo en las altas)
+        // Large speed (right on wide sizes, below on tall ones)
         if has_big {
             let (bx0, by0, bx1, by1) = if wide { (w / 2.0 + PAD, top + 2.0, w - PAD, h - PAD) } else { (PAD, top + rows.len() as f32 * rh + 14.0, w - PAD, h - PAD) };
             let k = ez(t, 0.25, 0.5);
@@ -1215,30 +1214,30 @@ impl Widget for NetW {
         Some(Box::new(|| {}))
     }
     fn tick(&mut self) -> bool {
-        // La conexión se relee cada 15 s; mientras hay una consulta en curso, se repinta
+        // Connection re-read every 15 s; repaint while a query is running
         if self.read_at.is_some_and(|a| a.elapsed().as_secs() >= 15) { let (s, i) = (self.ssid.clone(), self.ip.clone()); self.refresh(); if s != self.ssid || i != self.ip { return true; } }
         self.busy || matches!(*NET_PUB.lock().unwrap(), Probe::Busy(_)) || matches!(*NET_SPEED.lock().unwrap(), Probe::Busy(_))
     }
     fn animating(&self, t: f32) -> bool { t < 1.2 || self.busy }
 }
 
-// ================================================================ tiempo de pantalla por app
-/// Cada cuánto se mira la app activa.
+// ---- Screen time per app
+/// How often the active app is sampled (s).
 const SCREEN_STEP: u64 = 5;
-/// Sin tocar teclado ni ratón en este rato, no cuenta (se ha ido o está viendo algo de lejos).
+/// No keyboard or mouse for this long: not counted (away or watching from a distance).
 const SCREEN_IDLE_S: u32 = 180;
-/// Días que se guardan.
+/// Days kept.
 const SCREEN_KEEP: i64 = 30;
 
 fn screen_path() -> String { sys::config_dir() + "\\tiempo_pantalla.txt" }
 
-/// Día (desde 1970) → app → segundos.
+/// Day (since 1970) → app → seconds.
 type ScreenDays = std::collections::BTreeMap<i64, HashMap<String, u64>>;
 
 static SCREEN: Mutex<Option<ScreenDays>> = Mutex::new(None);
 static SCREEN_THREAD: std::sync::Once = std::sync::Once::new();
 
-/// «2026-12-13<TAB>App<TAB>segundos» por línea.
+/// "2026-12-13<TAB>App<TAB>seconds" per line.
 fn parse_screen(s: &str) -> ScreenDays {
     let mut m = ScreenDays::new();
     for l in s.lines() {
@@ -1264,7 +1263,7 @@ fn fmt_screen(m: &ScreenDays, today: i64) -> String {
     out
 }
 
-/// «2 h 5 min», «12 min», «<1 min».
+/// "2 h 5 min", "12 min", "<1 min".
 fn fmt_dur(secs: u64) -> String {
     let m = secs / 60;
     if m == 0 { return i18n::t("<1 min").to_string(); }
@@ -1272,7 +1271,7 @@ fn fmt_dur(secs: u64) -> String {
     if m % 60 == 0 { format!("{} h", m / 60) } else { format!("{} h {} min", m / 60, m % 60) }
 }
 
-/// App activa ahora mismo, si cuenta: ni el escritorio, ni la propia barra, ni la pantalla de bloqueo, ni sin usar.
+/// Active app right now, if it counts: not the desktop, the bar itself, the lock screen, or idle.
 fn screen_sample() -> Option<String> {
     unsafe {
         let mut li = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
@@ -1284,7 +1283,7 @@ fn screen_sample() -> Option<String> {
     }
 }
 
-/// Empieza a contar (una vez, al crear el widget): lo de cada día se queda en tiempo_pantalla.txt y no sale del equipo.
+/// Starts counting (once, when the widget is created): daily totals stay in tiempo_pantalla.txt, never leave the PC.
 fn start_screen_tracker() {
     if sys::demo() { return; }
     SCREEN_THREAD.call_once(|| { std::thread::spawn(|| {
@@ -1299,7 +1298,7 @@ fn start_screen_tracker() {
                 dirty = true;
             }
             n += 1;
-            // Al disco una vez por minuto (si ha cambiado algo)
+            // To disk once a minute (if something changed)
             if dirty && n % 12 == 0 {
                 let s = SCREEN.lock().unwrap().as_ref().map(|m| fmt_screen(m, crate::deskw3::today()));
                 if let Some(s) = s { write_atomic(&screen_path(), &s); }
@@ -1320,7 +1319,7 @@ fn demo_screen(today: i64) -> ScreenDays {
     m
 }
 
-/// Lo que se pinta: apps de hoy (de más a menos), total de hoy y totales de los últimos 7 días.
+/// What gets painted: today's apps (most first), today's total and the last 7 days' totals.
 #[derive(Clone, PartialEq, Default)]
 struct ScreenSnap { apps: Vec<(String, u64)>, total: u64, week: Vec<(i64, u64)> }
 
@@ -1340,7 +1339,7 @@ fn screen_snap() -> ScreenSnap {
 pub struct ScreenW { snap: ScreenSnap, loaded: bool, grow: f32, moving: bool }
 
 impl ScreenW {
-    /// Barras de los últimos 7 días (hoy, en blanco; los demás, tenues) con la inicial del día debajo.
+    /// Bars for the last 7 days (today white, others faint) with the day initial below.
     fn week(&self, ui: &Ui, x0: f32, y0: f32, x1: f32, y1: f32) {
         let max = self.snap.week.iter().map(|w| w.1).max().unwrap_or(0).max(3600) as f32;
         let n = self.snap.week.len().max(1);
@@ -1355,12 +1354,12 @@ impl ScreenW {
                 ui.rt.FillRoundedRectangle(&rrect(rect(cx - bw / 2.0, y0, cx + bw / 2.0, base), 4.0), &ui.wa(0.05));
                 if hh > 0.0 { ui.rt.FillRoundedRectangle(&rrect(rect(cx - bw / 2.0, base - hh, cx + bw / 2.0, base), 4.0), &ui.wa(if today { 0.95 } else { 0.4 })); }
             }
-            // 1970-01-01 fue jueves: (d + 4) % 7 da 0 = domingo
+            // 1970-01-01 was a Thursday: (d + 4) % 7 gives 0 = Sunday
             let wd = (d + 4).rem_euclid(7) as usize;
             ui.text_c(&ui.f.small, &i18n::weekday_short(wd).chars().take(1).collect::<String>(), cx, base + 4.0, 16.0, if today { &ui.white } else { &ui.faint });
         }
     }
-    /// Filas de apps: nombre y tiempo, con una barra proporcional a la que más.
+    /// App rows: name and time, with a bar proportional to the top one.
     fn rows(&self, ui: &Ui, t: f32, x0: f32, x1: f32, y0: f32, y1: f32, rh: f32) {
         let max = self.snap.apps.first().map(|a| a.1).unwrap_or(1).max(1) as f32;
         let n = (((y1 - y0) / rh).floor() as usize).max(1);
@@ -1399,7 +1398,7 @@ impl Widget for ScreenW {
         }
         match l.sz {
             Sz::Pequeno => {
-                // Total de hoy y la barra de la semana
+                // Today's total and the week bars
                 ui.text(&ui.f.sub, i18n::t("Hoy"), PAD, PAD - 4.0, 20.0, &ui.dim);
                 ui.text(&d.title, &fit(ui, &d.title, &total, w - 2.0 * PAD), PAD, PAD + 16.0, 28.0, &ui.white);
                 self.week(ui, PAD, PAD + 58.0, w - PAD, h - PAD + 6.0);
@@ -1429,7 +1428,7 @@ impl Widget for ScreenW {
     }
     fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
     fn tick(&mut self) -> bool {
-        // Se repinta cuando cambia algún minuto (no cada 5 s)
+        // Repaint when some minute changes (not every 5 s)
         let s = screen_snap();
         let mins = |x: &ScreenSnap| (x.total / 60, x.apps.iter().take(12).map(|a| (a.0.clone(), a.1 / 60)).collect::<Vec<_>>(), x.week.iter().map(|w| w.1 / 60).collect::<Vec<_>>());
         if mins(&s) == mins(&self.snap) { return false; }
@@ -1441,14 +1440,14 @@ impl Widget for ScreenW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-// ================================================================ GitHub: PR, issues y CI de tus repos
+// ---- GitHub: PRs, issues and CI of your repos
 fn github_path() -> String { sys::config_dir() + "\\github.txt" }
-/// Repos como mucho (la API pública sin token deja 60 consultas por hora y 10 búsquedas por minuto).
+/// Max repos (the unauthenticated API allows 60 requests/hour and 10 searches/minute).
 const GH_MAX: usize = 3;
-/// Cada cuánto se vuelve a preguntar.
+/// Refresh interval (s).
 const GH_EVERY: u64 = 15 * 60;
 
-/// «dueño/repo» por línea (o la URL de GitHub); sin comentarios ni repetidos.
+/// "owner/repo" per line (or the GitHub URL); no comments or duplicates.
 fn parse_repos(s: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for l in s.lines().map(|l| l.trim().trim_start_matches('\u{feff}')) {
@@ -1466,14 +1465,14 @@ fn parse_repos(s: &str) -> Vec<String> {
     out
 }
 
-/// Estado de la última ejecución de Actions.
+/// Status of the latest Actions run.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Ci { Ok, Fail, Running, None }
 
 #[derive(Clone, PartialEq, Debug)]
 struct RepoInfo { repo: String, prs: Option<u32>, issues: Option<u32>, ci: Ci, ci_name: String }
 
-/// Valor de texto de `"key":"…"` (la primera vez que sale), con los escapes básicos.
+/// Text value of `"key":"…"` (first occurrence), with basic escapes.
 fn jstr(s: &str, key: &str) -> Option<String> {
     let k = format!("\"{key}\":\"");
     let rest = &s[s.find(&k)? + k.len()..];
@@ -1489,7 +1488,7 @@ fn jstr(s: &str, key: &str) -> Option<String> {
     None
 }
 
-/// La última ejecución de Actions de la respuesta de `/actions/runs?per_page=1`.
+/// Latest Actions run from the `/actions/runs?per_page=1` response.
 fn parse_runs(s: &str) -> (Ci, String) {
     let Some(i) = s.find("\"workflow_runs\":[") else { return (Ci::None, String::new()) };
     let r = &s[i..];
@@ -1519,11 +1518,11 @@ fn demo_repos() -> Vec<RepoInfo> {
     vec![r("lucia-dev/tienda-web", 3, 12, Ci::Ok, "CI"), r("lucia-dev/notas-app", 1, 4, Ci::Running, "Build"), r("estudio-norte/blog", 0, 2, Ci::Fail, "Tests")]
 }
 
-/// Lo último leído y cuándo (todo en memoria).
+/// Last fetched data and when (memory only).
 static GH: Mutex<Option<(Vec<String>, Instant, Vec<RepoInfo>)>> = Mutex::new(None);
 static GH_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Pregunta en otro hilo si la lista ha cambiado o hace 15 min de la última vez.
+/// Fetches on another thread if the list changed or 15 min have passed.
 fn gh_refresh(repos: &[String], force: bool) {
     let stale = match GH.lock().unwrap().as_ref() { Some((r, at, _)) => force || r != repos || at.elapsed().as_secs() >= GH_EVERY, None => true };
     if !stale || repos.is_empty() || GH_BUSY.swap(true, Ordering::SeqCst) { return; }
@@ -1551,7 +1550,7 @@ impl GitHubW {
         self.mtime = mtime(&github_path());
         self.loaded = true;
     }
-    /// Toma lo último leído (si es de esta lista).
+    /// Takes the latest fetched data (if it is for this list).
     fn pull(&mut self) -> bool {
         if sys::demo() { return false; }
         let g = GH.lock().unwrap();
@@ -1560,7 +1559,7 @@ impl GitHubW {
         self.infos = new;
         true
     }
-    /// Punto del estado del CI (verde, rojo o ámbar que late) y su texto.
+    /// CI status dot (green, red, or pulsing amber).
     fn ci_dot(&self, ui: &Ui, ci: Ci, x: f32, cy: f32) {
         let a = if ci == Ci::Running { 0.55 + 0.45 * (self.t0.map(|t| t.elapsed().as_secs_f32()).unwrap_or(0.0) * 3.0).sin().abs() } else { 1.0 };
         let c = match ci { Ci::Ok => rgba(0.36, 0.82, 0.5, 1.0), Ci::Fail => rgba(1.0, 0.42, 0.38, 1.0), Ci::Running => rgba(1.0, 0.76, 0.32, a), Ci::None => rgba(1.0, 1.0, 1.0, 0.3) };
@@ -1609,7 +1608,7 @@ impl Widget for GitHubW {
         }
         header(ui, d, "GitHub", "", w);
         if l.sz == Sz::Banda {
-            // Una columna por repo
+            // One column per repo
             let n = self.infos.len().max(1);
             let cw = (w - 2.0 * PAD) / n as f32;
             for (k, i) in self.infos.iter().enumerate() {
@@ -1631,7 +1630,7 @@ impl Widget for GitHubW {
             }
             return;
         }
-        // Filas: nombre y dueño, «3 PR · 12 issues» y el CI a la derecha
+        // Rows: name and owner, "3 PR · 12 issues", and CI on the right
         let narrow = w < 250.0;
         let rh = if h < 200.0 { 52.0 } else { 64.0 };
         let rows = (((h - 46.0 - PAD + 8.0) / rh).floor() as usize).max(1);
@@ -1651,7 +1650,7 @@ impl Widget for GitHubW {
                 let label = if i.ci_name.is_empty() || i.ci == Ci::None { ci_text(i.ci).to_string() } else { format!("{} · {}", i.ci_name, ci_text(i.ci)) };
                 let lw = fit(ui, &ui.f.small, &label, ci_w - 14.0);
                 ui.text_r(&ui.f.small, &lw, w - PAD, y + 4.0, 24.0, &ui.dim);
-                // El punto, a la izquierda del texto (alineado a la derecha)
+                // The dot, left of the (right-aligned) text
                 let tw = ui.p.width(&ui.f.small, &lw);
                 self.ci_dot(ui, i.ci, w - PAD - tw - 9.0, y + 16.0);
             } else {
@@ -1666,7 +1665,7 @@ impl Widget for GitHubW {
         if sys::demo() { return None; }
         if id == 1 || right { return Some(Box::new(|| open_cfg_file(github_path(), github_example()))); }
         let i = self.infos.get((id - 100) as usize)?;
-        // Al repo: a sus Actions si el CI ha fallado, si no a sus PR
+        // To the repo: its Actions if CI failed, otherwise its PRs
         let url = format!("https://github.com/{}/{}", i.repo, if i.ci == Ci::Fail { "actions" } else { "pulls" });
         Some(Box::new(move || sys::open(&url)))
     }
@@ -1684,31 +1683,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frase_del_dia() {
-        // Ninguna se repite en tantos días seguidos como frases hay; el clic pasa a otra
+    fn quote_of_the_day() {
+        // None repeats over as many consecutive days as there are quotes; a click moves to another
         let all: std::collections::HashSet<&str> = (0..QUOTES.len() as i64).map(|d| quote_of(20_000 + d, 0).0).collect();
         assert_eq!(all.len(), QUOTES.len());
         assert_ne!(quote_of(5, 0), quote_of(5, 1));
     }
 
     #[test]
-    fn habitos_y_racha() {
+    fn habits_and_streak() {
         assert_eq!(parse_habits("# c\nLeer\n\n Leer \nCaminar"), vec!["Leer".to_string(), "Caminar".into()]);
-        let hoy = crate::deskw3::days_from_civil(2026, 12, 13);
+        let today = crate::deskw3::days_from_civil(2026, 12, 13);
         let log = parse_log("2026-12-13\tLeer\n2026-12-12\tLeer\n2026-12-11\tLeer\n2026-12-09\tLeer\n2026-12-12\tCaminar\nbasura\n2026-13-01\tLeer\n");
-        assert_eq!(streak(&log["Leer"], hoy), 3);
-        // Hoy aún sin hacer: la racha de ayer sigue contando
-        assert_eq!(streak(&log["Caminar"], hoy), 1);
-        assert_eq!(streak(&Default::default(), hoy), 0);
-        let s = fmt_log(&log, hoy);
+        assert_eq!(streak(&log["Leer"], today), 3);
+        // Not done today yet: yesterday's streak still counts
+        assert_eq!(streak(&log["Caminar"], today), 1);
+        assert_eq!(streak(&Default::default(), today), 0);
+        let s = fmt_log(&log, today);
         assert_eq!(parse_log(&s), log);
         assert!(s.starts_with("2026-12-09\tLeer\n"));
-        // Lo de hace más de 400 días se olvida
-        assert!(fmt_log(&parse_log("2020-01-01\tLeer\n"), hoy).is_empty());
+        // Entries older than 400 days are dropped
+        assert!(fmt_log(&parse_log("2020-01-01\tLeer\n"), today).is_empty());
     }
 
     #[test]
-    fn red_ip_y_velocidad() {
+    fn network_ip_and_speed() {
         assert_eq!(parse_trace_ip("fl=1\nh=www.cloudflare.com\nip=203.0.113.24\nts=1\n").as_deref(), Some("203.0.113.24"));
         assert_eq!(parse_trace_ip("ip=2001:db8::1\n").as_deref(), Some("2001:db8::1"));
         assert_eq!(parse_trace_ip("ip=<html>\n"), None);
@@ -1719,24 +1718,24 @@ mod tests {
 
     #[test]
     #[ignore]
-    fn red_real() {
-        // Mundo real: cargo test --release -- --ignored red_real --nocapture
+    fn network_real() {
+        // Real world: cargo test --release -- --ignored network_real --nocapture
         let ip = public_ip_job();
-        println!("ip pública: {ip:?}");
+        println!("public ip: {ip:?}");
         assert!(ip.is_some());
-        println!("local: {:?}  velocidad: {:?}", local_ip(), speed_job());
+        println!("local: {:?}  speed: {:?}", local_ip(), speed_job());
     }
 
     #[test]
-    fn tiempo_de_pantalla() {
-        let hoy = crate::deskw3::days_from_civil(2026, 12, 13);
+    fn screen_time() {
+        let today = crate::deskw3::days_from_civil(2026, 12, 13);
         let m = parse_screen("2026-12-13\tChrome\t120\n2026-12-13\tChrome\t60\n2026-12-12\tCode\t3600\nbasura\n2026-12-13\t\t5\n2026-12-13\tX\tno\n2025-01-01\tViejo\t9\n");
-        assert_eq!(m[&hoy]["Chrome"], 180);
-        assert_eq!(m[&(hoy - 1)]["Code"], 3600);
-        // Lo de hace más de un mes no se vuelve a escribir
-        let s = fmt_screen(&m, hoy);
+        assert_eq!(m[&today]["Chrome"], 180);
+        assert_eq!(m[&(today - 1)]["Code"], 3600);
+        // Entries older than a month are not written back
+        let s = fmt_screen(&m, today);
         assert!(!s.contains("Viejo"));
-        assert_eq!(parse_screen(&s)[&hoy]["Chrome"], 180);
+        assert_eq!(parse_screen(&s)[&today]["Chrome"], 180);
         assert_eq!(fmt_dur(30), "<1 min");
         assert_eq!(fmt_dur(12 * 60 + 5), "12 min");
         assert_eq!(fmt_dur(2 * 3600), "2 h");
@@ -1744,7 +1743,7 @@ mod tests {
     }
 
     #[test]
-    fn repos_de_github() {
+    fn github_repos() {
         assert_eq!(parse_repos("# c\nPelayoNaredo/glassbar\nhttps://github.com/rust-lang/rust/pulls\npelayonaredo/glassbar\nmal\nmal/rep o\na/b.git\nc/d\n"),
             vec!["PelayoNaredo/glassbar".to_string(), "rust-lang/rust".into(), "a/b".into()]);
         let runs = r#"{"total_count":5,"workflow_runs":[{"id":1,"name":"CI","head_branch":"main","status":"completed","conclusion":"failure","head_commit":{"message":"x"}}]}"#;
@@ -1758,14 +1757,14 @@ mod tests {
     #[test]
     #[ignore]
     fn github_real() {
-        // Mundo real: cargo test --release -- --ignored github_real --nocapture
+        // Real world: cargo test --release -- --ignored github_real --nocapture
         let i = fetch_repo("rust-lang/rust");
         println!("{i:?}");
         assert!(i.prs.is_some() && i.issues.is_some());
     }
 
     #[test]
-    fn archivo_de_enlaces() {
+    fn links_file() {
         let l = parse_links("# comentario\nCorreo = mailto:a@b.c\n\n  Descargas =C:\\Users\\x\\Downloads  \nhttps://ejemplo.com/?a=1\n= nada\nSolo nombre =\nC:\\Proyectos\\");
         assert_eq!(l, vec![
             ("Correo".into(), "mailto:a@b.c".into()),

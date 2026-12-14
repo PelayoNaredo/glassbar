@@ -1,5 +1,5 @@
-//! Arrastrar archivos con OLE: soltarlos en la isla o en la tarjeta (se guardan en la bandeja, y al
-//! entrar en la isla la tarjeta se abre en su pestaña) y sacarlos de la bandeja hacia otra app.
+//! OLE file drag and drop: drop onto the island or the card (files go to the shelf; entering the island
+//! opens the card), and drag files from the shelf out to other apps.
 
 use super::*;
 use std::cell::Cell;
@@ -16,7 +16,6 @@ fn hdrop_format() -> FORMATETC {
 
 pub(crate) fn has_files(d: &IDataObject) -> bool { unsafe { d.QueryGetData(&hdrop_format()) == windows::Win32::Foundation::S_OK } }
 
-/// Rutas de los archivos que trae el objeto arrastrado.
 pub(crate) fn paths_of(d: &IDataObject) -> Vec<String> {
     let mut out = Vec::new();
     unsafe {
@@ -33,7 +32,7 @@ pub(crate) fn paths_of(d: &IDataObject) -> Vec<String> {
     out
 }
 
-/// Destino de soltar: la barra (abre la tarjeta al entrar con archivos en la isla) o la propia tarjeta.
+/// Drop target for the bar (opens the card when files enter the island) or for the card itself.
 #[implement(IDropTarget)]
 struct Target { card: bool, files: Cell<bool> }
 
@@ -49,7 +48,7 @@ impl IDropTarget_Impl for Target_Impl {
     }
     fn DragOver(&self, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
         let files = self.files.get();
-        // En la barra, solo la isla recoge archivos (y al llegar a ella se abre la tarjeta)
+        // On the bar only the island accepts files
         if files && !self.card && over_island(pt) && !card::is_open() { card::open_for_drop(); }
         let ok = files && (self.card || over_island(pt));
         unsafe { *effect = if ok { DROPEFFECT_COPY } else { DROPEFFECT_NONE }; }
@@ -69,7 +68,7 @@ impl IDropTarget_Impl for Target_Impl {
     }
 }
 
-/// ¿El punto (pantalla) cae sobre la isla de la barra (con un margen generoso)?
+/// Is the screen point over the bar's island (with a generous margin)?
 fn over_island(pt: &POINTL) -> bool {
     let bar = bar_hwnd();
     let s = scale_of(bar);
@@ -78,13 +77,13 @@ fn over_island(pt: &POINTL) -> bool {
     let (x, y) = ((pt.x - br.left) as f32 / s, (pt.y - br.top) as f32 / s);
     GFX.with(|g| g.try_borrow().ok().and_then(|g| g.as_ref().map(|g| {
         let r = g.isl_rect;
-        // Sin nada en la isla, su sitio es el centro de la barra
+        // An empty island sits at the center of the bar
         let (l, rr) = if r.right - r.left < 20.0 { let c = (r.left + r.right) / 2.0; (c - 90.0, c + 90.0) } else { (r.left - 24.0, r.right + 24.0) };
         x >= l && x <= rr && y >= 0.0 && y <= BAR_H
     }))).unwrap_or(false)
 }
 
-/// Registra la barra y la tarjeta como destinos de soltar (OLE: sustituye a WM_DROPFILES).
+/// Registers the bar or the card as an OLE drop target (replaces WM_DROPFILES).
 pub fn register(hwnd: HWND, card: bool) {
     unsafe {
         let _ = OleInitialize(None);
@@ -93,11 +92,8 @@ pub fn register(hwnd: HWND, card: bool) {
     }
 }
 
-/// Destino del Dock, como el de la barra de tareas de Windows: el icono de debajo se resalta y dice qué
-/// pasará; mantener el archivo sobre una app abierta trae su ventana delante (para soltar dentro);
-/// soltar en una app abre los archivos con ella; en la Papelera, a la Papelera. La imagen del arrastre
-/// la sigue pintando Windows (IDropTargetHelper). Lo que hace cada cosa vive en el Dock (`dock::drop_*`);
-/// aquí solo se traduce OLE.
+/// Dock drop target, like the Windows taskbar's. Behavior lives in `dock::drop_*`; this only adapts OLE.
+/// Windows keeps drawing the drag image through IDropTargetHelper.
 #[implement(IDropTarget)]
 struct DockTarget { hwnd: HWND, files: Cell<bool>, helper: Option<IDropTargetHelper> }
 
@@ -126,7 +122,7 @@ impl IDropTarget_Impl for DockTarget_Impl {
         Ok(())
     }
     fn Drop(&self, data: Ref<IDataObject>, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
-        // Las rutas se leen ya (el objeto solo vale durante la llamada); el trabajo va en otro hilo
+        // Read paths now: the data object is only valid during this call
         let paths = if self.files.get() { data.as_ref().map(paths_of).unwrap_or_default() } else { Vec::new() };
         unsafe {
             let allowed = (*effect).0;
@@ -138,7 +134,6 @@ impl IDropTarget_Impl for DockTarget_Impl {
     }
 }
 
-/// Registra la ventana del Dock como destino de soltar archivos.
 pub fn register_dock(hwnd: HWND) {
     unsafe {
         let _ = OleInitialize(None);
@@ -149,7 +144,7 @@ pub fn register_dock(hwnd: HWND) {
 }
 
 pub fn revoke_dock(hwnd: HWND) { unsafe { let _ = RevokeDragDrop(hwnd); } }
-// ---------------------------------------------------------------- arrastrar hacia fuera
+// ---- Drag out
 #[implement(IDropSource)]
 struct Source;
 
@@ -162,8 +157,8 @@ impl IDropSource_Impl for Source_Impl {
     fn GiveFeedback(&self, _effect: DROPEFFECT) -> HRESULT { DRAGDROP_S_USEDEFAULTCURSORS }
 }
 
-/// Arrastra un archivo de la bandeja hacia otra app (con el objeto de datos del propio explorador).
-/// Devuelve el efecto: si se movió, el archivo ya no está donde estaba.
+/// Drags a shelf file into another app using Explorer's own data object.
+/// Returns the effect: after a move, the file is no longer at `path`.
 pub fn drag_out(path: &str) -> Option<DROPEFFECT> {
     unsafe {
         let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();

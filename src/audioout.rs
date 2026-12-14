@@ -1,6 +1,5 @@
-//! Salidas de audio: cuáles hay, cuál es la de por defecto, cambiarla y su volumen (para la tarjeta de
-//! la isla). Cambiar la salida por defecto no tiene API pública: se usa la misma interfaz (no documentada,
-//! estable desde Windows 7) que usan el propio Windows y herramientas como EarTrumpet o SoundSwitch.
+//! Audio outputs: list, default, volume. Changing the default has no public API; this uses the
+//! undocumented IPolicyConfig (stable since Windows 7), as EarTrumpet and SoundSwitch do.
 
 use super::*;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
@@ -8,11 +7,10 @@ use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::STGM_READ;
 
-/// Una salida: id del dispositivo, nombre y si es la de por defecto.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Output { pub id: String, pub name: String, pub default: bool }
 
-/// Icono de cada salida según su nombre (auriculares, pantalla o altavoces).
+/// Icon guessed from the name: headphones, display or speakers.
 pub fn glyph(name: &str) -> &'static str {
     let n = name.to_lowercase();
     if ["auricular", "headphone", "headset", "airpods", "buds", "cascos"].iter().any(|k| n.contains(k)) { "\u{E7F6}" }
@@ -45,18 +43,18 @@ pub fn outputs() -> Vec<Output> {
     out
 }
 
-/// Hace de `id` la salida por defecto (para todo: multimedia, consola y comunicaciones).
+/// Makes `id` the default output for all roles (multimedia, console, communications).
 pub fn set_default(id: &str) {
     if sys::demo() { return; }
     use windows::core::{Interface, GUID, IUnknown};
-    // CLSID_PolicyConfigClient e IID_IPolicyConfig (Windows 7 en adelante)
+    // CLSID_PolicyConfigClient and IID_IPolicyConfig (Windows 7+)
     const CLSID: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
     const IID: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
     unsafe {
         let Ok(unk) = CoCreateInstance::<_, IUnknown>(&CLSID, None, CLSCTX_ALL) else { return };
         let mut pc: *mut core::ffi::c_void = std::ptr::null_mut();
         if unk.query(&IID, &mut pc).is_err() || pc.is_null() { return; }
-        // SetDefaultEndpoint es el método 11 de la interfaz (tras los 3 de IUnknown): posición 13 de la tabla
+        // SetDefaultEndpoint is method 11 after IUnknown's 3: vtable slot 13
         type SetDefault = unsafe extern "system" fn(*mut core::ffi::c_void, PCWSTR, ERole) -> windows::core::HRESULT;
         type Release = unsafe extern "system" fn(*mut core::ffi::c_void) -> u32;
         let vt = *(pc as *const *const usize);
@@ -75,7 +73,7 @@ fn endpoint() -> Option<IAudioEndpointVolume> {
     }
 }
 
-/// Volumen (0..1) y silencio de la salida por defecto.
+/// Default output's volume (0..1) and mute.
 pub fn volume() -> (f32, bool) {
     if sys::demo() { return (0.62, false); }
     endpoint().map(|v| unsafe { (v.GetMasterVolumeLevelScalar().unwrap_or(0.0), v.GetMute().map(|b| b.as_bool()).unwrap_or(false)) }).unwrap_or((0.0, false))
@@ -94,7 +92,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn iconos_de_las_salidas() {
+    fn output_icons() {
         assert_eq!(glyph("Auriculares (Sony WH-1000XM5)"), "\u{E7F6}");
         assert_eq!(glyph("Headset Earphone (AirPods)"), "\u{E7F6}");
         assert_eq!(glyph("LG ULTRAGEAR (NVIDIA High Definition Audio)"), "\u{E7F4}");
@@ -102,14 +100,13 @@ mod tests {
     }
 }
 
-// ---------------------------------------------------------------- salida de cada app
-// Windows deja elegir la salida de cada app (Configuración → Sonido → Mezclador de volumen) con una interfaz
-// interna, `IAudioPolicyConfigFactory` de «Windows.Media.Internal.AudioPolicyConfig`, la misma que usa EarTrumpet.
-// Su IID cambió en Windows 10 21H2 (build 19044); antes era otro. Lo que se elige se guarda por ejecutable.
+// ---- Per-app output
+// Uses the internal `IAudioPolicyConfigFactory` (as EarTrumpet does). Its IID changed in
+// Windows 10 21H2 (build 19044). Windows persists the choice per executable.
 const RENDER_PRE: &str = r"\\?\SWD#MMDEVAPI#";
 const RENDER_POST: &str = "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
 
-/// «{0.0.0.00000000}.{guid}» ⇄ la forma larga que usa esa interfaz.
+/// "{0.0.0.00000000}.{guid}" ⇄ the long form that interface uses.
 pub fn id_largo(id: &str) -> String { format!("{RENDER_PRE}{id}{RENDER_POST}") }
 pub fn id_corto(s: &str) -> String { s.strip_prefix(RENDER_PRE).unwrap_or(s).strip_suffix(RENDER_POST).unwrap_or(s.strip_prefix(RENDER_PRE).unwrap_or(s)).to_string() }
 
@@ -126,21 +123,21 @@ fn policy() -> Option<windows::core::IUnknown> {
     }
 }
 
-/// Salida elegida para el proceso `pid` (id corto), o `None` si usa la predeterminada.
-/// Último error de la interfaz (para la autoprueba).
-static ULTIMO_HR: std::sync::Mutex<i32> = std::sync::Mutex::new(0);
+/// Last interface error (for the self-test).
+static LAST_HR: std::sync::Mutex<i32> = std::sync::Mutex::new(0);
 
+/// Output chosen for process `pid` (short id), or `None` if it uses the default.
 pub fn de_app(pid: u32) -> Option<String> {
     use windows::core::Interface;
     let f = policy()?;
     unsafe {
-        // GetPersistedDefaultAudioEndpoint: método 26 de la tabla (tras los 6 de IInspectable)
+        // GetPersistedDefaultAudioEndpoint: vtable slot 26 (after IInspectable's 6)
         type Get = unsafe extern "system" fn(*mut core::ffi::c_void, u32, EDataFlow, ERole, *mut *mut core::ffi::c_void) -> windows::core::HRESULT;
         let vt = *(f.as_raw() as *const *const usize);
         let get: Get = std::mem::transmute(*vt.add(26));
         let mut h: *mut core::ffi::c_void = std::ptr::null_mut();
         let hr = get(f.as_raw(), pid, eRender, eMultimedia, &mut h);
-        if hr.is_err() { *ULTIMO_HR.lock().unwrap() = hr.0; }
+        if hr.is_err() { *LAST_HR.lock().unwrap() = hr.0; }
         if hr.is_err() || h.is_null() { return None; }
         let s: HSTRING = std::mem::transmute(h);
         let s = s.to_string();
@@ -148,43 +145,43 @@ pub fn de_app(pid: u32) -> Option<String> {
     }
 }
 
-/// Manda el sonido de los procesos `pids` a la salida `id` (`None`: la predeterminada).
+/// Routes the sound of `pids` to output `id` (`None`: default).
 pub fn poner_a_app(pids: &[u32], id: Option<&str>) -> bool {
     use windows::core::Interface;
     if sys::demo() { return true; }
     let Some(f) = policy() else { return false };
     let mut ok = true;
     unsafe {
-        // SetPersistedDefaultAudioEndpoint: método 25
+        // SetPersistedDefaultAudioEndpoint: slot 25
         type Set = unsafe extern "system" fn(*mut core::ffi::c_void, u32, EDataFlow, ERole, *mut core::ffi::c_void) -> windows::core::HRESULT;
         let vt = *(f.as_raw() as *const *const usize);
         let set: Set = std::mem::transmute(*vt.add(25));
         let h = id.map(|i| HSTRING::from(id_largo(i)));
         let raw = h.as_ref().map(|h| std::mem::transmute_copy::<HSTRING, *mut core::ffi::c_void>(h)).unwrap_or(std::ptr::null_mut());
         for &pid in pids {
-            for role in [eMultimedia, eConsole] { let hr = set(f.as_raw(), pid, eRender, role, raw); if hr.is_err() { *ULTIMO_HR.lock().unwrap() = hr.0; } ok &= hr.is_ok(); }
+            for role in [eMultimedia, eConsole] { let hr = set(f.as_raw(), pid, eRender, role, raw); if hr.is_err() { *LAST_HR.lock().unwrap() = hr.0; } ok &= hr.is_ok(); }
         }
     }
     ok
 }
 
 #[cfg(test)]
-mod tests_salida {
+mod output_id_tests {
     #[test]
-    fn el_id_de_la_salida_va_y_vuelve() {
+    fn output_id_round_trip() {
         let id = "{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}";
         assert_eq!(super::id_corto(&super::id_largo(id)), id);
         assert_eq!(super::id_corto(id), id);
     }
 }
 
-/// `MACBAR_SALIDATEST=<pid>`: lee la salida del proceso, la pone en la predeterminada, la vuelve a leer y la
-/// deja como estaba. Escribe el resultado en `%TEMP%\glassbar_salida.txt`. Úsalo con un proceso de prueba.
+/// `MACBAR_SALIDATEST=<pid>`: reads, sets to default, rereads and restores the process output;
+/// logs to `%TEMP%\glassbar_salida.txt`. Use a throwaway process.
 pub fn prueba_salida(pid: u32) {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let mut log = String::new();
     if pid == 0 {
-        // Solo lectura: la salida de cada proceso con sesiÃ³n de audio
+        // Read-only: output of every process with an audio session
         unsafe {
             use windows::core::Interface;
             if let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) {
@@ -193,9 +190,9 @@ pub fn prueba_salida(pid: u32) {
                         for i in 0..list.GetCount().unwrap_or(0) {
                             let Ok(c2) = list.GetSession(i).and_then(|c| c.cast::<IAudioSessionControl2>()) else { continue };
                             let p = c2.GetProcessId().unwrap_or(0);
-                            *ULTIMO_HR.lock().unwrap() = 0;
+                            *LAST_HR.lock().unwrap() = 0;
                             let r = de_app(p);
-                            log += &format!("pid {p}: {} hr={:#x}\n", r.is_some(), *ULTIMO_HR.lock().unwrap());
+                            log += &format!("pid {p}: {} hr={:#x}\n", r.is_some(), *LAST_HR.lock().unwrap());
                         }
                     }
                 }
@@ -205,15 +202,15 @@ pub fn prueba_salida(pid: u32) {
         return;
     }
     log += &format!("interfaz: {}\n", policy().is_some());
-    let antes = de_app(pid);
-    log += &format!("antes: {antes:?} hr={:#x}\n", *ULTIMO_HR.lock().unwrap());
+    let before = de_app(pid);
+    log += &format!("antes: {before:?} hr={:#x}\n", *LAST_HR.lock().unwrap());
     let def = outputs().into_iter().find(|o| o.default).map(|o| o.id);
     log += &format!("predeterminada: {}\n", def.is_some());
     if let Some(d) = &def {
         let set = std::env::var("MACBAR_DEMO").is_err() && poner_a_app(&[pid], Some(d));
-        log += &format!("poner: {set} hr={:#x}\n", *ULTIMO_HR.lock().unwrap());
+        log += &format!("poner: {set} hr={:#x}\n", *LAST_HR.lock().unwrap());
         log += &format!("leida: {}\n", de_app(pid).as_deref() == Some(d.as_str()));
-        poner_a_app(&[pid], antes.as_deref());
+        poner_a_app(&[pid], before.as_deref());
         log += &format!("despues: {:?}\n", de_app(pid));
     }
     let _ = std::fs::write(std::env::temp_dir().join("glassbar_salida.txt"), log);

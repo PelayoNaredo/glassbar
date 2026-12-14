@@ -1,29 +1,21 @@
-//! Cristal del Dock: la misma refracción que las piezas de cristal de los widgets (`deskv3`): el fondo
-//! de pantalla real que hay detrás (`fondo`) se dobla en el bisel con un mapa de desplazamiento, casi
-//! nada en la parte plana y cada vez más pegado al canto, con el rojo y el azul algo más y algo menos que
-//! el verde (la franja de color finísima del canto).
-//!
-//! La placa cambia de ancho a cada momento (iconos que llegan y se van, la ampliación al pasar el ratón)
-//! y rehacer el mapa entero por la CPU en cada fotograma sería caro. Como en la parte recta de la placa
-//! el desplazamiento solo depende de la altura, el mapa se calcula una vez para una placa mínima (las
-//! dos esquinas y una columna en medio) y para cada ancho se compone en la GPU: esquina izquierda,
-//! columna estirada y esquina derecha. Lo refractado solo se rehace si cambia la placa o el fondo.
+//! Dock glass: the widgets' bevel refraction (`deskv3`) over the real wallpaper. The displacement map is
+//! built once for a minimal slab and stretched per width on the GPU (corner, middle column, corner).
 
 use super::*;
 use crate::deskv3::{map_byte, Piece};
 use windows::core::Interface;
 
-/// Ancho del bisel (DIP) y fuerza de la lente, como el cuerpo del casete de los widgets.
+/// Bevel width (DIP) and lens strength, matching the widgets' cassette body.
 const BEVEL: f32 = 13.0;
 const LENS_K: f32 = 0.9;
 
 struct Res {
-    /// Lienzo, ancho y alto en píxeles, escala
+    /// Render target, width and height in pixels, scale
     key: (windows::core::IUnknown, u32, u32, u32),
-    /// Medidas de la placa con las que se hizo la plantilla: alto, radio (DIP × 100) y lente (× 100)
+    /// Slab the template was built for: height, radius (DIP × 100) and lens (× 100)
     shape: (u32, u32, u32),
     tmpl: ID2D1Bitmap,
-    /// Ancho de cada esquina de la plantilla (DIP)
+    /// Width of each template corner (DIP)
     cap: f32,
     map: ID2D1BitmapRenderTarget,
     back: ID2D1BitmapRenderTarget,
@@ -31,7 +23,7 @@ struct Res {
     disp: [ID2D1Effect; 3],
     chan: [ID2D1Effect; 3],
     brush: ID2D1BitmapBrush,
-    /// Lo último compuesto: placa (en píxeles) y huella del fondo
+    /// Last composed slab (pixels) and wallpaper fingerprint
     last_slab: Option<[i32; 4]>,
     last_wall: Option<u64>,
 }
@@ -47,7 +39,7 @@ impl Glass {
             let mk = || rt.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: w, height: h }), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE).ok();
             let (map, back, out) = (mk()?, mk()?, mk()?);
             let odc: ID2D1DeviceContext = out.cast().ok()?;
-            // Plantilla: una placa con las dos esquinas y una columna de 1 px entre ellas
+            // Template: both corners with a 1 px column between them
             let cap_px = ((radius.max(BEVEL) + 2.0) * s).ceil() as u32;
             let (tw, th) = (cap_px * 2 + 1, (slab_h * s).ceil().max(2.0) as u32);
             let piece = Piece::slab(0.0, 0.0, tw as f32 / s, th as f32 / s, radius, BEVEL, LENS_K * lens);
@@ -92,14 +84,13 @@ impl Glass {
         }
     }
 
-    /// Prepara lo refractado para la placa `slab` (DIP del lienzo, que mide `w` × `h`) sobre el fondo
-    /// `wall`. Devuelve el pincel con el que rellenar la placa (None: sin cristal posible).
+    /// Refracts `wall` for `slab` (DIP in a `w` × `h` canvas) and returns the brush to fill it with.
+    /// None: glass not available.
     pub fn brush(&mut self, rt: &ID2D1RenderTarget, s: f32, w: f32, h: f32, slab: D2D_RECT_F, radius: f32, wall: Option<&(ID2D1Bitmap, u64)>) -> Option<ID2D1Brush> {
         let unk = rt.cast::<windows::core::IUnknown>().ok()?;
         let (pw, ph) = ((w * s).ceil() as u32, (h * s).ceil() as u32);
         let key = (unk, pw, ph, (s * 1000.0) as u32);
         let slab_h = slab.bottom - slab.top;
-        // (la fuerza de la lente, la del borde de luz del cristal)
         let lens = crate::cristal::actual().lente();
         let shape = ((slab_h * 100.0) as u32, (radius * 100.0) as u32, (lens * 100.0) as u32);
         if self.res.as_ref().is_none_or(|r| r.key != key || r.shape != shape) {
@@ -115,7 +106,7 @@ impl Glass {
         let margin = BEVEL * 1.4 + 4.0;
         let clip = rect(x0 - margin, y0 - margin, x1 + margin, y1 + margin);
         unsafe {
-            // Lo de detrás: solo cambia con el fondo
+            // Backdrop: only changes with the wallpaper
             if r.last_wall != Some(wk) {
                 let b: &ID2D1RenderTarget = &r.back;
                 b.BeginDraw();
@@ -124,7 +115,7 @@ impl Glass {
                 if let Some((bmp, _)) = wall { b.DrawBitmap(bmp, Some(&rect(0.0, 0.0, w, h)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
                 if b.EndDraw(None, None).is_err() { self.res = None; return None; }
             }
-            // El mapa de esta placa: neutro fuera; esquinas tal cual y la columna del medio estirada
+            // Map for this slab: neutral outside, corners as-is, middle column stretched
             let m: &ID2D1RenderTarget = &r.map;
             m.BeginDraw();
             m.SetTransform(&popup::IDENTITY);
@@ -140,7 +131,7 @@ impl Glass {
                 m.DrawBitmap(&r.tmpl, Some(&rect(x0, y0, x1, y1)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
             }
             if m.EndDraw(None, None).is_err() { self.res = None; return None; }
-            // Lo doblado (verde normal y, sumados encima, el rojo y el azul)
+            // Green first, then red and blue added on top (chromatic fringe)
             let Ok(bmp) = r.back.GetBitmap() else { return None };
             let odc: ID2D1DeviceContext = r.out.cast().ok()?;
             let o: &ID2D1RenderTarget = &r.out;
