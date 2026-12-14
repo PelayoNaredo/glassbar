@@ -1,5 +1,5 @@
 //! News widget images: headline photos and outlet icons, fetched on two threads and cached on disk
-//! (7 days, 40 MB) and in memory (32 MB, LRU). Google News headlines get the outlet icon.
+//! (7 days, 40 MB) and in memory (12 MB, LRU). Google News headlines get the outlet icon.
 
 use super::*;
 use std::collections::VecDeque;
@@ -17,7 +17,10 @@ const MAX_HTML: usize = 1536 << 10;
 const KEEP_SECS: u64 = 7 * 86400;
 const FAIL_SECS: u64 = 86400;
 const DISK_CAP: u64 = 40 << 20;
-const MEM_CAP: usize = 32 << 20;
+/// About eleven headline photos: above what two pages in transit show, or visible ones would reload in a loop.
+const MEM_CAP: usize = 12 << 20;
+/// Remembered `og:image` answers (article links); cleared past this.
+const PAGES_MAX: usize = 400;
 /// Failures aren't retried until this long has passed (within the same session).
 const RETRY: Duration = Duration::from_secs(6 * 3600);
 /// Max queued requests (oldest are dropped: no longer on screen).
@@ -147,6 +150,7 @@ pub(crate) fn page_known(link: &str) -> bool {
     }
     if let Some(v) = s.pages.get(link) { return *v; }
     let v = !sys::demo() && fresh(&file_of(&w, "jpg"), KEEP_SECS);
+    if s.pages.len() >= PAGES_MAX { s.pages.clear(); }
     s.pages.insert(link.to_string(), v);
     v
 }
@@ -170,6 +174,7 @@ fn start() {
                     if saved { saves += 1; if saves % 40 == 0 { cleanup(); } }
                     let mut g = STORE.lock().unwrap();
                     let s = g.get_or_insert_with(Store::default);
+                    if s.pages.len() >= PAGES_MAX { s.pages.clear(); }
                     match thumb {
                         Some(t) => {
                             s.bytes += t.bytes();
