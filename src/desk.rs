@@ -1453,6 +1453,7 @@ pub fn repaint_all() {
 /// Changes the mode (bar menu) and saves it.
 pub fn set_ink_mode(m: i8) {
     INK_MODE.store(m, Ordering::Relaxed);
+    crate::wake_bar_ink();
     let txt = ini();
     let mut out: Vec<String> = txt.lines().filter(|l| !l.trim_start().starts_with("texto")).map(str::to_string).collect();
     out.push(format!("texto = {}", match m { 1 => "oscuro", 2 => "claro", _ => "auto" }));

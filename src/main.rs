@@ -468,9 +468,18 @@ fn bar_ink_thread() {
         if let Some(w) = want {
             if BAR_LIGHT.swap(w, Ordering::Relaxed) != w { unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } }
         }
-        std::thread::sleep(Duration::from_millis(if desk::ink_mode() == 0 { 3000 } else { 700 }));
+        let m = desk::ink_mode();
+        if m == 0 { std::thread::sleep(Duration::from_millis(3000)); continue; }
+        // Fixed ink: nothing to sample until the mode changes (`wake_bar_ink`)
+        let mut g = INK_WAKE.0.lock().unwrap();
+        while desk::ink_mode() == m { g = INK_WAKE.1.wait(g).unwrap(); }
     });
 }
+
+static INK_WAKE: (Mutex<()>, std::sync::Condvar) = (Mutex::new(()), std::sync::Condvar::new());
+
+/// The ink mode changed: the bar ink thread re-evaluates.
+pub fn wake_bar_ink() { let _g = INK_WAKE.0.lock().unwrap(); INK_WAKE.1.notify_all(); }
 
 /// Average luminance of a strip under the bar, counting only points where the desktop shows.
 fn bar_backdrop_luma() -> Option<f32> {
