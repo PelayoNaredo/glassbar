@@ -1,13 +1,8 @@
-//! Bluetooth: icono de la barra, panel de dispositivos emparejados y aviso en la isla al conectar o
-//! desconectar uno.
+//! Bluetooth: bar icon, paired devices panel and island notice on connect/disconnect.
 //!
-//! - La radio se lee y se cambia con Windows.Devices.Radios (lo mismo que el Centro de control).
-//! - Los dispositivos emparejados (clásicos y de baja energía) salen de Windows.Devices.Enumeration;
-//!   un DeviceWatcher por cada tipo avisa de cualquier cambio y el hilo vuelve a leer la lista.
-//! - La batería es la propiedad PnP DEVPKEY_Bluetooth_Battery del nodo del dispositivo (la misma que
-//!   enseña Configuración), unida al dispositivo por su contenedor.
-//! - Conectar o desconectar un dispositivo de audio clásico no tiene API pública fiable en Windows: el clic
-//!   en un dispositivo abre Configuración > Bluetooth (donde sí están esos botones) en vez de fingirlo.
+//! Radio via Windows.Devices.Radios; paired devices (classic and LE) via Windows.Devices.Enumeration with
+//! a DeviceWatcher per kind; battery is DEVPKEY_Bluetooth_Battery on a PnP node, joined by container.
+//! Windows has no reliable public API to connect classic audio, so clicking a device opens Settings.
 
 use super::*;
 use popup::{Content, Re, Ui};
@@ -17,8 +12,7 @@ use std::sync::mpsc::{channel as bt_channel, Receiver, RecvTimeoutError, Sender}
 use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind, DeviceWatcher, DeviceWatcherStatus};
 use windows::Foundation::{IPropertyValue, PropertyType, TypedEventHandler};
 
-// ---------------------------------------------------------------- tipos de dispositivo
-/// Tipo de dispositivo (por su clase Bluetooth, su «Appearance» de BLE o, si no hay, su nombre).
+/// Device kind (from its Bluetooth class, BLE Appearance or, failing that, its name).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Tipo { Otro = 0, Auriculares = 1, Altavoz = 2, Raton = 3, Teclado = 4, Mando = 5, Movil = 6, Ordenador = 7, Reloj = 8 }
@@ -28,7 +22,7 @@ impl Tipo {
         [Tipo::Otro, Tipo::Auriculares, Tipo::Altavoz, Tipo::Raton, Tipo::Teclado, Tipo::Mando, Tipo::Movil, Tipo::Ordenador, Tipo::Reloj]
             .get(v as usize).copied().unwrap_or(Tipo::Otro)
     }
-    /// Glifo de Segoe Fluent / MDL2.
+    /// Segoe Fluent / MDL2 glyph.
     pub fn glyph(self) -> &'static str {
         match self {
             Tipo::Auriculares => "\u{E7F6}",
@@ -44,18 +38,17 @@ impl Tipo {
     }
 }
 
-/// Glifo del aviso de la isla para el tipo guardado en `Hud::Bt`.
+/// Island notice glyph for the kind stored in `Hud::Bt`.
 pub fn glyph_of(t: u8) -> &'static str { Tipo::from_u8(t).glyph() }
 
-/// Tipo por la clase de dispositivo clásica (Class of Device): clase mayor y menor.
+/// Kind from the classic Class of Device: major and minor class.
 pub fn tipo_cod(major: u32, minor: u32) -> Tipo {
     match major {
         1 => Tipo::Ordenador,
         2 => Tipo::Movil,
-        // Audio/vídeo: 1 auricular con micro, 2 manos libres, 6 cascos; 5 altavoz, 7 audio portátil,
-        // 8 coche, 10 equipo de música
+        // Audio/video: 1 headset, 2 hands-free, 6 headphones; 5 speaker, 7 portable audio, 8 car, 10 hi-fi.
         4 => match minor { 1 | 2 | 6 => Tipo::Auriculares, 5 | 7 | 8 | 10 => Tipo::Altavoz, _ => Tipo::Auriculares },
-        // Periféricos: los dos bits altos dicen teclado (1), puntero (2) o ambos (3); los bajos, mando…
+        // Peripherals: high two bits = keyboard (1), pointer (2) or both (3); low bits = gamepad etc.
         5 => match ((minor >> 4) & 3, minor & 0xF) {
             (1, _) | (3, _) => Tipo::Teclado,
             (2, _) => Tipo::Raton,
@@ -67,24 +60,24 @@ pub fn tipo_cod(major: u32, minor: u32) -> Tipo {
     }
 }
 
-/// Tipo por el «Appearance» de Bluetooth de baja energía (categoría = valor >> 6).
+/// Kind from the BLE Appearance (category = value >> 6).
 pub fn tipo_ble(appearance: u32) -> Tipo {
     match (appearance >> 6, appearance & 0x3F) {
         (1, _) => Tipo::Movil,
         (2, _) => Tipo::Ordenador,
         (3, _) => Tipo::Reloj,
-        // HID: 1 teclado, 2 ratón, 3 joystick, 4 mando
+        // HID: 1 keyboard, 2 mouse, 3 joystick, 4 gamepad
         (15, 1) => Tipo::Teclado,
         (15, 2) => Tipo::Raton,
         (15, 3) | (15, 4) => Tipo::Mando,
-        // Receptor de audio (altavoces) y audio que se lleva puesto (auriculares, cascos)
+        // Audio sink (speakers) and wearable audio (earbuds, headphones)
         (33, _) => Tipo::Altavoz,
         (37, _) => Tipo::Auriculares,
         _ => Tipo::Otro,
     }
 }
 
-/// Último recurso: por el nombre («AirPods», «Keyboard», «MX Master»…).
+/// Last resort: by name ("AirPods", "Keyboard", "MX Master"…).
 pub fn tipo_nombre(name: &str) -> Tipo {
     let n = name.to_lowercase();
     let has = |ws: &[&str]| ws.iter().any(|w| n.contains(w));
@@ -98,7 +91,7 @@ pub fn tipo_nombre(name: &str) -> Tipo {
     else { Tipo::Otro }
 }
 
-/// «AirPods Pro · 80 %» (con batería) o solo el nombre. En inglés, «80%».
+/// "AirPods Pro · 80 %" (with battery) or just the name. English uses "80%".
 pub fn con_bateria(name: &str, batt: Option<u8>, en: bool) -> String {
     match batt {
         Some(b) if en => format!("{name} · {b}%"),
@@ -107,18 +100,16 @@ pub fn con_bateria(name: &str, batt: Option<u8>, en: bool) -> String {
     }
 }
 
-// ---------------------------------------------------------------- agrupado de rebotes
-/// Tiempo que un cambio de conexión debe mantenerse antes de avisar (un conecta-desconecta más rápido
-/// no se cuenta).
+/// How long a connection change must hold before it is announced (faster flapping is ignored).
 pub const HOLD: Duration = Duration::from_secs(2);
 
-/// Decide qué cambios de conexión se avisan: el primer estado (al arrancar Glassbar) no se avisa, y un
-/// cambio solo cuenta si dura `HOLD`; si vuelve atrás antes, no pasa nada.
+/// Debounces connection changes: the initial state (at startup) isn't announced, and a change only
+/// counts once it lasts `HOLD`.
 #[derive(Default)]
 pub struct Rebotes { base: Option<HashMap<String, bool>>, pend: HashMap<String, (bool, Instant)> }
 
 impl Rebotes {
-    /// Estado actual de cada dispositivo → cambios ya firmes que hay que avisar (id, conectado).
+    /// Current state of each device -> settled changes to announce (id, connected).
     pub fn step(&mut self, now: Instant, cur: &[(String, bool)]) -> Vec<(String, bool)> {
         let Some(base) = self.base.as_mut() else {
             self.base = Some(cur.iter().cloned().collect());
@@ -139,32 +130,31 @@ impl Rebotes {
                 _ => { self.pend.insert(id.clone(), (*c, now)); }
             }
         }
-        // Los que dejan de estar emparejados se olvidan
+        // Unpaired devices are forgotten.
         base.retain(|id, _| cur.iter().any(|(x, _)| x == id));
         self.pend.retain(|id, _| cur.iter().any(|(x, _)| x == id));
         out
     }
-    /// ¿Hay algún cambio esperando a ver si se mantiene?
+    /// Is some change waiting to see if it holds?
     pub fn pending(&self) -> bool { !self.pend.is_empty() }
 }
 
-// ---------------------------------------------------------------- estado compartido
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dev { pub id: String, pub name: String, pub tipo: Tipo, pub connected: bool, pub battery: Option<u8> }
 
 #[derive(Clone, Default)]
 struct State {
-    /// None = sin radio Bluetooth (o aún sin leer); Some(encendida)
+    /// None = no Bluetooth radio (or not read yet); Some(on)
     radio: Option<bool>,
-    /// Ya se buscó la radio al menos una vez
+    /// The radio has been looked up at least once.
     checked: bool,
     devs: Vec<Dev>,
-    /// Cambiando la radio (el interruptor ya se ve en su sitio nuevo)
+    /// Radio switching (the toggle already shows its new position).
     busy: bool,
 }
 static ST: Mutex<State> = Mutex::new(State { radio: None, checked: false, devs: Vec::new(), busy: false });
 
-/// Texto del último aviso de la isla («AirPods Pro · 80 %»).
+/// Text of the last island notice ("AirPods Pro · 80 %").
 pub static NOTE: Mutex<String> = Mutex::new(String::new());
 
 enum Msg { Wake, Radio(bool) }
@@ -172,15 +162,14 @@ static TX: OnceLock<Sender<Msg>> = OnceLock::new();
 
 fn send(m: Msg) { if let Some(tx) = TX.get() { let _ = tx.send(m); } }
 
-/// Arranca el hilo que vigila la radio y los dispositivos.
+/// Starts the thread that watches the radio and devices.
 pub fn start() {
     let (tx, rx) = bt_channel();
     if TX.set(tx).is_err() { return; }
     std::thread::spawn(move || worker(rx));
 }
 
-// ---------------------------------------------------------------- opciones (config.ini)
-/// 0 = sin leer, 1 = sí, 2 = no. Se guardan en memoria: la barra las mira en cada fotograma.
+/// 0 = unread, 1 = yes, 2 = no. Cached because the bar checks them every frame.
 static BAR_OPT: AtomicU8 = AtomicU8::new(0);
 static HUD_OPT: AtomicU8 = AtomicU8::new(0);
 
@@ -196,25 +185,25 @@ fn set_opt(cache: &AtomicU8, key: &str, on: bool) {
     sys::set_config_value(key, if on { "si" } else { "no" });
 }
 
-/// «Mostrar Bluetooth en la barra» (activado si no se dice lo contrario).
+/// "Show Bluetooth in the bar" (on unless set otherwise).
 pub fn bar_opt() -> bool { opt(&BAR_OPT, "bluetooth_barra") }
 pub fn set_bar_opt(on: bool) {
     set_opt(&BAR_OPT, "bluetooth_barra", on);
     unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
 }
-/// «Avisos de Bluetooth» en la isla.
+/// Bluetooth notices on the island.
 pub fn hud_opt() -> bool { opt(&HUD_OPT, "avisos_bluetooth") }
 pub fn set_hud_opt(on: bool) { set_opt(&HUD_OPT, "avisos_bluetooth", on); }
 
-/// La batería más baja de lo conectado que la diga (auriculares, ratón…), para ponerla junto al icono.
+/// Lowest battery among connected devices that report one, shown next to the icon.
 pub fn bateria() -> Option<u8> {
     if !bar_opt() { return None; }
     if sys::demo() { return demo_devs().iter().filter(|d| d.connected).filter_map(|d| d.battery).min(); }
     ST.lock().unwrap().devs.iter().filter(|d| d.connected).filter_map(|d| d.battery).min()
 }
 
-/// Lo que pinta la barra: None = no se enseña (sin radio, oculto en Configuración o aún sin leer);
-/// Some((radio encendida, algún dispositivo conectado)).
+/// What the bar paints: None = hidden (no radio, disabled in Settings or not read yet);
+/// Some((radio on, any device connected)).
 pub fn bar() -> Option<(bool, bool)> {
     if !bar_opt() { return None; }
     let s = ST.lock().unwrap();
@@ -222,13 +211,12 @@ pub fn bar() -> Option<(bool, bool)> {
     Some((on, on && s.devs.iter().any(|d| d.connected)))
 }
 
-// ---------------------------------------------------------------- lectura de Windows
 const P_CONN: &str = "System.Devices.Aep.IsConnected";
 const P_CONT: &str = "System.Devices.Aep.ContainerId";
 const P_MAJOR: &str = "System.Devices.Aep.Bluetooth.Cod.Major";
 const P_MINOR: &str = "System.Devices.Aep.Bluetooth.Cod.Minor";
 const P_APPEAR: &str = "System.Devices.Aep.Bluetooth.Le.Appearance";
-/// DEVPKEY_Bluetooth_Battery (porcentaje, en el nodo PnP del dispositivo)
+/// DEVPKEY_Bluetooth_Battery (percent, on the device's PnP node)
 const P_BATT: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
 const P_DEV_CONT: &str = "System.Devices.ContainerId";
 
@@ -268,16 +256,16 @@ fn selectors() -> Vec<HSTRING> {
 
 const AEP_PROPS: [&str; 5] = [P_CONN, P_CONT, P_MAJOR, P_MINOR, P_APPEAR];
 
-/// Batería de un dispositivo: la lleva alguno de los nodos PnP de su contenedor (en los auriculares,
-/// el de manos libres). Solo se pregunta por los conectados.
+/// Device battery: carried by one of its container's PnP nodes (hands-free, for headphones).
+/// Only queried for connected devices.
 fn battery(cont: &str) -> Option<u8> {
     let aqs = HSTRING::from(format!("{P_DEV_CONT}:=\"{{{cont}}}\""));
     find(&aqs, &[P_BATT], DeviceInformationKind::Device).iter().filter_map(|d| pv_num(d, P_BATT)).filter(|b| *b <= 100).max().map(|b| b as u8)
 }
 
-/// Dispositivos emparejados (clásicos y BLE), uno por contenedor: conectados primero y luego por nombre.
+/// Paired devices (classic and BLE), one per container: connected first, then by name.
 fn devices() -> Vec<Dev> {
-    // Contenedor → (dispositivo, prioridad); un mismo aparato puede salir como clásico y como BLE
+    // One gadget can show up as both classic and BLE: merge by container.
     let mut by: Vec<(String, Dev)> = Vec::new();
     for (i, sel) in selectors().iter().enumerate() {
         let le = i == 1;
@@ -287,14 +275,14 @@ fn devices() -> Vec<Dev> {
             if name.trim().is_empty() { continue; }
             let cont = pv_guid(&d, P_CONT).unwrap_or_else(|| id.clone());
             let connected = pv_bool(&d, P_CONN).unwrap_or(false);
-            let mut tipo = if le { pv_num(&d, P_APPEAR).map(tipo_ble).unwrap_or(Tipo::Otro) } else {
+            let mut kind = if le { pv_num(&d, P_APPEAR).map(tipo_ble).unwrap_or(Tipo::Otro) } else {
                 match (pv_num(&d, P_MAJOR), pv_num(&d, P_MINOR)) { (Some(a), Some(b)) => tipo_cod(a, b), _ => Tipo::Otro }
             };
-            if tipo == Tipo::Otro { tipo = tipo_nombre(&name); }
-            let dev = Dev { id: cont.clone(), name, tipo, connected, battery: None };
+            if kind == Tipo::Otro { kind = tipo_nombre(&name); }
+            let dev = Dev { id: cont.clone(), name, tipo: kind, connected, battery: None };
             match by.iter_mut().find(|(c, _)| *c == cont) {
                 Some((_, o)) => {
-                    // Se queda el que está conectado; y del otro, lo que este no sepa
+                    // Keep "connected" if either says so, and fill in what's missing.
                     if dev.connected && !o.connected { o.connected = true; }
                     if o.tipo == Tipo::Otro { o.tipo = dev.tipo; }
                 }
@@ -308,7 +296,7 @@ fn devices() -> Vec<Dev> {
     v
 }
 
-/// Conectados primero; después por nombre.
+/// Connected first, then by name.
 pub fn ordenar(v: &mut [Dev]) {
     v.sort_by(|a, b| b.connected.cmp(&a.connected).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
 }
@@ -319,13 +307,13 @@ fn bt_radio() -> Option<windows::Devices::Radios::Radio> {
     (0..l.Size().unwrap_or(0)).filter_map(|i| l.GetAt(i).ok()).find(|r| r.Kind().ok() == Some(RadioKind::Bluetooth))
 }
 
-/// Dispositivos conocidos y su batería (los del modo demostración si está activo).
+/// Known devices and their battery (demo ones in demo mode).
 pub fn devs() -> Vec<Dev> {
     if sys::demo() { return demo_devs(); }
     ST.lock().map(|s| s.devs.clone()).unwrap_or_default()
 }
 
-/// Dispositivos inventados del modo demostración (MACBAR_DEMO=1).
+/// Fake devices for demo mode (MACBAR_DEMO=1).
 pub fn demo_devs() -> Vec<Dev> {
     let d = |id: &str, n: &str, t, c, b| Dev { id: id.into(), name: n.into(), tipo: t, connected: c, battery: b };
     vec![
@@ -341,7 +329,7 @@ fn notify_all() {
     unsafe { let _ = PostMessageW(Some(bar_hwnd()), live::WM_NET, WPARAM(0), LPARAM(0)); }
 }
 
-/// Avisa en la isla de un cambio de conexión (si los avisos de Bluetooth están activados).
+/// Announces a connection change on the island (if Bluetooth notices are on).
 fn announce(d: &Dev, connected: bool) {
     if !hud_opt() { return; }
     let txt = if connected { con_bateria(&trunc(&d.name, 28), d.battery, i18n::en()) } else { i18n::tf("{} · desconectado", &[&trunc(&d.name, 28)]) };
@@ -349,7 +337,7 @@ fn announce(d: &Dev, connected: bool) {
     live::show(live::Hud::Bt(connected, d.tipo as u8), 2600);
 }
 
-/// Prueba visual del aviso (MACBAR_BTTEST=aviso_on|aviso_off): los AirPods del modo demostración.
+/// Visual test of the notice (MACBAR_BTTEST=aviso_on|aviso_off) with the demo AirPods.
 pub fn test_hud(connected: bool) {
     let d = demo_devs().remove(0);
     let txt = if connected { con_bateria(&d.name, d.battery, i18n::en()) } else { i18n::tf("{} · desconectado", &[&d.name]) };
@@ -362,7 +350,7 @@ fn worker(rx: Receiver<Msg>) {
     if sys::demo() {
         { let mut s = ST.lock().unwrap(); s.radio = Some(true); s.checked = true; s.devs = demo_devs(); }
         notify_all();
-        // El interruptor solo cambia el estado inventado: nunca toca la radio de verdad
+        // The toggle only changes the fake state, never the real radio.
         while let Ok(m) = rx.recv() {
             if let Msg::Radio(on) = m { let mut s = ST.lock().unwrap(); s.radio = Some(on); s.busy = false; }
             notify_all();
@@ -375,7 +363,7 @@ fn worker(rx: Receiver<Msg>) {
         s.checked = true;
         s.radio = radio.as_ref().and_then(|r| r.State().ok()).map(|st| st == windows::Devices::Radios::RadioState::On);
     }
-    // Sin radio Bluetooth no hay nada que vigilar (ni icono en la barra)
+    // No radio: nothing to watch (and no bar icon).
     let Some(radio) = radio else { notify_all(); return };
     let tx = TX.get().cloned();
     let wake = move || { if let Some(t) = &tx { let _ = t.send(Msg::Wake); } };
@@ -392,18 +380,18 @@ fn worker(rx: Receiver<Msg>) {
         }).collect()
     };
     let mut watchers = make_watchers();
-    let mut reb = Rebotes::default();
+    let mut debounce = Rebotes::default();
     let mut last_read = Instant::now() - Duration::from_secs(60);
     loop {
-        // Lectura (cada aviso del vigilante llega en ráfagas: se espera un poco y se juntan)
+        // Watcher events come in bursts: wait a bit and coalesce.
         let now = Instant::now();
         if now.duration_since(last_read) >= Duration::from_millis(400) {
             last_read = now;
             let on = radio.State().ok().map(|st| st == windows::Devices::Radios::RadioState::On);
             let devs = if on == Some(true) { devices() } else { Vec::new() };
             let cur: Vec<(String, bool)> = devs.iter().map(|d| (d.id.clone(), d.connected)).collect();
-            // Con la radio apagada no se cuenta como desconexión de cada uno (ya lo dice el interruptor)
-            let firm = if on == Some(true) { reb.step(now, &cur) } else { reb = Rebotes::default(); Vec::new() };
+            // Radio off isn't a disconnect of each device (the toggle already says it).
+            let firm = if on == Some(true) { debounce.step(now, &cur) } else { debounce = Rebotes::default(); Vec::new() };
             let changed = {
                 let mut s = ST.lock().unwrap();
                 let c = s.radio != on || s.devs != devs;
@@ -415,13 +403,13 @@ fn worker(rx: Receiver<Msg>) {
                 if let Some(d) = devs.iter().find(|d| d.id == *id) { announce(d, *c); }
             }
             if changed { notify_all(); }
-            // Un vigilante parado (p. ej. al apagar y encender la radio) se rehace
+            // Recreate watchers that stopped (e.g. after toggling the radio).
             if watchers.iter().any(|w| matches!(w.Status(), Ok(DeviceWatcherStatus::Aborted) | Ok(DeviceWatcherStatus::Stopped))) {
                 for w in &watchers { let _ = w.Stop(); }
                 watchers = make_watchers();
             }
         }
-        let wait = if reb.pending() { HOLD + Duration::from_millis(100) } else { Duration::from_secs(30) };
+        let wait = if debounce.pending() { HOLD + Duration::from_millis(100) } else { Duration::from_secs(30) };
         match rx.recv_timeout(wait) {
             Ok(Msg::Wake) => { std::thread::sleep(Duration::from_millis(250)); while rx.try_recv().is_ok() {} }
             Ok(Msg::Radio(on)) => {
@@ -437,8 +425,8 @@ fn worker(rx: Receiver<Msg>) {
     }
 }
 
-/// Diagnóstico de solo lectura (MACBAR_BTLIST=ruta): escribe lo que Windows dice de la radio y de los
-/// dispositivos emparejados, sin cambiar nada.
+/// Read-only diagnostics (MACBAR_BTLIST=path): writes what Windows reports about the radio and paired
+/// devices.
 pub fn dump(path: &str) -> i32 {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let mut o = String::new();
@@ -457,7 +445,6 @@ pub fn dump(path: &str) -> i32 {
     0
 }
 
-// ---------------------------------------------------------------- panel
 const W: f32 = 320.0;
 const PAD: f32 = 14.0;
 const ROW: f32 = 44.0;
@@ -468,18 +455,17 @@ const ID_SETTINGS: u32 = 2;
 const ID_ADD: u32 = 3;
 const ID_DEV0: u32 = 100;
 
-/// `knob`: posición animada del interruptor (0 apagado … 1 encendido); `born`: cuándo apareció la lista.
+/// `knob`: animated toggle position (0 off … 1 on); `born`: when the list appeared.
 pub struct BtPanel { st: State, knob: f32, last: Instant, born: Instant }
 
 impl BtPanel { pub fn new() -> Self { BtPanel { st: State::default(), knob: -1.0, last: Instant::now(), born: Instant::now() } } }
 
-/// Mezcla el gris de "apagado" con el azul de "encendido" (el mismo del Wi-Fi).
+/// Blends "off" grey into "on" blue (same as Wi-Fi).
 fn onoff(k: f32) -> D2D1_COLOR_F {
     let l = |a: f32, b: f32| a + (b - a) * k;
     rgba(l(1.0, 0.23), l(1.0, 0.51), l(1.0, 0.96), l(0.13, 1.0))
 }
 
-/// Subtítulo de la cabecera.
 fn subtitle(st: &State) -> String {
     match st.radio {
         None => i18n::t("Comprobando…").to_string(),
@@ -510,7 +496,7 @@ impl Content for BtPanel {
     fn data(&mut self) {
         let busy = self.st.busy;
         let n = ST.lock().unwrap().clone();
-        // Mientras cambia la radio, el interruptor se queda donde se dejó
+        // While the radio switches, the toggle stays where the user left it.
         if busy && n.busy { self.st.devs = n.devs; } else { self.st = n; }
     }
     fn animating(&self) -> bool {
@@ -523,7 +509,7 @@ impl Content for BtPanel {
         self.last = Instant::now();
         let st = &self.st;
         let mut y = PAD;
-        // ---- Cabecera con el interruptor de la radio
+        // Header with the radio toggle
         let r = rect(PAD, y, W - PAD, y + 54.0);
         ui.card_k(r, ui.heat(ID_TOGGLE));
         let on = st.radio == Some(true);
@@ -547,7 +533,7 @@ impl Content for BtPanel {
         if st.radio.is_some() { ui.hit(r, ID_TOGGLE); }
         y += 54.0 + 12.0;
 
-        // ---- Dispositivos emparejados
+        // Paired devices
         if on {
             ui.sep(y - 6.0);
             ui.text(&ui.f.small, i18n::t("Dispositivos"), PAD + 8.0, y, CAP, &ui.faint);
@@ -565,7 +551,7 @@ impl Content for BtPanel {
                 let id = ID_DEV0 + i as u32;
                 let hk = ui.heat(id);
                 if hk > 0.01 { unsafe { ui.rt.FillRoundedRectangle(&rrect(rr, 9.0), &ui.wa(0.07 * hk)); } }
-                // Icono del tipo en un círculo: relleno si está conectado (como en macOS), tenue si no
+                // Kind icon in a circle: filled when connected (as on macOS), faint otherwise.
                 let c = D2D1_ELLIPSE { point: Vector2 { X: PAD + 23.0, Y: ry + ROW / 2.0 }, radiusX: 13.0, radiusY: 13.0 };
                 unsafe { ui.rt.FillEllipse(&c, &if d.connected { ui.brush(onoff(1.0)) } else { ui.wa(0.10) }); }
                 let gb = if d.connected { ui.brush(rgba(1.0, 1.0, 1.0, 0.97)) } else { ui.dim.clone() };
@@ -574,7 +560,7 @@ impl Content for BtPanel {
                 let note = match d.battery { Some(b) if d.connected => con_bateria(&note, Some(b), i18n::en()), _ => note };
                 ui.text(&ui.f.lbl, &trunc(&d.name, 26), PAD + 44.0, ry + 5.0, 18.0, &ui.white);
                 ui.text(&ui.f.sub, &note, PAD + 44.0, ry + 22.0, 16.0, &ui.dim);
-                // A la derecha, la flecha de «abre Configuración» (solo al pasar el ratón)
+                // "Opens Settings" chevron, on hover only.
                 if hk > 0.01 {
                     let ab = ui.wa(0.55 * hk);
                     ui.glyph(&ui.f.icon, "\u{E76C}", W - PAD - 34.0, ry, 24.0, ROW, &ab);
@@ -585,7 +571,6 @@ impl Content for BtPanel {
             y += rows as f32 * ROW + 8.0 + 12.0;
         }
 
-        // ---- Pie
         let bw = (W - PAD * 2.0 - 8.0) / 2.0;
         ui.button(rect(PAD, y, PAD + bw, y + 34.0), None, i18n::t("Añadir dispositivo…"), ID_ADD, false);
         ui.button(rect(PAD + bw + 8.0, y, W - PAD, y + 34.0), Some("\u{E713}"), i18n::t("Configuración"), ID_SETTINGS, false);
@@ -604,7 +589,7 @@ impl Content for BtPanel {
             }
             ID_ADD => Re::CloseRun(Box::new(|| sys::open("ms-settings-connectabledevices:devicediscovery"))),
             ID_SETTINGS => Re::CloseRun(Box::new(|| sys::open("ms-settings:bluetooth"))),
-            // Conectar o desconectar: en Configuración (Windows no tiene API pública fiable para el audio)
+            // Connect/disconnect happens in Settings (no reliable public API for audio).
             i if i >= ID_DEV0 => Re::CloseRun(Box::new(|| sys::open("ms-settings:bluetooth"))),
             _ => Re::Stay,
         }
@@ -616,8 +601,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tipos_por_clase_y_apariencia() {
-        // Clásicos: cascos, manos libres, altavoz, teclado, ratón, combo, mando, móvil, ordenador
+    fn kinds_from_class_and_appearance() {
+        // Classic: headphones, hands-free, speaker, keyboard, mouse, combo, gamepad, phone, computer
         assert_eq!(tipo_cod(4, 6), Tipo::Auriculares);
         assert_eq!(tipo_cod(4, 1), Tipo::Auriculares);
         assert_eq!(tipo_cod(4, 5), Tipo::Altavoz);
@@ -629,7 +614,7 @@ mod tests {
         assert_eq!(tipo_cod(2, 3), Tipo::Movil);
         assert_eq!(tipo_cod(1, 3), Tipo::Ordenador);
         assert_eq!(tipo_cod(31, 0), Tipo::Otro);
-        // BLE: teclado 0x3C1, ratón 0x3C2, mando 0x3C4, altavoz 0x841, auriculares 0x941, reloj 0x0C1
+        // BLE: keyboard 0x3C1, mouse 0x3C2, gamepad 0x3C4, speaker 0x841, earbuds 0x941, watch 0x0C1
         assert_eq!(tipo_ble(0x3C1), Tipo::Teclado);
         assert_eq!(tipo_ble(0x3C2), Tipo::Raton);
         assert_eq!(tipo_ble(0x3C4), Tipo::Mando);
@@ -638,14 +623,14 @@ mod tests {
         assert_eq!(tipo_ble(0x0C1), Tipo::Reloj);
         assert_eq!(tipo_ble(0x040), Tipo::Movil);
         assert_eq!(tipo_ble(0), Tipo::Otro);
-        // Por nombre, cuando Windows no da clase
+        // By name, when Windows gives no class
         assert_eq!(tipo_nombre("AirPods Pro"), Tipo::Auriculares);
         assert_eq!(tipo_nombre("MX Master 3S"), Tipo::Raton);
         assert_eq!(tipo_nombre("Keyboard K380"), Tipo::Teclado);
         assert_eq!(tipo_nombre("JBL Flip 6"), Tipo::Altavoz);
         assert_eq!(tipo_nombre("DualSense Wireless Controller"), Tipo::Mando);
         assert_eq!(tipo_nombre("XYZ-123"), Tipo::Otro);
-        // Ida y vuelta por el u8 del aviso
+        // Roundtrip through the notice's u8
         for t in [Tipo::Otro, Tipo::Auriculares, Tipo::Altavoz, Tipo::Raton, Tipo::Teclado, Tipo::Mando, Tipo::Movil, Tipo::Ordenador, Tipo::Reloj] {
             assert_eq!(Tipo::from_u8(t as u8), t);
             assert!(!t.glyph().is_empty());
@@ -654,37 +639,37 @@ mod tests {
     }
 
     #[test]
-    fn rebotes() {
+    fn debounce() {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         let st = |v: &[(&str, bool)]| v.iter().map(|(a, b)| (a.to_string(), *b)).collect::<Vec<_>>();
         let mut r = Rebotes::default();
-        // Al arrancar no se avisa de los que ya estaban conectados
+        // Devices already connected at startup aren't announced.
         assert!(r.step(at(0), &st(&[("a", true), ("b", false)])).is_empty());
-        // b conecta: no se avisa hasta que dura 2 s
+        // b connects: not announced until it lasts 2 s.
         assert!(r.step(at(100), &st(&[("a", true), ("b", true)])).is_empty());
         assert!(r.pending());
         assert!(r.step(at(1500), &st(&[("a", true), ("b", true)])).is_empty());
         assert_eq!(r.step(at(2200), &st(&[("a", true), ("b", true)])), st(&[("b", true)]));
         assert!(!r.pending());
-        // Rebote: a se desconecta y vuelve antes de 2 s → nada
+        // Flap: a disconnects and returns within 2 s -> nothing.
         assert!(r.step(at(3000), &st(&[("a", false), ("b", true)])).is_empty());
         assert!(r.step(at(3800), &st(&[("a", true), ("b", true)])).is_empty());
         assert!(!r.pending());
         assert!(r.step(at(9000), &st(&[("a", true), ("b", true)])).is_empty());
-        // Desconexión que se mantiene
+        // A disconnect that holds.
         assert!(r.step(at(10_000), &st(&[("a", false), ("b", true)])).is_empty());
         assert_eq!(r.step(at(12_100), &st(&[("a", false), ("b", true)])), st(&[("a", false)]));
-        // Uno nuevo (recién emparejado) que entra conectado sí se avisa
+        // A newly paired device arriving connected is announced.
         assert!(r.step(at(13_000), &st(&[("a", false), ("b", true), ("c", true)])).is_empty());
         assert_eq!(r.step(at(15_100), &st(&[("a", false), ("b", true), ("c", true)])), st(&[("c", true)]));
-        // Quitado de los emparejados: se olvida sin avisar
+        // Unpaired: forgotten silently.
         assert!(r.step(at(16_000), &st(&[("a", false)])).is_empty());
         assert!(!r.pending());
     }
 
     #[test]
-    fn formato_y_orden() {
+    fn format_and_order() {
         assert_eq!(con_bateria("AirPods Pro", Some(80), false), "AirPods Pro · 80 %");
         assert_eq!(con_bateria("AirPods Pro", Some(80), true), "AirPods Pro · 80%");
         assert_eq!(con_bateria("Teclado K380", None, false), "Teclado K380");
@@ -692,7 +677,6 @@ mod tests {
         v.reverse();
         ordenar(&mut v);
         let names: Vec<&str> = v.iter().map(|d| d.name.as_str()).collect();
-        // Conectados primero (por nombre) y luego el resto
         assert_eq!(names, ["AirPods Pro", "MX Master 3S", "Teclado K380", "JBL Flip 6"]);
     }
 }

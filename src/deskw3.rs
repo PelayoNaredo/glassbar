@@ -1,14 +1,13 @@
-//! Más widgets del escritorio: relojes del mundo, tareas y cuenta atrás.
+//! More desktop widgets: world clocks, tasks and countdown.
 
 use super::*;
-use desk::{DFonts, Kind}; // Todos responsive: maquetan con `desk::lay`
+use desk::{DFonts, Kind}; // All responsive: laid out with `desk::lay`
 use deskw::{header, Widget};
 use popup::Ui;
 use std::f32::consts::{PI, TAU};
 
 const PAD: f32 = 20.0;
 
-// ---------------------------------------------------------------- utilidades comunes
 fn ellipse(x: f32, y: f32, r: f32) -> D2D1_ELLIPSE { D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r } }
 fn v2(x: f32, y: f32) -> Vector2 { Vector2 { X: x, Y: y } }
 
@@ -22,20 +21,20 @@ fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
 fn scale_at(s: f32, x: f32, y: f32) -> Matrix3x2 { Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: x * (1.0 - s), M32: y * (1.0 - s) } }
 fn cur_transform(ui: &Ui) -> Matrix3x2 { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m }
 
-/// Avance suave hacia `target`. true mientras se mueve.
+/// Smooth approach towards `target`. true while moving.
 fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
     if (target - *x).abs() < 0.002 { *x = target; return false; }
     *x += (target - *x) * (1.0 - (-dt / tau).exp());
     true
 }
 
-/// Entrada escalonada: 0 hasta `delay`, luego sube en `dur` segundos.
+/// Staggered entrance: 0 until `delay`, then rises over `dur` seconds.
 fn ez(t: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((t - delay) / dur).clamp(0.0, 1.0)) }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
 thread_local! {
-    /// Trazo con extremos redondeados, uno por fábrica de Direct2D
+    /// Round-capped stroke, one per Direct2D factory
     static STROKES: RefCell<HashMap<usize, ID2D1StrokeStyle>> = RefCell::new(HashMap::new());
 }
 
@@ -51,7 +50,7 @@ fn round_stroke(rt: &ID2D1RenderTarget) -> Option<ID2D1StrokeStyle> {
     }
 }
 
-/// Texto recortado con «…» para que quepa en `maxw`.
+/// Text truncated with "…" to fit `maxw`.
 fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     if ui.p.width(f, s) <= maxw { return s.to_string(); }
     let mut cs: Vec<char> = s.chars().collect();
@@ -63,14 +62,14 @@ fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     "…".into()
 }
 
-/// Abre widgets.ini en el Bloc de notas; si falta la clave, la escribe antes con un ejemplo.
+/// Opens widgets.ini in Notepad, writing the key with an example first if missing.
 fn edit_ini(key: &'static str, example: String) {
     if desk::ini_value(key).is_none() { desk::set_ini_value(key, &example); }
     let p = sys::config_dir() + "\\widgets.ini";
     sys::open_args("notepad.exe", &format!("\"{p}\""));
 }
 
-/// Texto que "rueda" al cambiar (como el de deskw): el viejo sube y se va mientras entra el nuevo.
+/// Text that "rolls" on change (like deskw's): the old one slides out while the new comes in.
 #[derive(Default)]
 struct Roll { cur: String, prev: String, at: Option<Instant> }
 
@@ -85,7 +84,7 @@ impl Roll {
     }
     fn k(&self) -> f32 { self.at.map(|a| (a.elapsed().as_secs_f32() / ROLL_S).min(1.0)).unwrap_or(1.0) }
     fn busy(&self) -> bool { self.k() < 1.0 }
-    /// `up`: el nuevo entra desde abajo (true) o desde arriba (cuando el número baja).
+    /// `up`: the new one enters from below (true) or from above (when the number goes down).
     fn draw(&mut self, ui: &Ui, f: &IDWriteTextFormat, s: &str, x: f32, top: f32, bh: f32, b: &ID2D1Brush, up: bool) {
         self.set(s);
         let k = self.k();
@@ -102,8 +101,7 @@ impl Roll {
     }
 }
 
-// ---------------------------------------------------------------- fechas (lógica pura)
-/// Días desde el 1-1-1970 (calendario gregoriano).
+/// Days since 1970-01-01 (Gregorian calendar).
 pub(crate) fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     let y = y as i64 - if m <= 2 { 1 } else { 0 };
     let era = if y >= 0 { y } else { y - 399 } / 400;
@@ -114,7 +112,7 @@ pub(crate) fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     era * 146097 + doe - 719468
 }
 
-/// Al revés: (año, mes, día) de un número de días desde el 1-1-1970.
+/// Inverse: (year, month, day) from days since 1970-01-01.
 pub(crate) fn civil_from_days(z: i64) -> (i32, u32, u32) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
@@ -131,7 +129,7 @@ fn days_in(y: i32, m: u32) -> u32 {
     match m { 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31, 4 | 6 | 9 | 11 => 30, _ => if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 { 29 } else { 28 } }
 }
 
-/// «2026-12-20» → días desde 1970 (None si no es una fecha válida).
+/// "2026-12-20" -> days since 1970 (None if not a valid date).
 fn parse_date(s: &str) -> Option<i64> {
     let mut it = s.trim().split('-');
     let y: i32 = it.next()?.trim().parse().ok()?;
@@ -147,18 +145,16 @@ fn local_now() -> SYSTEMTIME { unsafe { GetLocalTime() } }
 
 pub(crate) fn today() -> i64 { let n = local_now(); days_from_civil(n.wYear as i32, n.wMonth as u32, n.wDay as u32) }
 
-// ================================================================ relojes del mundo
-/// Ciudades por defecto (en el idioma de la interfaz).
-/// (Ocho: los tamaños grandes enseñan hasta ocho relojes; los pequeños, las primeras.)
+/// Default cities (in the UI language). Eight, since large sizes show up to eight clocks.
 fn default_zones() -> String {
     if i18n::en() { "New York|America/New_York, Tokyo|Asia/Tokyo, London|Europe/London, Sydney|Australia/Sydney, Los Angeles|America/Los_Angeles, Dubai|Asia/Dubai, Beijing|Asia/Shanghai, São Paulo|America/Sao_Paulo".into() }
     else { "Nueva York|America/New_York, Tokio|Asia/Tokyo, Londres|Europe/London, Sídney|Australia/Sydney, Los Ángeles|America/Los_Angeles, Dubái|Asia/Dubai, Pekín|Asia/Shanghai, São Paulo|America/Sao_Paulo".into() }
 }
 
-/// Relojes como mucho (los que caben en Extragrande).
+/// Max clocks (what fits in Extra large).
 const MAX_ZONES: usize = 8;
 
-/// «Nueva York|America/New_York, Tokio|Asia/Tokyo» → [(ciudad, zona)] (ocho como mucho).
+/// "Nueva York|America/New_York, Tokio|Asia/Tokyo" -> [(city, zone)] (eight at most).
 fn parse_zones(s: &str) -> Vec<(String, String)> {
     s.split(',').filter_map(|p| {
         let (name, zone) = p.split_once('|')?;
@@ -167,20 +163,20 @@ fn parse_zones(s: &str) -> Vec<(String, String)> {
     }).take(MAX_ZONES).collect()
 }
 
-/// Relojes que caben en cada tamaño, en (columnas, filas). Alto los pone en lista (esfera y texto al lado).
+/// Clocks per size as (columns, rows). Tall shows them as a list (dial with text beside it).
 fn clock_grid(s: desk::Sz) -> (usize, usize) {
     use desk::Sz::*;
     match s { Pequeno => (1, 1), Mediano => (2, 1), Banda => (4, 1), Alto => (1, 3), Grande => (2, 2), Columna => (2, 3), Extragrande => (4, 2) }
 }
 
-/// Minutos de diferencia entre dos horas de pared [año, mes, día, hora, minuto, …].
+/// Minute difference between two wall times [year, month, day, hour, minute, …].
 fn offset_min(local: &[i32; 6], there: &[i32; 6]) -> i64 {
     let f = |t: &[i32; 6]| days_from_civil(t[0], t[1] as u32, t[2] as u32) * 1440 + t[3] as i64 * 60 + t[4] as i64;
-    // Se leen en instantes algo distintos: se redondea al cuarto de hora (no hay zonas más finas)
+    // Read at slightly different instants: round to the quarter hour (no finer zones exist)
     ((f(there) - f(local)) as f64 / 15.0).round() as i64 * 15
 }
 
-/// «+6 h», «−3:30 h» o «Misma hora».
+/// "+6 h", "−3:30 h" or "Same time".
 fn fmt_offset(min: i64) -> String {
     if min == 0 { return i18n::t("Misma hora").into(); }
     let sign = if min > 0 { "+" } else { "−" };
@@ -188,13 +184,13 @@ fn fmt_offset(min: i64) -> String {
     if m == 0 { format!("{sign}{h} h") } else { format!("{sign}{h}:{m:02} h") }
 }
 
-/// Cuánto es de día (0 = noche cerrada, 1 = pleno día) a una hora decimal: amanece hacia las 6:30 y
-/// anochece hacia las 19:30, con una transición suave de dos horas.
+/// Daylight amount (0 = night, 1 = full day) at a decimal hour: dawn around 6:30, dusk around
+/// 19:30, with a smooth two-hour transition.
 pub(crate) fn daylight(h: f32) -> f32 { smoothstep(5.5, 7.5, h) * (1.0 - smoothstep(18.5, 20.5, h)) }
 
 struct Zone { name: String, cal: Option<windows::Globalization::Calendar>, now: Option<[i32; 6]> }
 
-/// Calendario gregoriano de 24 h en la zona IANA dada (Windows las entiende desde Windows 10).
+/// 24 h Gregorian calendar in the given IANA zone (Windows understands them since Windows 10).
 fn make_cal(zone: &str) -> Option<windows::Globalization::Calendar> {
     let c = windows::Globalization::Calendar::new().ok()?;
     let _ = c.ChangeCalendarSystem(&HSTRING::from("GregorianCalendar"));
@@ -214,7 +210,7 @@ const TIC_S: f32 = 0.12;
 pub struct ClocksW { cfg: Option<String>, zones: Vec<Zone>, checked: Option<Instant>, read_at: Option<Instant>, local: [i32; 6], sec: i32, sec_prev: i32, tic: Option<Instant>, seconds: bool }
 
 impl ClocksW {
-    /// Relee la lista de ciudades (cada pocos segundos: si se edita widgets.ini, cambia sola).
+    /// Rereads the city list (every few seconds, so editing widgets.ini applies on its own).
     fn refresh(&mut self) {
         if self.checked.is_some_and(|c| c.elapsed().as_secs_f32() < 3.0) { return; }
         self.checked = Some(Instant::now());
@@ -241,26 +237,26 @@ impl ClocksW {
     fn tic_k(&self) -> f32 { self.tic.map(|t| (t.elapsed().as_secs_f32() / TIC_S).min(1.0)).unwrap_or(1.0) }
 }
 
-/// Una aguja desde el centro: `a` en radianes (0 = las 12, en el sentido del reloj).
+/// A hand from the centre: `a` in radians (0 = 12 o'clock, clockwise).
 fn hand(ui: &Ui, cx: f32, cy: f32, a: f32, len: f32, tail: f32, w: f32, b: &ID2D1Brush, st: Option<&ID2D1StrokeStyle>) {
     let (s, c) = a.sin_cos();
     unsafe { ui.rt.DrawLine(v2(cx - s * tail, cy + c * tail), v2(cx + s * len, cy - c * len), b, w, st); }
 }
 
-/// Esfera: clara de día y oscura de noche (con transición), marcas de las horas y agujas.
-/// `ang`: (hora, minuto, segundo) en radianes; `k`: entrada (0..1).
+/// Dial: light by day, dark by night (with transition), hour marks and hands.
+/// `ang`: (hour, minute, second) in radians; `k`: entrance (0..1).
 pub(crate) fn dial(ui: &Ui, cx: f32, cy: f32, r: f32, day: f32, ang: Option<(f32, f32, Option<f32>)>, k: f32) {
     let mix = |a: f32, b: f32| a + (b - a) * day;
     let c0 = rgba(mix(0.20, 0.99), mix(0.22, 0.99), mix(0.29, 1.0), 0.94);
     let c1 = rgba(mix(0.07, 0.86), mix(0.08, 0.88), mix(0.11, 0.92), 0.94);
-    // La tinta salta pronto de clara a oscura: si siguiera a la esfera, al amanecer y al anochecer las
-    // agujas grises quedaban sobre una esfera gris (sin contraste)
+    // Ink flips early from light to dark: following the face, grey hands sat on a grey face at
+    // dawn and dusk (no contrast)
     let ink = 0.94 + (0.13 - 0.94) * smoothstep(0.38, 0.52, day);
     let st = round_stroke(ui.rt);
     unsafe {
         let face = ui.p.dgrad(cx - r, cy - r, cx + r, cy + r, c0, c1);
         ui.rt.FillEllipse(&ellipse(cx, cy, r), &face);
-        // (de noche el canto, algo más marcado: la esfera oscura se perdía sobre fondos oscuros)
+        // (stronger rim at night: the dark face got lost on dark backgrounds)
         ui.rt.DrawEllipse(&ellipse(cx, cy, r - 0.5), &ui.brush(rgba(ink, ink, ink, 0.18 - 0.02 * day)), 1.0, None);
         for i in 0..12 {
             let a = i as f32 / 12.0 * TAU;
@@ -275,7 +271,7 @@ pub(crate) fn dial(ui: &Ui, cx: f32, cy: f32, r: f32, day: f32, ang: Option<(f32
         ui.text_c(&ui.f.name, "?", cx, cy - 11.0, 22.0, &ui.brush(rgba(ink, ink, ink, 0.6)));
         return;
     };
-    // Al aparecer, las agujas barren desde las 12 hasta su sitio
+    // On appear, hands sweep from 12 to their place
     let hb = ui.brush(rgba(ink, ink, ink, 0.96));
     hand(ui, cx, cy, ah * k, r * 0.50, r * 0.08, 3.2, &hb, st.as_ref());
     hand(ui, cx, cy, am * k, r * 0.74, r * 0.08, 2.2, &hb, st.as_ref());
@@ -293,7 +289,7 @@ impl Widget for ClocksW {
         let (w, h) = (l.w, l.h);
         self.refresh();
         self.update();
-        // Los que caben en este tamaño (si hay menos ciudades, se reparten el sitio)
+        // Those that fit this size (fewer cities share the space)
         let (gc, gr) = clock_grid(l.sz);
         let list = l.sz == desk::Sz::Alto;
         let n = self.zones.len().min(gc * gr).max(1);
@@ -303,7 +299,7 @@ impl Widget for ClocksW {
         let (cw, ch) = (aw / cols as f32, ah / rows as f32);
         let r = if list { (ch * 0.30).min(24.0) } else { (cw * 0.36).min((ch - 48.0) / 2.0).min(70.0) };
         let content = if list { 2.0 * r } else { 2.0 * r + 44.0 };
-        // Segundero: salta cada segundo con un «tic» elástico corto
+        // Second hand: jumps every second with a short elastic tick
         let kt = self.tic_k();
         let jump = (self.sec - self.sec_prev).rem_euclid(60) as f32;
         let sec = self.sec_prev as f32 + jump * crate::ease_back(kt);
@@ -322,7 +318,7 @@ impl Widget for ClocksW {
             let (day, ang, info) = match z.now {
                 Some(nw) => {
                     let (hh, mm) = (nw[3] as f32, nw[4] as f32);
-                    // Los segundos son los mismos en todas partes: los del reloj local
+                    // Seconds are the same everywhere: use the local clock
                     let ah = ((hh % 12.0) + mm / 60.0) / 12.0 * TAU;
                     let am = (mm + sec / 60.0) / 60.0 * TAU;
                     let asec = self.seconds.then(|| sec / 60.0 * TAU);
@@ -331,7 +327,7 @@ impl Widget for ClocksW {
                 }
                 None => (0.0, None, i18n::t("Zona desconocida").to_string()),
             };
-            // Entrada: cada esfera crece un poco desde su centro, en cascada
+            // Entrance: each dial grows slightly from its centre, cascading
             let base = cur_transform(ui);
             let sc = 0.86 + 0.14 * k;
             unsafe { ui.rt.SetTransform(&mul(&scale_at(sc, cx, cy), &base)); }
@@ -339,7 +335,7 @@ impl Widget for ClocksW {
             dial(ui, cx, cy, r, day, ang, popup::ease_out(((t - 0.15 - 0.07 * i as f32) / 0.9).clamp(0.0, 1.0)));
             unsafe { ui.rt.PopLayer(); ui.rt.SetTransform(&base); }
             if list {
-                // En lista: ciudad, hora grande y diferencia, a la derecha de la esfera
+                // List mode: city, big time and offset right of the dial
                 let tx = cx + r + 10.0;
                 let tw = w - PAD - tx;
                 let (hm, off) = match z.now { Some(nw) => (format!("{:02}:{:02}", nw[3], nw[4]), fmt_offset(offset_min(&local, &nw))), None => ("--:--".into(), i18n::t("Zona desconocida").to_string()) };
@@ -358,7 +354,7 @@ impl Widget for ClocksW {
     }
     fn layouts(&self) -> bool { true }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // Clic derecho en una esfera: editar las ciudades (fuera de ellas, el menú de siempre)
+        // Right click on a dial: edit cities (elsewhere, the usual menu)
         if right && id.is_some() { return Some(Box::new(|| edit_ini("relojes", default_zones()))); }
         None
     }
@@ -368,8 +364,7 @@ impl Widget for ClocksW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-// ================================================================ tareas
-/// Una línea de tareas.txt: «[x] texto» (hecha), «[ ] texto» o solo el texto (pendiente).
+/// A tareas.txt line: "[x] text" (done), "[ ] text" or bare text (pending).
 fn parse_tasks(s: &str) -> Vec<(bool, String)> {
     s.lines().filter_map(|l| {
         let l = l.trim();
@@ -387,7 +382,7 @@ fn serialize_tasks(t: &[(bool, String)]) -> String {
 
 fn tasks_path() -> String { sys::config_dir() + "\\tareas.txt" }
 
-/// Tareas escritas en el cuadro de «+», a la espera de que el widget las recoja.
+/// Tasks typed in the "+" box, waiting for the widget to pick them up.
 static ADDED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 const RH: f32 = 34.0;
@@ -396,7 +391,7 @@ const CHECK_S: f32 = 0.62;
 const GONE_S: f32 = 0.24;
 const BORN_S: f32 = 0.3;
 
-/// `pos`: sitio en la lista (x, y desde arriba), que se desliza cuando las hechas bajan al final.
+/// `pos`: list position (x, y from top), sliding as done tasks move to the end.
 struct Task { text: String, done: bool, k: f32, gone: Option<Instant>, born: Option<Instant>, fit: Option<String>, pos: Option<(f32, f32)> }
 
 impl Task {
@@ -423,7 +418,7 @@ impl TodoW {
         self.loaded = true;
     }
     fn file_mtime(&self) -> Option<std::time::SystemTime> { std::fs::metadata(tasks_path()).and_then(|m| m.modified()).ok() }
-    /// Guarda (sin las que se están borrando) de forma atómica: nunca queda un archivo a medias.
+    /// Saves atomically (minus those being deleted): never leaves a half-written file.
     fn save(&mut self) {
         if sys::demo() { return; }
         let list: Vec<(bool, String)> = self.tasks.iter().filter(|t| t.gone.is_none()).map(|t| (t.done, t.text.clone())).collect();
@@ -434,7 +429,7 @@ impl TodoW {
     }
 }
 
-/// Casilla redonda: se rellena con el acento y el check se dibuja de un trazo (`k` de 0 a 1).
+/// Round checkbox: fills with the accent and the check is drawn in one stroke (`k` 0..1).
 fn checkbox(ui: &Ui, cx: f32, cy: f32, k: f32, hot: f32) {
     let r = 9.0;
     let fill = (k / 0.35).clamp(0.0, 1.0);
@@ -462,7 +457,7 @@ impl Widget for TodoW {
         let (w, h) = (l.w, l.h);
         if !self.loaded { self.load(); }
         let mut moving = false;
-        // Lo escrito en el cuadro de «+» entra por abajo y se va hasta ella
+        // Text typed in the "+" box enters from below and slides into place
         let added: Vec<String> = std::mem::take(&mut *ADDED.lock().unwrap());
         if !added.is_empty() {
             for s in added { self.tasks.push(Task::new(false, s, true)); }
@@ -483,7 +478,7 @@ impl Widget for TodoW {
         let frac = if total > 0 { done as f32 / total as f32 } else { 0.0 };
         moving |= approach(&mut self.prog, frac, dt, 0.25);
         if l.sz == desk::Sz::Pequeno {
-            // Pequeño: cuántas quedan, en grande, y la primera pendiente (se puede marcar desde aquí)
+            // Small: remaining count, large, plus the first pending task (checkable from here)
             let pending = total - done;
             ui.text(&d.title, i18n::t("Tareas"), PAD, PAD - 4.0, 22.0, &ui.white);
             let num = pending.to_string();
@@ -498,7 +493,7 @@ impl Widget for TodoW {
                 ui.rt.FillRoundedRectangle(&rrect(rect(x0, y, x1, y + 3.0), 1.5), &ui.track);
                 if self.prog > 0.005 { ui.rt.FillRoundedRectangle(&rrect(rect(x0, y, x0 + ((x1 - x0) * self.prog).max(3.0), y + 3.0), 1.5), &ui.on); }
             }
-            // La que se acaba de marcar sigue a la vista hasta que termina de tacharse
+            // A just-checked task stays visible until its strike-through finishes
             let pick = self.tasks.iter().position(|tk| tk.gone.is_none() && (!tk.done || tk.k < 1.0));
             let y = h - PAD - RH + 4.0;
             match pick {
@@ -528,10 +523,10 @@ impl Widget for TodoW {
             return;
         }
 
-        // Cabecera: «Hoy · 2 de 5», una línea de progreso y el botón «+»
-        let hoy = i18n::t("Hoy");
-        ui.text(&d.title, hoy, PAD, PAD - 4.0, 22.0, &ui.white);
-        let x = PAD + ui.p.width(&d.title, hoy) + 6.0;
+        // Header: "Today · 2 of 5", a progress line and the "+" button
+        let today_label = i18n::t("Hoy");
+        ui.text(&d.title, today_label, PAD, PAD - 4.0, 22.0, &ui.white);
+        let x = PAD + ui.p.width(&d.title, today_label) + 6.0;
         ui.text(&ui.f.sub, "·", x, PAD - 4.0, 22.0, &ui.dim);
         let dim = ui.dim.clone();
         let count = i18n::tf("{} de {}", &[&done, &total]);
@@ -555,15 +550,15 @@ impl Widget for TodoW {
         unsafe { ui.rt.SetTransform(&base); }
         ui.hit(rect(bx - br - 3.0, by - br - 3.0, bx + br + 3.0, by + br + 3.0), 2);
 
-        // Lista (con rueda si no caben). Banda y Extragrande, en columnas (por filas: 1 2 / 3 4)
+        // List (scrolls if needed). Strip and Extra large use columns (row-major: 1 2 / 3 4)
         let cols = match l.sz { desk::Sz::Banda => 3, desk::Sz::Extragrande => 2, _ => 1 };
         let colw = (w - 2.0 * PAD - (cols - 1) as f32 * 2.0 * PAD) / cols as f32;
-        // El final de la lista cae entre filas (sin una a medias abajo)
+        // The list end falls between rows (no half row at the bottom)
         let (top, bottom) = (LIST_TOP, LIST_TOP + ((h - 10.0 - LIST_TOP) / RH).floor() * RH);
-        // En columnas, las que se borran se desvanecen sin cerrar el hueco (no se descoloca la rejilla)
+        // In columns, deleted ones fade without closing the gap (grid stays put)
         let grow = |tk: &Task| if cols > 1 { 1.0 } else { tk.gone.map(|g| 1.0 - popup::ease_out(g.elapsed().as_secs_f32() / GONE_S)).unwrap_or(1.0) };
         let content: f32 = if cols > 1 { self.tasks.len().div_ceil(cols) as f32 * RH } else { self.tasks.iter().map(|tk| RH * grow(tk)).sum() };
-        // Las pendientes primero: las hechas bajan al final (cuando terminan de tacharse), deslizándose
+        // Pending first: done ones slide to the end once their strike-through finishes
         let mut ord: Vec<usize> = (0..self.tasks.len()).collect();
         ord.sort_by_key(|&i| (self.tasks[i].done && self.tasks[i].k >= 1.0) as u8);
         let mut acc = 0.0;
@@ -610,7 +605,7 @@ impl Widget for TodoW {
             let tx = x0 + 30.0;
             let maxw = x0 + colw - tx;
             let s = tk.fit.get_or_insert_with(|| fit(ui, &fname, &tk.text, maxw)).clone();
-            // Hecha: se tacha de izquierda a derecha y luego se apaga
+            // Done: struck through left to right, then dimmed
             let strike = popup::ease_out(((tk.k - 0.3) / 0.4).clamp(0.0, 1.0));
             let fade = popup::ease_out(((tk.k - 0.65) / 0.35).clamp(0.0, 1.0));
             ui.text(&fname, &s, tx + dx, ry, RH, &ui.wa(0.95 - 0.5 * fade));
@@ -633,7 +628,7 @@ impl Widget for TodoW {
         }
         let i = id.checked_sub(100)? as usize;
         let tk = self.tasks.get_mut(i).filter(|tk| tk.gone.is_none())?;
-        // Clic derecho en una tarea: se borra (en el resto del widget, el menú de siempre)
+        // Right click on a task deletes it (elsewhere, the usual menu)
         if right { tk.gone = Some(Instant::now()); } else { tk.done = !tk.done; }
         self.save();
         self.moving = true;
@@ -646,7 +641,7 @@ impl Widget for TodoW {
         true
     }
     fn tick(&mut self) -> bool {
-        // Si alguien edita tareas.txt a mano, se recarga (no a mitad de una animación)
+        // Reload if someone edits tareas.txt by hand (not mid-animation)
         if sys::demo() || !self.loaded || self.moving { return false; }
         let m = self.file_mtime();
         if m != self.mtime { self.load(); return true; }
@@ -657,8 +652,8 @@ impl Widget for TodoW {
     fn frame_ms(&self) -> u32 { 16 }
 }
 
-// ---------------------------------------------------------------- cuadro para escribir una tarea
-// Ventanita oscura con un EDIT nativo de una línea: Intro añade, Esc (o hacer clic fuera) cancela.
+// Task entry box: small dark window with a single-line native EDIT. Enter adds; Esc or clicking
+// outside cancels.
 const IN_W: f32 = 320.0;
 const IN_H: f32 = 80.0;
 const IN_EDIT: usize = 101;
@@ -687,7 +682,7 @@ fn in_font(tenths: i32, weight: i32, dpi: u32) -> HFONT {
 
 fn in_px(v: f32, dpi: u32) -> i32 { (v * dpi as f32 / 96.0).round() as i32 }
 
-/// Abre el cuadro junto al punto `pt` (pantalla); al aceptar, repinta `target` (el widget).
+/// Opens the box next to screen point `pt`; on accept, repaints `target` (the widget).
 fn input_open(pt: POINT, target: HWND) {
     unsafe {
         let cur = INPUT.with(|s| s.borrow().hwnd);
@@ -720,14 +715,14 @@ fn input_open(pt: POINT, target: HWND) {
         let _ = SetWindowSubclass(edit, Some(input_edit_proc), 1, 0);
         INPUT.with(|s| *s.borrow_mut() = st);
         let _ = ShowWindow(hwnd, SW_SHOW);
-        // Pintado ya, antes de que la composición enseñe la superficie aún sin pintar (un destello claro)
+        // Paint now, before composition shows the unpainted surface (a light flash)
         let _ = UpdateWindow(hwnd);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(edit));
     }
 }
 
-/// Recoge lo escrito, lo deja para el widget y cierra.
+/// Collects the text, hands it to the widget and closes.
 fn input_submit() {
     let (hwnd, edit, target) = INPUT.with(|s| { let s = s.borrow(); (s.hwnd, s.edit, s.target) });
     unsafe {
@@ -765,7 +760,7 @@ fn input_paint(hwnd: HWND) {
         let p = |v: f32| in_px(v, dpi);
         let mut r = RECT { left: p(16.0), top: p(9.0), right: rc.right - p(16.0), bottom: p(28.0) };
         input_text(dc, ft, IN_TITLE, i18n::t("Nueva tarea"), &mut r, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
-        // Raya de acento bajo lo que se escribe
+        // Accent underline below the input
         let a = crate::profiles::accent(1.0);
         let acc = CreateSolidBrush(gdi_rgb((a.r * 255.0) as u8, (a.g * 255.0) as u8, (a.b * 255.0) as u8));
         let line = RECT { left: p(16.0), top: p(56.0), right: rc.right - p(16.0), bottom: p(56.0) + p(1.5).max(1) };
@@ -788,7 +783,7 @@ unsafe extern "system" fn input_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 SetBkColor(dc, IN_BG);
                 LRESULT(INPUT.with(|s| s.borrow().bg).0 as isize)
             }
-            // Se arrastra desde cualquier parte que no sea el texto
+            // Drag from anywhere except the text
             WM_NCHITTEST => {
                 let r = DefWindowProcW(hwnd, msg, wp, lp);
                 if r.0 == HTCLIENT as isize { LRESULT(HTCAPTION as isize) } else { r }
@@ -820,7 +815,7 @@ unsafe extern "system" fn input_edit_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 if vk == VK_ESCAPE.0 { let _ = PostMessageW(Some(INPUT.with(|s| s.borrow().hwnd)), WM_CLOSE, WPARAM(0), LPARAM(0)); return LRESULT(0); }
                 if vk == b'A' as u16 && GetKeyState(VK_CONTROL.0 as i32) < 0 { SendMessageW(hwnd, IN_EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1))); return LRESULT(0); }
             }
-            // Sin pitido ni caracteres raros por Intro, Esc o Ctrl+A
+            // No beep or stray chars for Enter, Esc or Ctrl+A
             WM_CHAR if matches!(wp.0, 0x0D | 0x1B | 0x01) => return LRESULT(0),
             _ => {}
         }
@@ -828,12 +823,11 @@ unsafe extern "system" fn input_edit_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     }
 }
 
-// ================================================================ cuenta atrás
 #[derive(Clone, Debug, PartialEq)]
 struct Cd { name: String, date: i64, from: Option<i64> }
 
-/// «Vacaciones|2026-12-20, Navidad|2026-12-25|2026-11-01» → fechas (la tercera parte, opcional, es
-/// desde cuándo se cuenta, para la barra de progreso).
+/// "Vacaciones|2026-12-20, Navidad|2026-12-25|2026-11-01" -> dates (the optional third part is
+/// the start date, for the progress bar).
 fn parse_countdowns(s: &str) -> Vec<Cd> {
     s.split(',').filter_map(|p| {
         let mut it = p.split('|');
@@ -851,22 +845,22 @@ fn fmt_countdowns(l: &[Cd]) -> String {
     }).collect::<Vec<_>>().join(", ")
 }
 
-/// Índices de las fechas que aún no han pasado, de la más cercana a la más lejana.
+/// Indices of dates not yet past, nearest first.
 fn upcoming(l: &[Cd], today: i64) -> Vec<usize> {
     let mut v: Vec<usize> = (0..l.len()).filter(|&i| l[i].date >= today).collect();
     v.sort_by_key(|&i| l[i].date);
     v
 }
 
-/// Parte recorrida desde `from` hasta `date` (0..1).
+/// Fraction elapsed from `from` to `date` (0..1).
 fn progress(today: i64, from: i64, date: i64) -> f32 {
     if date <= from { return 1.0; }
     ((today - from) as f32 / (date - from) as f32).clamp(0.0, 1.0)
 }
 
-/// Fechas de muestra para el modo demo (relativas a hoy).
+/// Sample dates for demo mode (relative to today).
 fn demo_countdowns(today: i64) -> String {
-    // Render de estados vacíos: sin fechas
+    // Empty-state render: no dates
     if desk::shot_empty() { return String::new(); }
     let (y, _, _) = civil_from_days(today);
     let l = [
@@ -881,20 +875,20 @@ fn demo_countdowns(today: i64) -> String {
     fmt_countdowns(&l)
 }
 
-/// Para otros diseños de la cuenta atrás: las fechas que faltan (nombre y día), de la más cercana a
-/// la más lejana. Lee lo mismo que el widget de siempre (o las de muestra en el modo demo).
+/// For other countdown designs: upcoming dates (name, day), nearest first. Reads the same as the
+/// classic widget (or sample dates in demo mode).
 pub(crate) fn countdown_dates(today: i64) -> Vec<(String, i64)> {
     let cfg = if sys::demo() { demo_countdowns(today) } else { desk::ini_value("cuenta_atras").unwrap_or_default() };
     let l = parse_countdowns(&cfg);
     upcoming(&l, today).into_iter().map(|i| (l[i].name.clone(), l[i].date)).collect()
 }
 
-/// Abre widgets.ini para editar las fechas (con un ejemplo si aún no hay ninguna).
+/// Opens widgets.ini to edit dates (with an example if there are none yet).
 pub(crate) fn countdown_edit() {
     let ex = format!("{}|{}", i18n::t("Vacaciones"), fmt_date_iso(today() + 30));
     edit_ini("cuenta_atras", ex);
 }
-/// «20 dic» (con el año si no es el actual).
+/// "20 dic" (with the year if not the current one).
 fn fmt_date_short(days: i64, today: i64) -> String {
     let (y, m, d) = civil_from_days(days);
     let mes = i18n::month_short((m - 1) as usize);
@@ -908,11 +902,11 @@ const PARTY_S: f32 = 3.4;
 
 #[derive(Default)]
 pub struct CountdownW { cfg: Option<String>, items: Vec<Cd>, checked: Option<Instant>, today: i64, sel: usize, r_num: Roll, r_name: Roll, party: Option<Instant>, partied: Option<(String, i64)>, bar: f32, dot: f32, lab_x: f32, moving: bool, up: bool,
-    /// Rejillas (Banda, Alto, Extragrande): página que se ve y cuándo se pasó; lista de debajo (Grande y Columna): qué cuenta es cada fila
+    /// Grids (Strip, Tall, Extra large): shown page and when it turned; list below (Large, Column): which countdown each row is
     grid: bool, page: usize, page_at: Option<Instant>, list: Vec<usize> }
 
 impl CountdownW {
-    /// Relee las fechas cada pocos segundos (y al cambiar el día). true si algo cambió.
+    /// Rereads dates every few seconds (and on day change). true if anything changed.
     fn refresh(&mut self) -> bool {
         if self.checked.is_some_and(|c| c.elapsed().as_secs_f32() < 3.0) { return false; }
         self.checked = Some(Instant::now());
@@ -922,7 +916,7 @@ impl CountdownW {
         let cfg = if sys::demo() { demo_countdowns(td) } else { desk::ini_value("cuenta_atras").unwrap_or_default() };
         if self.cfg.as_deref() == Some(cfg.as_str()) { return day_changed; }
         let mut items = parse_countdowns(&cfg);
-        // Las que no dicen desde cuándo cuentan empiezan hoy (se apunta, para que la barra avance)
+        // Those without a start date start today (recorded, so the bar advances)
         if !sys::demo() && items.iter().any(|c| c.from.is_none()) {
             for c in &mut items { if c.from.is_none() { c.from = Some(td.min(c.date)); } }
             let s = fmt_countdowns(&items);
@@ -938,14 +932,14 @@ impl CountdownW {
     fn party_k(&self) -> Option<f32> { self.party.map(|p| p.elapsed().as_secs_f32()).filter(|e| *e < PARTY_S) }
 }
 
-/// Número pseudoaleatorio estable (0..1) para la partícula `i` y el dato `n`.
+/// Stable pseudo-random number (0..1) for particle `i` and seed `n`.
 fn rnd(i: u32, n: u32) -> f32 {
     let mut x = i.wrapping_mul(0x9E37_79B1) ^ n.wrapping_mul(0x85EB_CA77).wrapping_add(0x27D4_EB2F);
     x ^= x >> 15; x = x.wrapping_mul(0x2C1B_3C6D); x ^= x >> 12; x = x.wrapping_mul(0x297A_2D39); x ^= x >> 15;
     (x & 0xFFFF) as f32 / 65535.0
 }
 
-/// Confeti que salta desde (ox, oy), revolotea y cae mientras se desvanece.
+/// Confetti bursting from (ox, oy), fluttering and falling while fading.
 fn confetti(ui: &Ui, ox: f32, oy: f32, e: f32) {
     let a = crate::profiles::accent(1.0);
     let colors = [rgba(a.r, a.g, a.b, 1.0), rgba(1.0, 0.80, 0.30, 1.0), rgba(1.0, 0.45, 0.58, 1.0), rgba(0.35, 0.86, 0.80, 1.0), rgba(0.96, 0.96, 1.0, 1.0)];
@@ -957,12 +951,12 @@ fn confetti(ui: &Ui, ox: f32, oy: f32, e: f32) {
         if t <= 0.0 { continue; }
         let ang = -PI / 2.0 + (rnd(i, 0) - 0.5) * 2.4;
         let sp = 170.0 + 190.0 * rnd(i, 1);
-        // Sale disparado y el aire lo frena; la gravedad lo baja y un vaivén lo mece
+        // Shot out and slowed by air; gravity pulls it down and a sway rocks it
         let k = (1.0 - (-2.4 * t).exp()) / 2.4;
         let x = ox + ang.cos() * sp * k + (t * (2.0 + 3.0 * rnd(i, 5)) + rnd(i, 6) * 6.0).sin() * 6.0 * t;
         let y = oy + ang.sin() * sp * k + 0.5 * 150.0 * t * t;
         let rot = rnd(i, 2) * TAU + t * (rnd(i, 3) - 0.5) * 14.0;
-        // Se da la vuelta al caer (se estrecha y se ensancha)
+        // Flips while falling (narrows and widens)
         let flip = (t * (6.0 + 6.0 * rnd(i, 4)) + rnd(i, 8) * 6.0).cos().abs().max(0.15);
         let (pw, ph) = (3.4 * (0.7 + 0.6 * rnd(i, 9)), 7.0 * (0.7 + 0.6 * rnd(i, 10)));
         let (s, co) = rot.sin_cos();
@@ -977,8 +971,8 @@ fn confetti(ui: &Ui, ox: f32, oy: f32, e: f32) {
     unsafe { ui.rt.SetTransform(&base); }
 }
 
-/// Una cuenta en su caja `r` (rejillas y lista): nombre y fecha arriba, número grande con «días» y la
-/// barra fina abajo. `sc` escala el número; `a` es la entrada (0..1).
+/// A countdown in box `r` (grids and list): name and date on top, big number with "días" and a
+/// thin bar below. `sc` scales the number; `a` is the entrance (0..1).
 fn cd_cell(ui: &Ui, d: &DFonts, r: D2D_RECT_F, c: &Cd, today: i64, sc: f32, a: f32) {
     if a <= 0.01 { return; }
     popup::push_alpha(ui.rt, a);
@@ -989,7 +983,7 @@ fn cd_cell(ui: &Ui, d: &DFonts, r: D2D_RECT_F, c: &Cd, today: i64, sc: f32, a: f
     ui.text_r(&ui.f.sub, &date, r.right, r.top, 22.0, &ui.dim);
     let num = if days == 0 { i18n::t("¡Hoy!").to_string() } else { days.to_string() };
     let lbl = if days == 1 { i18n::t("día") } else { i18n::t("días") };
-    // Lo más grande que quepa (sin pasar de `sc`) con «días» al lado
+    // As large as fits (up to `sc`) with "días" beside it
     let lw = if days != 0 { ui.p.width(&ui.f.name, lbl) + 8.0 } else { 0.0 };
     let sc = sc.min((r.right - r.left - lw) / ui.p.width(&d.huge, &num).max(1.0));
     let top = r.top + 28.0;
@@ -1007,7 +1001,7 @@ fn cd_cell(ui: &Ui, d: &DFonts, r: D2D_RECT_F, c: &Cd, today: i64, sc: f32, a: f
     }
 }
 
-/// Una cuenta en una fila de la lista (Grande y Columna): nombre y fecha a la izquierda, días a la derecha.
+/// A countdown as a list row (Large, Column): name and date on the left, days on the right.
 fn cd_row(ui: &Ui, d: &DFonts, x0: f32, x1: f32, y: f32, c: &Cd, today: i64, a: f32, hot: f32) {
     if a <= 0.01 { return; }
     popup::push_alpha(ui.rt, a);
@@ -1030,12 +1024,12 @@ fn cd_row(ui: &Ui, d: &DFonts, x0: f32, x1: f32, y: f32, c: &Cd, today: i64, a: 
     }
 }
 
-/// Alto de cada fila de la lista (Grande y Columna).
+/// List row height (Large, Column).
 const CD_ROW: f32 = 58.0;
-/// Alto de la cuenta destacada (la de arriba en Pequeño, Mediano, Grande y Columna).
+/// Featured countdown height (the top one in Small, Medium, Large, Column).
 const CD_FEAT: f32 = 170.0;
 
-/// Cajas de las rejillas (Banda: 4 en línea; Alto: 2 apiladas; Extragrande: 2×2). None = destacada (+ lista).
+/// Grid boxes (Strip: 4 in a row; Tall: 2 stacked; Extra large: 2×2). None = featured (+ list).
 fn cd_grid(l: desk::Lay) -> Option<Vec<D2D_RECT_F>> {
     let (w, h) = (l.w, l.h);
     match l.sz {
@@ -1066,7 +1060,7 @@ impl Widget for CountdownW {
             self.moving = false;
             return;
         }
-        // Rejillas: todas a la vista (por páginas si hay más que cajas)
+        // Grids: all visible (paged if more than boxes)
         if let Some(cells) = cd_grid(l) {
             self.grid = true;
             let per = cells.len();
@@ -1092,7 +1086,7 @@ impl Widget for CountdownW {
         self.sel %= up.len();
         let c = self.items[up[self.sel]].clone();
         let days = c.date - self.today;
-        // Es hoy: confeti una vez (al verlo por primera vez o al volver a él)
+        // It's today: confetti once (first time seen or on returning to it)
         let key = (c.name.clone(), c.date);
         if days == 0 && self.partied.as_ref() != Some(&key) { self.party = Some(Instant::now()); self.partied = Some(key); }
         let white = ui.white.clone();
@@ -1100,12 +1094,12 @@ impl Widget for CountdownW {
         let title = d.title.clone();
         let date = fmt_date_short(c.date, self.today);
         ui.text_r(&ui.f.sub, &date, w - PAD, PAD - 4.0, 22.0, &dim);
-        // El nombre, recortado para no pisar la fecha
+        // Name, truncated so it doesn't overlap the date
         let name = fit(ui, &title, &c.name, w - 2.0 * PAD - ui.p.width(&ui.f.sub, &date) - 10.0);
         self.r_name.draw(ui, &title, &name, PAD, PAD - 4.0, 22.0, &white, self.up);
         let num = if days == 0 { i18n::t("¡Hoy!").to_string() } else { days.to_string() };
         let lbl = if days == 1 { i18n::t("día") } else { i18n::t("días") };
-        // Número grande (escalado: más grande que cualquier fuente de los widgets); en Pequeño, lo que quepa
+        // Big number (scaled past any widget font); in Small, whatever fits
         let lw = if days != 0 { ui.p.width(&ui.f.name, lbl) + 10.0 } else { 0.0 };
         let big = BIG.min((w - 2.0 * PAD - lw) / ui.p.width(&d.huge, &num).max(1.0));
         let k = ez(t, 0.1, 0.6);
@@ -1121,7 +1115,7 @@ impl Widget for CountdownW {
             moving |= approach(&mut self.lab_x, lx, dt, 0.08);
             ui.text(&ui.f.name, lbl, self.lab_x, NUM_TOP + 44.0 * big - 29.0, 22.0, &dim);
         }
-        // Barra fina: lo que va desde que se creó la cuenta
+        // Thin bar: elapsed since the countdown was created
         let frac = progress(self.today, c.from.unwrap_or(self.today), c.date) * ez(t, 0.2, 0.8);
         moving |= approach(&mut self.bar, frac, dt, 0.2);
         let (x0, x1, by) = (PAD, w - PAD, fh - 46.0);
@@ -1130,7 +1124,7 @@ impl Widget for CountdownW {
             if self.bar > 0.003 { ui.rt.FillRoundedRectangle(&rrect(rect(x0, by, x0 + ((x1 - x0) * self.bar).max(4.0), by + 4.0), 2.0), &ui.on); }
         }
         ui.hit(rect(0.0, 0.0, w, by - 4.0), 1);
-        // Grande y Columna: debajo, las siguientes en lista (un clic la pasa arriba)
+        // Large and Column: the next ones listed below (a click moves one to the top)
         self.list.clear();
         if h > fh + CD_ROW {
             let rows = ((h - fh - 6.0) / CD_ROW).floor() as usize;
@@ -1148,7 +1142,7 @@ impl Widget for CountdownW {
                 ui.text_c(&ui.f.sub, i18n::t("Clic derecho en el número para añadir más fechas"), w / 2.0, fh + 10.0, 18.0, &ui.faint);
             }
         }
-        // Puntos para pasar a las demás fechas (el de ahora es una píldora); con lista no hacen falta
+        // Dots to page through dates (current one is a pill); not needed with a list
         let n = up.len();
         if n > 1 && self.list.is_empty() {
             let gap = 12.0;
@@ -1176,7 +1170,7 @@ impl Widget for CountdownW {
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
         let id = id?;
         if right {
-            // Clic derecho en el número o el nombre: editar las fechas (en la barra y los puntos, el menú de siempre)
+            // Right click on number or name: edit dates (bar and dots get the usual menu)
             if id != 1 { return None; }
             let td = today();
             let ex = format!("{}|{}", i18n::t("Vacaciones"), fmt_date_iso(td + 30));
@@ -1184,7 +1178,7 @@ impl Widget for CountdownW {
         }
         let n = upcoming(&self.items, self.today).len().max(1);
         if self.grid {
-            // Rejillas: los puntos pasan de página
+            // Grids: dots change page
             if (10..100).contains(&id) && (id - 10) as usize != self.page { self.page = (id - 10) as usize; self.page_at = Some(Instant::now()); self.moving = true; }
             return None;
         }
@@ -1195,9 +1189,9 @@ impl Widget for CountdownW {
             i if i >= 10 => self.sel = ((i - 10) as usize).min(n - 1),
             _ => {}
         }
-        // Al pasar a una fecha más lejana el número entra por abajo; a una más cercana, por arriba
+        // Further date: number enters from below; nearer: from above
         self.up = self.sel >= old;
-        // Volver a pulsar en «¡Hoy!» repite el confeti
+        // Clicking "¡Hoy!" again replays the confetti
         if self.sel == old { self.partied = None; }
         self.moving = true;
         None
@@ -1213,7 +1207,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fechas_de_ida_y_vuelta() {
+    fn dates_roundtrip() {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(days_from_civil(2000, 3, 1), 11017);
         for z in [-800_000i64, -1, 0, 59, 60, 11016, 20_000, 2_000_000] {
@@ -1230,19 +1224,19 @@ mod tests {
     }
 
     #[test]
-    fn dias_que_faltan_y_progreso() {
-        let hoy = days_from_civil(2026, 11, 22);
-        assert_eq!(days_from_civil(2026, 12, 20) - hoy, 28);
-        assert_eq!(days_from_civil(2027, 1, 1) - hoy, 40);
-        assert_eq!(progress(hoy, hoy, hoy + 10), 0.0);
-        assert_eq!(progress(hoy, hoy - 5, hoy + 5), 0.5);
-        assert_eq!(progress(hoy, hoy - 50, hoy - 1), 1.0);
-        // Fecha de inicio posterior o igual a la final: completa (sin dividir por cero)
-        assert_eq!(progress(hoy, hoy, hoy), 1.0);
+    fn days_left_and_progress() {
+        let today = days_from_civil(2026, 11, 22);
+        assert_eq!(days_from_civil(2026, 12, 20) - today, 28);
+        assert_eq!(days_from_civil(2027, 1, 1) - today, 40);
+        assert_eq!(progress(today, today, today + 10), 0.0);
+        assert_eq!(progress(today, today - 5, today + 5), 0.5);
+        assert_eq!(progress(today, today - 50, today - 1), 1.0);
+        // Start date at or after the end: complete (no division by zero)
+        assert_eq!(progress(today, today, today), 1.0);
     }
 
     #[test]
-    fn cadena_de_cuentas_atras() {
+    fn countdowns_string() {
         let l = parse_countdowns("Vacaciones|2026-12-20, Navidad | 2026-12-25 | 2026-11-01 ,malo|2026-02-30, |2026-01-01, sinfecha");
         assert_eq!(l.len(), 2);
         assert_eq!(l[0], Cd { name: "Vacaciones".into(), date: days_from_civil(2026, 12, 20), from: None });
@@ -1250,14 +1244,14 @@ mod tests {
         assert_eq!(l[1].from, Some(days_from_civil(2026, 11, 1)));
         assert_eq!(fmt_countdowns(&l), "Vacaciones|2026-12-20, Navidad|2026-12-25|2026-11-01");
         assert_eq!(parse_countdowns(&fmt_countdowns(&l)), l);
-        // Las pasadas no cuentan; las demás, de la más cercana a la más lejana (hoy incluido)
-        let hoy = days_from_civil(2026, 12, 21);
+        // Past ones don't count; the rest nearest first (today included)
+        let today = days_from_civil(2026, 12, 21);
         let l = parse_countdowns("A|2026-12-20, B|2027-03-01, C|2026-12-21, D|2026-12-30");
-        assert_eq!(upcoming(&l, hoy), vec![2, 3, 1]);
+        assert_eq!(upcoming(&l, today), vec![2, 3, 1]);
     }
 
     #[test]
-    fn cajas_de_la_cuenta_atras() {
+    fn countdown_boxes() {
         use desk::{Lay, Sz};
         for sz in Sz::ALL {
             let (w, h) = sz.dims();
@@ -1266,29 +1260,29 @@ mod tests {
                     assert_eq!(v.len(), match sz { Sz::Alto => 2, _ => 4 }, "{sz:?}");
                     for a in &v { assert!(a.left >= PAD - 0.01 && a.right <= w - PAD + 0.01 && a.top >= 0.0 && a.bottom <= h - 20.0 && a.bottom - a.top >= 110.0, "{sz:?}"); }
                 }
-                // Destacada arriba (y la lista debajo si cabe)
+                // Featured on top (with the list below if it fits)
                 None => assert!(matches!(sz, Sz::Pequeno | Sz::Mediano | Sz::Grande | Sz::Columna), "{sz:?}"),
             }
         }
     }
 
     #[test]
-    fn archivo_de_tareas() {
+    fn tasks_file() {
         let t = parse_tasks("[x] Hecha\n[ ] Pendiente\r\n\n   \nSin prefijo\n[X]   Mayúscula  \n[ ]\n[]Pegada");
         assert_eq!(t, vec![(true, "Hecha".into()), (false, "Pendiente".into()), (false, "Sin prefijo".into()), (true, "Mayúscula".into()), (false, "Pegada".into())]);
         let s = serialize_tasks(&t);
         assert_eq!(s, "[x] Hecha\n[ ] Pendiente\n[ ] Sin prefijo\n[x] Mayúscula\n[ ] Pegada\n");
         assert_eq!(parse_tasks(&s), t);
-        // Un salto de línea dentro de una tarea no parte el archivo
+        // A line break inside a task doesn't split the file
         assert_eq!(serialize_tasks(&[(false, "a\nb".into())]), "[ ] a b\n");
         assert!(parse_tasks("").is_empty());
     }
 
     #[test]
-    fn cadena_de_relojes() {
+    fn clocks_string() {
         let z = parse_zones("Nueva York|America/New_York, Tokio|Asia/Tokyo ,roto, |Europe/Paris, Londres|Europe/London, A|B, C|D");
         assert_eq!(z.len(), 5);
-        // Ocho como mucho (los que caben en Extragrande); las de por defecto, justo ocho
+        // Eight at most (what fits in Extra large); defaults are exactly eight
         assert_eq!(parse_zones(&"A|B, ".repeat(12)).len(), MAX_ZONES);
         assert_eq!(parse_zones(&default_zones()).len(), MAX_ZONES);
         for s in desk::Sz::ALL { let (c, r) = clock_grid(s); assert!(c * r <= MAX_ZONES); }
@@ -1298,14 +1292,14 @@ mod tests {
     }
 
     #[test]
-    fn diferencia_horaria() {
+    fn time_offset() {
         let madrid = [2026, 11, 22, 13, 5, 0];
         assert_eq!(offset_min(&madrid, &[2026, 11, 22, 7, 5, 0]), -360);
         assert_eq!(offset_min(&madrid, &[2026, 11, 22, 21, 5, 0]), 480);
-        // Al otro lado de la medianoche (y de fin de año)
+        // Across midnight (and year end)
         assert_eq!(offset_min(&[2026, 12, 31, 23, 30, 0], &[2027, 1, 1, 8, 30, 0]), 540);
         assert_eq!(offset_min(&madrid, &[2026, 11, 22, 17, 35, 0]), 270);
-        // Leídas con un instante de diferencia (cambia el minuto entre medias): se redondea
+        // Read an instant apart (minute changes in between): rounded
         assert_eq!(offset_min(&madrid, &[2026, 11, 22, 19, 6, 0]), 360);
         assert_eq!(offset_min(&madrid, &madrid), 0);
         assert_eq!(fmt_offset(360), "+6 h");
@@ -1315,7 +1309,7 @@ mod tests {
     }
 
     #[test]
-    fn dia_y_noche() {
+    fn day_and_night() {
         assert_eq!(daylight(12.0), 1.0);
         assert_eq!(daylight(0.0), 0.0);
         assert_eq!(daylight(23.5), 0.0);

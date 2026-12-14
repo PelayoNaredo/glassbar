@@ -1,12 +1,6 @@
-//! Receptor de iconos de bandeja (como hacen RetroBar y otras barras alternativas).
-//!
-//! Las apps mandan sus iconos a la primera ventana "Shell_TrayWnd" que encuentran. Glassbar crea la suya
-//! (oculta, en la misma posición que la barra de tareas), se queda con una copia de cada icono y
-//! REENVÍA TODO al Explorador, que sigue funcionando igual. Al arrancar pide a las apps que vuelvan a
-//! registrar sus iconos (el mismo aviso que manda el Explorador cuando se reinicia).
-//!
-//! Así el panel tiene los iconos reales, sus nombres y sus clics, sin tocar el panel de Windows.
-//! Si Glassbar se cierra, su ventana desaparece y las apps vuelven a hablar solo con el Explorador.
+//! Tray icon host (like RetroBar and other alternative bars). Apps send icons to the first
+//! "Shell_TrayWnd" they find; ours copies each icon and forwards everything to Explorer unchanged.
+//! If Glassbar exits, its window goes away and apps talk to Explorer only.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -33,7 +27,7 @@ const NIS_HIDDEN: u32 = 1;
 const TIMER_TOP: usize = 1;
 const TIMER_REBROADCAST: usize = 2;
 
-/// Un icono de bandeja tal como lo registró su app.
+/// A tray icon as its app registered it.
 #[derive(Clone)]
 pub struct TrayIcon {
     pub hwnd: isize,
@@ -47,38 +41,38 @@ pub struct TrayIcon {
     pub exe: String,
     pub pid: u32,
     pub seq: u64,
-    /// Cuándo pidió atención por última vez (aviso propio o texto nuevo), en ms desde el arranque
+    /// Last time it asked for attention (balloon or new tip), in ms since startup.
     pub changed: u64,
 }
 
-/// Algún icono pidió atención (ms desde el arranque) y cuándo se miró el panel por última vez.
+/// When some icon last asked for attention and when the panel was last viewed (ms since startup).
 static ATTN_AT: AtomicU64 = AtomicU64::new(0);
 static SEEN_AT: AtomicU64 = AtomicU64::new(0);
 fn ms_now() -> u64 { static T0: OnceLock<Instant> = OnceLock::new(); T0.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1 }
-/// ¿Hay algo nuevo en los iconos ocultos que aún no se ha mirado? (caduca a la media hora)
+/// Something new in hidden icons not yet viewed? (expires after half an hour)
 pub fn needs_attention() -> bool {
     let a = ATTN_AT.load(Ordering::Relaxed);
     a > SEEN_AT.load(Ordering::Relaxed) && ms_now().saturating_sub(a) < 30 * 60 * 1000
 }
-/// Se abrió el panel: lo pendiente ya está visto.
+/// The panel was opened: pending items are seen.
 pub fn mark_seen() { SEEN_AT.store(ms_now(), Ordering::Relaxed); }
-/// ¿Este icono pidió atención hace poco? (el panel los pone primero)
+/// Did this icon ask for attention recently? (the panel lists those first)
 pub fn recent(i: &TrayIcon) -> bool { i.changed > 0 && ms_now().saturating_sub(i.changed) < 30 * 60 * 1000 }
-/// El texto sin cifras: un «Descargando 41 %» que pasa a 42 % no es nada nuevo.
+/// Text without digits: "Downloading 41 %" turning into 42 % is nothing new.
 fn gist(s: &str) -> String { s.chars().filter(|c| !c.is_ascii_digit()).collect() }
 
 pub static ICONS: Mutex<Vec<TrayIcon>> = Mutex::new(Vec::new());
 static OWN: AtomicIsize = AtomicIsize::new(0);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static SEQ: AtomicU64 = AtomicU64::new(0);
-/// Mientras somos nosotros quienes mandamos el aviso "TaskbarCreated", no se reacciona a él.
+/// While we are the ones broadcasting "TaskbarCreated", ignore it.
 static OWN_BROADCAST: AtomicBool = AtomicBool::new(false);
 
 pub fn active() -> bool { ACTIVE.load(Ordering::Relaxed) }
 
 fn own() -> HWND { HWND(OWN.load(Ordering::Relaxed) as _) }
 
-/// La barra de tareas del Explorador (la primera "Shell_TrayWnd" que no es la nuestra).
+/// Explorer's taskbar (the first "Shell_TrayWnd" that isn't ours).
 pub fn explorer_tray() -> Option<HWND> {
     unsafe {
         let mut after: Option<HWND> = None;
@@ -93,7 +87,7 @@ pub fn explorer_tray() -> Option<HWND> {
 
 fn taskbar_created() -> u32 { unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) } }
 
-/// Arranca el receptor en su propio hilo: así un cuelgue de la barra nunca bloquea a las apps.
+/// Runs the host on its own thread so a hung bar never blocks apps.
 pub fn start() {
     std::thread::spawn(|| unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -106,7 +100,7 @@ pub fn start() {
         let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("Shell_TrayWnd"), PCWSTR::null(), WS_POPUP,
             r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(hinst.into()), None) else { return };
         OWN.store(hwnd.0 as isize, Ordering::Relaxed);
-        // Hijo con el mismo nombre que el del Explorador: hay apps que lo buscan para situarse
+        // A child like Explorer's: some apps look for it to position themselves.
         let _ = CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), PCWSTR::null(), WS_CHILD, 0, 0, 1, 1, Some(hwnd), None, Some(hinst.into()), None);
         raise(hwnd);
         ACTIVE.store(true, Ordering::Relaxed);
@@ -120,20 +114,19 @@ pub fn start() {
     });
 }
 
-/// Pide a todas las apps que vuelvan a registrar sus iconos.
+/// Asks every app to re-register its icons.
 fn broadcast() {
     OWN_BROADCAST.store(true, Ordering::Relaxed);
     unsafe { let _ = SendNotifyMessageW(HWND_BROADCAST, taskbar_created(), WPARAM(0), LPARAM(0)); }
-    // El aviso nos llega a nosotros también (asíncrono): se ignora durante un momento
+    // We receive it too (asynchronously): ignore it for a moment.
     std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(1500)); OWN_BROADCAST.store(false, Ordering::Relaxed); });
 }
 
-/// Llamadas en curso que deben llegar al Explorador sin pasar por nuestra ventana.
+/// Calls in progress that must reach Explorer without going through our window.
 static DIRECT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Ejecuta `f` con el Explorador como primera "Shell_TrayWnd". `SHAppBarMessage` habla con la primera
-/// que encuentra y, si es la nuestra, el reenvío de las peticiones del hueco de la barra (ABM_SETPOS…)
-/// se acepta pero el Explorador no lo aplica: tras suspender, la barra perdía su hueco para siempre.
+/// Runs `f` with Explorer as the first "Shell_TrayWnd". Otherwise forwarded ABM_SETPOS is accepted but
+/// not applied, and after sleep the bar lost its reserved space for good.
 pub fn direct<R>(f: impl FnOnce() -> R) -> R {
     let own = own();
     if own.0.is_null() { return f(); }
@@ -148,8 +141,8 @@ pub fn direct<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// Nos pone por delante de la barra del Explorador (las apps eligen la primera que encuentran)
-/// y copia su posición, para quien pregunte dónde está la barra de tareas.
+/// Puts us ahead of Explorer's bar (apps pick the first one) and copies its position for anyone
+/// asking where the taskbar is.
 fn raise(hwnd: HWND) {
     if DIRECT.load(Ordering::SeqCst) > 0 { return; }
     unsafe {
@@ -179,7 +172,7 @@ fn icon_px(h: u32) -> Option<Vec<u8>> {
     }
 }
 
-/// Guarda o actualiza el icono que acaba de mandar una app.
+/// Stores or updates the icon an app just sent.
 fn record(d: &TrayData) {
     let n = &d.nid;
     let by_guid = n.flags & NIF_GUID != 0;
@@ -187,11 +180,10 @@ fn record(d: &TrayData) {
     let mut list = ICONS.lock().unwrap();
     match d.msg {
         0 | 1 => {
-            // NIM_ADD / NIM_MODIFY: el icono se convierte YA, porque la app puede destruirlo al volver
+            // NIM_ADD / NIM_MODIFY: convert the icon now, the app may destroy it on return.
             let px = (n.flags & NIF_ICON != 0).then(|| icon_px(n.hicon)).flatten().map(Arc::new);
             let idx = list.iter().position(same);
-            // Hay apps que, al aviso de "barra nueva", MODIFICAN su icono en vez de añadirlo
-            // (el Explorador ya lo tenía): eso también cuenta como alta.
+            // Some apps answer "TaskbarCreated" with MODIFY instead of ADD: treat it as an add.
             let it = match idx {
                 Some(i) => &mut list[i],
                 None => {
@@ -213,7 +205,7 @@ fn record(d: &TrayData) {
                 if !fresh && !it.tip.is_empty() && gist(&tip) != gist(&it.tip) { it.changed = ms_now(); }
                 it.tip = tip;
             }
-            // Un aviso propio de la app (globo): eso sí pide atención
+            // The app's own balloon does ask for attention.
             if n.flags & NIF_INFO != 0 && !fresh && !wstr(&n.info).is_empty() { it.changed = ms_now(); }
             if it.changed > ATTN_AT.load(Ordering::Relaxed) {
                 ATTN_AT.store(it.changed, Ordering::Relaxed);
@@ -226,7 +218,7 @@ fn record(d: &TrayData) {
         4 => { if let Some(i) = list.iter_mut().find(|i| same(i)) { i.version = n.version; } }
         _ => {}
     }
-    // Ventanas que ya no existen (apps cerradas sin quitar su icono)
+    // Windows that no longer exist (apps closed without removing their icon).
     list.retain(|i| unsafe { IsWindow(Some(HWND(i.hwnd as _))).as_bool() });
 }
 
@@ -249,7 +241,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_COPYDATA => {
                 let cds = &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
                 if cds.dwData == 1 && cds.cbData as usize >= 8 + 24 && !cds.lpData.is_null() {
-                    // Copia en una estructura completa: las apps viejas mandan versiones más cortas
+                    // Copy into a full struct: old apps send shorter versions.
                     let mut d: TrayData = std::mem::zeroed();
                     let n = (cds.cbData as usize).min(size_of::<TrayData>());
                     std::ptr::copy_nonoverlapping(cds.lpData as *const u8, &mut d as *mut _ as *mut u8, n);
@@ -262,11 +254,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if wp.0 == TIMER_REBROADCAST { let _ = KillTimer(Some(hwnd), TIMER_REBROADCAST); raise(hwnd); broadcast(); }
                 LRESULT(0)
             }
-            // Mensajes que las apps (o el propio Explorador) mandan a "la barra de tareas": se pasan tal cual
+            // Messages apps (or Explorer itself) send to "the taskbar": passed through as is.
             WM_COMMAND => forward(msg, wp, lp),
             m if (WM_USER..0x8000).contains(&m) => forward(msg, wp, lp),
             m if m == taskbar_created() => {
-                // El Explorador se ha reiniciado: volvemos a ponernos delante y a pedir los iconos
+                // Explorer restarted: get back in front and ask for the icons again.
                 if !OWN_BROADCAST.load(Ordering::Relaxed) {
                     ICONS.lock().unwrap().clear();
                     SetTimer(Some(hwnd), TIMER_REBROADCAST, 2000, None);
@@ -278,20 +270,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-// ---------------------------------------------------------------- clics
 const NIN_SELECT: u32 = WM_USER;
 
-/// Manda a la app el clic en su icono, igual que lo haría la barra de tareas. (x, y): punto de pantalla
-/// donde la app debe abrir su menú.
+/// Sends the app a click on its icon, as the taskbar would. (x, y): screen point for its menu.
 pub fn click(it: &TrayIcon, right: bool, x: i32, y: i32) {
     if it.cbmsg == 0 { return; }
     unsafe {
-        // La app necesita permiso para ponerse delante (abrir su ventana o su menú)
+        // The app needs permission to come to the foreground (open its window or menu).
         let _ = AllowSetForegroundWindow(it.pid);
         let h = HWND(it.hwnd as _);
         let msgs: &[u32] = if right { &[WM_RBUTTONDOWN, WM_RBUTTONUP, WM_CONTEXTMENU] } else { &[WM_LBUTTONDOWN, WM_LBUTTONUP, NIN_SELECT] };
         for &m in msgs {
-            // WM_CONTEXTMENU y NIN_SELECT solo existen desde la versión 3 del protocolo
+            // WM_CONTEXTMENU and NIN_SELECT only exist from protocol version 3.
             if (m == WM_CONTEXTMENU || m == NIN_SELECT) && it.version < 3 { continue; }
             let (w, l) = if it.version >= 4 {
                 (((y as u16 as usize) << 16) | x as u16 as usize, ((it.uid as usize & 0xFFFF) << 16 | m as usize) as isize)
@@ -303,8 +293,7 @@ pub fn click(it: &TrayIcon, right: bool, x: i32, y: i32) {
     }
 }
 
-// ---------------------------------------------------------------- ¿visible u oculto en la bandeja?
-/// Ajustes de cada icono en el registro (Windows 11): ruta, identificador y si está anclado a la vista.
+/// Per-icon registry settings (Windows 11): path, id and whether it is pinned visible.
 struct Setting { exe: String, uid: Option<u32>, guid: Option<String>, promoted: bool }
 
 fn expand_known(p: &str) -> String {
@@ -356,7 +345,7 @@ fn settings() -> Vec<Setting> {
 
 fn guid_str(g: &windows::core::GUID) -> String { format!("{{{g:?}}}").to_uppercase() }
 
-/// Iconos que Windows guarda en "iconos ocultos" (no anclados a la barra), en orden de llegada.
+/// Icons Windows keeps in "hidden icons" (not pinned to the bar), in arrival order.
 pub fn hidden_icons() -> Vec<TrayIcon> {
     let st = settings();
     if let Some(p) = std::env::var_os("MACBAR_TRAYDUMP") {
@@ -372,12 +361,12 @@ pub fn hidden_icons() -> Vec<TrayIcon> {
             (None, None) => s.uid == Some(i.uid),
             _ => false,
         });
-        // Iconos del propio Windows (volumen, red…) sin ajuste guardado: viven fuera de "ocultos"
+        // Windows' own icons (volume, network…) without a saved setting live outside "hidden".
         if s.is_none() && exe.ends_with("\\explorer.exe") { return false; }
-        // Sin ajuste guardado, Windows 11 lo deja oculto
+        // Without a saved setting, Windows 11 hides it.
         !s.is_some_and(|s| s.promoted)
     });
-    // En orden de llegada, salvo lo que acaba de pedir atención, que va primero
+    // Arrival order, except recent attention requests go first.
     v.sort_by_key(|i| (std::cmp::Reverse(if recent(i) { i.changed } else { 0 }), i.seq));
     v
 }

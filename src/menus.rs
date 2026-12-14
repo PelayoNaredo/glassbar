@@ -1,5 +1,5 @@
-//! Menús desplegables estilo macOS (los de la barra), con el menú propio de `popmenu`.
-//! Mientras un menú está abierto, pasar el ratón por otro título de la barra salta a ese menú.
+//! macOS-style bar drop-down menus, drawn by `popmenu`.
+//! While one is open, hovering another bar title switches to that menu.
 
 use crate::i18n::{t, tf};
 use crate::popmenu::{self, Align, Pick, Row};
@@ -11,7 +11,7 @@ use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Lo que hace cada opción de menú.
+/// What each menu option does.
 pub enum A {
     Keys(Vec<VIRTUAL_KEY>),
     Open(String),
@@ -28,16 +28,16 @@ pub enum A {
     Shutdown,
     Autostart(bool),
     EditConfig,
-    /// Ventana de Configuración de Glassbar.
+    /// Glassbar's Settings window.
     Settings,
-    /// Acciones que resuelve la barra (tiempo, salir…): se devuelven a main.
+    /// Actions the bar resolves (weather, quit…): handed back to main.
     Bar(u32),
-    /// Siempre encima sí o no, y opacidad, de esa ventana
+    /// Always-on-top on/off and opacity for that window.
     Topmost(isize, bool),
     Opacity(isize, u8),
 }
 
-/// Sub: submenú con sus entradas.
+/// Sub: submenu with its entries.
 pub enum Entry { Item { label: String, enabled: bool, checked: bool, act: Option<A> }, Sep, Sub(String, Vec<Entry>) }
 
 #[derive(Default)]
@@ -52,7 +52,7 @@ impl Menu {
         self.items.push(Entry::Item { label: label.into(), enabled: true, checked: on, act: Some(act) });
         self
     }
-    /// Texto informativo, no pulsable.
+    /// Informational, not clickable.
     pub fn info(&mut self, label: impl Into<String>) -> &mut Self {
         self.items.push(Entry::Item { label: label.into(), enabled: false, checked: false, act: None });
         self
@@ -61,14 +61,12 @@ impl Menu {
     pub fn sub(&mut self, label: impl Into<String>, m: Menu) -> &mut Self { self.items.push(Entry::Sub(label.into(), m.items)); self }
 }
 
-// ---------------------------------------------------------------- modo oscuro (uxtheme, sin documentar)
-/// Los menús de Glassbar ya son propios (`popmenu`), pero quedan los nativos que pone Windows: el de clic
-/// derecho de los campos de texto (nota rápida, widgets) y los diálogos de abrir y guardar. Con esto
-/// salen oscuros como el resto.
+/// Dark mode for the remaining native menus (text field context menus, open/save dialogs) via
+/// undocumented uxtheme exports.
 pub fn enable_dark_menus() {
     unsafe {
         let Ok(ux) = LoadLibraryW(windows::core::w!("uxtheme.dll")) else { return };
-        // 135 = SetPreferredAppMode, 136 = FlushMenuThemes (estables desde Windows 10 1903)
+        // 135 = SetPreferredAppMode, 136 = FlushMenuThemes (stable since Windows 10 1903)
         if let Some(f) = GetProcAddress(ux, PCSTR(135 as *const u8)) {
             let set: extern "system" fn(i32) -> i32 = std::mem::transmute(f);
             set(2); // ForceDark
@@ -80,17 +78,15 @@ pub fn enable_dark_menus() {
     }
 }
 
-// ---------------------------------------------------------------- seguimiento con salto entre menús
 pub enum Outcome { Picked(A), Switch(usize), Closed }
 
-/// Abre el menú en (x, y) (píxeles de pantalla; alineado a la derecha del punto si `right_align`). En la
-/// barra, `current` es el título abierto, `count` cuántos hay y `probe` dice qué título hay bajo un punto:
-/// si el ratón pasa a otro (o se pulsa ← o → con el teclado), devuelve `Switch` con ese.
+/// Opens the menu at screen (x, y). `current` is the open title, `count` how many there are and `probe`
+/// maps a point to a title: hovering another (or ←/→) returns `Switch`.
 #[allow(clippy::too_many_arguments)]
 pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current: usize, count: usize, probe: Box<dyn Fn(POINT) -> Option<usize>>) -> Outcome {
     let mut acts: Vec<Option<A>> = Vec::new();
     let rows = rows(menu.items, &mut acts);
-    // Con la barra abajo, el menú sale hacia arriba desde el borde de arriba de la barra
+    // Bottom bar: the menu opens upwards from the bar's top edge.
     let bottom = crate::bar_bottom();
     let y = if bottom { crate::pantallas::barra().rc.bottom - (crate::BAR_H * crate::scale_of(owner)) as i32 } else { y };
     let at = popmenu::Place { x, y, align: if right_align { Align::Right } else { Align::Left }, up: bottom, alt_y: None };
@@ -101,8 +97,8 @@ pub fn track(owner: HWND, menu: Menu, x: i32, y: i32, right_align: bool, current
     }
 }
 
-/// Las entradas como filas del menú propio: cada acción va a `acts` y su fila lleva su índice. Las que no
-/// hacen nada y están desactivadas son texto informativo.
+/// Entries as `popmenu` rows: each action goes into `acts` and its row carries the index.
+/// Disabled entries with no action become info text.
 pub(crate) fn rows(items: Vec<Entry>, acts: &mut Vec<Option<A>>) -> Vec<Row> {
     let mut out = Vec::new();
     for e in items {
@@ -119,26 +115,25 @@ pub(crate) fn rows(items: Vec<Entry>, acts: &mut Vec<Option<A>>) -> Vec<Row> {
     out
 }
 
-// ---------------------------------------------------------------- ejecutar acciones
 static HIDDEN: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
-/// Devuelve el foco a la app y espera a que Windows lo haya aplicado de verdad.
-/// Sin esta espera el atajo (p. ej. F11) llegaba antes que el foco y se perdía.
+/// Returns focus to the app and waits until Windows applied it; otherwise a shortcut (e.g. F11)
+/// arrived before the focus and was lost.
 fn focus(h: HWND) {
     if h.0.is_null() || sys::is_shell_window(h) { return; }
     unsafe {
-        // Tras cerrar el menú la barra es la ventana activa, así que puede devolver el foco
+        // After the menu closes the bar is foreground, so it is allowed to hand focus back.
         if !SetForegroundWindow(h).as_bool() { sys::activate(h); }
         let t = std::time::Instant::now();
         while GetForegroundWindow() != h && t.elapsed().as_millis() < 700 {
             std::thread::sleep(std::time::Duration::from_millis(15));
         }
     }
-    // Margen para que la app procese la activación y recoloque su foco de teclado
+    // Let the app process activation and restore its keyboard focus.
     std::thread::sleep(std::time::Duration::from_millis(120));
 }
 
-/// Minimiza todas las ventanas (o las restaura si ya lo estaban). No oculta la barra, a diferencia de Win+D.
+/// Minimizes all windows (or restores them). Unlike Win+D, it doesn't hide the bar.
 pub fn toggle_desktop() {
     let mut hidden = HIDDEN.lock().unwrap();
     let still: Vec<HWND> = hidden.iter().map(|h| HWND(*h as _)).filter(|h| unsafe { IsWindow(Some(*h)).as_bool() && IsIconic(*h).as_bool() }).collect();
@@ -154,7 +149,7 @@ pub fn toggle_desktop() {
     }
 }
 
-/// Ejecuta la acción. Devuelve Some(id) si es de la barra y debe resolverla main.
+/// Runs the action. Returns Some(id) for bar actions main must resolve.
 pub fn perform(owner: HWND, target: HWND, a: A) -> Option<u32> {
     match a {
         A::Keys(k) => { focus(target); combo(&k); }
@@ -188,21 +183,19 @@ pub fn perform(owner: HWND, target: HWND, a: A) -> Option<u32> {
     None
 }
 
-// ---------------------------------------------------------------- contenido de cada menú
-/// Contexto capturado al hacer clic: la ventana y la app activas en ese momento.
+/// Captured on click: the foreground window and app at that moment.
 pub struct Ctx {
     pub pid: u32,
     pub app: String,
     pub exe: Option<String>,
     pub desktop: bool,
-    /// Ventana activa de la app (0 en el escritorio)
+    /// App's active window (0 on the desktop).
     pub win: isize,
 }
 
-/// ¿Está la ventana siempre encima?
 fn topmost(h: isize) -> bool { unsafe { GetWindowLongPtrW(HWND(h as _), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 } }
 
-/// Opacidad de la ventana (255 = opaca), si se la puso a mano con capas.
+/// Window opacity (255 = opaque) if set by hand via a layered window.
 fn opacity(h: isize) -> u8 {
     unsafe {
         let hw = HWND(h as _);
@@ -212,7 +205,7 @@ fn opacity(h: isize) -> u8 {
     }
 }
 
-/// Pone la opacidad (255 quita las capas que se añadieron para ello).
+/// Sets opacity (255 removes the layered style added for it).
 fn set_opacity(h: isize, a: u8) {
     unsafe {
         let hw = HWND(h as _);
@@ -261,7 +254,6 @@ pub fn app_menu(c: &Ctx) -> Menu {
         }
         m.sep();
     }
-    // La ventana activa: siempre encima y transparencia
     if c.win != 0 {
         let top = topmost(c.win);
         m.check(t("Siempre encima"), top, A::Topmost(c.win, !top));
@@ -281,7 +273,7 @@ pub fn app_menu(c: &Ctx) -> Menu {
     m
 }
 
-/// Clic derecho en la isla: controles de reproducción.
+/// Island right click: playback controls.
 pub fn island_menu(title: &str, artist: &str, playing: bool) -> Menu {
     let mut m = Menu::default();
     m.info(crate::trunc(title, 44));
@@ -292,14 +284,14 @@ pub fn island_menu(title: &str, artist: &str, playing: bool) -> Menu {
         .item(t("Siguiente"), A::Bar(crate::BAR_NEXT))
         .sep()
         .item(t("Abrir el reproductor"), A::Bar(crate::BAR_PLAYER));
-    // Dos reproductores a la vez: elegir cuál sigue la isla
-    let fuentes = crate::FUENTES.lock().unwrap().clone();
-    if fuentes.len() > 1 {
-        let actual = crate::MEDIA.lock().unwrap().as_ref().map(|m| m.app.clone()).unwrap_or_default();
+    // Several players at once: choose which one the island follows.
+    let sources = crate::FUENTES.lock().unwrap().clone();
+    if sources.len() > 1 {
+        let current = crate::MEDIA.lock().unwrap().as_ref().map(|m| m.app.clone()).unwrap_or_default();
         let mut s = Menu::default();
-        for (i, (app, titulo, sonando)) in fuentes.iter().enumerate().take(8) {
-            let nombre = format!("{}{} · {}", crate::deskw::player_name(app), if *sonando { " ♪" } else { "" }, crate::trunc(titulo, 30));
-            s.check(nombre, *app == actual, A::Bar(crate::BAR_FUENTE0 + i as u32));
+        for (i, (app, title, playing)) in sources.iter().enumerate().take(8) {
+            let label = format!("{}{} · {}", crate::deskw::player_name(app), if *playing { " ♪" } else { "" }, crate::trunc(title, 30));
+            s.check(label, *app == current, A::Bar(crate::BAR_FUENTE0 + i as u32));
         }
         m.sub(t("Seguir en la isla"), s);
     }
@@ -322,10 +314,10 @@ pub fn battery_menu(pct: u8, charging: bool, secs: Option<u32>) -> Menu {
     m
 }
 
-/// Modo de energía: los tres de Windows 11.
-pub fn energia_menu(actual: Option<usize>) -> Menu {
+/// The three Windows 11 power modes.
+pub fn energia_menu(current: Option<usize>) -> Menu {
     let mut m = Menu::default();
-    for (i, (n, _)) in crate::rapidos::MODOS.iter().enumerate() { m.check(t(n), actual == Some(i), A::Bar(crate::BAR_ENERGIA0 + i as u32)); }
+    for (i, (n, _)) in crate::rapidos::MODOS.iter().enumerate() { m.check(t(n), current == Some(i), A::Bar(crate::BAR_ENERGIA0 + i as u32)); }
     m.sep().item(t("Energía y batería…"), A::Open("ms-settings:powersleep".into()));
     m
 }
@@ -370,11 +362,9 @@ pub fn user_menu() -> Menu {
 
 pub fn bar_menu() -> Menu { bar_menu_for(crate::desk::enabled()) }
 
-/// El menú de la barra con los widgets del escritorio encendidos o no (el render de los menús lo pide con
-/// ellos, para enseñar el submenú de perfiles).
+/// The bar menu with desktop widgets on or off (menu renders force them on to show the profiles submenu).
 pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
-    // Corto: lo de uso rápido. Todo lo demás (perfiles, acento, idioma, posición, cada widget…) está en
-    // la Configuración
+    // Kept short: everything else lives in Settings.
     let mut m = Menu::default();
     m.item(t("Configuración…"), A::Settings).sep();
     m.check(t("Widgets del escritorio"), widgets, A::Bar(crate::BAR_WIDGETS));
@@ -383,9 +373,9 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
         let away = crate::faces::AWAY.load(std::sync::atomic::Ordering::Relaxed);
         m.item(if away { t("Ver los widgets (Win+Alt+W)") } else { t("Ver los iconos del escritorio (Win+Alt+W)") }, A::Bar(crate::BAR_FACE));
         m.item(t("Ordenar widgets"), A::Bar(crate::BAR_ARRANGE));
-        // Justo después de ordenar (hasta el siguiente cambio a mano)
+        // Right after arranging, until the next manual change.
         if crate::desk::arrange::can_undo() { m.item(t("Deshacer orden"), A::Bar(crate::BAR_ARRANGE_UNDO)); }
-        // Perfiles de widgets: cada uno abre su vista previa
+        // Each widget profile opens its preview.
         let mut p = Menu::default();
         for (i, (name, _)) in crate::desk::arrange::perfiles::names().into_iter().enumerate().take(100) { p.item(name, A::Bar(crate::BAR_WPROFILE0 + i as u32)); }
         p.sep().item(t("Guardar disposición actual como perfil…"), A::Bar(crate::BAR_WPROFILE_SAVE));
@@ -397,7 +387,7 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
             let mut e = Menu::default();
             for (i, n) in ["30 min", "1 h", "2 h", "4 h"].iter().enumerate() { e.item(*n, A::Bar(crate::BAR_ENFOQUE0 + i as u32)); }
             if crate::live::enfoque().is_some() { e.sep().item(t("Terminar ahora"), A::Bar(crate::BAR_ENFOQUE0 + 4)); }
-            // Con perfiles en uso: el enfoque puede cambiar a uno y volver al de antes al acabar
+            // With profiles in use, focus can switch to one and restore the previous one when done.
             if crate::profiles::active().is_some() {
                 let mut pf = Menu::default();
                 let cur = crate::live::enfoque_perfil();
@@ -417,11 +407,11 @@ pub(crate) fn bar_menu_for(widgets: bool) -> Menu {
     m
 }
 #[cfg(test)]
-mod ventana {
+mod window_tests {
     use super::*;
-    /// Siempre encima y opacidad sobre una ventana oculta de la propia prueba.
+    /// On a hidden window owned by the test.
     #[test]
-    fn encima_y_transparencia() {
+    fn topmost_and_opacity() {
         unsafe {
             let h = CreateWindowExW(WINDOW_EX_STYLE(0), windows::core::w!("STATIC"), windows::core::w!("prueba"), WS_POPUP, 0, 0, 50, 50, None, None, None, None).unwrap();
             let k = h.0 as isize;

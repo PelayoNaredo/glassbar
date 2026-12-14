@@ -1,11 +1,5 @@
-//! Tercera tanda de diseños alternativos de los widgets, con el estilo de los demás (flotantes, la misma
-//! letra, los mismos grises y el acento solo en detalles minúsculos) y cristal de verdad como MATERIAL
-//! del propio objeto: las baldosas del logotipo de Windows, el cristal del reloj, la ventana y el cuerpo
-//! ahumado del casete, las columnas del espectro, el tubo de cada unidad, el orbe y las burbujas. El
-//! vidrio dobla en sus cantos lo que tiene detrás, que es el fondo de pantalla real (`fondo`), con una
-//! franja de color finísima; textos y cifras nunca quedan debajo de un cristal que los deforme. Ficha
-//! del equipo, espectro, juego de la vida, orbe, reloj, casete y unidades, con datos reales. Como los de
-//! `deskv`/`deskv2`, cada uno es otro `Widget` con su propio tamaño (`desk::size`).
+//! Third batch of alternative widget designs, where real refracting glass is part of each object (logo
+//! tiles, watch crystal, cassette, spectrum columns, drive tubes, orb); text is never under distorting glass.
 
 use super::*;
 use desk::{DFonts, Kind, Sz};
@@ -14,21 +8,20 @@ use popup::Ui;
 use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 
-// ================================================================ utilidades comunes
 fn ez(t: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((t - delay) / dur).clamp(0.0, 1.0)) }
 fn ellipse(x: f32, y: f32, r: f32) -> D2D1_ELLIPSE { D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r } }
 fn ell(x: f32, y: f32, rx: f32, ry: f32) -> D2D1_ELLIPSE { D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: rx, radiusY: ry } }
 fn v2(x: f32, y: f32) -> Vector2 { Vector2 { X: x, Y: y } }
 fn lerp(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
 
-/// Avance suave hacia `target`. true mientras se mueve.
+/// Smooth approach towards `target`. true while moving.
 fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
     if (target - *x).abs() < 0.002 { *x = target; return false; }
     *x += (target - *x) * (1.0 - (-dt / tau).exp());
     true
 }
 
-/// Texto recortado con «…» para que quepa en `maxw`.
+/// Text truncated with "…" to fit `maxw`.
 fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
     if ui.p.width(f, s) <= maxw { return s.to_string(); }
     let mut cs: Vec<char> = s.chars().collect();
@@ -41,11 +34,11 @@ fn fit(ui: &Ui, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String {
 }
 
 thread_local! {
-    /// Trazo con extremos redondeados, uno por fábrica de Direct2D
+    /// Round-capped stroke, one per Direct2D factory
     static STROKES: RefCell<HashMap<usize, ID2D1StrokeStyle>> = RefCell::new(HashMap::new());
-    /// ¿Movimiento reducido? (se vuelve a mirar cada pocos segundos): (cuándo, valor)
+    /// Reduced motion? (rechecked every few seconds): (when, value)
     static REDUCED: std::cell::Cell<(f32, bool)> = const { std::cell::Cell::new((-100.0, false)) };
-    /// Degradados ya creados, por lienzo (los más recientes al final) y por colores y geometría
+    /// Gradients already created, per render target (newest last) and by colours and geometry
     static GRADS: RefCell<Vec<(windows::core::IUnknown, HashMap<u64, ID2D1Brush>)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -61,8 +54,8 @@ fn round_stroke(rt: &ID2D1RenderTarget) -> Option<ID2D1StrokeStyle> {
     }
 }
 
-/// ¿Windows tiene las animaciones desactivadas? (Accesibilidad > Efectos visuales; MACBAR_REDUCED=1 lo simula).
-/// Con movimiento reducido lo que gira se queda quieto y la vida avanza despacio.
+/// Are Windows animations off? (Accessibility > Visual effects; MACBAR_REDUCED=1 simulates it.)
+/// With reduced motion, spinning things stay still and Life advances slowly.
 pub(crate) fn reduced() -> bool {
     let now = deskw2::ui_time();
     let (at, v) = REDUCED.with(|c| c.get());
@@ -76,22 +69,21 @@ pub(crate) fn reduced() -> bool {
     v
 }
 
-/// Color de acento con opacidad (solo para detalles minúsculos: un punto, una raya de 1-2 px).
+/// Accent colour with opacity (only for tiny details: a dot, a 1-2 px line).
 fn acc(a: f32) -> D2D1_COLOR_F { crate::profiles::accent(a) }
-/// Blanco con opacidad (brillos y reflejos: la luz es blanca también sobre fondo claro).
+/// White with opacity (highlights: light is white even on light backgrounds).
 fn wh(a: f32) -> D2D1_COLOR_F { rgba(1.0, 1.0, 1.0, a) }
-/// El mismo color con otra opacidad.
+/// Same colour with another opacity.
 fn with_a(c: D2D1_COLOR_F, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { a, ..c } }
 
-/// Opacidad redondeada a pasos de 1/`n` (así los pinceles y degradados se reutilizan de la caché).
+/// Opacity rounded to 1/`n` steps (so brushes and gradients are reused from the cache).
 fn q(a: f32, n: f32) -> f32 { (a.clamp(0.0, 1.0) * n).round() / n }
 
-/// Un círculo relleno.
 fn dot(rt: &ID2D1RenderTarget, x: f32, y: f32, r: f32, b: &ID2D1Brush) {
     if r > 0.05 { unsafe { rt.FillEllipse(&ellipse(x, y, r), b); } }
 }
 
-/// Espectro de ahora (en modo demo, uno de muestra si aún no llega nada).
+/// Current spectrum (in demo mode, a sample one if nothing arrives yet).
 fn levels_now() -> [f32; audioviz::BANDS] {
     let src = *audioviz::LEVELS.lock().unwrap();
     if sys::demo() && src.iter().sum::<f32>() < 0.2 {
@@ -106,14 +98,14 @@ fn levels_now() -> [f32; audioviz::BANDS] {
     src
 }
 
-/// Media de las bandas [a, b) del espectro.
+/// Mean of spectrum bands [a, b).
 fn band_mean(l: &[f32; audioviz::BANDS], a: usize, b: usize) -> f32 {
     let b = b.min(audioviz::BANDS);
     if b <= a { return 0.0; }
     l[a..b].iter().sum::<f32>() / (b - a) as f32
 }
 
-/// Nivel de la columna `c` de `cols` a partir de las bandas (interpolando entre bandas vecinas).
+/// Level of column `c` of `cols` from the bands (interpolating between neighbours).
 fn col_level(l: &[f32; audioviz::BANDS], c: usize, cols: usize) -> f32 {
     if cols < 2 { return l[0].clamp(0.0, 1.0); }
     let pos = c.min(cols - 1) as f32 * (audioviz::BANDS - 1) as f32 / (cols - 1) as f32;
@@ -122,7 +114,7 @@ fn col_level(l: &[f32; audioviz::BANDS], c: usize, cols: usize) -> f32 {
     (l[a.min(audioviz::BANDS - 1)] * (1.0 - fr) + l[b] * fr).clamp(0.0, 1.0)
 }
 
-/// Barra fina como las de los widgets clásicos: carril y relleno blanco.
+/// Thin bar like the classic widgets': track and white fill.
 fn bar(ui: &Ui, x: f32, y: f32, w: f32, h: f32, frac: f32) {
     unsafe {
         ui.rt.FillRoundedRectangle(&rrect(rect(x, y, x + w, y + h), h / 2.0), &ui.track);
@@ -131,8 +123,7 @@ fn bar(ui: &Ui, x: f32, y: f32, w: f32, h: f32, frac: f32) {
     }
 }
 
-// ---------------------------------------------------------------- transformaciones
-/// a · b (primero a, luego b) para transformaciones 2D de Direct2D.
+/// a · b (a first, then b) for Direct2D 2D transforms.
 fn mulm(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     Matrix3x2 {
         M11: a.M11 * b.M11 + a.M12 * b.M21, M12: a.M11 * b.M12 + a.M12 * b.M22,
@@ -142,20 +133,18 @@ fn mulm(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
 }
 fn cur_xf(ui: &Ui) -> Matrix3x2 { let mut m = Matrix3x2::default(); unsafe { ui.rt.GetTransform(&mut m); } m }
 
-/// Pone el origen en (cx, cy) con escala (sx, sy) encima de `base`: así se dibuja en «espacio unidad»
-/// (un círculo de radio 1) y los degradados, definidos una vez en ese espacio, valen para cualquier
-/// tamaño y sitio sin crear otros.
+/// Puts the origin at (cx, cy) scaled (sx, sy) over `base`: draw in "unit space" (radius-1 circle) so
+/// gradients defined once in that space work at any size and place.
 fn place(ui: &Ui, base: &Matrix3x2, cx: f32, cy: f32, sx: f32, sy: f32) {
     unsafe { ui.rt.SetTransform(&mulm(&Matrix3x2 { M11: sx, M12: 0.0, M21: 0.0, M22: sy, M31: cx, M32: cy }, base)); }
 }
-/// Escala `k` alrededor de (cx, cy), sin cambiar el sistema de coordenadas del widget.
+/// Scales by `k` around (cx, cy) without changing the widget's coordinate system.
 fn scale_about(ui: &Ui, base: &Matrix3x2, cx: f32, cy: f32, k: f32) {
     unsafe { ui.rt.SetTransform(&mulm(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: cx * (1.0 - k), M32: cy * (1.0 - k) }, base)); }
 }
 fn reset(ui: &Ui, base: &Matrix3x2) { unsafe { ui.rt.SetTransform(base); } }
 
-// ---------------------------------------------------------------- degradados cacheados
-/// Huella de un degradado: tipo, paradas y geometría.
+/// Gradient fingerprint: kind, stops and geometry.
 fn gkey(kind: u32, stops: &[(f32, D2D1_COLOR_F)], geo: [f32; 4]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ kind as u64;
     let mut eat = |v: u32| { h ^= v as u64; h = h.wrapping_mul(0x0100_0000_01b3); };
@@ -164,7 +153,7 @@ fn gkey(kind: u32, stops: &[(f32, D2D1_COLOR_F)], geo: [f32; 4]) -> u64 {
     h
 }
 
-/// Degradado de la caché del lienzo actual (o recién creado con `make`).
+/// Gradient from the current render target's cache (or freshly created with `make`).
 fn grad_cached(ui: &Ui, key: u64, make: impl FnOnce(&ID2D1RenderTarget) -> Option<ID2D1Brush>) -> Option<ID2D1Brush> {
     use windows::core::Interface;
     let unk = ui.rt.cast::<windows::core::IUnknown>().ok()?;
@@ -173,7 +162,7 @@ fn grad_cached(ui: &Ui, key: u64, make: impl FnOnce(&ID2D1RenderTarget) -> Optio
         let i = match g.iter().position(|e| e.0 == unk) {
             Some(i) => i,
             None => {
-                // Pocos lienzos a la vez (uno por widget y su capa): los que ya no se usan se van solos
+                // Few render targets at once (one per widget and its layer): unused ones age out
                 if g.len() >= 16 { g.remove(0); }
                 g.push((unk, HashMap::new()));
                 g.len() - 1
@@ -192,7 +181,7 @@ fn stop_coll(rt: &ID2D1RenderTarget, stops: &[(f32, D2D1_COLOR_F)]) -> Option<ID
     unsafe { rt.CreateGradientStopCollection(&v, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok() }
 }
 
-/// Degradado lineal de (x0, y0) a (x1, y1), de la caché.
+/// Linear gradient from (x0, y0) to (x1, y1), cached.
 fn lin(ui: &Ui, x0: f32, y0: f32, x1: f32, y1: f32, stops: &[(f32, D2D1_COLOR_F)]) -> ID2D1Brush {
     grad_cached(ui, gkey(1, stops, [x0, y0, x1, y1]), |rt| unsafe {
         let col = stop_coll(rt, stops)?;
@@ -200,8 +189,8 @@ fn lin(ui: &Ui, x0: f32, y0: f32, x1: f32, y1: f32, stops: &[(f32, D2D1_COLOR_F)
     }).unwrap_or_else(|| ui.brush(stops[0].1))
 }
 
-/// Degradado radial en espacio unidad (centro en el origen, radio 1; ver `place`). (ox, oy) desplaza el
-/// foco del degradado, para brillos descentrados.
+/// Radial gradient in unit space (centred at origin, radius 1; see `place`). (ox, oy) offsets the
+/// focus, for off-centre highlights.
 fn rad(ui: &Ui, ox: f32, oy: f32, stops: &[(f32, D2D1_COLOR_F)]) -> ID2D1Brush {
     grad_cached(ui, gkey(2, stops, [ox, oy, 0.0, 0.0]), |rt| unsafe {
         let col = stop_coll(rt, stops)?;
@@ -210,7 +199,7 @@ fn rad(ui: &Ui, ox: f32, oy: f32, stops: &[(f32, D2D1_COLOR_F)]) -> ID2D1Brush {
     }).unwrap_or_else(|| ui.brush(stops[0].1))
 }
 
-/// Resplandor suave: un círculo de `r` cuyo color se desvanece hacia el borde.
+/// Soft glow: a circle of radius `r` whose colour fades towards the edge.
 fn glow(ui: &Ui, base: &Matrix3x2, x: f32, y: f32, r: f32, c: D2D1_COLOR_F, a: f32) {
     if a < 0.005 || r < 0.5 { return; }
     place(ui, base, x, y, r, r);
@@ -219,8 +208,7 @@ fn glow(ui: &Ui, base: &Matrix3x2, x: f32, y: f32, r: f32, c: D2D1_COLOR_F, a: f
     reset(ui, base);
 }
 
-// ---------------------------------------------------------------- tipografía fina
-/// Letras grandes y finas de estos diseños (como la del Mínimo y el Póster): se crean una vez por hilo.
+/// Large thin type for these designs (like Minimal and Poster), created once per thread.
 struct GFonts { clock: IDWriteTextFormat, face: IDWriteTextFormat, mid: IDWriteTextFormat }
 thread_local! { static GF: std::cell::OnceCell<Rc<GFonts>> = const { std::cell::OnceCell::new() }; }
 
@@ -235,27 +223,14 @@ fn gfonts(ui: &Ui) -> Rc<GFonts> {
     }).clone())
 }
 
-// ================================================================ cristal que refracta
-// El cristal de estos diseños es siempre una PIEZA del objeto (las baldosas del logotipo, el cristal
-// del reloj, la ventana del casete, las columnas del espectro, el tubo de cada unidad, el orbe), nunca
-// una lupa encima de la información. Lo que se ve a través de él es lo que de verdad tiene detrás: el
-// fondo de pantalla bajo el widget (`fondo::under`) y, si acaso, algo decorativo del propio objeto (las
-// bobinas tras la ventana, las marcas de minutos bajo el cristal del reloj). Textos y cifras van siempre
-// por encima, sin deformar.
-//
-// Lo de detrás se pinta en una imagen aparte y se dobla con un mapa de desplazamiento (efecto
-// DisplacementMap de Direct2D): nada en la parte plana de la pieza y cada vez más en el bisel, como el
-// canto de un vidrio macizo. Los canales rojo y azul se doblan algo más y algo menos que el verde, y eso
-// da la franja cromática finísima de los cantos. El mapa se hace una vez por tamaño y piezas; lo
-// refractado, solo cuando cambia lo de detrás (el fondo o el decorado); por fotograma solo se rellenan
-// las formas con esa imagen.
+// Refracting glass: the wallpaper behind (`fondo::under`) plus decor is drawn offscreen and bent with a
+// DisplacementMap only in the bevel; R and B bend slightly more/less than G for a thin chromatic fringe.
 
-/// Forma de una pieza: círculo (centro y radio) o rectángulo redondeado (x0, y0, x1, y1, radio).
+/// Piece shape: circle (centre, radius) or rounded rect (x0, y0, x1, y1, radius).
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Shape { Circle(f32, f32, f32), RRect(f32, f32, f32, f32, f32) }
 
-/// Pieza de cristal: su forma, el ancho del bisel (la franja del canto que dobla; dentro es plana) y
-/// la fuerza de la lente.
+/// Glass piece: shape, bevel width (the bending rim; flat inside) and lens strength.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Piece { shape: Shape, bevel: f32, k: f32 }
 
@@ -265,7 +240,7 @@ impl Piece {
         let rad = rad.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
         Piece { shape: Shape::RRect(x0, y0, x1, y1, rad), bevel: bevel.max(0.5), k }
     }
-    /// Distancia con signo al borde (negativa dentro) y normal hacia fuera.
+    /// Signed distance to the edge (negative inside) and outward normal.
     fn sdf(&self, x: f32, y: f32) -> (f32, f32, f32) {
         match self.shape {
             Shape::Circle(cx, cy, r) => {
@@ -289,7 +264,7 @@ impl Piece {
             }
         }
     }
-    /// Desplazamiento (DIP) con el que se mira lo de detrás desde (x, y); None fuera del cristal.
+    /// Offset (DIP) to sample the background from (x, y); None outside the glass.
     pub(crate) fn disp(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         let (d, nx, ny) = self.sdf(x, y);
         if d > 0.0 { return None; }
@@ -301,7 +276,7 @@ impl Piece {
     fn bounds(&self) -> (f32, f32, f32, f32) {
         match self.shape { Shape::Circle(cx, cy, r) => (cx - r, cy - r, cx + r, cy + r), Shape::RRect(x0, y0, x1, y1, _) => (x0, y0, x1, y1) }
     }
-    /// Lo más que se desplaza la mirada en esta pieza.
+    /// Max sampling offset in this piece.
     pub(crate) fn max_disp(&self) -> f32 { -bend(1.0) * self.bevel * self.k }
     fn geometry(&self, fac: &ID2D1Factory) -> Option<ID2D1Geometry> {
         unsafe {
@@ -313,20 +288,20 @@ impl Piece {
     }
 }
 
-/// Cuánto se desvía la mirada a una altura `m` del bisel (0 donde empieza, 1 en el canto), en unidades
-/// del bisel; negativo = hacia dentro. Casi nada al empezar y mucho pegado al canto.
+/// Deflection at bevel height `m` (0 at its start, 1 at the rim), in bevel units; negative = inward.
+/// Almost none at the start, strong at the rim.
 fn bend(m: f32) -> f32 { -(0.2 * m + 1.05 * m * m * m) }
 
-/// Color del mapa para un desplazamiento `d` (DIP) con `span` (px) de recorrido total y `s` px por DIP.
+/// Map colour for offset `d` (DIP) with `span` px total range and `s` px per DIP.
 pub(crate) fn map_byte(d: f32, s: f32, span: f32) -> u8 { ((0.5 + d * s / span).clamp(0.0, 1.0) * 255.0).round() as u8 }
 
-/// Color de un pincel sólido (para rehacer los de la interfaz en otro lienzo).
+/// Colour of a solid brush (to recreate UI brushes on another render target).
 fn col_of(b: &ID2D1Brush) -> D2D1_COLOR_F {
     use windows::core::Interface;
     b.cast::<ID2D1SolidColorBrush>().map(|s| unsafe { s.GetColor() }).unwrap_or(rgba(1.0, 1.0, 1.0, 1.0))
 }
 
-/// Arco de circunferencia (ángulos en radianes, en el sentido del reloj desde las 3).
+/// Circle arc (radians, clockwise from 3 o'clock).
 fn arc_geo(f: &ID2D1Factory, cx: f32, cy: f32, r: f32, a0: f32, a1: f32) -> Option<ID2D1Geometry> {
     unsafe {
         let path = f.CreatePathGeometry().ok()?;
@@ -340,42 +315,42 @@ fn arc_geo(f: &ID2D1Factory, cx: f32, cy: f32, r: f32, a0: f32, a1: f32) -> Opti
     }
 }
 
-/// Recursos de la refracción, rehechos solo si cambia el lienzo, el tamaño o las piezas.
+/// Refraction resources, rebuilt only when the render target, size or pieces change.
 struct LensRes {
     key: (windows::core::IUnknown, u32, u32),
-    /// Lo de detrás (fondo + decorado) y lo de detrás ya doblado
+    /// Background (wallpaper + decor) and the bent result
     back: ID2D1BitmapRenderTarget,
     out: ID2D1BitmapRenderTarget,
-    /// Pincel con lo doblado: rellenar cualquier forma con él es «poner cristal» ahí
+    /// Brush with the bent image: filling any shape with it "puts glass" there
     brush: ID2D1BitmapBrush,
     geos: Vec<ID2D1Geometry>,
-    /// Desplazamiento del verde, del rojo (algo más) y del azul (algo menos), y su canal de cada uno
+    /// Green, red (a bit more) and blue (a bit less) displacement, each on its own channel
     disp: [ID2D1Effect; 3],
     chan: [ID2D1Effect; 3],
-    /// Zona que ocupan las piezas (lo único que se procesa)
+    /// Area covered by pieces (the only part processed)
     clip: D2D_RECT_F,
-    /// Arcos especulares de las piezas redondas: (geometría, grosor, opacidad)
+    /// Specular arcs of round pieces: (geometry, width, opacity)
     arcs: Vec<(ID2D1Geometry, f32, f32)>,
 }
 
-/// Una o varias piezas de cristal que doblan el fondo de pantalla (y lo que el objeto tenga detrás).
+/// One or more glass pieces bending the wallpaper (and whatever the object has behind).
 #[derive(Default)]
 pub(crate) struct Lens {
     pieces: Vec<Piece>,
     res: Option<LensRes>,
-    /// Huella de lo último refractado (None: hay que rehacerlo)
+    /// Fingerprint of the last refraction (None: must redo)
     last: Option<u64>,
-    /// Caché de medidas y pinceles del lienzo de la imagen aparte
+    /// Metrics and brush cache for the offscreen render target
     cache: RefCell<Caches>,
 }
 
 impl Lens {
-    /// Cambia las piezas (si son otras, se rehacen el mapa y las formas).
+    /// Changes the pieces (different ones rebuild the map and shapes).
     fn set(&mut self, pieces: &[Piece]) {
         if self.pieces != pieces { self.pieces = pieces.to_vec(); self.res = None; self.last = None; }
     }
 
-    /// Prepara los recursos. false si no se puede (sin contexto de dispositivo).
+    /// Prepares resources. false if impossible (no device context).
     fn prepare(&mut self, ui: &Ui, w: f32, h: f32) -> bool {
         use windows::core::Interface;
         if self.pieces.is_empty() { return false; }
@@ -396,7 +371,7 @@ impl Lens {
             let mk = || ui.rt.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: w, height: h }), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE).ok();
             let (back, out) = (mk()?, mk()?);
             let odc: ID2D1DeviceContext = out.cast().ok()?;
-            // Mapa de desplazamiento: rojo = x, verde = y (0,5 = quieto)
+            // Displacement map: red = x, green = y (0.5 = still)
             let span = 2.0 * 1.06 * self.pieces.iter().map(|p| p.max_disp()).fold(1.0, f32::max) * s + 4.0;
             let bb: Vec<(f32, f32, f32, f32)> = self.pieces.iter().map(|p| p.bounds()).collect();
             let mut px = vec![0u8; (pw * ph * 4) as usize];
@@ -415,7 +390,7 @@ impl Lens {
             }
             let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0 * s, dpiY: 96.0 * s };
             let map = ui.rt.CreateBitmap(D2D_SIZE_U { width: pw, height: ph }, Some(px.as_ptr() as _), pw * 4, &bp).ok()?;
-            // Verde con el desplazamiento justo, rojo algo más y azul algo menos: cada uno, solo su canal
+            // Green with the exact offset, red a bit more, blue a bit less: each only on its channel
             let mut disp = Vec::new();
             let mut chan = Vec::new();
             for (k, c) in [(1.0f32, 1usize), (1.06, 0), (0.94, 2)] {
@@ -445,7 +420,7 @@ impl Lens {
                 let b = p.bounds();
                 (x0, y0, x1, y1) = (x0.min(b.0), y0.min(b.1), x1.max(b.2), y1.max(b.3));
                 if let Shape::Circle(cx, cy, r) = p.shape {
-                    // Brillo curvo arriba a la izquierda (donde da la luz) y un reflejo tenue abajo a la derecha
+                    // Curved highlight top-left (where light hits) and a faint reflection bottom-right
                     arcs.push((arc_geo(&fac, cx, cy, r - p.bevel * 0.30, PI * 1.08, PI * 1.40)?, (r * 0.03).clamp(1.4, 2.6), 0.55));
                     arcs.push((arc_geo(&fac, cx, cy, r - p.bevel * 0.28, PI * 0.12, PI * 0.36)?, 1.1, 0.16));
                 }
@@ -455,8 +430,8 @@ impl Lens {
         }
     }
 
-    /// Rehace lo refractado si ha cambiado `key` (lo que el objeto tiene detrás) o el fondo de pantalla:
-    /// en la imagen aparte va el fondo bajo el widget y encima `behind`. false si no hay cristal posible.
+    /// Redoes the refraction if `key` (what's behind the object) or the wallpaper changed: the offscreen
+    /// image gets the wallpaper under the widget plus `behind`. false if no glass is possible.
     fn update(&mut self, ui: &Ui, w: f32, h: f32, key: u64, behind: impl FnOnce(&Ui)) -> bool {
         use windows::core::Interface;
         if !self.prepare(ui, w, h) { return false; }
@@ -469,7 +444,7 @@ impl Lens {
             brt.BeginDraw();
             brt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             brt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
-            // Solo hace falta lo que cae bajo las piezas (y lo que el bisel trae de alrededor)
+            // Only what falls under the pieces (plus what the bevel pulls in from around)
             let m = self.pieces.iter().map(|p| p.max_disp()).fold(0.0, f32::max) * 1.2 + 2.0;
             let c = r.clip;
             brt.PushAxisAlignedClip(&rect(c.left - m, c.top - m, c.right + m, c.bottom + m), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -495,8 +470,8 @@ impl Lens {
             ort.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
             ort.PushAxisAlignedClip(&r.clip, D2D1_ANTIALIAS_MODE_ALIASED);
             for e in &r.disp { e.SetInput(0, &bmp, true); }
-            // Verde normal y encima, sumados, el rojo y el azul: en lo plano se recompone la imagen tal
-            // cual; en el bisel los canales se separan un pelo (la franja de color del canto)
+            // Normal green plus added red and blue: flat areas recompose the image as-is; in the bevel the
+            // channels split a hair (the rim's colour fringe)
             for (i, m) in r.chan.iter().enumerate() {
                 if let Ok(img) = m.GetOutput() {
                     odc.DrawImage(&img, None, None, D2D1_INTERPOLATION_MODE_LINEAR, if i == 0 { D2D1_COMPOSITE_MODE_SOURCE_OVER } else { D2D1_COMPOSITE_MODE_PLUS });
@@ -509,17 +484,17 @@ impl Lens {
         true
     }
 
-    /// Pincel con lo de detrás ya doblado (en coordenadas del widget).
+    /// Brush with the already-bent background (widget coordinates).
     fn brush(&self) -> Option<ID2D1Brush> { self.res.as_ref().map(|r| r.brush.clone().into()) }
 
-    /// Rellena la pieza `i` con su cristal.
+    /// Fills piece `i` with its glass.
     fn fill(&self, ui: &Ui, i: usize) {
         if let (Some(r), Some(b)) = (&self.res, self.brush()) {
             if let Some(g) = r.geos.get(i) { unsafe { ui.rt.FillGeometry(g, &b, None); } }
         }
     }
 
-    /// Sombra muy suave debajo de una pieza (antes de todo lo demás).
+    /// Very soft shadow under a piece (drawn before everything else).
     fn shade(&self, ui: &Ui, base: &Matrix3x2, i: usize, a: f32) {
         let Some(p) = self.pieces.get(i) else { return };
         let a = a * (1.0 - 0.6 * ui.ink);
@@ -533,8 +508,8 @@ impl Lens {
         }
     }
 
-    /// Canto de la pieza `i`: un filo de luz más vivo arriba y un brillo especular (curvo en las
-    /// redondas; una raya a lo largo en las alargadas). `a` = intensidad.
+    /// Rim of piece `i`: a brighter light edge on top and a specular highlight (curved on round pieces,
+    /// a streak on elongated ones). `a` = intensity.
     fn rim(&self, ui: &Ui, i: usize, a: f32) {
         let Some(p) = self.pieces.get(i).copied() else { return };
         let st = round_stroke(ui.rt);
@@ -547,7 +522,7 @@ impl Lens {
                     ui.rt.DrawEllipse(&ellipse(cx, cy, r - 0.5), &edge, 1.0, None);
                     if let Some(res) = &self.res {
                         for (g, sw, al) in &res.arcs {
-                            // Solo los arcos de esta pieza (están en el mismo orden, dos por pieza redonda)
+                            // Only this piece's arcs (same order, two per round piece)
                             if g.GetBounds(None).ok().filter(|bx| bx.left >= cx - r - 1.0 && bx.right <= cx + r + 1.0 && bx.top >= cy - r - 1.0 && bx.bottom <= cy + r + 1.0).is_some() {
                                 ui.rt.DrawGeometry(g, &ui.brush(wh(q(al * a, 50.0))), *sw, st.as_ref());
                             }
@@ -555,21 +530,21 @@ impl Lens {
                     }
                 }
                 Shape::RRect(_, _, _, _, rad) => {
-                    // Junto al canto, el vidrio grueso se oscurece un poco (reflexión interna) y el filo brilla
+                    // Near the rim thick glass darkens slightly (internal reflection) and the edge glints
                     let ins_d = (p.bevel * 0.22).clamp(1.5, 3.0);
                     ui.rt.DrawRoundedRectangle(&rrect(rect(x0 + ins_d, y0 + ins_d, x1 - ins_d, y1 - ins_d), (rad - ins_d).max(0.0)), &ui.brush(rgba(0.0, 0.0, 0.0, q(0.16 * a * (1.0 - 0.5 * k), 50.0))), 1.2, None);
                     ui.rt.DrawRoundedRectangle(&rrect(rect(x0 + 0.5, y0 + 0.5, x1 - 0.5, y1 - 0.5), (rad - 0.5).max(0.0)), &edge, 1.0, None);
                     let (w, h) = (x1 - x0, y1 - y0);
                     let ins = (p.bevel * 0.38).clamp(1.5, 5.0);
                     if w >= h {
-                        // Alargada: brillo largo junto al canto de arriba, que se apaga hacia los extremos
+                        // Elongated: long highlight along the top edge, fading towards the ends
                         let (a0, a1) = (x0 + rad.max(ins), x1 - rad.max(ins));
                         if a1 > a0 {
                             let fade = lin(ui, a0, 0.0, a1, 0.0, &[(0.0, wh(0.0)), (0.15, wh(q(0.50 * a, 50.0))), (0.7, wh(q(0.30 * a, 50.0))), (1.0, wh(0.0))]);
                             ui.rt.DrawLine(v2(a0, y0 + ins), v2(a1, y0 + ins), &fade, 1.3, st.as_ref());
                         }
                     } else {
-                        // Columna: brillo a lo alto junto al canto izquierdo
+                        // Column: vertical highlight along the left edge
                         let (b0, b1) = (y0 + rad.max(ins), y1 - rad.max(ins));
                         if b1 > b0 {
                             let fade = lin(ui, 0.0, b0, 0.0, b1, &[(0.0, wh(q(0.55 * a, 50.0))), (0.6, wh(q(0.25 * a, 50.0))), (1.0, wh(0.0))]);
@@ -582,11 +557,10 @@ impl Lens {
     }
 }
 
-// ================================================================ Sistema: «Ficha»
-/// Datos fijos del equipo (se leen una vez).
+/// Fixed machine info (read once).
 struct SysInfo { user: String, pc: String, os: String, cpu: String, model: String }
 
-/// Valor de texto del registro de Windows.
+/// String value from the Windows registry.
 pub(crate) fn reg_sz(root: windows::Win32::System::Registry::HKEY, key: &str, val: &str) -> Option<String> {
     use windows::Win32::System::Registry::*;
     unsafe {
@@ -598,19 +572,19 @@ pub(crate) fn reg_sz(root: windows::Win32::System::Registry::HKEY, key: &str, va
     }
 }
 
-/// «AMD Ryzen 7 5800H with Radeon Graphics» → «AMD Ryzen 7 5800H»; «Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz» → «Intel Core i7-9750H».
+/// "AMD Ryzen 7 5800H with Radeon Graphics" -> "AMD Ryzen 7 5800H"; "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz" -> "Intel Core i7-9750H".
 fn short_cpu(s: &str) -> String {
     let mut s = s.replace("(R)", "").replace("(TM)", "").replace("(tm)", "");
     if let Some(i) = s.find(" @ ") { s.truncate(i); }
     for sep in [" with ", " w/ "] { if let Some(i) = s.find(sep) { s.truncate(i); } }
     let mut words: Vec<&str> = s.split_whitespace().collect();
-    // «8-Core Processor», «Processor», «CPU» al final sobran
+    // Trailing "8-Core Processor", "Processor", "CPU" are noise
     if words.len() > 2 && words[words.len() - 1].eq_ignore_ascii_case("Processor") && words[words.len() - 2].to_ascii_lowercase().ends_with("-core") { words.truncate(words.len() - 2); }
     while words.len() > 1 && (words[words.len() - 1].eq_ignore_ascii_case("Processor") || words[words.len() - 1].eq_ignore_ascii_case("CPU")) { words.pop(); }
     words.join(" ")
 }
 
-/// «DESKTOP-ANA» → «Desktop-Ana».
+/// "DESKTOP-ANA" -> "Desktop-Ana".
 fn title_case(s: &str) -> String {
     let mut out = String::new();
     let mut up = true;
@@ -643,21 +617,20 @@ fn sysinfo() -> &'static SysInfo {
     })
 }
 
-/// «3 d 4 h 12 min», «4 h 12 min» o «12 min».
+/// "3 d 4 h 12 min", "4 h 12 min" or "12 min".
 fn uptime_words(s: u64) -> String {
     let (d, h, m) = (s / 86400, s / 3600 % 24, s / 60 % 60);
     if d > 0 { format!("{d} d {h} h {m} min") } else if h > 0 { format!("{h} h {m} min") } else { format!("{m} min") }
 }
 
-/// Tiempo encendido en grande: «3:25» (horas:minutos) o, pasado un día, «2d 3h».
+/// Big uptime: "3:25" (hours:minutes) or, after a day, "2d 3h".
 fn uptime_big(s: u64) -> String {
     let (d, h, m) = (s / 86400, s / 3600 % 24, s / 60 % 60);
     if d > 0 { format!("{d}d {h}h") } else { format!("{h}:{m:02}") }
 }
 
-/// Ficha del equipo: a la izquierda, el logotipo de Windows hecho de cuatro baldosas de cristal que
-/// doblan el fondo de pantalla y, debajo, el tiempo encendido grande y fino; a la derecha, claves en gris
-/// y valores en blanco; abajo, procesador y memoria en barras finas.
+/// Machine card: Windows logo of four glass tiles bending the wallpaper with big thin uptime below;
+/// grey keys and white values on the right; CPU and memory as thin bars at the bottom.
 #[derive(Default)]
 pub struct TermW { cpu: f32, ram: f32, lens: Lens }
 
@@ -667,7 +640,7 @@ impl Widget for TermW {
         let l = desk::lay(Kind::System);
         let (w, h) = (l.w, l.h);
         let wide = l.sz == Sz::Extragrande;
-        // Logotipo (esquina y lado de baldosa), tiempo encendido (x, y) y la ficha (x, y, filas, salto)
+        // Logo (corner, tile side), uptime (x, y) and the card (x, y, rows, step)
         let (lx, ly, ts) = if l.sz == Sz::Grande { (20.0, 58.0, 26.0) } else { (22.0, 60.0, 38.0) };
         let (ux, uy) = if wide { (17.0, 145.0) } else if l.sz == Sz::Grande { (88.0, 46.0) } else { (124.0, 52.0) };
         let (x0, ry, nrows, step) = match l.sz { Sz::Extragrande => (300.0, 64.0, 7, 26.0), Sz::Grande => (20.0, 140.0, 6, 24.0), _ => (20.0, 170.0, 7, 28.0) };
@@ -685,7 +658,7 @@ impl Widget for TermW {
         let user = if info.user.is_empty() { "usuario" } else { &info.user };
         deskw::header(ui, d, &title_case(pc), &format!("{user}@{pc}"), w);
 
-        // ---- El logotipo de Windows en cuatro baldosas de cristal macizo que doblan el fondo de pantalla
+        // Windows logo as four solid glass tiles bending the wallpaper
         let kl = ez(t, 0.05, 0.6);
         let gap = if ts < 30.0 { 4.0 } else { 5.0 };
         let tiles: Vec<Piece> = (0..4).map(|i| {
@@ -698,24 +671,24 @@ impl Widget for TermW {
         if self.lens.update(ui, w, h, 0, |_| {}) { for i in 0..4 { self.lens.fill(ui, i); } }
         for (i, p) in tiles.iter().enumerate() {
             let (x0, y0, x1, y1) = p.bounds();
-            // Cuerpo del vidrio: un velo que se aclara arriba (donde da la luz)
+            // Glass body: a veil brightening towards the top (where light hits)
             let body = lin(ui, 0.0, y0, 0.0, y1, &[(0.0, wh(q(lerp(0.07, 0.18, ui.ink), 50.0))), (0.6, wh(0.0)), (1.0, wh(q(lerp(0.03, 0.08, ui.ink), 50.0)))]);
             unsafe { rt.FillRoundedRectangle(&rrect(rect(x0, y0, x1, y1), 6.0 * ts / 38.0), &body); }
             self.lens.rim(ui, i, 1.0);
         }
         unsafe { rt.PopLayer(); }
 
-        // ---- Tiempo encendido, debajo del logotipo (o a su lado) y limpio
+        // Uptime, below (or beside) the logo, unobstructed
         let up = if sys::demo() { 3 * 3600 + 25 * 60 + 9 } else { (unsafe { windows::Win32::System::SystemInformation::GetTickCount64() }) / 1000 };
         let ku = ez(t, 0.15, 0.6);
         popup::push_alpha(rt, ku);
         ui.text(&gf.clock, &uptime_big(up), ux, uy + 6.0 * (1.0 - ku), 66.0, &ui.white);
         unsafe { rt.PopLayer(); }
-        // Un punto de acento diminuto: el equipo sigue encendido
+        // A tiny accent dot: the machine is still on
         dot(rt, ux + 6.0, uy + 77.0, 2.2, &ui.brush(acc(1.0)));
         ui.text(&ui.f.small, &fit(ui, &ui.f.small, &format!("{} · {}", i18n::t("encendido"), uptime_words(up)), w - ux - 34.0), ux + 14.0, uy + 68.0, 18.0, &ui.dim);
 
-        // ---- Ficha: claves en gris y valores en blanco
+        // Card: grey keys, white values
         let st = deskdata::STORE.lock().unwrap().clone();
         let c_drive = st.as_ref().and_then(|s| s.drives.iter().find(|d| d.root.to_ascii_uppercase().starts_with("C:")).or(s.drives.first()).cloned());
         let media = MEDIA.lock().unwrap().clone();
@@ -746,13 +719,13 @@ impl Widget for TermW {
             y += step;
         }
 
-        // ---- Columna: el procesador del último minuto, en una línea fina
+        // Column: last minute's CPU as a thin line
         if l.sz == Sz::Columna {
             if let Some(s) = sd.as_ref().filter(|s| s.cpu.len() > 1) {
                 let (gx0, gx1, gy0, gy1) = (20.0, w - 20.0, y + 30.0, h - 76.0);
                 let pts: Vec<f32> = s.cpu.iter().rev().take(60).rev().copied().collect();
-                // Escala según lo que marca (de 20 en 20 %): con el procesador tranquilo, a escala de 100 %
-                // la línea iba pegada al suelo y la gráfica parecía un hueco
+                // Scale by the reading (20 % steps): at a fixed 100 % scale an idle CPU hugged the floor and the
+                // chart looked empty
                 let top = ((pts.iter().copied().fold(0.0f32, f32::max) * 1.25 / 20.0).ceil() * 20.0).clamp(20.0, 100.0);
                 ui.text(&ui.f.small, &format!("{} · 60 s · {:.0} %", i18n::t("Procesador"), top), gx0, y + 6.0, 18.0, &ui.faint);
                 unsafe { rt.FillRectangle(&rect(gx0, gy1, gx1, gy1 + 1.0 / ui.s.max(0.5)), &ui.track); }
@@ -770,7 +743,7 @@ impl Widget for TermW {
             }
         }
 
-        // ---- Abajo: procesador y memoria en barras finas y la hora (si cabe)
+        // Bottom: CPU and memory as thin bars, plus the time (if it fits)
         ui.sep(h - 58.0);
         let fy = h - 42.0;
         let bw = if wide { 120.0 } else { 56.0 };
@@ -790,23 +763,22 @@ impl Widget for TermW {
     fn animating(&self, t: f32) -> bool { t < 1.4 }
 }
 
-// ================================================================ Visualizador: «Cristal»
 const DCOLS: usize = 20;
 
-/// Espectro en columnas de cristal macizo que doblan el fondo de pantalla, con su altura al compás del
-/// audio y el pico como una raya finísima (el más alto, en el acento).
+/// Spectrum as solid glass columns bending the wallpaper, height following the audio, with the peak
+/// as a hairline (the highest one in the accent).
 pub struct SpecDotsW { lv: [f32; MAXCOLS], peak: [f32; MAXCOLS], hold: [f32; MAXCOLS], alive: f32, moving: bool, lens: Lens }
 
-/// Columnas en los tamaños anchos (Banda y Extragrande); en los demás, `DCOLS`.
+/// Columns in wide sizes (Strip, Extra large); `DCOLS` elsewhere.
 const MAXCOLS: usize = 40;
 
 impl Default for SpecDotsW { fn default() -> Self { SpecDotsW { lv: [0.0; MAXCOLS], peak: [0.0; MAXCOLS], hold: [0.0; MAXCOLS], alive: 0.0, moving: false, lens: Lens::default() } } }
 
-/// Altura de una columna para un nivel: algo comprimida (con música, el espectro casi nunca baja de la mitad
-/// y las columnas irían siempre casi llenas).
+/// Column height for a level, slightly compressed (with music the spectrum rarely drops below half, so
+/// columns would always be nearly full).
 fn shape(v: f32) -> f32 { v.clamp(0.0, 1.0).powf(1.5) }
 
-/// Avanza el pico de una columna: sube con el nivel, se queda un momento y luego cae acelerando.
+/// Advances a column's peak: rises with the level, holds briefly, then falls accelerating.
 fn peak_step(peak: &mut f32, hold: &mut f32, lv: f32, dt: f32) {
     if lv >= *peak { *peak = lv; *hold = 0.0; return; }
     *hold += dt;
@@ -836,12 +808,12 @@ impl Widget for SpecDotsW {
         self.alive += ((if on { 1.0 } else { 0.0 }) - self.alive) * (1.0 - (-dt / 0.3).exp());
         let rt = ui.rt;
         let base = cur_xf(ui);
-        // Línea de estado
+        // Status line
         let live = self.alive > 0.5;
         dot(rt, 21.0, 19.0, 2.6, &ui.brush(if live { acc(1.0) } else { ui.ic(0.3) }));
         ui.text(&ui.f.small, if live { i18n::t("en vivo") } else { i18n::t("en pausa") }, 30.0, 10.0, 18.0, &ui.dim);
         let media = MEDIA.lock().unwrap().as_ref().map(|m| (m.title.clone(), m.artist.clone()));
-        // En los de dos filas, la canción en grande arriba; en los de una, el título en pequeño a la derecha
+        // Two-row sizes: song large on top; one-row sizes: title small on the right
         let tall = l.rows() >= 2;
         if let Some((tt, ar)) = &media {
             if tall {
@@ -849,8 +821,8 @@ impl Widget for SpecDotsW {
                 ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, ar, w - 40.0), 20.0, 58.0, 18.0, &ui.dim);
             } else { let s = fit(ui, &ui.f.small, tt, w * 0.55); ui.text_r(&ui.f.small, &s, w - 18.0, 10.0, 18.0, &ui.faint); }
         }
-        // Columnas de cristal macizo: el mapa es el de las columnas enteras (se hace una vez) y en cada
-        // fotograma solo se rellena con el cristal la altura que toca
+        // Solid glass columns: the map covers full columns (built once) and each frame only fills the
+        // current height with glass
         let (x0, x1, top, floor) = (20.0, w - 20.0, if tall { 96.0 } else { 40.0 }, h - 16.0);
         let pitch = (x1 - x0) / ncols as f32;
         let bw = (pitch * 0.64).round().max(4.0);
@@ -867,7 +839,7 @@ impl Widget for SpecDotsW {
         let (b_peak, a_peak) = (ui.wa(0.6), ui.brush(acc(1.0)));
         let gb = self.lens.brush();
         for (c, &x) in xs.iter().enumerate() {
-            // Al aparecer, las columnas suben de izquierda a derecha
+            // On appear, columns rise left to right
             let kin = ez(t, 0.012 * c as f32, 0.5);
             let hh = (shape(self.lv[c]) * span * kin).max(bw);
             let r = rrect(rect(x, floor - hh, x + bw, floor), bw / 2.0);
@@ -875,7 +847,7 @@ impl Widget for SpecDotsW {
                 if glass { if let Some(b) = &gb { rt.FillRoundedRectangle(&r, b); } }
                 rt.FillRoundedRectangle(&r, &body);
                 rt.DrawRoundedRectangle(&rrect(rect(x + 0.5, floor - hh + 0.5, x + bw - 0.5, floor - 0.5), bw / 2.0 - 0.5), &edge, 1.0, None);
-                // Brillo a lo alto junto al canto izquierdo
+                // Vertical highlight along the left edge
                 if hh > bw + 4.0 { rt.DrawLine(v2(x + 2.2, floor - hh + bw / 2.0), v2(x + 2.2, floor - bw / 2.0), &ui.brush(shine), 1.0, st.as_ref()); }
             }
             let ph = shape(self.peak[c]) * span * kin;
@@ -897,16 +869,15 @@ impl Widget for SpecDotsW {
     fn frame_ms(&self) -> u32 { if self.alive > 0.01 { 16 } else { 50 } }
 }
 
-// ================================================================ Visualizador: «Órbita»
 const ORB_N: usize = 70;
 const RING_N: usize = 84;
-/// Ángulo áureo (radianes): reparte los puntos de la esfera sin que se amontonen.
+/// Golden angle (radians): spreads sphere points without clumping.
 const GOLDEN: f32 = 2.399_963;
-/// Anillo de partículas: semiejes respecto al radio del orbe.
+/// Particle ring: semi-axes relative to the orb radius.
 const RING_RX: f32 = 1.55;
 const RING_RY: f32 = 0.30;
 
-/// Puntos repartidos por igual sobre una esfera de radio 1 (espiral de Fibonacci).
+/// Points evenly spread over a unit sphere (Fibonacci spiral).
 fn fib_sphere(n: usize) -> Vec<[f32; 3]> {
     (0..n).map(|i| {
         let y = 1.0 - 2.0 * (i as f32 + 0.5) / n as f32;
@@ -916,7 +887,7 @@ fn fib_sphere(n: usize) -> Vec<[f32; 3]> {
     }).collect()
 }
 
-/// Gira un punto: primero alrededor del eje vertical (`yaw`) y luego del horizontal (`pitch`).
+/// Rotates a point: first around the vertical axis (`yaw`), then the horizontal (`pitch`).
 fn rotate(p: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
     let (sy, cy) = yaw.sin_cos();
     let (x, z) = (p[0] * cy + p[2] * sy, -p[0] * sy + p[2] * cy);
@@ -924,14 +895,13 @@ fn rotate(p: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
     [x, p[1] * cp - z * sp, p[1] * sp + z * cp]
 }
 
-/// Orbe de cristal macizo: dentro, una nube de partículas que gira y un núcleo blanco que late con el
-/// audio; alrededor, un anillo de partículas. Todo lo que queda detrás del orbe se ve a través de él,
-/// doblado como por una lente, con una luna diminuta en el acento.
+/// Solid glass orb: a spinning particle cloud inside and a white core pulsing with the audio, with a
+/// particle ring around; everything behind is seen through it, lens-bent, with a tiny accent moon.
 pub struct OrbW { pts: Vec<[f32; 3]>, yaw: f32, energy: f32, alive: f32, lens: Lens }
 
 impl Default for OrbW { fn default() -> Self { OrbW { pts: fib_sphere(ORB_N), yaw: 3.77, energy: 0.0, alive: 0.0, lens: Lens::default() } } }
 
-/// Partículas del anillo de un lado (`front`: las de delante del orbe), con desenfoque fingido.
+/// Ring particles on one side (`front`: those in front of the orb), with fake blur.
 #[allow(clippy::too_many_arguments)]
 fn orbit_ring(u: &Ui, base: &Matrix3x2, cx: f32, cy: f32, r: f32, yaw: f32, ki: f32, front: bool) {
     for i in 0..RING_N {
@@ -968,7 +938,7 @@ impl Widget for OrbW {
         ui.text(&ui.f.small, if live { i18n::t("en vivo") } else { i18n::t("en pausa") }, 30.0, 10.0, 18.0, &ui.dim);
         let ki = ez(t, 0.0, 0.8);
         let en = q(self.energy, 16.0);
-        // El orbe; en el alto y el grande, la canción debajo (fuera del cristal)
+        // The orb; in Tall and Large, the song below (outside the glass)
         let (cx, cy, r) = match l.sz {
             Sz::Alto => (w / 2.0, 150.0, (w * 0.30).round()),
             Sz::Grande => (w / 2.0, h / 2.0 - 4.0, (w * 0.26).round()),
@@ -986,10 +956,10 @@ impl Widget for OrbW {
         }
         let (yaw, pts) = (self.yaw, &self.pts);
         self.lens.set(&[Piece::disc(cx, cy, r, r, 0.55)]);
-        // Lo de detrás: el fondo de pantalla (lo pone la lente), la mitad de atrás del anillo, la nube de
-        // dentro y el núcleo que late
+        // Behind: the wallpaper (from the lens), the back half of the ring, the inner cloud and the
+        // pulsing core
         let back = |u: &Ui| {
-            // En la imagen aparte no hay transformación: cada lienzo usa la suya
+            // The offscreen image has no transform: each render target uses its own
             let b0 = cur_xf(u);
             orbit_ring(u, &b0, cx, cy, r, yaw, ki, false);
             glow(u, &b0, cx, cy, r * (0.16 + 0.14 * en) * ki, u.ic(1.0), (0.35 + 0.35 * en) * ki);
@@ -1000,7 +970,7 @@ impl Widget for OrbW {
             }
             dot(u.rt, cx, cy, 1.8 + 1.4 * en, &u.wa(0.9 * ki));
         };
-        // Solo se vuelve a refractar si algo de dentro se ha movido
+        // Only re-refract if something inside moved
         let key = ((yaw.to_bits() as u64) << 32) | (en.to_bits() ^ ki.to_bits().rotate_left(11)) as u64;
         self.lens.shade(ui, &base, 0, ki);
         if self.lens.update(ui, w, h, key, back) {
@@ -1010,9 +980,9 @@ impl Widget for OrbW {
             self.lens.rim(ui, 0, 1.0);
             unsafe { rt.PopLayer(); }
         }
-        // La mitad de delante del anillo, por encima del cristal
+        // Front half of the ring, above the glass
         orbit_ring(ui, &base, cx, cy, r, yaw, ki, true);
-        // La luna: recorre el anillo; detrás del orbe se ve apagada
+        // The moon orbits the ring; dimmed behind the orb
         let a = yaw * 1.3;
         let (mx, my) = (cx + a.cos() * RING_RX * r * ki, cy + a.sin() * RING_RY * r * ki);
         let behind = a.sin() < 0.0 && ((mx - cx).powi(2) + (my - cy).powi(2)).sqrt() < r;
@@ -1028,13 +998,11 @@ impl Widget for OrbW {
     fn frame_ms(&self) -> u32 { if self.alive > 0.01 { 16 } else { 33 } }
 }
 
-// ================================================================ Relojes: «Ojo»
-/// Fracción del minuto (0..1) que marca el arco de los segundos.
+/// Fraction of the minute (0..1) shown by the seconds arc.
 fn sec_frac(s: u16) -> f32 { (s.min(59) as f32) / 60.0 }
 
-/// Reloj redondo con su cristal: una cúpula de vidrio que cubre toda la esfera, plana en el centro (la
-/// hora y el día se leen tal cual) y que solo dobla en el canto el fondo de pantalla, las marcas de los
-/// minutos y el arco finísimo de los segundos (con la punta en el acento), que van debajo.
+/// Round watch with a glass dome over the whole face, flat in the centre (time and date read as-is),
+/// bending only the wallpaper, minute marks and hairline seconds arc (accent tip) at the rim.
 #[derive(Default)]
 pub struct EyeW { sec: f32, moving: bool, lens: Lens }
 
@@ -1052,30 +1020,29 @@ impl Widget for EyeW {
         let kt = ez(t, 0.1, 0.5);
         let hm = format!("{:02}:{:02}", now.wHour, now.wMinute);
         let date = format!("{} {}", i18n::weekday(now.wDayOfWeek as usize), now.wDay);
-        // Segundero (va bajo el cristal)
+        // Seconds hand (under the glass)
         let target = sec_frac(now.wSecond);
         if target < self.sec - 0.01 || reduced() { self.sec = target; self.moving = false; }
         else { self.moving = approach(&mut self.sec, target, dt.min(0.1), 0.09); }
         let ka = ez(t, 0.25, 0.5);
         let frac = self.sec * ka;
-        // El cristal del reloj: cubre toda la esfera; plano en el centro (la hora se lee tal cual) y solo
-        // dobla en el canto, donde están las marcas de los minutos y el fondo de pantalla
+        // The watch crystal covers the whole face; flat in the centre (time reads as-is), bending only at
+        // the rim where the minute marks and wallpaper are
         let cr = (w.min(h) / 2.0 - 4.0).round();
-        // El vidrio abomba el canto y lo de debajo se ve ampliado hacia el borde: las marcas van algo
-        // hacia dentro (hasta 0,87 del radio) y el cristal las lleva hasta el filo; el segundero queda en
-        // la parte plana
+        // The dome magnifies towards the edge: marks sit slightly inward (up to 0.87 r) and the glass
+        // carries them to the rim; the seconds arc stays in the flat part
         let mk = cr * 0.87;
         let ar = cr * 0.66;
         self.lens.set(&[Piece::disc(cx, cy, cr, cr * 0.28, 0.4)]);
         let dial = |u: &Ui| {
-            // Marcas de los minutos (las de las horas, más largas)
+            // Minute marks (hour marks longer)
             for i in 0..60 {
                 let a = i as f32 / 60.0 * TAU;
                 let (s, c) = a.sin_cos();
                 let (r0, sw, al) = if i % 5 == 0 { (mk - 9.0, 1.4, 0.62) } else { (mk - 5.0, 1.0, 0.30) };
                 unsafe { u.rt.DrawLine(v2(cx + r0 * s, cy - r0 * c), v2(cx + mk * s, cy - mk * c), &u.wa(q(al * ka, 50.0)), sw, None); }
             }
-            // Segundero: carril finísimo, arco blanco y la punta en el acento
+            // Seconds: hairline track, white arc and accent tip
             unsafe { u.rt.DrawEllipse(&ellipse(cx, cy, ar), &u.wa(q(0.10 * ka, 100.0)), 1.0, None); }
             let pt = |a: f32| v2(cx + ar * a.sin(), cy - ar * a.cos());
             const SEG: f32 = 120.0;
@@ -1093,15 +1060,15 @@ impl Widget for EyeW {
         self.lens.shade(ui, &base, 0, 0.8);
         let key = ((frac * 4000.0) as u64) << 8 | (ka * 100.0) as u64;
         if self.lens.update(ui, w, h, key, dial) { self.lens.fill(ui, 0); }
-        // Un velo muy leve dentro del cristal para que la hora se lea sobre cualquier fondo
+        // A faint veil inside the glass so the time reads on any background
         let veil = rgba(lerp(0.0, 1.0, ui.ink), lerp(0.0, 1.0, ui.ink), lerp(0.0, 1.0, ui.ink), q(lerp(0.16, 0.22, ui.ink), 50.0));
         unsafe { rt.FillEllipse(&ellipse(cx, cy, cr), &ui.brush(veil)); }
         unsafe { rt.PopLayer(); }
 
-        // La hora y el día, encima y sin deformar (caen en la parte plana del cristal)
+        // Time and date on top, undistorted (in the flat part of the glass)
         popup::push_alpha(rt, kt);
         if big {
-            // Grande: la hora con la letra fina mayor y las cuatro horas cardinales en la parte plana
+            // Large: time in the bigger thin font and the four cardinal hours in the flat part
             ui.text_c(&gf.clock, &hm, cx, cy - 42.0 + 6.0 * (1.0 - kt), 66.0, &ui.white);
             ui.text_c(&ui.f.sub, &date, cx, cy + 24.0, 18.0, &ui.dim);
             let rn = cr * 0.50;
@@ -1115,7 +1082,7 @@ impl Widget for EyeW {
             ui.text_c(&ui.f.sub, &date, cx, cy + 15.0, 18.0, &ui.dim);
         }
         unsafe { rt.PopLayer(); }
-        // El brillo del vidrio: filo fino y un reflejo curvo arriba a la izquierda
+        // Glass sheen: thin rim and a curved reflection top-left
         popup::push_alpha(rt, kc);
         self.lens.rim(ui, 0, 1.0);
         unsafe { rt.PopLayer(); }
@@ -1124,47 +1091,43 @@ impl Widget for EyeW {
     fn animating(&self, t: f32) -> bool { t < 1.2 || self.moving }
 }
 
-// ================================================================ Música: «Casete»
 const WN: usize = 72;
 const HUB: f32 = 11.0;
 const PACK: f32 = 27.0;
 
-/// Radio de la cinta en cada bobina (izquierda, derecha) para un progreso 0..1: la cinta que pasa es
-/// superficie, así que el radio va con la raíz (la de la izquierda se vacía y la de la derecha se llena).
+/// Tape radius on each reel (left, right) for progress 0..1: tape passed is area, so the radius goes
+/// with the square root (left empties, right fills).
 fn reel_radii(prog: f32) -> (f32, f32) {
     let p = prog.clamp(0.0, 1.0);
     let span = PACK * PACK - HUB * HUB;
     ((HUB * HUB + span * (1.0 - p)).sqrt(), (HUB * HUB + span * p).sqrt())
 }
 
-/// Medida de siempre de la casete (la de la Banda); en los demás tamaños se escala entera.
+/// Base cassette size (the Strip one); other sizes scale it whole.
 const TAPE_W: f32 = 226.0;
 const TAPE_H: f32 = 118.0;
 
-/// Maqueta del casete: escala y esquina de la casete, y la columna de la canción (x0, xr, título,
-/// centro y amplitud de la onda, progreso y controles).
+/// Cassette layout: scale and corner of the cassette, and the song column (x0, xr, title, wave centre
+/// and amplitude, progress and controls).
 struct TapeLay { s: f32, ox: f32, oy: f32, x0: f32, xr: f32, ty: f32, mid: f32, amp: f32, py: f32, bcx: f32, cyb: f32 }
 
 fn tape_lay(l: desk::Lay) -> TapeLay {
     let (w, h) = (l.w, l.h);
     match l.sz {
-        // Grande: la casete arriba, a lo ancho, y la canción debajo
+        // Large: cassette on top at full width, song below
         Sz::Grande => { let s = (w - 60.0) / TAPE_W; TapeLay { s, ox: 30.0, oy: 14.0, x0: 20.0, xr: w - 20.0, ty: 186.0, mid: 250.0, amp: 16.0, py: 280.0, bcx: w / 2.0, cyb: h - 30.0 } }
-        // Extragrande: la casete grande a la izquierda y la canción a su derecha
+        // Extra large: big cassette on the left, song to its right
         Sz::Extragrande => { let s = 380.0 / TAPE_W; TapeLay { s, ox: 22.0, oy: (h - TAPE_H * s) / 2.0, x0: 438.0, xr: w - 22.0, ty: 70.0, mid: 170.0, amp: 30.0, py: 240.0, bcx: (438.0 + w - 22.0) / 2.0, cyb: 300.0 } }
-        // Banda (la de siempre)
-        // Banda: la canción en medio y los controles a la derecha, a media altura
+        // Strip (default): song in the middle, controls on the right at mid height
         _ => TapeLay { s: 1.0, ox: 14.0, oy: 26.0, x0: 262.0, xr: w - 214.0, ty: 22.0, mid: 88.0, amp: 20.0, py: 126.0, bcx: w - 112.0, cyb: h / 2.0 },
     }
 }
 
-/// «1:14» (o «61:05» si pasa de la hora).
+/// "1:14" (or "61:05" past the hour).
 fn mmss(s: u32) -> String { format!("{}:{:02}", s / 60, s % 60) }
 
-/// Casete de plástico ahumado a la izquierda (deja ver, oscurecido y doblado en los cantos, el fondo de
-/// pantalla), con su ventana transparente por la que se ven dos bobinas que pasan la cinta según el
-/// progreso real y giran solo mientras suena; a la derecha, la canción, una onda en línea fina, el
-/// progreso y los controles.
+/// Smoked plastic cassette (shows the wallpaper darkened and rim-bent) with a clear window onto two reels
+/// that pass tape by real progress and spin only while playing; song, wave, progress and controls beside it.
 pub struct TapeW { ang: [f32; 2], spin: f32, phase: [f32; 6], lv: [f32; audioviz::BANDS], wave: [f32; WN], alive: f32, playing: bool, moving: bool, body: Lens, win: Lens }
 
 impl Default for TapeW {
@@ -1172,8 +1135,8 @@ impl Default for TapeW {
 }
 
 impl TapeW {
-    /// Una bobina: la cinta enrollada (casi negra, con un brillo en diagonal como el de la cinta de
-    /// verdad), el buje blanco con sus seis dientes por dentro, que giran, y el hueco del eje.
+    /// A reel: wound tape (near black, with a diagonal sheen like real tape), the white hub with six
+    /// inner teeth that spin, and the spindle hole.
     fn reel(ui: &Ui, base: &Matrix3x2, cx: f32, cy: f32, r: f32, ang: f32) {
         let rt = ui.rt;
         let st = round_stroke(rt);
@@ -1210,13 +1173,13 @@ impl Widget for TapeW {
         let prog = secs.map(|(p, e)| (p / e.max(1.0)).clamp(0.0, 1.0)).unwrap_or(0.0);
         let mut moving = approach(&mut self.spin, if playing { 1.0 } else { 0.0 }, dt, 0.4);
         let (rl, rr) = reel_radii(prog);
-        // La cinta corre a velocidad constante: la bobina más pequeña gira más deprisa
+        // Tape runs at constant speed: the smaller reel spins faster
         if !reduced() {
             let v = 26.0 * self.spin;
             self.ang[0] = (self.ang[0] + v / rl * dt) % TAU;
             self.ang[1] = (self.ang[1] + v / rr * dt) % TAU;
         }
-        // Espectro (solo se usa sonando)
+        // Spectrum (only used while playing)
         let src = if playing { levels_now() } else { [0.0; audioviz::BANDS] };
         let k = 1.0 - (-dt / 0.06).exp();
         let mut energy = 0.0;
@@ -1228,12 +1191,11 @@ impl Widget for TapeW {
         let base = cur_xf(ui);
         let st = round_stroke(rt);
 
-        // ---- La casete, de plástico ahumado translúcido: el cuerpo es cristal que deja ver (oscurecido) el
-        // fondo de pantalla, doblado en sus cantos; por la ventana transparente se ven las bobinas
+        // Smoked translucent cassette: the body is glass showing the darkened wallpaper, rim-bent; reels
+        // are visible through the clear window
         let kc = ez(t, 0.0, 0.6);
-        // La casete se dibuja a su medida de siempre (226 × 118) y se escala entera según el tamaño
-        // (como un objeto: las bobinas y la ventana crecen con ella); las piezas de cristal, en cambio,
-        // van en coordenadas del widget para que el mapa de refracción sea el de su tamaño real
+        // The cassette is drawn at its base size (226 × 118) and scaled whole; glass pieces use widget
+        // coordinates so the refraction map matches the real size
         let l = desk::lay(Kind::Music);
         let cl = tape_lay(l);
         let (s, ox, oy) = (cl.s, cl.ox, cl.oy);
@@ -1250,7 +1212,7 @@ impl Widget for TapeW {
         if self.body.update(ui, w, h, 0, |_| {}) { self.body.fill(ui, 0); }
         on_tape(ui, &base);
         unsafe {
-            // Ahumado: oscurece lo de detrás sin taparlo
+            // Smoked: darkens the background without hiding it
             rt.FillRoundedRectangle(&rrect(rect(bx0, by0, bx1, by1), 12.0), &ui.brush(rgba(0.04 + 0.02 * hk, 0.04 + 0.02 * hk, 0.05 + 0.02 * hk, 0.66)));
             let sheen = lin(ui, 0.0, by0, 0.0, by1, &[(0.0, wh(0.07)), (0.5, wh(0.0)), (1.0, wh(0.02))]);
             rt.FillRoundedRectangle(&rrect(rect(bx0, by0, bx1, by1), 12.0), &sheen);
@@ -1261,11 +1223,11 @@ impl Widget for TapeW {
         for (sx, sy) in [(bx0 + 8.0, by0 + 8.0), (bx1 - 8.0, by0 + 8.0), (bx0 + 8.0, by1 - 8.0), (bx1 - 8.0, by1 - 8.0)] {
             dot(rt, sx, sy, 2.0, &ui.brush(wh(0.14)));
         }
-        // Etiqueta: una franja clara con la cara «A»
+        // Label: a light strip with side "A"
         unsafe { rt.FillRoundedRectangle(&rrect(rect(bx0 + 18.0, by0 + 10.0, bx1 - 18.0, by0 + 28.0), 4.0), &ui.brush(wh(0.08))); }
         ui.text(&ui.f.small, "A", bx0 + 25.0, by0 + 10.0, 18.0, &ui.brush(wh(0.55)));
         ui.text_r(&ui.f.small, "C60", bx1 - 25.0, by0 + 10.0, 18.0, &ui.brush(wh(0.30)));
-        // La cinta que baja de las bobinas a las guías de abajo
+        // Tape running from the reels down to the bottom guides
         let (wx0, wy0, wx1, wy1) = (bx0 + 26.0, by0 + 36.0, bx1 - 26.0, by0 + 100.0);
         let rcy = (wy0 + wy1) / 2.0;
         let (c1, c2) = (bx0 + 70.0, bx1 - 70.0);
@@ -1281,8 +1243,7 @@ impl Widget for TapeW {
         };
         tape_path(ui);
         reset(ui, &base);
-        // Ventana de plástico transparente: detrás, el fondo de pantalla, las bobinas y la cinta; el
-        // plástico los dobla un poco en sus cantos
+        // Clear plastic window: wallpaper, reels and tape behind, slightly bent at its edges
         let (a0, a1) = (self.ang[0], self.ang[1]);
         let reels = |u: &Ui| {
             let b0 = mulm(&mm, &cur_xf(u));
@@ -1317,13 +1278,13 @@ impl Widget for TapeW {
         reset(ui, &base);
         unsafe { rt.PopLayer(); }
 
-        // ---- La canción (a la derecha de la casete o debajo)
+        // The song (right of or below the cassette)
         let (x0, xr) = (cl.x0, cl.xr);
         let (title, artist) = match &m { Some(m) => (m.title.clone(), m.artist.clone()), None => (i18n::t("Nada sonando").to_string(), i18n::t("Pon algo de música").to_string()) };
         ui.text(&d.title, &fit(ui, &d.title, &title, xr - x0), x0, cl.ty, 22.0, &ui.white);
         ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &artist, xr - x0), x0, cl.ty + 22.0, 18.0, &ui.dim);
 
-        // ---- Onda: una línea fina, suma de senos con las bandas como amplitudes
+        // Wave: a thin line, sum of sines with bands as amplitudes
         let groups = [band_mean(&self.lv, 0, 4), band_mean(&self.lv, 4, 9), band_mean(&self.lv, 9, 15), band_mean(&self.lv, 15, 22), band_mean(&self.lv, 22, 29), band_mean(&self.lv, 29, 36)];
         const FREQ: [f32; 6] = [1.0, 2.0, 3.5, 5.0, 8.0, 13.0];
         const SPEED: [f32; 6] = [1.3, 2.1, 3.4, 4.6, 6.1, 8.3];
@@ -1333,7 +1294,7 @@ impl Widget for TapeW {
             let u = x as f32 / (WN - 1) as f32;
             let mut v = 0.0;
             for i in 0..6 { v += groups[i] * (TAU * FREQ[i] * u + self.phase[i] + i as f32).sin() / (1.0 + i as f32 * 0.35); }
-            // Se apaga suave hacia los bordes
+            // Fades softly towards the edges
             let edge = (u * (1.0 - u) * 4.0).min(1.0).sqrt();
             let target = (v * 0.55).clamp(-1.0, 1.0) * edge;
             self.wave[x] += (target - self.wave[x]) * kw;
@@ -1348,7 +1309,7 @@ impl Widget for TapeW {
             unsafe { rt.DrawLine(v2(xa, mid - self.wave[x - 1] * amp), v2(xb, mid - self.wave[x] * amp), &line, 1.4, st.as_ref()); }
         }
 
-        // ---- Progreso (la punta, un punto diminuto en el acento) y tiempos
+        // Progress (tip is a tiny accent dot) and times
         let py = cl.py;
         bar(ui, x0, py, xr - x0, 3.0, prog);
         if secs.is_some() { dot(rt, x0 + (xr - x0) * prog, py + 1.5, 2.6, &ui.brush(acc(1.0))); }
@@ -1356,7 +1317,7 @@ impl Widget for TapeW {
             ui.text(&ui.f.small, &mmss(p as u32), x0, py + 6.0, 16.0, &ui.faint);
             ui.text_r(&ui.f.small, &mmss(e as u32), xr, py + 6.0, 16.0, &ui.faint);
         }
-        // ---- Controles
+        // Controls
         let cyb = cl.cyb;
         let ccx = cl.bcx;
         for (i, (g, id)) in [("\u{E892}", 1u32), (if playing { "\u{E769}" } else { "\u{E768}" }, 2), ("\u{E893}", 3)].into_iter().enumerate() {
@@ -1384,17 +1345,15 @@ impl Widget for TapeW {
         if self.playing && deskdata::VISIBLE.load(Ordering::Relaxed) { audioviz::want(); }
         true
     }
-    // Solo pinta seguido mientras suena (o las bobinas frenan); parado, una vez por segundo
+    // Paints continuously only while playing (or reels slowing); idle, once a second
     fn animating(&self, t: f32) -> bool { t < 1.2 || self.playing || self.moving || self.alive > 0.01 }
     fn frame_ms(&self) -> u32 { 33 }
 }
 
-// ================================================================ Almacenamiento: «Tubos»
-/// Como el clásico (icono, nombre y «libres de», fuera del vidrio), pero lo usado de cada unidad es una
-/// barra blanca que va dentro de un tubo de cristal: el tubo dobla en sus cantos la barra y el fondo de
-/// pantalla que tiene detrás.
+/// Like the classic (icon, name and "free of" outside the glass), but each drive's usage is a white bar
+/// inside a glass tube that bends the bar and wallpaper at its edges.
 #[derive(Default)]
-pub struct DriveDotsW { fills: Vec<f32>, moving: bool, lens: Lens, /// La papelera, lo más grande y liberar espacio (los del clásico)
+pub struct DriveDotsW { fills: Vec<f32>, moving: bool, lens: Lens, /// Recycle bin, largest items and free-up space (as in the classic)
     store: deskw::StorageW }
 
 impl Widget for DriveDotsW {
@@ -1405,19 +1364,19 @@ impl Widget for DriveDotsW {
         let narrow = l.sz == Sz::Alto;
         let st = deskdata::STORE.lock().unwrap().clone();
         let n = st.as_ref().map(|s| s.drives.len()).unwrap_or(0);
-        // En el alto no cabe el «n unidades» junto al título
+        // Tall has no room for "n drives" next to the title
         let right = if narrow { String::new() } else { match n { 0 => String::new(), 1 => i18n::t("1 unidad").into(), n => i18n::tf("{} unidades", &[&n]) } };
         deskw::header(ui, d, i18n::t("Almacenamiento"), &right, w);
         let Some(st) = st else { return };
         let base = cur_xf(ui);
         let pad = 20.0;
         let tr = 9.0;
-        // Filas que caben (en la columna se reserva el pie para el total) y su alto: en el alto, el
-        // «libres de» va en su propia línea, bajo el nombre
+        // Rows that fit (Column reserves the footer for the total) and row height; in Tall, "free of" goes
+        // on its own line under the name
         let rh0 = if narrow { 70.0 } else { 54.0 };
         let (mut rh, foot) = (rh0, if l.sz == Sz::Columna { 44.0 } else { 0.0 });
-        // Columna con pocas unidades: filas más holgadas (la papelera y lo demás van debajo; si no, sobraba
-        // un hueco al pie)
+        // Column with few drives: roomier rows (bin and extras go below; otherwise a gap was left at the
+        // bottom)
         if l.sz == Sz::Columna { rh = ((h - 56.0 - foot - 6.0 - 214.0) / n.max(1) as f32).clamp(54.0, 84.0); }
         let fit_n = (((h - 56.0 - foot - 6.0) / rh).floor() as usize).max(1);
         let shown = st.drives.len().min(fit_n).min(10);
@@ -1433,7 +1392,7 @@ impl Widget for DriveDotsW {
             let name = if dr.label.is_empty() { i18n::tf("Disco ({})", &[&letter]) } else { format!("{} ({letter})", dr.label) };
             let id = 40 + i as u32;
             let hk = ui.heat(id);
-            // (la fila es la de siempre; si sobra sitio, va entre filas)
+            // (standard row; spare space goes between rows)
             let card = rect(pad - 8.0, y - 4.0, w - pad + 8.0, y + rh0 - 8.0);
             ui.card_k(card, hk);
             ui.glyph(&ui.f.icon_l, "\u{EDA2}", pad + 3.0 * hk, y, 20.0, 20.0, &ui.wa(0.72 + 0.25 * hk));
@@ -1446,17 +1405,17 @@ impl Widget for DriveDotsW {
                 ui.text(&ui.f.name, &fit(ui, &ui.f.name, &name, w - 2.0 * pad - fw - 40.0), pad + 28.0 + 4.0 * hk, y, 20.0, &ui.white);
                 ui.text_r(&ui.f.sub, &free, w - pad, y, 20.0, &ui.dim);
             }
-            // Se llena en cascada al aparecer; después sigue al dato con suavidad
+            // Fills in cascade on appear; then follows the data smoothly
             let k = ez(t, 0.15 + i as f32 * 0.12, 0.9);
             if t < 1.1 { self.fills[i] = frac * k; } else { self.moving |= approach(&mut self.fills[i], frac, dt, 0.4); }
-            // El tubo, debajo de los textos (nunca encima)
+            // The tube, below the text (never on top)
             let cy = y + rh0 - 21.0;
             pieces.push(Piece::slab(pad, cy - tr, w - pad, cy + tr, tr, tr, 0.85));
             rows.push((cy, self.fills[i], frac >= 0.9));
             ui.hit(card, id);
         }
-        // Con sitio debajo de los tubos (alto, grande y columna con pocas unidades), lo del clásico: la
-        // papelera y, si cabe, lo más grande y liberar espacio (antes era un hueco)
+        // With room below the tubes (Tall, Large, Column with few drives), the classic extras: recycle bin
+        // and, if it fits, largest items and free-up space
         let y_end = 56.0 + shown as f32 * rh;
         let bottom = h - foot - if foot > 0.0 { 8.0 } else { 0.0 };
         if bottom - y_end >= if narrow { 110.0 } else { 70.0 } {
@@ -1470,7 +1429,7 @@ impl Widget for DriveDotsW {
                 self.store.free_up(ui, &st, pad, w - pad, fy, bottom - 4.0);
             }
         }
-        // Columna: el total de todas las unidades al pie
+        // Column: total of all drives at the bottom
         if foot > 0.0 && !st.drives.is_empty() {
             let (free, total) = st.drives.iter().fold((0u64, 0u64), |a, d| (a.0 + d.free, a.1 + d.total));
             ui.sep(h - foot - 2.0);
@@ -1484,11 +1443,11 @@ impl Widget for DriveDotsW {
                 let (x0, x1) = (pad + 3.0, w - pad - 3.0);
                 let xe = x0 + ((x1 - x0) * f.clamp(0.0, 1.0)).max(if f > 0.0 { 7.0 } else { 0.0 });
                 if xe > x0 { unsafe { u.rt.FillRoundedRectangle(&rrect(rect(x0, cy - 2.0, xe, cy + 2.0), 2.0), &u.wa(0.85)); } }
-                // Casi llena: una raya diminuta en el acento en la punta
+                // Nearly full: a tiny accent line at the tip
                 if full && xe > x0 + 4.0 { unsafe { u.rt.FillRectangle(&rect(xe - 3.0, cy - 2.5, xe - 1.5, cy + 2.5), &u.brush(acc(1.0))); } }
             }
         };
-        // Solo se vuelve a refractar si cambia el llenado
+        // Only re-refract when the fill changes
         let key = rows.iter().fold(0u64, |k, r| k.rotate_left(13) ^ (r.1 * 4000.0) as u64 ^ r.2 as u64);
         let glass = self.lens.update(ui, w, h, key, &draw_fill);
         for i in 0..rows.len() {
@@ -1500,14 +1459,14 @@ impl Widget for DriveDotsW {
         }
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
-        // El clic derecho es para el menú del widget (diseño, tamaño, ordenar…), no para su acción
+        // Right click is the widget menu (design, size, sort…), not its action
         if right { return None; }
         match id? {
             i @ 40..=49 => {
                 let root = deskdata::STORE.lock().unwrap().as_ref().and_then(|s| s.drives.get((i - 40) as usize).map(|d| d.root.clone()))?;
                 Some(Box::new(move || sys::open(&root)))
             }
-            // Papelera y liberar espacio: como en el clásico
+            // Recycle bin and free-up space: as in the classic
             10..=12 => self.store.click(id, right, _pt),
             _ => None,
         }
@@ -1520,34 +1479,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn esfera_de_fibonacci() {
+    fn fibonacci_sphere() {
         let p = fib_sphere(ORB_N);
         assert_eq!(p.len(), ORB_N);
-        // Todos sobre la esfera y repartidos (el centro de masas cerca del centro)
+        // All on the sphere and spread out (centre of mass near the centre)
         for v in &p { assert!(((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() - 1.0).abs() < 1e-4); }
         let c: [f32; 3] = p.iter().fold([0.0; 3], |a, v| [a[0] + v[0], a[1] + v[1], a[2] + v[2]]);
         for k in c { assert!((k / ORB_N as f32).abs() < 0.03); }
-        // Girar no cambia la distancia al centro
+        // Rotation doesn't change the distance to the centre
         let r = rotate([0.3, 0.4, 0.866], 1.2, -0.36);
         assert!(((r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt() - 1.0).abs() < 1e-3);
     }
 
     #[test]
-    fn refraccion_del_cristal() {
-        // Nada donde empieza el bisel, mucho en el canto; crece hacia fuera
+    fn glass_refraction() {
+        // Nothing where the bevel starts, a lot at the rim; grows outward
         assert_eq!(bend(0.0), 0.0);
         assert!(bend(1.0) < -1.0);
         for i in 1..20 { assert!(bend(i as f32 / 20.0) < bend((i - 1) as f32 / 20.0)); }
-        // Orbe (bisel = radio): fuera no hay desplazamiento; dentro apunta hacia el centro
+        // Orb (bevel = radius): no offset outside; inside it points to the centre
         let o = Piece::disc(100.0, 100.0, 40.0, 40.0, 0.55);
         assert!(o.disp(150.0, 100.0).is_none());
         let (dx, dy) = o.disp(130.0, 100.0).unwrap();
         assert!(dx < 0.0 && dy.abs() < 1e-4);
-        // Cristal del reloj (bisel corto): el centro, donde va la hora, queda intacto
+        // Watch crystal (short bevel): the centre, where the time is, stays intact
         let c = Piece::disc(0.0, 0.0, 80.0, 27.0, 0.6);
         assert_eq!(c.disp(30.0, 20.0), Some((0.0, 0.0)));
         assert!(c.disp(75.0, 0.0).unwrap().0 < -1.0);
-        // Baldosa: plana dentro, dobla junto a cada canto hacia dentro, y nada fuera
+        // Tile: flat inside, bends inward near each edge, nothing outside
         let b = Piece::slab(0.0, 0.0, 46.0, 46.0, 7.0, 10.0, 0.9);
         assert_eq!(b.disp(23.0, 23.0), Some((0.0, 0.0)));
         let (dx, dy) = b.disp(44.0, 23.0).unwrap();
@@ -1555,13 +1514,13 @@ mod tests {
         let (dx, dy) = b.disp(23.0, 1.0).unwrap();
         assert!(dy > 0.0 && dx.abs() < 1e-4);
         assert!(b.disp(47.0, 23.0).is_none());
-        // Esquina redondeada: fuera del redondeo no es cristal
+        // Rounded corner: outside the rounding isn't glass
         assert!(b.disp(0.5, 0.5).is_none());
-        // Columna fina (bisel = medio ancho): solo se desplaza en horizontal en la parte recta
+        // Thin column (bevel = half width): only horizontal offset along the straight part
         let col = Piece::slab(0.0, 0.0, 11.0, 150.0, 5.5, 5.5, 1.0);
         let (dx, dy) = col.disp(9.0, 75.0).unwrap();
         assert!(dx < 0.0 && dy.abs() < 1e-4);
-        // Mapa: 0,5 es quieto y se satura en los extremos
+        // Map: 0.5 is still and saturates at the extremes
         assert_eq!(map_byte(0.0, 1.5, 100.0), 128);
         assert_eq!(map_byte(1000.0, 1.5, 100.0), 255);
         assert_eq!(map_byte(-1000.0, 1.5, 100.0), 0);
@@ -1569,7 +1528,7 @@ mod tests {
     }
 
     #[test]
-    fn reloj_y_tiempos() {
+    fn watch_and_times() {
         assert_eq!(sec_frac(0), 0.0);
         assert!((sec_frac(30) - 0.5).abs() < 1e-6);
         assert!(sec_frac(59) < 1.0);
@@ -1579,8 +1538,8 @@ mod tests {
     }
 
     #[test]
-    fn bobinas_del_casete() {
-        // Al empezar toda la cinta a la izquierda; al acabar, a la derecha; la superficie se conserva
+    fn cassette_reels() {
+        // At start all tape on the left; at the end on the right; area is conserved
         let (l, r) = reel_radii(0.0);
         assert!((l - PACK).abs() < 1e-4 && (r - HUB).abs() < 1e-4);
         let (l, r) = reel_radii(1.0);
@@ -1593,8 +1552,8 @@ mod tests {
     }
 
     #[test]
-    fn picos_y_columnas() {
-        // El pico sube con el nivel, aguanta un momento y luego cae sin bajar del nivel
+    fn peaks_and_columns() {
+        // Peak rises with the level, holds briefly, then falls without going below the level
         let (mut p, mut h) = (0.0, 0.0);
         peak_step(&mut p, &mut h, 0.8, 0.016);
         assert_eq!(p, 0.8);
@@ -1602,7 +1561,7 @@ mod tests {
         assert_eq!(p, 0.8);
         for _ in 0..200 { peak_step(&mut p, &mut h, 0.2, 0.05); }
         assert!((p - 0.2).abs() < 1e-6);
-        // Columnas: los extremos son la primera y la última banda
+        // Columns: the ends are the first and last band
         let mut l = [0.0f32; audioviz::BANDS];
         for (i, v) in l.iter_mut().enumerate() { *v = i as f32 / (audioviz::BANDS - 1) as f32; }
         assert!(col_level(&l, 0, DCOLS).abs() < 1e-6);
@@ -1613,8 +1572,8 @@ mod tests {
     }
 
     #[test]
-    fn huella_de_degradados() {
-        // Mismos colores y geometría: misma huella; cualquier cambio, otra
+    fn gradient_fingerprint() {
+        // Same colours and geometry: same fingerprint; any change, a different one
         let s = [(0.0, rgba(1.0, 1.0, 1.0, 0.5)), (1.0, rgba(1.0, 1.0, 1.0, 0.0))];
         assert_eq!(gkey(1, &s, [0.0, 0.0, 0.0, 1.0]), gkey(1, &s, [0.0, 0.0, 0.0, 1.0]));
         assert_ne!(gkey(1, &s, [0.0, 0.0, 0.0, 1.0]), gkey(2, &s, [0.0, 0.0, 0.0, 1.0]));
@@ -1625,7 +1584,7 @@ mod tests {
     }
 
     #[test]
-    fn textos_del_equipo() {
+    fn machine_texts() {
         assert_eq!(short_cpu("AMD Ryzen 7 5800H with Radeon Graphics"), "AMD Ryzen 7 5800H");
         assert_eq!(short_cpu("Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz"), "Intel Core i7-9750H");
         assert_eq!(short_cpu("AMD Ryzen 9 5900X 12-Core Processor"), "AMD Ryzen 9 5900X");

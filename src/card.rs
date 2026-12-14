@@ -1,46 +1,44 @@
-//! Tarjeta de la isla: la isla crece hacia abajo hasta convertirse en una tarjeta con controles
-//! (como la Dynamic Island expandida).
-//!
-//! Es una ventana propia con alfa por píxel (Direct2D sobre un DIB + `UpdateLayeredWindow`), así que
-//! lo transparente deja pasar el ratón. Nace con la forma exacta de la isla: solo cuando su primer
-//! fotograma ya está en pantalla, la barra deja de pintar la isla (`owns_island`). Al cerrar, al revés.
+//! Island card: the island grows down into a card with controls (like the expanded Dynamic Island).
+//! Per-pixel-alpha window (Direct2D on a DIB + `UpdateLayeredWindow`), so transparent areas pass clicks.
+//! It is born with the island's exact shape; only once its first frame is on screen does the bar stop
+//! painting the island (`owns_island`). Closing does the reverse.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 
-/// Ancho y alto máximos de la tarjeta (los de la música, DIP): la ventana tiene este tamaño y la
-/// forma se anima al de cada pestaña.
+/// Max card width and height (the music tab's, DIP): the window has this size and the shape animates to
+/// each tab's.
 pub const CARD_W: f32 = 380.0;
 pub const CARD_H: f32 = 168.0;
 
-/// Pestañas de la tarjeta (orden fijo).
+/// Card tabs (fixed order).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab { Call, Media, Timer, Shelf, Audio, Glance }
 
 impl Tab { fn idx(self) -> u8 { match self { Tab::Call => 0, Tab::Media => 1, Tab::Timer => 2, Tab::Shelf => 3, Tab::Audio => 4, Tab::Glance => 5 } } }
 
-/// Todas, en el orden del selector.
+/// All of them, in selector order.
 const TABS: [Tab; 6] = [Tab::Call, Tab::Media, Tab::Timer, Tab::Shelf, Tab::Audio, Tab::Glance];
 
-/// Alto de la pestaña de salidas de audio con `n` salidas (cabecera, una fila por salida y el volumen).
+/// Audio outputs tab height with `n` outputs (header, one row per output and the volume).
 pub fn audio_h(n: usize) -> f32 { (52.0 + n.min(5) as f32 * 40.0 + 64.0).max(150.0) }
 
-/// Alto máximo de la ventana (la bandeja con dos filas es lo más alto).
+/// Max window height (the shelf with two rows is the tallest).
 pub const WIN_H: f32 = 320.0;
 
-/// Alto de la bandeja con `n` archivos: cabecera y una fila de 84 DIP por cada cuatro (vacía, la zona de soltar).
+/// Shelf height with `n` files: header plus an 84 DIP row per four (empty: the drop zone).
 pub fn shelf_h(n: usize) -> f32 { if n == 0 { 168.0 } else { 52.0 + n.div_ceil(4) as f32 * 84.0 + 10.0 } }
 
-/// Tamaño de la tarjeta en cada pestaña (DIP).
+/// Card size for each tab (DIP).
 pub fn tab_size(t: Tab) -> (f32, f32) {
-    match t { Tab::Media => (CARD_W, CARD_H), Tab::Timer => (340.0, 150.0), Tab::Shelf => (CARD_W, shelf_h(live::SHELF.lock().unwrap().len())), Tab::Glance => (360.0, 150.0 + historial_h()), Tab::Call => (340.0, 150.0), Tab::Audio => (360.0, audio_h(AUDIO_N.load(Ordering::Relaxed))) }
+    match t { Tab::Media => (CARD_W, CARD_H), Tab::Timer => (340.0, 150.0), Tab::Shelf => (CARD_W, shelf_h(live::SHELF.lock().unwrap().len())), Tab::Glance => (360.0, 150.0 + history_h()), Tab::Call => (340.0, 150.0), Tab::Audio => (360.0, audio_h(AUDIO_N.load(Ordering::Relaxed))) }
 }
 
-/// Pestaña con la que se abre: la del modo de la isla (1 = música, 2 = temporizador), si tiene contenido;
-/// si no, la primera que lo tenga.
+/// Tab to open on: the island mode's (1 = music, 2 = timer) if it has content; otherwise the first
+/// that does.
 pub fn initial_tab(isl_mode: u8, has_media: bool, has_timer: bool, has_shelf: bool) -> Option<Tab> { initial_tab_c(isl_mode, false, has_media, has_timer, has_shelf) }
 
-/// Igual, contando con la llamada (manda sobre lo demás si la isla la enseña).
+/// Same, taking the call into account (it wins if the island shows it).
 pub fn initial_tab_c(isl_mode: u8, has_call: bool, has_media: bool, has_timer: bool, has_shelf: bool) -> Option<Tab> {
     if has_call && (isl_mode == 5 || !(has_media || has_timer || has_shelf)) { return Some(Tab::Call); }
     match isl_mode {
@@ -53,45 +51,45 @@ pub fn initial_tab_c(isl_mode: u8, has_call: bool, has_media: bool, has_timer: b
         _ => None,
     }
 }
-/// Margen alrededor de la tarjeta para la sombra (salvo por el lado de la barra).
+/// Margin around the card for the shadow (except on the bar side).
 const M: f32 = 16.0;
 const RADIUS: f32 = 24.0;
 const TIMER_POLL: usize = 1;
 const TIMER_ANIM: usize = 2;
 
-/// Cómo se abrió: con clic aguanta más fuera antes de cerrarse que si se abrió pasando el ratón.
+/// How it opened: a click tolerates longer outside before closing than a hover.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Origin { Click, #[allow(dead_code)] Hover, Drop }
 
-/// Motivo del cierre.
+/// Close reason.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Why { Leave, ClickOutside, Escape, Toggle, Empty, Fullscreen, OtherPanel, BarMoved, Alert }
 
-/// Lo que se mira para decidir si cerrar (ver la tabla del plan, sección 4).
+/// Inputs for the close decision (see the plan's table, section 4).
 #[derive(Clone, Copy, Debug)]
 pub struct Watch {
     pub origin: Origin,
-    /// El ratón está sobre la tarjeta.
+    /// Mouse is over the card.
     pub inside: bool,
-    /// Milisegundos seguidos con el ratón fuera.
+    /// Consecutive milliseconds with the mouse outside.
     pub outside_ms: u32,
-    /// Arrastrando algo dentro (la barra de progreso): nada la cierra salvo lo imprescindible.
+    /// Dragging something inside (the progress bar): nothing closes it except the essentials.
     pub dragging: bool,
     pub click_outside: bool,
     pub escape: bool,
     pub fullscreen: bool,
     pub other_panel: bool,
-    /// Hay algo que enseñar (música sonando o en pausa).
+    /// There is something to show (music playing or paused).
     pub has_content: bool,
-    /// Milisegundos seguidos sin contenido.
+    /// Consecutive milliseconds without content.
     pub empty_ms: u32,
 }
 
-/// Plazo con el ratón fuera antes de cerrarse.
+/// Grace period with the mouse outside before closing.
 pub fn grace_ms(o: Origin) -> u32 { match o { Origin::Click | Origin::Drop => 700, Origin::Hover => 250 } }
 
-/// ¿Hay que cerrar ya? Pantalla completa y otro panel mandan siempre; un arrastre en curso impide
-/// el resto; luego clic fuera, quedarse sin contenido y salir con el ratón.
+/// Close now? Fullscreen and another panel always win; an ongoing drag blocks the rest; then click
+/// outside, running out of content and mouse leaving.
 pub fn should_close(w: &Watch) -> Option<Why> {
     if w.fullscreen { return Some(Why::Fullscreen); }
     if w.other_panel { return Some(Why::OtherPanel); }
@@ -103,9 +101,9 @@ pub fn should_close(w: &Watch) -> Option<Why> {
     None
 }
 
-/// Rectángulo de la ventana (px de pantalla: izq, arriba, der, abajo) y posición de la tarjeta dentro
-/// de ella. La tarjeta se centra bajo la isla (`isl`, px), se encaja en el monitor con `edge` px de
-/// margen y su borde del lado de la barra coincide con el de la isla. `m` = margen de la sombra.
+/// Window rect (screen px: left, top, right, bottom) and card position inside it. The card centres
+/// under the island (`isl`, px), fits the monitor with `edge` px margin and its bar-side edge matches
+/// the island's. `m` = shadow margin.
 pub fn place(isl: (i32, i32, i32, i32), size: (i32, i32), m: i32, edge: i32, mon: (i32, i32, i32, i32), bottom: bool) -> ((i32, i32, i32, i32), (i32, i32)) {
     let (w, h) = size;
     let cx = (isl.0 + isl.2) / 2;
@@ -118,16 +116,15 @@ pub fn place(isl: (i32, i32, i32, i32), size: (i32, i32), m: i32, edge: i32, mon
 }
 
 pub static OWNS: AtomicBool = AtomicBool::new(false);
-/// Cuánto está desplegada la isla de música ahora mismo (0..1, bits de f32): lo apunta la barra.
+/// How expanded the music island is right now (0..1, f32 bits): set by the bar.
 pub static ISL_OPEN: AtomicU32 = AtomicU32::new(0);
-/// Modo de la isla ahora: 0 = nada, 1 = música, 2 = temporizador, 3 = bandeja, 4 = aviso.
+/// Current island mode: 0 = none, 1 = music, 2 = timer, 3 = shelf, 4 = notice.
 pub static ISL_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-/// ¿La isla la pinta la tarjeta (la barra no debe pintarla)?
+/// Does the card paint the island (so the bar must not)?
 pub fn owns_island() -> bool { OWNS.load(Ordering::Relaxed) }
 
-// ---------------------------------------------------------------- ajustes
-/// Bits: 1 = el clic en la isla abre la tarjeta, 2 = se abre al pasar el ratón, 4 = Vistazo con la isla vacía.
-/// 0xFF = sin leer todavía de config.ini.
+/// Bits: 1 = island click opens the card, 2 = opens on hover, 4 = Glance with an empty island.
+/// 0xFF = not read from config.ini yet.
 static OPTS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0xFF);
 pub const OPT_CLICK: u8 = 1;
 pub const OPT_HOVER: u8 = 2;
@@ -146,7 +143,7 @@ fn opts() -> u8 {
 }
 pub fn opt(bit: u8) -> bool { opts() & bit != 0 }
 
-/// Cambia un ajuste y lo guarda en config.ini.
+/// Changes a setting and saves it to config.ini.
 pub fn toggle_opt(bit: u8) {
     let b = opts() ^ bit;
     OPTS.store(b, Ordering::Relaxed);
@@ -157,17 +154,17 @@ pub fn toggle_opt(bit: u8) {
     }
 }
 
-/// ¿El clic en la isla abre la tarjeta? (ajuste «tarjeta_clic»; «pausar» = como antes)
+/// Does clicking the island open the card? ("tarjeta_clic" setting; "pausar" = legacy behaviour)
 pub fn click_opens() -> bool { opt(OPT_CLICK) }
 pub fn hover_opens() -> bool { opt(OPT_HOVER) && !crate::profiles::presenting() }
-const HIST_N: usize = 3;
-const HIST_FILA: f32 = 22.0;
-/// Alto que añaden los últimos avisos a «De un vistazo».
-fn historial_h() -> f32 { let n = live::HISTORIAL.lock().unwrap().len().min(HIST_N); if n == 0 { 0.0 } else { n as f32 * HIST_FILA + 10.0 } }
+const HISTORY_N: usize = 3;
+const HISTORY_ROW: f32 = 22.0;
+/// Height added to Glance by the latest notices.
+fn history_h() -> f32 { let n = live::HISTORIAL.lock().unwrap().len().min(HISTORY_N); if n == 0 { 0.0 } else { n as f32 * HISTORY_ROW + 10.0 } }
 
 pub fn glance_on() -> bool { opt(OPT_GLANCE) }
 
-/// Valor (0..1) de la barra de un aviso, como en la isla.
+/// Value (0..1) of a notice's bar, as on the island.
 fn hud_value(h: live::Hud) -> f32 {
     use live::Hud::*;
     match h {
@@ -179,17 +176,16 @@ fn hud_value(h: live::Hud) -> f32 {
     }
 }
 
-/// Avisos que cierran la tarjeta para verse en la isla como siempre.
+/// Notices that close the card so they show on the island as usual.
 fn hud_closes(h: live::Hud, tab: Tab) -> bool {
     matches!(h, live::Hud::LowBat(_) | live::Hud::Present(true)) || (h == live::Hud::TimerDone && tab != Tab::Timer)
 }
 
-/// Avisos que no hace falta repetir dentro de la tarjeta (la propia pestaña ya lo enseña).
+/// Notices not worth repeating inside the card (the tab itself already shows it).
 fn hud_skip(h: live::Hud, tab: Tab) -> bool {
     matches!(h, live::Hud::Shelf) || (tab == Tab::Timer && matches!(h, live::Hud::Pomo(..) | live::Hud::TimerDone))
 }
 
-// ---------------------------------------------------------------- superficie con alfa por píxel
 struct Surface { dc: HDC, bmp: HBITMAP, old: HGDIOBJ, w: i32, h: i32, bits: *const u8 }
 
 impl Surface {
@@ -218,40 +214,40 @@ impl Drop for Surface {
 }
 
 struct CardFonts { clock: IDWriteTextFormat, icon_s: IDWriteTextFormat, big: IDWriteTextFormat, lbl: IDWriteTextFormat, title: IDWriteTextFormat, sub: IDWriteTextFormat, small: IDWriteTextFormat, tiny: IDWriteTextFormat, icon: IDWriteTextFormat, icon_l: IDWriteTextFormat,
-    // Los de la isla (para el primer y el último fotograma, idénticos a los de la barra)
+    // The island's (for the first and last frame, identical to the bar's)
     i_title: IDWriteTextFormat, i_small: IDWriteTextFormat, i_icon: IDWriteTextFormat }
 
-/// ¿Windows tiene desactivadas las animaciones? (Accesibilidad > Efectos visuales; MACBAR_REDUCED=1 lo simula)
-/// Sin animaciones por decisión propia (Configuración → Aspecto), aunque Windows las tenga. 0 = sin leer.
-static SIN_ANIM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Are Windows animations off? (Accessibility > Visual effects; MACBAR_REDUCED=1 simulates it)
+/// User-chosen no animations (Settings > Appearance), even if Windows has them. 0 = unread.
+static NO_ANIM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub(crate) fn sin_animaciones() -> bool {
-    let v = SIN_ANIM.load(std::sync::atomic::Ordering::Relaxed);
+    let v = NO_ANIM.load(std::sync::atomic::Ordering::Relaxed);
     if v != 0 { return v == 2; }
     let on = crate::sys::config_value("sin_animaciones").is_some_and(|v| v == "1");
-    SIN_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+    NO_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
     on
 }
 pub(crate) fn alternar_animaciones() {
     let on = !sin_animaciones();
     if on { crate::sys::set_config_value("sin_animaciones", "1"); } else { crate::sys::remove_config_value("sin_animaciones"); }
-    SIN_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+    NO_ANIM.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Velocidad de las animaciones: 0 lenta, 1 normal, 2 rápida (`anim_velocidad` en config.ini). Se aplica
-/// estirando el paso de tiempo de cada fotograma, así todos los muelles cambian a la vez sin tocar sus constantes.
-static VELOCIDAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+/// Animation speed: 0 slow, 1 normal, 2 fast (`anim_velocidad` in config.ini). Applied by stretching each
+/// frame's time step, so all springs change together without touching their constants.
+static ANIM_SPEED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
 pub(crate) fn velocidad_idx() -> usize {
-    let v = VELOCIDAD.load(std::sync::atomic::Ordering::Relaxed);
+    let v = ANIM_SPEED.load(std::sync::atomic::Ordering::Relaxed);
     if v != u8::MAX { return v as usize; }
     let i = crate::sys::config_value("anim_velocidad").and_then(|v| v.trim().parse::<u8>().ok()).filter(|v| *v < 3).unwrap_or(1);
-    VELOCIDAD.store(i, std::sync::atomic::Ordering::Relaxed);
+    ANIM_SPEED.store(i, std::sync::atomic::Ordering::Relaxed);
     i as usize
 }
 pub(crate) fn set_velocidad(i: usize) {
     if i == 1 { crate::sys::remove_config_value("anim_velocidad") } else { crate::sys::set_config_value("anim_velocidad", &i.to_string()) }
-    VELOCIDAD.store(i.min(2) as u8, std::sync::atomic::Ordering::Relaxed);
+    ANIM_SPEED.store(i.min(2) as u8, std::sync::atomic::Ordering::Relaxed);
 }
-/// Paso de tiempo de animación: el real (ya acotado) por el factor de la velocidad elegida.
+/// Animation time step: the real one (already clamped) times the chosen speed factor.
 pub(crate) fn paso(dt: f32) -> f32 { dt * [0.6, 1.0, 1.6][velocidad_idx()] }
 
 pub(crate) fn reduced_motion() -> bool {
@@ -261,7 +257,7 @@ pub(crate) fn reduced_motion() -> bool {
     !on.as_bool()
 }
 
-/// Muelle con un pelín de rebote (el mismo que la isla). Devuelve true mientras se mueve.
+/// Spring with a hint of bounce (same as the island). Returns true while moving.
 fn spring(x: &mut f32, v: &mut f32, target: f32, dt: f32) -> bool {
     let d = target - *x;
     if d.abs() < 0.3 && v.abs() < 6.0 { *x = target; *v = 0.0; return false; }
@@ -271,7 +267,7 @@ fn spring(x: &mut f32, v: &mut f32, target: f32, dt: f32) -> bool {
     true
 }
 
-/// Acercamiento suave sin rebote (brillos, escalas pequeñas).
+/// Smooth approach without bounce (highlights, small scales).
 fn ease_to(x: &mut f32, target: f32, tau: f32, dt: f32) -> bool {
     if (target - *x).abs() < 0.002 { *x = target; return false; }
     *x += (target - *x) * (1.0 - (-dt / tau).exp());
@@ -288,7 +284,7 @@ struct Card {
     dw: IDWriteFactory,
     cache: RefCell<Caches>,
     f: CardFonts,
-    /// Ventana (px de pantalla) y posición de la tarjeta dentro (px).
+    /// Window (screen px) and card position inside it (px).
     win: (i32, i32, i32, i32),
     off: (i32, i32),
     s: f32,
@@ -297,9 +293,9 @@ struct Card {
     open: bool,
     opened: Instant,
     closed_at: Instant,
-    // Forma: ancho y alto animados (DIP) con su velocidad
+    // Shape: animated width and height (DIP) with their velocity
     w: f32, vw: f32, h: f32, vh: f32,
-    // Ratón
+    // Mouse
     hover: Option<u8>,
     pressed: Option<u8>,
     glow: [f32; 64],
@@ -307,7 +303,7 @@ struct Card {
     outside_since: Option<Instant>,
     empty_since: Option<Instant>,
     btn_prev: (bool, bool, bool),
-    // Música
+    // Music
     art: Option<(u64, ID2D1Bitmap)>,
     art_at: Instant,
     art_k: f32,
@@ -317,44 +313,44 @@ struct Card {
     lines: (String, f32, Vec<String>),
     play: (bool, Instant),
     last: Instant,
-    /// Arrastrando la barra de progreso: fracción (0..1) bajo el ratón.
+    /// Dragging the progress bar: fraction (0..1) under the mouse.
     drag: Option<f32>,
-    /// Barra de progreso «activa» (ratón encima o arrastrando): engorda y sale el círculo.
+    /// Progress bar "active" (hovered or dragged): it thickens and the knob appears.
     bar_k: f32,
-    /// Tras un salto, la posición que se enseña mientras el reproductor se pone al día.
+    /// After a seek, the position shown while the player catches up.
     hold: Option<(f32, Instant)>,
-    /// Extremos de la barra de progreso (DIP) y duración, para convertir el ratón en tiempo.
+    /// Progress bar ends (DIP) and duration, to convert the mouse into time.
     bar_span: (f32, f32, f32),
-    /// Ventana que tenía el foco antes de abrir (se le devuelve al cerrar).
+    /// Window that had focus before opening (restored on close).
     prev_fg: HWND,
     tab: Tab,
-    /// Pestaña de la que se viene, cuándo se cambió y hacia qué lado (+1 derecha, -1 izquierda).
+    /// Previous tab, when it changed and towards which side (+1 right, -1 left).
     tab_prev: Option<(Tab, Instant, f32)>,
-    /// Píldora de la pestaña activa (x animada, DIP relativos a la tarjeta).
+    /// Active tab pill (animated x, DIP relative to the card).
     tab_x: f32,
-    /// Cuenta atrás grande: los dígitos ruedan al cambiar.
+    /// Big countdown: digits roll on change.
     roll: Roll,
-    /// Trazo de puntas redondas (anillos).
+    /// Round-capped stroke (rings).
     cap: Option<ID2D1StrokeStyle>,
-    /// Trazo discontinuo (zona de soltar).
+    /// Dashed stroke (drop zone).
     dash: Option<ID2D1StrokeStyle>,
-    /// Arrastrando archivos encima de la tarjeta.
+    /// Files being dragged over the card.
     dropping: bool,
-    /// Iconos de la bandeja en la GPU (versión de la bandeja, iconos).
+    /// Shelf icons on the GPU (shelf version, icons).
     shelf_bmps: (u64, Vec<Option<ID2D1Bitmap>>),
-    /// Cuándo apareció cada archivo de la bandeja (los nuevos entran uno tras otro).
+    /// When each shelf file appeared (new ones enter one after another).
     seen: HashMap<String, Instant>,
-    /// Pulsado sobre un archivo: cuál y dónde (para empezar a arrastrarlo fuera).
+    /// Pressed on a file: which and where (to start dragging it out).
     press_item: Option<(usize, i32, i32)>,
-    /// Hay un menú nativo abierto (sus clics no cuentan como «clic fuera»).
+    /// A native menu is open (its clicks don't count as "click outside").
     menu_open: bool,
-    /// Aviso dentro de la tarjeta: el último (para su salida), cuánto se ve (0..1) y su barra animada.
+    /// Notice inside the card: the last one (for its exit), visibility (0..1) and its animated bar.
     hud_last: Option<live::Hud>,
     hud_k: f32,
     hud_val: f32,
-    /// Windows tiene las animaciones desactivadas (se mira al abrir).
+    /// Windows animations are off (checked on open).
     reduced: bool,
-    /// Deslizar en horizontal: acumulado, último movimiento y último cambio de pestaña.
+    /// Horizontal swipe: accumulated, last movement and last tab change.
     swipe: (i32, Instant, Instant),
 }
 
@@ -362,7 +358,7 @@ thread_local! { static CARD: RefCell<Option<Card>> = const { RefCell::new(None) 
 
 pub fn is_open() -> bool { CARD.with(|c| c.borrow().as_ref().is_some_and(|c| c.open)) }
 
-/// Isla de la barra en px de pantalla, su grado de despliegue (0..1) y la escala de la barra.
+/// Bar island in screen px, its expansion (0..1) and the bar scale.
 fn island_px() -> Option<((i32, i32, i32, i32), f32, f32)> {
     let bar = bar_hwnd();
     let s = scale_of(bar);
@@ -402,18 +398,18 @@ fn ensure() -> Option<()> {
             tab: Tab::Media, tab_prev: None, tab_x: f32::NAN, roll: Roll::default(),
             cap, dash, dropping: false, shelf_bmps: (u64::MAX, Vec::new()), seen: HashMap::new(), press_item: None, menu_open: false, hud_last: None, hud_k: 0.0, hud_val: 0.0, reduced: false, swipe: (0, old, old) };
         CARD.with(|x| *x.borrow_mut() = Some(c));
-        // Soltar archivos sobre la tarjeta: a la bandeja
+        // Files dropped on the card go to the shelf
         dnd::register(hwnd, true);
     }
     Some(())
 }
 
-/// Abre la tarjeta desde la isla (o la cierra si ya estaba abierta).
+/// Opens the card from the island (or closes it if already open).
 fn dbg(m: &str) { if std::env::var_os("MACBAR_CARDTEST").is_some() { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("glassbar_card.log")) { let _ = writeln!(f, "{m}"); } } }
 
 pub fn open(origin: Origin) { open_tab(origin, None) }
 
-/// Abre la tarjeta en una pestaña (None = la del modo de la isla).
+/// Opens the card on a tab (None = the island mode's).
 pub fn open_tab(origin: Origin, want: Option<Tab>) {
     let (has_media, has_timer, has_shelf) = (MEDIA.lock().unwrap().is_some(), live::timer_left().is_some(), !live::SHELF.lock().unwrap().is_empty());
     let has_call = live::CALL.lock().unwrap().is_some();
@@ -423,7 +419,7 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
     let tab = match want {
         Some(Tab::Timer) if has_timer => Tab::Timer,
         Some(Tab::Media) if has_media => Tab::Media,
-        // Al arrastrar archivos se abre la bandeja aunque esté vacía (es donde se sueltan)
+        // Dragging files opens the shelf even if empty (that's where they're dropped)
         Some(Tab::Shelf) if has_shelf || origin == Origin::Drop => Tab::Shelf,
         Some(Tab::Glance) => Tab::Glance,
         Some(Tab::Audio) => { refresh_outputs(); Tab::Audio }
@@ -433,7 +429,7 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
     if ensure().is_none() { dbg("ensure falló"); return; }
     let Some((isl, _, s)) = island_px() else { dbg("sin isla"); return };
     dbg(&format!("isla {isl:?} escala {s}"));
-    // Un panel a la vez
+    // One panel at a time
     ccenter::close();
     tray::close();
     popup::hide_all();
@@ -450,7 +446,7 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
         let mut c = c.borrow_mut();
         let c = c.as_mut()?;
         let was_closing = c.surf.is_some() && !c.open;
-        // Si se estaba cerrando, vuelve a crecer desde donde iba; si no, nace con la forma de la isla
+        // If it was closing, grow back from where it was; otherwise start with the island's shape
         if !was_closing || c.win != win {
             c.w = (isl.2 - isl.0) as f32 / s;
             c.h = PILL_H;
@@ -458,8 +454,8 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
             c.vh = 0.0;
         }
         if !was_closing {
-            // Lo de la vez anterior no se anima al abrir: el título de otra canción no sale deslizándose,
-            // el botón de reproducir no hace su «pop», los brillos no se apagan y los dígitos no ruedan
+            // Leftovers from last time don't animate on open: no sliding old title, no play-button pop, no
+            // fading highlights, no rolling digits
             let old = Instant::now() - Duration::from_secs(5);
             let m = MEDIA.lock().unwrap().clone();
             c.shown_title = m.as_ref().map(|m| (m.title.clone(), m.artist.clone())).unwrap_or_default();
@@ -485,7 +481,7 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
         c.pressed = None;
         c.outside_since = None;
         c.empty_since = None;
-        // Lo pulsado ahora mismo (el clic que la abrió) no cuenta como «clic fuera»
+        // What's pressed right now (the opening click) doesn't count as "click outside"
         c.btn_prev = (true, true, true);
         c.last = Instant::now();
         c.drag = None;
@@ -499,24 +495,24 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
         c.hud_last = None;
         c.hud_k = 0.0;
         c.reduced = reduced_motion();
-        // Los archivos que ya estaban no hacen su entrada
+        // Files already present don't play their entrance
         let old = Instant::now() - Duration::from_secs(5);
         c.seen = live::SHELF.lock().unwrap().iter().map(|x| (x.0.clone(), old)).collect();
         Some(c.hwnd)
     });
     let Some(hwnd) = hwnd else { return };
-    // Primer fotograma (idéntico a la isla) ya en pantalla; luego la barra deja de pintarla
+    // First frame (identical to the island) on screen; then the bar stops painting it
     render();
     unsafe {
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         OWNS.store(true, Ordering::Relaxed);
         let _ = InvalidateRect(Some(bar_hwnd()), None, false);
-        // La barra deja de pintar su isla ya (como en `finish`, al revés): si no, durante unos fotogramas
-        // se veían las dos superpuestas y el borde de luz de la isla salía el doble de brillante
+        // The bar stops painting its island now (like `finish`, reversed): otherwise both overlapped for a
+        // few frames and the island's light rim looked twice as bright
         let _ = UpdateWindow(bar_hwnd());
         SetTimer(Some(hwnd), TIMER_POLL, 30, None);
         SetTimer(Some(hwnd), TIMER_ANIM, 15, None);
-        // Abierta con clic: recibe el teclado (espacio, flechas, Esc); al cerrar devuelve el foco
+        // Opened by click: takes the keyboard (space, arrows, Esc); focus is restored on close
         if origin == Origin::Click {
             let fg = GetForegroundWindow();
             CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.prev_fg = if fg == hwnd { c.prev_fg } else { fg }; });
@@ -525,26 +521,25 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
     }
 }
 
-/// Cierra la tarjeta: vuelve a encogerse hasta la isla. Algunos motivos la quitan al momento.
+/// Closes the card: shrinks back into the island. Some reasons remove it instantly.
 pub fn close(why: Why) {
     let instant = matches!(why, Why::Fullscreen | Why::BarMoved);
     let hwnd = CARD.with(|c| c.borrow_mut().as_mut().filter(|c| c.open).map(|c| { c.open = false; c.closed_at = Instant::now(); c.pressed = None; c.drag = None; c.hwnd }));
     let Some(hwnd) = hwnd else { return };
     if instant { finish(hwnd); return; }
-    // El foco vuelve a la app ya, no al acabar de encogerse: lo que se teclee justo después de Esc
-    // (un espacio, una flecha) es para ella, no para la tarjeta. Con «Toggle» puede que se acabe de
-    // abrir algo (reproductor, archivo) y no hay que quitarle el foco; ese caso lo resuelve `finish`.
+    // Focus returns to the app now, not after shrinking, so keys typed right after Esc go to it. With
+    // "Toggle" something may have just opened (player, file) and keeps focus; `finish` handles that.
     if matches!(why, Why::Escape | Why::Leave | Why::Empty | Why::Alert) { give_back_focus(hwnd); }
     unsafe { SetTimer(Some(hwnd), TIMER_ANIM, 15, None); }
 }
 
-/// Devuelve el foco a la ventana que lo tenía antes de abrir (si la tarjeta lo tiene todavía).
+/// Returns focus to the window that had it before opening (if the card still has it).
 fn give_back_focus(hwnd: HWND) {
     let prev = CARD.with(|c| c.borrow_mut().as_mut().map(|c| std::mem::take(&mut c.prev_fg))).unwrap_or_default();
     unsafe { if GetForegroundWindow() == hwnd && !prev.0.is_null() && IsWindow(Some(prev)).as_bool() { let _ = SetForegroundWindow(prev); } }
 }
 
-/// Fin del cierre: la barra vuelve a pintar la isla y, después, se oculta la tarjeta.
+/// End of closing: the bar paints the island again, then the card hides.
 fn finish(hwnd: HWND) {
     OWNS.store(false, Ordering::Relaxed);
     give_back_focus(hwnd);
@@ -559,11 +554,11 @@ fn finish(hwnd: HWND) {
     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.open = false; c.art = None; c.rt = None; c.shelf_bmps.0 = u64::MAX; });
 }
 
-/// Forma actual de la tarjeta (DIP, dentro de la ventana).
+/// Current card shape (DIP, inside the window).
 fn shape(c: &Card, isl_w: f32) -> D2D_RECT_F {
     let s = c.s;
     let (ox, oy) = (c.off.0 as f32 / s, c.off.1 as f32 / s);
-    // Centro: del de la isla al de la tarjeta según lo que ha crecido
+    // Centre: from the island's to the card's according to growth
     let isl_cx = island_px().map(|(r, _, _)| ((r.0 + r.2) as f32 / 2.0 - c.win.0 as f32) / s).unwrap_or(ox + CARD_W / 2.0);
     let tw = tab_size(c.tab).0;
     let kw = if tw > isl_w + 1.0 { ((c.w - isl_w) / (tw - isl_w)).clamp(0.0, 1.0) } else { 1.0 };
@@ -579,13 +574,13 @@ fn shape(c: &Card, isl_w: f32) -> D2D_RECT_F {
 
 fn fmt_time(secs: f32) -> String { let s = secs.max(0.0).round() as u32; format!("{}:{:02}", s / 60, s % 60) }
 
-/// Recorta `s` con puntos suspensivos para que mida como mucho `maxw` (según `width`). Busca el corte
-/// por bisección: se llama en cada fotograma y no debe maquetar una cadena por cada letra.
+/// Truncates `s` with an ellipsis to at most `maxw` (per `width`). Bisects for the cut: it runs every
+/// frame and must not lay out a string per letter.
 pub(crate) fn ellipsize(s: &str, maxw: f32, width: impl Fn(&str) -> f32) -> String {
     if width(s) <= maxw { return s.to_string(); }
     let cs: Vec<char> = s.chars().collect();
     let cut = |n: usize| format!("{}…", cs[..n].iter().collect::<String>().trim_end());
-    // El mayor n con cut(n) dentro (0 = solo «…»)
+    // Largest n with cut(n) inside (0 = just "…")
     let (mut lo, mut hi) = (0usize, cs.len());
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
@@ -594,23 +589,22 @@ pub(crate) fn ellipsize(s: &str, maxw: f32, width: impl Fn(&str) -> f32) -> Stri
     if lo == 0 { "…".into() } else { cut(lo) }
 }
 
-/// Recorta al ancho con el `Painter` (una línea).
+/// Truncates to width with the `Painter` (single line).
 fn fit(p: &Painter, f: &IDWriteTextFormat, s: &str, maxw: f32) -> String { ellipsize(s, maxw, |t| p.width(f, t)) }
 
-/// ¿Caben botones-píldora con texto (ancho del texto + `pad`, separados `gap`) en `avail`? Si no, van solo con icono.
+/// Do text pill buttons (text width + `pad`, `gap` apart) fit in `avail`? If not, icon only.
 fn labels_fit(text_ws: &[f32], pad: f32, gap: f32, avail: f32) -> bool {
     let total: f32 = text_ws.iter().map(|w| w + pad).sum::<f32>() + gap * text_ws.len().saturating_sub(1) as f32;
     total <= avail
 }
 
-/// ¿Hay algo que enseñar? Música, temporizador (o uno recién terminado), bandeja o llamada; el Vistazo y
-/// las salidas de audio siempre tienen; el temporizador y la bandeja vacíos, mientras el ratón esté encima
-/// (sus atajos). Sin contenido, la tarjeta se recoge al rato.
+/// Anything to show? Music, timer (or one just finished), shelf or call; Glance and audio outputs always
+/// have; empty timer and shelf only while hovered (their shortcuts). Without content the card retracts.
 fn has_content(tab: Tab, inside: bool, media: bool, timer: bool, done_recent: bool, shelf: bool, call: bool) -> bool {
     media || timer || done_recent || shelf || call || matches!(tab, Tab::Glance | Tab::Audio) || (matches!(tab, Tab::Timer | Tab::Shelf) && inside)
 }
 
-/// Título en dos líneas como mucho (la segunda con puntos suspensivos si no cabe).
+/// Title in at most two lines (the second ellipsized if needed).
 fn wrap2(p: &Painter, f: &IDWriteTextFormat, s: &str, maxw: f32) -> Vec<String> {
     let fit = |t: &str| p.width(f, t) <= maxw;
     let ell = |t: &str| -> String { ellipsize(t, maxw, |x| p.width(f, x)) };
@@ -629,18 +623,18 @@ fn wrap2(p: &Painter, f: &IDWriteTextFormat, s: &str, maxw: f32) -> Vec<String> 
     if rest.is_empty() { vec![l1] } else { vec![l1, ell(&rest)] }
 }
 
-/// Texto con su altura de mayúscula centrada en [top, top + bh].
+/// Text with its cap height centred in [top, top + bh].
 fn txt(p: &Painter, f: &IDWriteTextFormat, s: &str, x: f32, top: f32, bh: f32, b: &ID2D1Brush) {
     p.draw_at(f, s, x, top + bh / 2.0 + p.text_top(f) - 50.0, b, None);
 }
 
-/// Glifo centrado por su tinta en (cx, cy).
+/// Glyph centred by its ink at (cx, cy).
 fn glyph_c(p: &Painter, f: &IDWriteTextFormat, g: &str, cx: f32, cy: f32, b: &ID2D1Brush) {
     let [l, t, iw, ih] = p.ink(f, g);
     p.draw_at(f, g, cx - iw / 2.0 - l, p.snap(cy - ih / 2.0 - t), b, None);
 }
 
-/// Carátula como cuadrado de esquinas `rad` (con rad = size/2 es un círculo).
+/// Artwork as a square with `rad` corners (rad = size/2 makes a circle).
 fn draw_art(rt: &ID2D1RenderTarget, bmp: &ID2D1Bitmap, x: f32, y: f32, size: f32, rad: f32, a: f32) {
     unsafe {
         let props = D2D1_BRUSH_PROPERTIES { opacity: a, transform: Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 } };
@@ -653,10 +647,10 @@ fn draw_art(rt: &ID2D1RenderTarget, bmp: &ID2D1Bitmap, x: f32, y: f32, size: f32
     }
 }
 
-/// Flecha circular con «15» dentro (saltar 15 s atrás o adelante), como la de los reproductores de iOS.
+/// Circular arrow with "15" inside (skip 15 s back or forward), like iOS players.
 fn skip_icon(rt: &ID2D1RenderTarget, fac: &ID2D1Factory, p: &Painter, f: &IDWriteTextFormat, cx: f32, cy: f32, back: bool, b: &ID2D1Brush) {
     let r = 9.5;
-    // Hacia delante la flecha va en el sentido del reloj y acaba arriba a la izquierda; hacia atrás, en espejo
+    // Forward runs clockwise ending top-left; backward is mirrored
     let mx = |x: f32| if back { 2.0 * cx - x } else { x };
     let at = |deg: f32| { let a = deg.to_radians(); Vector2 { X: mx(cx + r * a.cos()), Y: cy + r * a.sin() } };
     unsafe {
@@ -670,7 +664,7 @@ fn skip_icon(rt: &ID2D1RenderTarget, fac: &ID2D1Factory, p: &Painter, f: &IDWrit
                 rt.DrawGeometry(&geo, b, 1.6, None);
             }
         }
-        // Punta de flecha en el extremo, siguiendo la tangente
+        // Arrowhead at the end, following the tangent
         let a = 245.0_f32.to_radians();
         let tip0 = at(245.0);
         let (tx, ty) = (-a.sin() * if back { -1.0 } else { 1.0 }, a.cos());
@@ -689,7 +683,7 @@ fn skip_icon(rt: &ID2D1RenderTarget, fac: &ID2D1Factory, p: &Painter, f: &IDWrit
     txt(p, f, "15", cx - w / 2.0, cy - 6.0, 12.5, b);
 }
 
-/// Anillo de progreso: fondo tenue y un arco que se llena en el sentido del reloj desde arriba.
+/// Progress ring: faint track and an arc filling clockwise from the top.
 #[allow(clippy::too_many_arguments)]
 fn ring(rt: &ID2D1RenderTarget, fac: &ID2D1Factory, cap: Option<&ID2D1StrokeStyle>, cx: f32, cy: f32, r: f32, sw: f32, fr: f32, fg: &ID2D1Brush, bg: &ID2D1Brush) {
     unsafe {
@@ -709,7 +703,7 @@ fn ring(rt: &ID2D1RenderTarget, fac: &ID2D1Factory, cap: Option<&ID2D1StrokeStyl
     }
 }
 
-/// Dibuja `f` escalado `sc` alrededor de (cx, cy) (botones que se hunden al pulsarlos).
+/// Draws `f` scaled by `sc` around (cx, cy) (buttons that sink when pressed).
 fn scaled(rt: &ID2D1RenderTarget, cx: f32, cy: f32, sc: f32, f: impl FnOnce()) {
     unsafe {
         let mut base = Matrix3x2::default();
@@ -720,7 +714,7 @@ fn scaled(rt: &ID2D1RenderTarget, cx: f32, cy: f32, sc: f32, f: impl FnOnce()) {
     }
 }
 
-/// Pinta un fotograma y lo sube a la ventana. Devuelve true mientras algo se mueve.
+/// Paints a frame and uploads it to the window. Returns true while something moves.
 fn render() -> bool {
     let mut finished: Option<HWND> = None;
     let moving = CARD.with(|cc| {
@@ -744,48 +738,48 @@ fn render() -> bool {
 
         let (isl_px, isl_open) = island_px().map(|(r, t, _)| (r, t)).unwrap_or(((0, 0, 0, 0), 0.0));
         let isl_w = (isl_px.2 - isl_px.0) as f32 / s;
-        // Isla en coordenadas de la ventana (DIP)
+        // Island in window coordinates (DIP)
         let isl = rect((isl_px.0 - c.win.0) as f32 / s, (isl_px.1 - c.win.1) as f32 / s, (isl_px.2 - c.win.0) as f32 / s, (isl_px.3 - c.win.1) as f32 / s);
         let isl_cy = (isl.top + isl.bottom) / 2.0;
 
         let media = MEDIA.lock().unwrap().clone();
         let timer = live::timer_left();
-        // Temporizador recién terminado (para «Repetir»)
+        // Timer just finished (for "Repeat")
         let done = if timer.is_none() { (*live::LAST_DONE.lock().unwrap()).filter(|d| d.1.elapsed().as_secs() < 60) } else { None };
-        // La pestaña se quedó sin contenido: se pasa a la otra si tiene
-        // La versión se lee ANTES de copiar la bandeja: si cambia entre medias, los iconos se rehacen en el
-        // siguiente fotograma (al revés quedarían iconos viejos marcados como al día)
+        // The tab ran out of content: switch to the other if it has some
+        // Read the version BEFORE copying the shelf: if it changes in between, icons rebuild next frame
+        // (the other way round, stale icons would be marked current)
         let sv = live::SHELF_VER.load(Ordering::Relaxed);
         let shelf: Vec<(String, Option<Arc<Vec<u8>>>)> = live::SHELF.lock().unwrap().clone();
         let call = live::CALL.lock().unwrap().clone();
         let has = |t: Tab| match t { Tab::Media => media.is_some(), Tab::Timer => timer.is_some() || done.is_some(), Tab::Shelf => !shelf.is_empty(), Tab::Call => call.is_some(), Tab::Glance | Tab::Audio => false };
         if c.open && !has(c.tab) && !(c.tab == Tab::Shelf && c.dropping) {
-            // La pestaña se quedó vacía: a la siguiente que tenga algo (la bandeja vacía se queda si se acaba de vaciar)
+            // Tab went empty: move to the next with content (an empty shelf stays if just emptied)
             let to = [Tab::Media, Tab::Timer, Tab::Shelf].into_iter().find(|t| *t != c.tab && has(*t));
             let keep = c.tab == Tab::Shelf || c.tab == Tab::Glance || c.tab == Tab::Audio || (c.tab == Tab::Timer && media.is_none() && shelf.is_empty());
             if let Some(t) = to.filter(|_| !keep) { c.tab_prev = Some((c.tab, now, if t.idx() > c.tab.idx() { 1.0 } else { -1.0 })); c.tab = t; }
         }
         let tabs: Vec<Tab> = TABS.into_iter().filter(|t| has(*t) || *t == c.tab).collect();
-        // Iconos de la bandeja en la GPU, solo cuando cambia
+        // Shelf icons on the GPU, only on change
         if c.shelf_bmps.0 != sv {
             let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
             c.shelf_bmps = (sv, shelf.iter().map(|(_, px)| px.as_ref().and_then(|px| unsafe { rt.CreateBitmap(D2D_SIZE_U { width: ART_PX, height: ART_PX }, Some(px.as_ptr() as _), ART_PX * 4, &bp).ok() })).collect());
         }
-        // Archivos nuevos: entran uno tras otro (40 ms entre cada uno)
+        // New files enter one after another (40 ms apart)
         let mut k_new = 0;
         for (p, _) in &shelf { if !c.seen.contains_key(p) { c.seen.insert(p.clone(), now + Duration::from_millis(40 * k_new)); k_new += 1; } }
-        // Cambio de pestaña: fundido cruzado con un desplazamiento hacia su lado
+        // Tab change: crossfade with a shift towards its side
         let tk = c.tab_prev.map(|(_, t, _)| ease_out(t.elapsed().as_secs_f32() / 0.22)).unwrap_or(1.0);
         if tk >= 1.0 { c.tab_prev = None; } else { moving = true; }
         let (tab_w, tab_h) = tab_size(c.tab);
 
-        // ---- Forma: al abrir, primero se ensancha y 30 ms después cae; al cerrar, al revés
+        // Shape: on open it widens first and drops 30 ms later; on close, the reverse
         let (tw, th) = if c.open {
             (tab_w, if c.opened.elapsed().as_secs_f32() > 0.03 { tab_h } else { PILL_H })
         } else {
             (if c.closed_at.elapsed().as_secs_f32() > 0.03 { isl_w } else { c.w.max(isl_w) }, PILL_H)
         };
-        // Con las animaciones de Windows desactivadas: sin muelles ni viajes, solo un fundido de 120 ms
+        // With Windows animations off: no springs or travel, just a 120 ms fade
         let fade = if c.reduced {
             if c.open { c.w = tab_w; c.h = tab_h; }
             let e = if c.open { c.opened } else { c.closed_at }.elapsed().as_secs_f32();
@@ -799,7 +793,7 @@ fn render() -> bool {
             1.0
         };
 
-        // Carátula grande (256 px) en la GPU, solo cuando cambia
+        // Large artwork (256 px) on the GPU, only on change
         if let Some(m) = &media {
             if c.art.as_ref().map(|a| a.0) != Some(m.art_ver) {
                 let had = c.art.is_some();
@@ -814,7 +808,7 @@ fn render() -> bool {
             if c.shown_title != tt {
                 c.prev_title = std::mem::replace(&mut c.shown_title, tt);
                 c.title_at = now;
-                // Canción nueva a mitad de un arrastre: se cancela (el salto sería en otra canción)
+                // New song mid-drag: cancel (the seek would land in another song)
                 c.drag = None;
                 c.hold = None;
                 c.pressed = None;
@@ -822,17 +816,17 @@ fn render() -> bool {
             if c.play.0 != m.playing { c.play = (m.playing, now); }
         }
         let playing = media.as_ref().is_some_and(|m| m.playing);
-        // En pausa la carátula se encoge un poco (como en el iPhone); con movimiento reducido, sin transición
+        // Paused artwork shrinks a little (like the iPhone); with reduced motion, no transition
         let art_goal = if playing || media.is_none() { 1.0 } else { 0.92 };
         if c.reduced { c.art_k = art_goal; } else { moving |= ease_to(&mut c.art_k, art_goal, 0.12, dt); }
         let reduced = c.reduced;
-        // Brillo de «ratón encima» de cada botón
+        // Per-button hover highlight
         for i in 0..64 {
             let t = if c.hover == Some(i as u8) { 1.0 } else { 0.0 };
             let tau = if t > c.glow[i] { 0.05 } else { 0.12 };
             moving |= ease_to(&mut c.glow[i], t, tau, dt);
         }
-        // Barra de progreso activa (ratón encima o arrastrando): engorda y sale el círculo
+        // Active progress bar (hovered or dragged): thickens and the knob appears
         moving |= ease_to(&mut c.bar_k, if c.hover == Some(5) || c.drag.is_some() { 1.0 } else { 0.0 }, 0.07, dt);
         if c.hold.is_some_and(|h| h.1.elapsed().as_secs_f32() > 1.6) { c.hold = None; }
         let can_seek = media.as_ref().is_some_and(|m| CAN_SEEK.load(Ordering::Relaxed) && *SEEK_BAD_FOR.lock().unwrap() != m.title) && media_secs(false).is_some();
@@ -841,11 +835,11 @@ fn render() -> bool {
         let sh = shape(c, isl_w);
         let kh = ((c.h - PILL_H) / (tab_h - PILL_H)).clamp(0.0, 1.0);
         let kw = if tab_w > isl_w + 1.0 { ((c.w - isl_w) / (tab_w - isl_w)).clamp(0.0, 1.0) } else { 1.0 };
-        // Contenido de la isla: se va en cuanto empieza a crecer; el de la tarjeta entra pasado el 55 %
+        // Island content leaves as soon as it grows; the card's enters past 55 %
         let a_isl = if c.reduced { 0.0 } else { (1.0 - kw.max(kh) * 3.2).clamp(0.0, 1.0) };
         let row = |i: f32| ease_out(((kh - 0.55 - 0.06 * i) / 0.4).clamp(0.0, 1.0));
         let (ox, oy) = (c.off.0 as f32 / s, c.off.1 as f32 / s);
-        // Con la isla casi a cero (sin nada que enseñar), la forma se desvanece como la de la barra
+        // With the island near zero (nothing to show), the shape fades like the bar's
         let pill_a = (sh.right - sh.left).clamp(0.0, 26.0) / 26.0;
 
         let p = Painter { rt: &rt, dw: &c.dw, cache: &c.cache, h: 100.0, s };
@@ -857,11 +851,11 @@ fn render() -> bool {
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-            // (el radio, la sombra y el borde de luz, los del cristal elegido)
+            // (radius, shadow and light rim from the chosen glass)
             let cr = crate::cristal::actual();
             let rad = (PILL_H / 2.0 + (RADIUS * cr.radio() - PILL_H / 2.0) * kh).min((sh.bottom - sh.top) / 2.0);
             popup::push_alpha(&rt, pill_a * fade);
-            // Sombra suave (solo cuando ya es tarjeta): varias capas tenues que se abren
+            // Soft shadow (only once it's a card): several faint spreading layers
             if kh > 0.01 && cr.sombra() > 0.0 {
                 for i in 1..=7 {
                     let e = i as f32 * 2.2;
@@ -870,15 +864,15 @@ fn render() -> bool {
                 }
             }
             rt.FillRoundedRectangle(&rrect(sh, rad), &p.brush(rgba(0.0, 0.0, 0.0, 1.0)));
-            // Fondo teñido del color de la carátula, de arriba hacia abajo
+            // Background tinted with the artwork colour, top to bottom
             let kc = row(0.0);
-            // (solo en la pestaña de música; en la del temporizador, un velo naranja muy tenue)
+            // (music tab only; the timer tab gets a very faint orange veil)
             let media_a = (if c.tab == Tab::Media { tk } else { 0.0 }) + c.tab_prev.filter(|x| x.0 == Tab::Media).map(|_| 1.0 - tk).unwrap_or(0.0);
             if kc > 0.01 && media.is_some() && media_a > 0.01 {
                 let g = p.vgrad(sh.top, sh.top + (sh.bottom - sh.top) * 0.8, rgba(tint[0] * 0.55, tint[1] * 0.55, tint[2] * 0.55, 0.42 * kc * media_a), rgba(0.0, 0.0, 0.0, 0.0));
                 rt.FillRoundedRectangle(&rrect(sh, rad), &g);
             }
-            // Borde fino con luz arriba (el de la isla)
+            // Thin border lit on top (the island's)
             let px = 1.0 / s;
             let edge = p.vgrad(sh.top, sh.bottom, rgba(1.0, 1.0, 1.0, (0.14 * cr.borde()).min(1.0)), rgba(1.0, 1.0, 1.0, lerp(0.03, 0.05, kh) * cr.borde()));
             let inner = rect(sh.left + px / 2.0, sh.top + px / 2.0, sh.right - px / 2.0, sh.bottom - px / 2.0);
@@ -888,9 +882,9 @@ fn render() -> bool {
             let wa = |a: f32| p.brush(rgba(1.0, 1.0, 1.0, a));
             let isl_mode = ISL_MODE.load(Ordering::Relaxed);
             let bottom = c.bottom;
-            // Esquina y tamaño de la tarjeta en cada pestaña
+            // Card corner and size for each tab
             let place_of = |t: Tab| { let (w, h) = tab_size(t); (ox + (CARD_W - w) / 2.0, if bottom { oy + WIN_H - h } else { oy }, w, h) };
-            // Color del temporizador: verde en los descansos, rojo en los últimos 10 s de uno normal
+            // Timer colour: green on breaks, red in the last 10 s of a normal one
             let pomo = live::POMO.load(Ordering::Relaxed);
             let paused = live::timer_paused();
             let tcol = |left: u32| if pomo == 2 { (0.30, 0.85, 0.45) } else if pomo == 0 && left <= 10 { (1.0, 0.36, 0.33) } else { (1.0, 0.62, 0.22) };
@@ -898,7 +892,7 @@ fn render() -> bool {
             let cap = c.cap.clone();
             let art_from = (isl.left + 4.0, isl_cy - 11.0, 22.0, 11.0);
 
-            // ---- Lo que enseñaba la isla (primer y último fotograma idénticos a los de la barra)
+            // What the island showed (first and last frame identical to the bar's)
             if a_isl > 0.01 {
                 let (il, iw) = (isl.left, isl.right - isl.left);
                 match isl_mode {
@@ -906,7 +900,7 @@ fn render() -> bool {
                         if isl_open < 0.5 {
                             let fade = (1.0 - isl_open * 2.0) * a_isl;
                             if let Some((left, _)) = timer {
-                                // Música con temporizador: la cuenta en lugar del ecualizador
+                                // Music with a timer: the countdown instead of the equalizer
                                 let cnt = live::mmss(left);
                                 txt(&p, &c.f.i_title, &cnt, il + iw - 13.0 - p.width_num(&c.f.i_title, &cnt), isl.top, PILL_H, &col_b((1.0, 0.62, 0.22), fade));
                             } else {
@@ -929,7 +923,7 @@ fn render() -> bool {
                                 bx += 26.0;
                             }
                         }
-                        // Cerrando desde otra pestaña: la carátula de la isla vuelve con un fundido
+                        // Closing from another tab: the island's artwork fades back in
                         if c.tab != Tab::Media {
                             if let Some((_, bmp)) = &c.art { draw_art(&rt, bmp, art_from.0, art_from.1, 22.0, 11.0, a_isl); }
                         }
@@ -958,10 +952,10 @@ fn render() -> bool {
                 }
             }
 
-            // ---- Pestañas: la que se va y la que entra
+            // Tabs: the outgoing and the incoming one
             let tabs_on = tabs.len() > 1;
             let mut layers: Vec<(Tab, f32, f32, bool)> = Vec::new();
-            // Con movimiento reducido, solo el fundido (sin desplazamiento lateral)
+            // With reduced motion, fade only (no sideways shift)
             let slide = if reduced { 0.0 } else { 12.0 };
             if let Some((pt, _, dir)) = c.tab_prev { layers.push((pt, 1.0 - tk, -slide * tk * dir, false)); }
             layers.push((c.tab, tk, slide * (1.0 - tk) * c.tab_prev.map(|x| x.2).unwrap_or(0.0), c.open && tk > 0.9));
@@ -974,7 +968,7 @@ fn render() -> bool {
                 let (cl, ct, cw, chh) = place_of(tab);
                 match tab {
                     Tab::Media => {
-                        // La carátula viaja de la isla a la tarjeta como una sola pieza
+                        // The artwork travels from the island to the card as one piece
                         let pop = { let e = c.art_at.elapsed().as_secs_f32(); if e < 0.45 && !reduced { moving = true; 0.88 + 0.12 * ease_back(e / 0.45) } else { 1.0 } };
                         let asz = 76.0 * c.art_k * pop;
                         let art_to = (cl + 16.0 + (76.0 - asz) / 2.0, ct + 16.0 + (76.0 - asz) / 2.0, asz, 14.0);
@@ -994,8 +988,8 @@ fn render() -> bool {
                         if ka > 0.9 && live_t && media.is_some() { hits.push((rect(art_to.0, art_to.1, art_to.0 + 76.0, art_to.1 + 76.0), 4)); }
                         if let Some(m) = &media {
                             let tx = cl + 16.0 + 76.0 + 14.0;
-                            // Con pestañas arriba a la derecha, el título deja su hueco
-                            // (el hueco crece con el número de pestañas: con tres o cuatro, 64 DIP se quedaban cortos y el título las pisaba)
+                            // With tabs at the top right the title leaves room (growing with the tab count: with three or four,
+                            // 64 DIP was too little and the title overlapped them)
                             let maxw = cl + cw - 16.0 - tx - if tabs_on { 30.0 * tabs.len() as f32 + 4.0 } else { 0.0 };
                             let k1 = row(1.0);
                             if k1 > 0.01 {
@@ -1012,7 +1006,7 @@ fn render() -> bool {
                                     let sub = if m.album.is_empty() || m.album == t.1 || t.1.is_empty() { t.1.clone() } else { format!("{} · {}", t.1, m.album) };
                                     let sub = if p.width(&c.f.sub, &sub) > maxw { t.1.clone() } else { sub };
                                     let yl = y0 + lines.len() as f32 * 20.0 + 3.0;
-                                    // El artista solo también puede no caber: se corta con «…» al ancho (antes se salía por el borde)
+                                    // The artist alone may not fit either: ellipsized to width (it used to overflow the edge)
                                     txt(&p, &c.f.sub, &fit(&p, &c.f.sub, &sub, maxw), tx, yl, 16.0, &wa(0.56 * a));
                                 };
                                 let dy = if reduced { 0.0 } else { 6.0 };
@@ -1020,13 +1014,13 @@ fn render() -> bool {
                                 let cur = c.shown_title.clone();
                                 block(&cur, k1 * ch, dy * (1.0 - ch), true);
                             }
-                            // Progreso: tiempo, barra y lo que queda (o el ecualizador si no hay línea de tiempo)
+                            // Progress: time, bar and remaining (or the equalizer if there's no timeline)
                             let k2 = row(2.0);
                             if k2 > 0.01 {
                                 let y = ct + 112.0 + lift(k2);
                                 match media_secs(m.playing) {
                                     Some((pos, dur)) => {
-                                        // Arrastrando: el destino; tras un salto: el destino mientras el reproductor se pone al día
+                                        // Dragging: the target; after a seek: the target while the player catches up
                                         let pos = match (c.drag, c.hold) {
                                             (Some(fr), _) => fr * dur,
                                             (None, Some((t, at))) => (t + if m.playing { at.elapsed().as_secs_f32() } else { 0.0 }).min(dur),
@@ -1041,13 +1035,13 @@ fn render() -> bool {
                                         let (l, r) = (cl + 16.0 + 40.0, cl + cw - 16.0 - 44.0);
                                         if live_t { c.bar_span = (l, r, dur); }
                                         let fr = (pos / dur.max(0.1)).clamp(0.0, 1.0);
-                                        // Engorda de 4 a 8 DIP al pasar el ratón (solo si se puede saltar)
+                                        // Thickens from 4 to 8 DIP on hover (only if seekable)
                                         let bh = 2.0 + if can_seek { 2.0 * c.bar_k } else { 0.0 };
                                         rt.FillRoundedRectangle(&rrect(rect(l, y - bh, r, y + bh), bh), &wa(0.18 * k2));
                                         let fx = (l + (r - l) * fr).max(l + bh * 2.0);
                                         if fr > 0.0 { rt.FillRoundedRectangle(&rrect(rect(l, y - bh, fx, y + bh), bh), &wa(0.9 * k2)); }
                                         if can_seek {
-                                            // El círculo de arrastre aparece con un pop
+                                            // The drag knob pops in
                                             let kr = 6.5 * if reduced { c.bar_k } else { ease_back(c.bar_k) };
                                             if kr > 0.3 {
                                                 rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: fx, Y: y + 1.0 }, radiusX: kr + 0.5, radiusY: kr + 0.5 }, &p.brush(rgba(0.0, 0.0, 0.0, 0.35 * k2)));
@@ -1062,7 +1056,7 @@ fn render() -> bool {
                                     }
                                 }
                             }
-                            // Controles: anterior, reproducir o pausa y siguiente (y ±15 s si se puede saltar)
+                            // Controls: previous, play/pause, next (and ±15 s if seekable)
                             let k3 = row(3.0);
                             if k3 > 0.01 {
                                 let y = ct + 143.0 + lift(k3);
@@ -1090,7 +1084,7 @@ fn render() -> bool {
                                 }
                             }
                         } else {
-                            // La música se cerró: lo dice un momento y luego la tarjeta se recoge
+                            // Music closed: say so briefly, then the card retracts
                             let t = i18n::t("Nada sonando");
                             let tw = p.width(&c.f.title, t);
                             txt(&p, &c.f.title, t, cl + cw / 2.0 - tw / 2.0, ct + chh / 2.0 - 9.0, 18.0, &wa(0.6 * row(1.0)));
@@ -1100,8 +1094,8 @@ fn render() -> bool {
                         let k1 = row(1.0);
                         let green = (0.30, 0.85, 0.45);
                         let (ccx, ccy) = (cl + 22.0 + 32.0, ct + chh / 2.0 - 8.0);
-                        // Círculo verde con el teléfono y una onda que se abre cada 1,6 s (llamada en curso)
-                        // (con movimiento reducido, sin onda: el círculo quieto; el contador se repinta cada medio segundo)
+                        // Green circle with a phone and a wave every 1.6 s (call in progress); with reduced motion no wave,
+                        // still circle, and the counter repaints every half second
                         if !reduced {
                             let ph = (ui_secs() % 1.6) / 1.6;
                             moving = true;
@@ -1112,7 +1106,7 @@ fn render() -> bool {
                         glyph_c(&p, &c.f.icon_l, "\u{E717}", ccx, ccy, &p.brush(rgba(0.0, 0.0, 0.0, 0.85 * k1)));
                         let x0 = cl + 22.0 + 64.0 + 22.0;
                         if let Some((name, _, since)) = &call {
-                            // El nombre, al ancho que deja el selector de pestañas
+                            // Name, as wide as the tab selector allows
                             let nmax = cl + cw - 16.0 - x0 - if tabs_on { 30.0 * tabs.len() as f32 + 4.0 } else { 0.0 };
                             txt(&p, &c.f.title, &fit(&p, &c.f.title, name, nmax), x0, ct + 20.0 + lift(k1), 18.0, &wa(0.96 * k1));
                             let k2 = row(2.0);
@@ -1124,7 +1118,7 @@ fn render() -> bool {
                             let by = ct + chh - 22.0 - 16.0 + lift(k3);
                             let mut bx = x0;
                             let btns = [(45u8, if muted { "\u{F781}" } else { "\u{E720}" }, if muted { i18n::t("Activar micro") } else { i18n::t("Silenciar") }, muted), (46, "\u{E8A7}", i18n::t("Volver a la llamada"), false)];
-                            // Si con texto no caben hasta el borde (con «Volver a la llamada» ya iba justo), solo el icono
+                            // If text buttons don't fit to the edge ("Volver a la llamada" was already tight), icon only
                             let with_lbl = labels_fit(&btns.map(|b| p.width(&c.f.small, b.2)), 36.0, 6.0, cl + cw - 16.0 - x0);
                             for (id, gl, lbl, on) in btns {
                                 let lbl = if with_lbl { lbl } else { "" };
@@ -1155,7 +1149,7 @@ fn render() -> bool {
                             let r = rect(cl + 10.0, y, cl + cw - 10.0, y + 36.0);
                             let gk = c.glow[id as usize];
                             if gk > 0.01 { rt.FillRoundedRectangle(&rrect(r, 10.0), &wa(0.07 * gk * ki)); }
-                            // Icono en un círculo: del color de acento si es la que suena
+                            // Icon in a circle: accent colour if it's the active output
                             let (icx, icy) = (r.left + 22.0, y + 18.0);
                             rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: icx, Y: icy }, radiusX: 13.0, radiusY: 13.0 }, &if o.default { p.brush(rgba(acc.r, acc.g, acc.b, ki)) } else { wa(0.12 * ki) });
                             glyph_c(&p, &c.f.icon_s, audioout::glyph(&o.name), icx, icy, &wa(0.95 * ki));
@@ -1165,7 +1159,7 @@ fn render() -> bool {
                             if o.default { glyph_c(&p, &c.f.icon_s, "\u{E73E}", r.right - 16.0, icy, &p.brush(rgba(acc.r, acc.g, acc.b, ki))); }
                             if ki > 0.9 && live_t && !o.default { hits.push((r, id)); }
                         }
-                        // Volumen: silenciar y barra (clic en la barra = ese volumen; la rueda también lo cambia)
+                        // Volume: mute and bar (click on the bar = that volume; the wheel changes it too)
                         let kv = row(3.0);
                         let (vol, muted) = audioout::volume();
                         let vy = ct + chh - 30.0 + lift(kv);
@@ -1187,7 +1181,7 @@ fn render() -> bool {
                     }                    Tab::Glance => {
                         let k1 = row(1.0);
                         let t = GetLocalTime();
-                        // Hora grande y segundos al lado, en gris
+                        // Big time with seconds beside it, in grey
                         let hm = format!("{}:{:02}", t.wHour, t.wMinute);
                         txt(&p, &c.f.clock, &hm, cl + 20.0, ct + 18.0 + lift(k1), 40.0, &wa(0.96 * k1));
                         let hw = p.width_num(&c.f.clock, &hm);
@@ -1196,8 +1190,8 @@ fn render() -> bool {
                         let date = format!("{wd}, {}", i18n::fecha(i18n::Patron::DiaMes, "", t.wDay as u32, mo, 0));
                         let date: String = date.chars().enumerate().map(|(i, ch)| if i == 0 { ch.to_uppercase().next().unwrap_or(ch) } else { ch }).collect();
                         let k2 = row(2.0);
-                        // A la derecha: el tiempo, la batería y el uso semanal de Claude
-                        // Con el selector de pestañas arriba a la derecha, el tiempo se aparta
+                        // On the right: weather, battery and weekly Claude usage; with the tab selector at the top right the
+                        // weather moves aside
                         let rx0 = cl + cw - 20.0 - if tabs_on { 30.0 * tabs.len() as f32 + 4.0 } else { 0.0 };
                         if let Some(w) = *WEATHER.lock().unwrap() {
                             let temp = format!("{}°", w.temp.round() as i32);
@@ -1207,7 +1201,7 @@ fn render() -> bool {
                         }
                         let mut gx = rx0;
                         let usage = if sys::demo() { Some(36.0) } else { GFX.with(|g| g.try_borrow().ok().and_then(|g| g.as_ref().and_then(|g| g.usage.map(|u| u.0)))) };
-                        // Uso semanal de Claude (naranja Claude) y batería (verde)
+                        // Weekly Claude usage (Claude orange) and battery (green)
                         for (val, col) in [(usage.map(|u| u / 100.0), (0.85, 0.47, 0.34)), (battery().map(|b| b.0 as f32 / 100.0), (0.30, 0.85, 0.45))] {
                             let Some(v) = val else { continue };
                             let pct = format!("{}%", (v * 100.0).round() as i32);
@@ -1217,27 +1211,27 @@ fn render() -> bool {
                             ring(&rt, &c.fac, cap.as_ref(), rcx, ct + 66.0 + lift(k2), 6.5, 2.2, v.clamp(0.0, 1.0), &col_b(col, k2), &col_b(col, 0.22 * k2));
                             gx = rcx - 16.0;
                         }
-                        // La fecha va a la altura de los anillos: se corta antes de pisarlos («Miércoles, 30 de septiembre»
-                        // con los dos anillos y el selector de pestañas se les metía debajo)
+                        // The date sits at ring height: cut before reaching them (a long date with both rings and the tab
+                        // selector slid underneath)
                         let date_r = if gx < rx0 { gx } else { cl + cw - 20.0 };
                         txt(&p, &c.f.sub, &fit(&p, &c.f.sub, &date, date_r - (cl + 20.0)), cl + 20.0, ct + 62.0 + lift(k2), 16.0, &wa(0.6 * k2));
-                        // Últimos avisos de la isla (como mucho tres), entre la fecha y los atajos
-                        let hist: Vec<_> = live::HISTORIAL.lock().unwrap().iter().rev().take(HIST_N).cloned().collect();
+                        // Latest island notices (at most three), between the date and the shortcuts
+                        let hist: Vec<_> = live::HISTORIAL.lock().unwrap().iter().rev().take(HISTORY_N).cloned().collect();
                         for (i, (hora, gl, texto)) in hist.iter().enumerate() {
                             let kh = row(3.0 + i as f32 * 0.5);
-                            let y = ct + 96.0 + i as f32 * HIST_FILA + lift(kh);
+                            let y = ct + 96.0 + i as f32 * HISTORY_ROW + lift(kh);
                             txt(&p, &c.f.small, hora, cl + 20.0, y, 18.0, &wa(0.45 * kh));
                             glyph_c(&p, &c.f.icon_s, gl, cl + 66.0, y + 9.0, &wa(0.7 * kh));
                             txt(&p, &c.f.small, &fit(&p, &c.f.small, texto, cw - 106.0), cl + 82.0, y, 18.0, &wa(0.85 * kh));
                         }
-                        // Atajos: cafeína, pomodoro, cuentagotas y captura
+                        // Shortcuts: caffeine, pomodoro, colour picker and capture
                         let k3 = row(3.0);
                         if k3 > 0.01 {
                             let by = ct + chh - 46.0 + lift(k3);
                             let mut bx = cl + 20.0;
                             let caf = live::caffeine_on();
                             let btns = [(40u8, "\u{EC32}", i18n::t("Cafeína"), caf), (41, "\u{E916}", i18n::t("Pomodoro"), false), (42, "\u{E790}", i18n::t("Color"), false), (43, "\u{E722}", i18n::t("Captura"), false)];
-                            // Los cuatro con texto van justos (en inglés, «Caffeine… Capture» se salía): si no caben, solo iconos
+                            // All four with text are tight (in English "Caffeine… Capture" overflowed): icons only if they don't fit
                             let with_lbl = labels_fit(&btns.map(|b| p.width(&c.f.small, b.2)), 34.0, 6.0, cw - 40.0);
                             for (id, gl, lbl, on) in btns {
                                 let lbl = if with_lbl { lbl } else { "" };
@@ -1259,7 +1253,7 @@ fn render() -> bool {
                     }                    Tab::Shelf => {
                         let n = shelf.len();
                         let k1 = row(1.0);
-                        // Cabecera: «Bandeja», cuántos y, a la derecha, Compartir y Vaciar
+                        // Header: "Bandeja", count and, on the right, Share and Empty
                         txt(&p, &c.f.title, i18n::t("Bandeja"), cl + 18.0, ct + 16.0 + lift(k1), 18.0, &wa(0.96 * k1));
                         if n > 0 {
                             let tw = p.width(&c.f.title, i18n::t("Bandeja"));
@@ -1267,7 +1261,7 @@ fn render() -> bool {
                             txt(&p, &c.f.sub, &ns, cl + 18.0 + tw + 8.0, ct + 17.0 + lift(k1), 18.0, &wa(0.45 * k1));
                             let mut bx = cl + cw - 16.0 - if tabs_on { 30.0 * tabs.len() as f32 + 6.0 } else { 0.0 };
                             let btns = [(29u8, "\u{E74D}", i18n::t("Vaciar")), (28, "\u{E72D}", i18n::t("Compartir"))];
-                            // Con tres o cuatro pestañas, «Vaciar» y «Compartir» pisaban «Bandeja 8»: entonces, solo iconos
+                            // With three or four tabs, "Vaciar" and "Compartir" overlapped "Bandeja 8": icons only then
                             let title_r = cl + 18.0 + tw + 8.0 + p.width(&c.f.sub, &ns) + 10.0;
                             let with_lbl = labels_fit(&btns.map(|b| p.width(&c.f.small, b.2)), 36.0, 6.0, bx - title_r);
                             for (id, gl, lbl) in btns {
@@ -1286,10 +1280,10 @@ fn render() -> bool {
                             }
                         }
                         let k2 = row(2.0);
-                        // Zona de soltar: vacía, o encima de los archivos mientras se arrastra algo
+                        // Drop zone: empty, or over the files while something is dragged
                         if n == 0 || c.dropping {
                             let z = rect(cl + 16.0, ct + 50.0, cl + cw - 16.0, ct + chh - 14.0);
-                            // Latido del borde y del icono mientras se arrastra (quieto con movimiento reducido)
+                            // Border and icon pulse while dragging (still with reduced motion)
                             let beat = if !c.dropping { 0.0 } else if reduced { 0.5 } else { moving = true; 0.5 + 0.5 * (c.opened.elapsed().as_secs_f32() * 3.0).sin() };
                             if n > 0 { rt.FillRoundedRectangle(&rrect(z, 14.0), &p.brush(rgba(0.0, 0.0, 0.0, 0.72 * k2))); }
                             let acc = crate::profiles::accent(1.0);
@@ -1311,7 +1305,7 @@ fn render() -> bool {
                                 let gk = c.glow[id as usize];
                                 let cell = rect(x + 2.0, y, x + 85.0, y + 80.0);
                                 if gk > 0.01 { rt.FillRoundedRectangle(&rrect(cell, 12.0), &wa(0.08 * gk * k2)); }
-                                // Los nuevos entran creciendo con un pequeño rebote
+                                // New ones grow in with a small bounce
                                 let born = c.seen.get(path).copied().unwrap_or(now);
                                 let e = now.saturating_duration_since(born).as_secs_f32();
                                 let kb = if born > now { 0.0 } else if e < 0.4 && !reduced { moving = true; ease_back(e / 0.4) } else { 1.0 };
@@ -1325,7 +1319,7 @@ fn render() -> bool {
                                         None => glyph_c(&p, &c.f.icon_l, "\u{E8A5}", icx, icy, &wa(0.8 * k2)),
                                     }
                                 });
-                                // Nombre en una línea, recortado al ancho de la celda
+                                // Name on one line, truncated to the cell width
                                 let name = path.rsplit('\\').next().unwrap_or(path);
                                 let nm = fit(&p, &c.f.small, name, 78.0);
                                 let nw = p.width(&c.f.small, &nm);
@@ -1339,13 +1333,13 @@ fn render() -> bool {
                         let none = timer.is_none() && !is_done;
                         let (left, total) = timer.unwrap_or((0, done.map(|d| d.0).unwrap_or(1)));
                         let col = if is_done { (1.0, 0.36, 0.33) } else { tcol(left) };
-                        // Terminado: el anillo se sacude como una alarma (cada 1,6 s)
+                        // Finished: the ring shakes like an alarm (every 1.6 s)
                         let shake = match done {
                             Some((_, at)) if is_done && !reduced => { moving = true; let ph = at.elapsed().as_secs_f32() % 1.6; if ph < 0.55 { (ph * 42.0).sin() * 5.0 * (1.0 - ph / 0.55) } else { 0.0 } }
                             _ => 0.0,
                         };
                         let k1 = row(1.0);
-                        // El anillo viaja desde el de la isla y crece hasta 72 DIP
+                        // The ring travels from the island's and grows to 72 DIP
                         let kr = if c.tab == Tab::Timer { kh } else { 1.0 };
                         let from = (isl.left + 20.0, isl_cy, 7.5, 2.2);
                         let rcy = ct + chh / 2.0 - 2.0;
@@ -1354,7 +1348,7 @@ fn render() -> bool {
                         let fr = if is_done { 1.0 } else if none { 0.0 } else { left as f32 / total.max(1) as f32 };
                         let ring_a = if none { k1 } else { 1.0 };
                         ring(&rt, &c.fac, cap.as_ref(), rx, ry, rr, sw, fr, &col_b(col, if paused { 0.55 } else { 1.0 } * ring_a), &col_b(col, 0.22 * ring_a));
-                        // La cuenta, grande dentro del anillo; los dígitos ruedan al cambiar
+                        // Big countdown inside the ring; digits roll on change
                         if kr > 0.6 && !none {
                             let ka = ((kr - 0.6) / 0.4).clamp(0.0, 1.0);
                             let txt_s = live::mmss(left);
@@ -1362,23 +1356,23 @@ fn render() -> bool {
                             let tw = p.width_num(f, &txt_s);
                             let base = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: dx, M32: ry - 50.0 };
                             rt.SetTransform(&base);
-                            // Con movimiento reducido los dígitos cambian sin rodar
+                            // With reduced motion digits change without rolling
                             if reduced && c.roll.cur != txt_s { c.roll = Roll { prev: txt_s.clone(), cur: txt_s.clone(), at: None }; }
                             if c.roll.draw(&p, &rt, &base, f, &txt_s, rx - tw / 2.0, 50.0 - 12.0, 50.0 + 12.0, &wa(if paused { 0.5 } else { 0.96 } * ka), None) { moving = true; }
                             rt.SetTransform(&tm);
                         }
-                        // A la derecha: qué es, cuánto y los botones
+                        // On the right: what it is, how much and the buttons
                         let x0 = cl + 22.0 + 72.0 + 22.0;
                         let lbl = if is_done { i18n::t("Se acabó el tiempo") } else if none { i18n::t("Temporizador") } else if paused { i18n::t("En pausa") } else {
                             match pomo { 1 => i18n::t("Concentración"), 2 => i18n::t("Descanso"), _ => i18n::t("Temporizador") }
                         };
-                        // Al ancho que deja el selector de pestañas (con tres o más, «Se acabó el tiempo» lo pisaba)
+                        // As wide as the tab selector allows (with three or more, "Se acabó el tiempo" overlapped it)
                         let lmax = cl + cw - 16.0 - x0 - if tabs_on { 30.0 * tabs.len() as f32 + 4.0 } else { 0.0 };
                         txt(&p, &c.f.title, &fit(&p, &c.f.title, lbl, lmax), x0, ct + 22.0 + lift(k1), 18.0, &wa(0.96 * k1));
                         let k2 = row(2.0);
                         let sy = ct + 46.0 + lift(k2);
                         if pomo != 0 && !none && !is_done {
-                            // Cuatro puntos, uno por bloque de la tanda, y los bloques de hoy
+                            // Four dots, one per block of the set, and today's blocks
                             let d = live::POMO_DONE.load(Ordering::Relaxed) % 4;
                             for j in 0..4u8 {
                                 let on = j < d || (j == d && pomo == 1);
@@ -1393,7 +1387,7 @@ fn render() -> bool {
                         } else {
                             txt(&p, &c.f.sub, &i18n::tf("de {}", &[&live::mmss(total)]), x0, sy, 16.0, &wa(0.5 * k2));
                         }
-                        // Botones
+                        // Buttons
                         let k3 = row(3.0);
                         if k3 > 0.01 {
                             let by = ct + chh - 22.0 - 15.0 + lift(k3);
@@ -1428,7 +1422,7 @@ fn render() -> bool {
                                 if pomo != 0 { btn(&mut hits, 62.0, Some(i18n::t("Saltar")), None, 23, None); }
                             }
                         }
-                        // Sin temporizador: también se puede empezar un pomodoro
+                        // No timer: a pomodoro can be started too
                         if none && k2 > 0.01 {
                             let t = i18n::t("Pomodoro");
                             let w = p.width(&c.f.small, t) + 20.0;
@@ -1443,13 +1437,13 @@ fn render() -> bool {
                 rt.PopLayer();
             }
 
-            // ---- Selector de pestañas (solo si hay más de una con contenido): arriba a la derecha
+            // Tab selector (only if more than one has content): top right
             if tabs_on {
                 let ka = row(1.0);
                 if ka > 0.01 {
                     let (r0, t0) = (sh.right - 16.0, sh.top + 12.0);
                     let n = tabs.len();
-                    // De derecha a izquierda: la última pestaña pegada al borde
+                    // Right to left: the last tab flush with the edge
                     let x_of = |i: usize| r0 - 13.0 - (n - 1 - i) as f32 * 30.0;
                     let ai = tabs.iter().position(|t| *t == c.tab).unwrap_or(0);
                     let target = x_of(ai) - r0;
@@ -1466,19 +1460,18 @@ fn render() -> bool {
                         if ka > 0.9 && c.open { hits.push((rect(x - 13.0, t0, x + 13.0, t0 + 26.0), id)); }
                     }
                 }
-            }            // ---- Aviso dentro de la tarjeta: la isla no se ve mientras está abierta, así que baja aquí
+            }            // Notice inside the card: the island isn't visible while open, so it drops in here
             {
                 let hud = live::current().filter(|h| !hud_skip(*h, c.tab));
                 if hud.is_some() { c.hud_last = hud; }
-                // (mientras el aviso sigue quieto en pantalla no hace falta pintar a 60 fps: el temporizador de
-                // WM_TIMER vuelve a mirar cada 100 ms si ha caducado; antes se pintaba sin parar los 8 s de
-                // «Se acabó el tiempo»)
+                // (while the notice sits still there's no need for 60 fps: WM_TIMER rechecks every 100 ms whether it
+                // expired; previously the 8 s of "Se acabó el tiempo" repainted nonstop)
                 if ease_to(&mut c.hud_k, if hud.is_some() && c.open { 1.0 } else { 0.0 }, 0.08, dt) { moving = true; }
                 if let Some(h) = c.hud_last.filter(|_| c.hud_k > 0.01) {
                     let k = c.hud_k;
                     let (gl, lbl, bar) = hud_parts(h);
                     if ease_to(&mut c.hud_val, hud_value(h), 0.07, dt) { moving = true; }
-                    // Baja desde arriba; con movimiento reducido, solo aparece
+                    // Drops from the top; with reduced motion it just appears
                     let drop = if reduced { 0.0 } else { -40.0 * (1.0 - ease_out(k)) };
                     let r = rect(sh.left + 10.0, sh.top + 10.0 + drop, sh.right - 10.0, sh.top + 44.0 + drop);
                     rt.FillRoundedRectangle(&rrect(rect(r.left, r.top + 3.0, r.right, r.bottom + 3.0), 17.0), &p.brush(rgba(0.0, 0.0, 0.0, 0.4 * k)));
@@ -1486,7 +1479,7 @@ fn render() -> bool {
                     rt.DrawRoundedRectangle(&rrect(r, 17.0), &wa(0.08 * k), 1.0 / s, None);
                     let cy2 = (r.top + r.bottom) / 2.0;
                     if !gl.is_empty() { glyph_c(&p, &c.f.icon_s, gl, r.left + 20.0, cy2, &wa(0.96 * k)); }
-                    // El texto, cortado antes de la barra (un nombre largo de dispositivo o de red la pisaba)
+                    // Text cut before the bar (a long device or network name overlapped it)
                     let pw = p.width(&c.f.lbl, "100%");
                     let lbl_r = if bar { r.right - 14.0 - pw - 10.0 - 84.0 - 10.0 } else { r.right - 14.0 };
                     txt(&p, &c.f.lbl, &fit(&p, &c.f.lbl, &lbl, lbl_r - (r.left + 36.0)), r.left + 36.0, r.top, 34.0, &wa(0.96 * k));
@@ -1503,7 +1496,7 @@ fn render() -> bool {
             rt.PopLayer();
             let ok = rt.EndDraw(None, None).is_ok();
             if !ok { c.rt = None; c.art = None; c.shelf_bmps.0 = u64::MAX; moving = true; }
-            // A la pantalla
+            // To the screen
             let dst = POINT { x: c.win.0, y: c.win.1 };
             let size = SIZE { cx: sw, cy: shh };
             let src = POINT::default();
@@ -1515,8 +1508,8 @@ fn render() -> bool {
             }
         }
         c.hits = hits;
-        // Capturas para el README: MACBAR_CARDSHOT=carpeta guarda el lienzo (con su transparencia) de cada
-        // pestaña la primera vez que queda quieta
+        // README screenshots: MACBAR_CARDSHOT=folder saves the canvas (with transparency) of each tab the
+        // first time it settles
         if !moving && c.open && kh >= 1.0 {
             if let (Ok(dir), Some(sf)) = (std::env::var("MACBAR_CARDSHOT"), c.surf.as_ref()) {
                 let path = format!("{dir}\\card_{:?}.raw", c.tab);
@@ -1531,7 +1524,7 @@ fn render() -> bool {
                 }
             }
         }
-        // Sin línea de tiempo y sonando, el ecualizador necesita fotogramas
+        // No timeline and playing: the equalizer needs frames
         if media.as_ref().is_some_and(|m| m.playing) && media_secs(true).is_none() && kh > 0.5 { moving = true; }
         moving
     });
@@ -1539,7 +1532,7 @@ fn render() -> bool {
     moving
 }
 
-/// Sondeo cada 30 ms mientras está abierta: ratón dentro o fuera, clics fuera, Esc y lo que la cierra.
+/// Polls every 30 ms while open: mouse in or out, outside clicks, Esc and whatever closes it.
 fn poll() {
     let mut pt = POINT::default();
     unsafe { let _ = GetCursorPos(&mut pt); }
@@ -1564,24 +1557,23 @@ fn poll() {
         let now = Instant::now();
         let inside = inside || std::env::var_os("MACBAR_CARDTEST").is_some();
         if inside { c.outside_since = None; } else if c.outside_since.is_none() { c.outside_since = Some(now); }
-        // Con contenido: ver `has_content` (antes no contaban la llamada ni las salidas de audio, y la tarjeta
-        // abierta en esas pestañas se cerraba sola a los 1,5 s aunque el ratón estuviera encima)
+        // With content: see `has_content` (calls and audio outputs used to not count, so the card closed
+        // itself after 1.5 s even when hovered)
         let has = has_content(c.tab, inside, media_on, timer_on, done_recent, shelf_on, call_on);
         if live::current().is_some_and(|h| hud_closes(h, c.tab)) { return Some(Why::Alert); }
         if has { c.empty_since = None; } else if c.empty_since.is_none() { c.empty_since = Some(now); }
-        // La bandeja cambió (quitar desde el menú, convertir, comprimir…): repintar ya. Si no, con la tarjeta
-        // quieta se seguía viendo el archivo quitado y su celda abría el archivo siguiente
+        // Shelf changed (removed from the menu, converted, compressed…): repaint now, otherwise a still card
+        // kept showing the removed file and its cell opened the next one
         if c.shelf_bmps.0 != shelf_ver && c.tab == Tab::Shelf { repaint = Some(c.hwnd); }
-        // Arrastre que acabó sin que la tarjeta se enterase (se soltó sobre la isla antes de que el ratón
-        // pasara a la tarjeta): sin botones pulsados ya no se arrastra nada. Si no, la zona latía sin fin y
-        // la tarjeta no se cerraba ni al salir ni con un clic fuera
+        // A drag that ended unnoticed (dropped on the island before the mouse reached the card): with no
+        // buttons down nothing is dragged; otherwise the zone pulsed forever and the card never closed
         if c.dropping && !l && !r && !c.btn_prev.0 && !c.btn_prev.1 { c.dropping = false; repaint = Some(c.hwnd); }
         let inside = inside || c.dropping;
         let pressed_now = !c.menu_open && ((l && !c.btn_prev.0) || (r && !c.btn_prev.1));
         let escape = esc && !c.btn_prev.2;
         c.btn_prev = (l, r, esc);
         let ms = |t: Option<Instant>| t.map(|t| t.elapsed().as_millis() as u32).unwrap_or(0);
-        // En la prueba visual (MACBAR_CARDTEST) el ratón no está encima: cuenta como dentro
+        // In the visual test (MACBAR_CARDTEST) the mouse isn't over it: count it as inside
         let inside = inside || std::env::var_os("MACBAR_CARDTEST").is_some();
         should_close(&Watch {
             origin: c.origin, inside, outside_ms: ms(c.outside_since), dragging: c.drag.is_some() || c.dropping || c.menu_open,
@@ -1593,7 +1585,7 @@ fn poll() {
     if let Some(w) = why { close(w); }
 }
 
-/// Fracción (0..1) de la barra de progreso bajo el ratón.
+/// Progress bar fraction (0..1) under the mouse.
 fn bar_frac(lp: LPARAM) -> f32 {
     CARD.with(|cc| cc.borrow().as_ref().map(|c| {
         let x = (lp.0 & 0xFFFF) as i16 as f32 / c.s;
@@ -1602,7 +1594,7 @@ fn bar_frac(lp: LPARAM) -> f32 {
     }).unwrap_or(0.0))
 }
 
-/// Posición que se ve ahora (con el salto pendiente si lo hay), en segundos, y la duración.
+/// Position shown now (with a pending seek if any), in seconds, and the duration.
 fn shown_pos() -> Option<(f32, f32)> {
     let playing = MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
     let (pos, dur) = media_secs(playing)?;
@@ -1610,7 +1602,7 @@ fn shown_pos() -> Option<(f32, f32)> {
     Some((hold.map(|(t, at)| t + if playing { at.elapsed().as_secs_f32() } else { 0.0 }).unwrap_or(pos).min(dur), dur))
 }
 
-/// Salta `d` segundos (atrás si es negativo) desde lo que se ve.
+/// Seeks `d` seconds (back if negative) from what's shown.
 fn jump(d: f32) {
     let Some((pos, dur)) = shown_pos() else { return };
     let t = (pos + d).clamp(0.0, (dur - 1.0).max(0.0));
@@ -1618,37 +1610,36 @@ fn jump(d: f32) {
     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.hold = Some((t, Instant::now())); });
 }
 
-/// Pestañas con algo que enseñar ahora (y la actual), en su orden.
+/// Tabs with something to show now (plus the current one), in order.
 fn tabs_now(cur: Tab) -> Vec<Tab> {
     let media = MEDIA.lock().unwrap().is_some();
-    // (el terminado cuenta 60 s, como en el selector de `render`; antes deslizar llevaba a una pestaña que el selector no enseñaba)
+    // (a finished timer counts for 60 s, as in `render`'s selector; swiping used to reach a hidden tab)
     let timer = live::timer_left().is_some() || (*live::LAST_DONE.lock().unwrap()).is_some_and(|d| d.1.elapsed().as_secs() < 60);
     let shelf = !live::SHELF.lock().unwrap().is_empty();
     let call = live::CALL.lock().unwrap().is_some();
     TABS.into_iter().filter(|t| *t == cur || match t { Tab::Media => media, Tab::Timer => timer, Tab::Shelf => shelf, Tab::Call => call, Tab::Glance | Tab::Audio => false }).collect()
 }
 
-// ---------------------------------------------------------------- salidas de audio
 static AUDIO_LIST: Mutex<Vec<audioout::Output>> = Mutex::new(Vec::new());
 static AUDIO_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(3);
-/// Extremos de la barra de volumen (DIP) para convertir un clic en volumen.
+/// Volume bar ends (DIP) to convert a click into volume.
 static VOL_SPAN: Mutex<(f32, f32)> = Mutex::new((0.0, 1.0));
 
-/// Segundos desde que arrancó (animaciones continuas: la onda de la llamada).
+/// Seconds since start (continuous animations: the call wave).
 fn ui_secs() -> f32 { static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new(); T0.get_or_init(Instant::now).elapsed().as_secs_f32() }
 
-/// Vuelve a leer las salidas de audio (al abrir la pestaña y tras cambiar de salida).
+/// Rereads audio outputs (on opening the tab and after switching output).
 fn refresh_outputs() {
     let l = audioout::outputs();
     AUDIO_N.store(l.len(), Ordering::Relaxed);
     *AUDIO_LIST.lock().unwrap() = l;
 }
 
-/// Cambia de pestaña con su fundido hacia el lado que toca.
+/// Switches tab with its fade towards the proper side.
 fn switch_tab(t: Tab) {
     if t == Tab::Audio { refresh_outputs(); }
     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() {
-        // Cerrándose, no: el tamaño de la otra pestaña movería el centro de la forma a mitad del encogido
+        // Not while closing: the other tab's size would move the shape centre mid-shrink
         if c.tab == t || !c.open { return; }
         let dir = if t.idx() > c.tab.idx() { 1.0 } else { -1.0 };
         c.tab_prev = Some((c.tab, Instant::now(), dir));
@@ -1657,7 +1648,7 @@ fn switch_tab(t: Tab) {
     });
 }
 
-/// ¿Lo pintado de la bandeja corresponde a la bandeja de ahora? (los clics en sus celdas van por posición)
+/// Does the painted shelf match the current one? (cell clicks are positional)
 fn shelf_fresh() -> bool {
     CARD.with(|c| c.borrow().as_ref().is_some_and(|c| c.shelf_bmps.0 == live::SHELF_VER.load(Ordering::Relaxed)))
 }
@@ -1676,7 +1667,7 @@ fn hit_at(lp: LPARAM) -> Option<u8> {
     })
 }
 
-/// ¿El punto (coordenadas de cliente) cae en la franja de la isla, sin botón? Un clic ahí la cierra.
+/// Does the point (client coords) fall in the island band, off any button? A click there closes it.
 fn in_island_band(lp: LPARAM) -> bool {
     CARD.with(|cc| cc.borrow().as_ref().is_some_and(|c| {
         let y = ((lp.0 >> 16) & 0xFFFF) as i16 as f32 / c.s;
@@ -1693,17 +1684,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if wp.0 == TIMER_ANIM {
                     let _ = KillTimer(Some(hwnd), TIMER_ANIM);
                     if render() { SetTimer(Some(hwnd), TIMER_ANIM, 15, None); }
-                    // Quieta con un aviso dentro: se vuelve a mirar cada 100 ms si ha caducado (para su salida)
+                    // Still with a notice inside: recheck every 100 ms whether it expired (for its exit)
                     else if is_open() && live::current().is_some() { SetTimer(Some(hwnd), TIMER_ANIM, 100, None); }
-                    // Quieta y sonando: un repintado cada medio segundo para el progreso (y el reloj del Vistazo
-                    // y el contador de la llamada, que con movimiento reducido no tiene onda que lo repinte)
+                    // Still and playing: repaint every half second for progress (and Glance's clock and the call
+                    // counter, which has no wave to repaint it under reduced motion)
                     else if is_open() && (MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing) || (live::timer_left().is_some() && !live::timer_paused()) || CARD.with(|c| c.borrow().as_ref().is_some_and(|c| matches!(c.tab, Tab::Glance | Tab::Call)))) { SetTimer(Some(hwnd), TIMER_ANIM, 500, None); }
                 }
                 LRESULT(0)
             }
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
             WM_MOUSEMOVE => {
-                // Arrastrando la barra de progreso: sigue al ratón aunque se salga de ella
+                // Dragging the progress bar: follows the mouse even outside it
                 let dragging = CARD.with(|c| c.borrow().as_ref().is_some_and(|c| c.drag.is_some()));
                 if dragging {
                     let fr = bar_frac(lp);
@@ -1711,14 +1702,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
                     return LRESULT(0);
                 }
-                // Pulsado en un archivo y movido más de 5 px: se arrastra fuera de la bandeja
+                // Pressed on a file and moved over 5 px: drag it out of the shelf
                 let (x, y) = ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
                 let start = CARD.with(|c| c.borrow().as_ref().and_then(|c| c.press_item.filter(|(_, px, py)| (x - px).abs() > 5 || (y - py).abs() > 5).map(|p| p.0)));
                 if let Some(i) = start {
                     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.press_item = None; c.pressed = None; });
                     let path = live::SHELF.lock().unwrap().get(i).map(|x| x.0.clone());
                     if let Some(path) = path {
-                        // Si se movió a otra carpeta, ya no está donde estaba: sale de la bandeja
+                        // If moved to another folder it's no longer where it was: it leaves the shelf
                         if dnd::drag_out(&path).is_some_and(|e| e.0 & windows::Win32::System::Ole::DROPEFFECT_MOVE.0 != 0 && !std::path::Path::new(&path).exists()) { live::shelf_remove(&path); }
                     }
                     SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
@@ -1753,7 +1744,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_LBUTTONUP => {
                 let pressed = CARD.with(|c| c.borrow_mut().as_mut().and_then(|c| { c.press_item = None; c.pressed.take() }));
-                // Fin del arrastre: salta adonde se soltó
+                // End of drag: seek to where it was released
                 let drag = CARD.with(|c| c.borrow_mut().as_mut().and_then(|c| c.drag.take().map(|fr| (fr, c.bar_span.2))));
                 if let Some((fr, dur)) = drag {
                     if GetCapture() == hwnd { let _ = ReleaseCapture(); }
@@ -1795,7 +1786,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     Some(28) => { let paths: Vec<String> = live::SHELF.lock().unwrap().iter().map(|x| x.0.clone()).collect(); let _ = share::files(bar_hwnd(), &paths); close(Why::Toggle); }
                     Some(29) => live::shelf_clear(),
                     Some(i @ 32..=39) => {
-                        // Solo si lo pintado es la bandeja de ahora (si no, la celda puede ser ya otro archivo)
+                        // Only if the painted shelf is current (otherwise the cell may be another file now)
                         let p = if shelf_fresh() { live::SHELF.lock().unwrap().get((i - 32) as usize).map(|x| x.0.clone()) } else { None };
                         if let Some(p) = p { sys::open(&p); close(Why::Toggle); }
                     }
@@ -1805,7 +1796,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     Some(21) => live::timer_pause_toggle(),
                     Some(22) => if live::timer_left().is_some() { live::timer_stop(); } else { *live::LAST_DONE.lock().unwrap() = None; live::dismiss(); close(Why::Toggle); },
                     Some(23) => if live::POMO.load(Ordering::Relaxed) != 0 { live::pomo_skip(); } else {
-                        // Repetir el temporizador que acaba de terminar
+                        // Repeat the timer that just finished
                         let d = live::LAST_DONE.lock().unwrap().take();
                         if let Some((total, _)) = d { live::dismiss(); live::timer_start(total); }
                     },
@@ -1818,12 +1809,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_RBUTTONUP => {
                 if let Some(i @ 32..=39) = hit_at(lp).filter(|_| shelf_fresh()) {
                     item_menu(hwnd, (i - 32) as usize);
-                    // Lo elegido puede haber quitado el archivo: se repinta ya (antes seguía viéndose)
+                    // The choice may have removed the file: repaint now (it used to stay visible)
                     SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
                 }
                 LRESULT(0)
             }
-            // Deslizar en horizontal (dos dedos o rueda lateral): pestaña siguiente o anterior
+            // Horizontal swipe (two fingers or tilt wheel): next or previous tab
             0x020E /* WM_MOUSEHWHEEL */ => {
                 let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
                 let to = CARD.with(|c| c.borrow_mut().as_mut().and_then(|c| {
@@ -1840,20 +1831,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if let Some(t) = to { switch_tab(t); SetTimer(Some(hwnd), TIMER_ANIM, 1, None); }
                 LRESULT(0)
             }
-            // Rueda normal: el volumen (como sobre la isla)
+            // Normal wheel: volume (as over the island)
             WM_MOUSEWHEEL => {
                 let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
                 live::nudge_volume(if d > 0 { 1 } else { -1 } * (d.abs() / 120).max(1));
                 SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
                 LRESULT(0)
             }
-            // Con el foco (abierta con clic): espacio pausa, flechas saltan 5 s o cambian el volumen, Esc cierra
+            // With focus (opened by click): space pauses, arrows seek 5 s or change volume, Esc closes
             WM_KEYDOWN => {
-                // Cerrándose ya no es de la tarjeta: un espacio justo después de Esc no debe pausar la música
+                // While closing it's no longer the card's: a space right after Esc must not pause the music
                 if !is_open() { return LRESULT(0); }
                 let tab = CARD.with(|c| c.borrow().as_ref().map(|c| c.tab)).unwrap_or(Tab::Media);
                 match VIRTUAL_KEY(wp.0 as u16) {
-                    // En la pestaña del temporizador, el espacio pausa el temporizador (lo que se ve), no la música
+                    // On the timer tab, space pauses the timer (what's shown), not the music
                     VK_SPACE if tab == Tab::Timer && live::timer_left().is_some() => live::timer_pause_toggle(),
                     VK_SPACE => media(Cmd::Toggle),
                     VK_LEFT if can_seek_now() => jump(-5.0),
@@ -1867,7 +1858,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_CAPTURECHANGED => {
-                // Si otro se queda el ratón a mitad del arrastre, se cancela sin saltar
+                // If someone else takes the mouse mid-drag, cancel without seeking
                 if lp.0 != hwnd.0 as isize { CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.drag = None; c.pressed = None; }); }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
@@ -1877,37 +1868,37 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-/// Prueba visual: simula el ratón encima de un botón (sin pulsarlo).
+/// Visual test: simulates the mouse over a button (without pressing).
 pub fn test_hover(id: Option<u8>) {
     let h = CARD.with(|c| c.borrow_mut().as_mut().map(|c| { c.hover = id; c.hwnd }));
     if let Some(h) = h { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
 }
 
-/// Archivos arrastrados que llegan a la isla: la tarjeta se abre en la bandeja (sin quitar el foco).
+/// Files dragged onto the island: the card opens on the shelf (without taking focus).
 pub fn open_for_drop() {
     if crate::profiles::presenting() { return; }
     if is_open() { if CARD.with(|c| c.borrow().as_ref().is_some_and(|c| c.tab != Tab::Shelf)) { switch_tab(Tab::Shelf); } drop_hover(true); return; }
     open_tab(Origin::Drop, Some(Tab::Shelf));
 }
 
-/// Archivos arrastrados encima de la tarjeta (o que se van).
+/// Files dragged over the card (or leaving).
 pub fn drop_hover(on: bool) {
     let h = CARD.with(|c| c.borrow_mut().as_mut().map(|c| { c.dropping = on; if on && c.tab != Tab::Shelf { c.tab_prev = Some((c.tab, Instant::now(), 1.0)); c.tab = Tab::Shelf; } c.hwnd }));
     if let Some(h) = h { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
 }
 
-/// Se soltaron archivos: la tarjeta se queda abierta enseñándolos (cuenta como si el ratón siguiera encima un rato).
+/// Files dropped: the card stays open showing them (as if the mouse stayed over it a while).
 pub fn dropped() {
     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.outside_since = None; });
 }
 
-/// Menú de un archivo de la bandeja (clic derecho).
+/// Context menu of a shelf file (right click).
 fn item_menu(hwnd: HWND, i: usize) {
     let Some(path) = live::SHELF.lock().unwrap().get(i).map(|x| x.0.clone()) else { return };
     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.menu_open = true; });
     let mut pt = POINT::default();
     unsafe { let _ = GetCursorPos(&mut pt); }
-    // (el foco se queda donde estaba: la tarjeta no se activa)
+    // (focus stays where it was: the card isn't activated)
     let o = crate::popmenu::Opts { foreground: false, ..crate::popmenu::Opts::at_point(hwnd, pt) };
     let many = live::SHELF.lock().unwrap().len() > 1;
     let pick = match crate::popmenu::run(item_rows(&path, many), o) { crate::popmenu::Pick::Id(i) => i, _ => 0 };
@@ -1931,12 +1922,12 @@ fn item_menu(hwnd: HWND, i: usize) {
     }
 }
 
-/// Filas del menú de un archivo de la bandeja (`many`: hay más de uno). Cada una devuelve su número.
+/// Menu rows for a shelf file (`many`: more than one). Each returns its number.
 pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
     use crate::popmenu::Row;
     let it = |id: usize, t: &str| Row::Item { label: t.into(), keys: String::new(), enabled: true, checked: false, id };
     let mut v = vec![it(1, i18n::t("Abrir")), it(2, i18n::t("Mostrar en la carpeta")), it(3, i18n::t("Compartir")), Row::Sep];
-    // Herramientas: convertir y leer el texto (imágenes) y comprimir
+    // Tools: convert and read text (images) and compress
     if fileops::is_image(path) {
         v.push(it(5, i18n::t("Convertir a PNG")));
         v.push(it(6, i18n::t("Convertir a JPG")));
@@ -1945,11 +1936,11 @@ pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
     }
     if fileops::is_video(path) && fileops::ffmpeg() { v.push(it(12, i18n::t("Comprimir el vídeo"))); }
     if std::path::Path::new(path).is_file() { v.push(it(11, i18n::t("Copiar el SHA-256"))); v.push(it(13, i18n::t("Vista rápida"))); }
-    // Las propias del usuario (scripts en la carpeta «acciones» de Glassbar)
-    let propias = fileops::custom_actions(path);
-    if !propias.is_empty() {
+    // The user's own (scripts in Glassbar's "acciones" folder)
+    let custom = fileops::custom_actions(path);
+    if !custom.is_empty() {
         v.push(Row::Sep);
-        for (k, (name, _)) in propias.into_iter().enumerate() { v.push(Row::Item { label: name, keys: String::new(), enabled: true, checked: false, id: 100 + k }); }
+        for (k, (name, _)) in custom.into_iter().enumerate() { v.push(Row::Item { label: name, keys: String::new(), enabled: true, checked: false, id: 100 + k }); }
     }
     v.push(it(8, i18n::t("Comprimir en ZIP")));
     if many { v.push(it(9, i18n::t("Comprimir todo en ZIP"))); }
@@ -1958,14 +1949,14 @@ pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
     v
 }
 
-/// Prueba visual: cambia de pestaña.
+/// Visual test: switches tab.
 pub fn test_switch(t: Tab) {
     switch_tab(t);
     let h = CARD.with(|c| c.borrow().as_ref().map(|c| c.hwnd));
     if let Some(h) = h { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
 }
 
-/// Algo cambió (música, aviso nuevo): la tarjeta abierta se repinta.
+/// Something changed (music, new notice): the open card repaints.
 pub fn media_changed() {
     let h = CARD.with(|c| c.borrow().as_ref().filter(|c| c.open).map(|c| c.hwnd));
     if let Some(h) = h { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
@@ -1978,85 +1969,85 @@ mod tests {
     fn w() -> Watch { Watch { origin: Origin::Click, inside: true, outside_ms: 0, dragging: false, click_outside: false, escape: false, fullscreen: false, other_panel: false, has_content: true, empty_ms: 0 } }
 
     #[test]
-    fn cierre_por_raton() {
+    fn close_by_mouse() {
         assert_eq!(should_close(&w()), None);
-        // Abierta con clic: aguanta 700 ms fuera
+        // Opened by click: holds 700 ms outside
         assert_eq!(should_close(&Watch { inside: false, outside_ms: 600, ..w() }), None);
         assert_eq!(should_close(&Watch { inside: false, outside_ms: 700, ..w() }), Some(Why::Leave));
-        // Abierta pasando el ratón: 250 ms
+        // Opened by hover: 250 ms
         assert_eq!(should_close(&Watch { origin: Origin::Hover, inside: false, outside_ms: 260, ..w() }), Some(Why::Leave));
         assert_eq!(should_close(&Watch { origin: Origin::Hover, inside: false, outside_ms: 200, ..w() }), None);
-        // El ratón vuelve dentro: el plazo no cuenta
+        // Mouse back inside: the timer doesn't count
         assert_eq!(should_close(&Watch { inside: true, outside_ms: 5000, ..w() }), None);
     }
 
     #[test]
-    fn cierre_por_eventos() {
+    fn close_by_events() {
         assert_eq!(should_close(&Watch { click_outside: true, ..w() }), Some(Why::ClickOutside));
         assert_eq!(should_close(&Watch { escape: true, ..w() }), Some(Why::Escape));
         assert_eq!(should_close(&Watch { fullscreen: true, dragging: true, ..w() }), Some(Why::Fullscreen));
         assert_eq!(should_close(&Watch { other_panel: true, ..w() }), Some(Why::OtherPanel));
-        // Arrastrando: ni el clic fuera ni salir con el ratón la cierran
+        // Dragging: neither outside click nor mouse leave closes it
         assert_eq!(should_close(&Watch { dragging: true, click_outside: true, inside: false, outside_ms: 9000, ..w() }), None);
-        // Sin contenido: «Nada sonando» 1,5 s y se cierra
+        // No content: "Nada sonando" for 1.5 s, then closes
         assert_eq!(should_close(&Watch { has_content: false, empty_ms: 1000, ..w() }), None);
         assert_eq!(should_close(&Watch { has_content: false, empty_ms: 1500, ..w() }), Some(Why::Empty));
     }
 
     #[test]
-    fn contenido_por_pestana() {
-        let nada = |tab, inside| has_content(tab, inside, false, false, false, false, false);
-        // Llamada en curso sin nada más: hay contenido (antes se cerraba a los 1,5 s)
+    fn content_per_tab() {
+        let empty = |tab, inside| has_content(tab, inside, false, false, false, false, false);
+        // Call in progress with nothing else: has content (it used to close after 1.5 s)
         assert!(has_content(Tab::Call, false, false, false, false, false, true));
-        // Salidas de audio y Vistazo siempre tienen algo (antes Audio se cerraba con el ratón encima)
-        assert!(nada(Tab::Audio, true));
-        assert!(nada(Tab::Glance, false));
-        // Temporizador y bandeja vacíos: solo con el ratón encima (sus atajos)
-        assert!(nada(Tab::Timer, true));
-        assert!(!nada(Tab::Timer, false));
-        assert!(!nada(Tab::Shelf, false));
-        // La música se cerró y no queda nada: se recoge
-        assert!(!nada(Tab::Media, true));
-        assert!(!nada(Tab::Call, true));
+        // Audio outputs and Glance always have something (Audio used to close while hovered)
+        assert!(empty(Tab::Audio, true));
+        assert!(empty(Tab::Glance, false));
+        // Empty timer and shelf: only while hovered (their shortcuts)
+        assert!(empty(Tab::Timer, true));
+        assert!(!empty(Tab::Timer, false));
+        assert!(!empty(Tab::Shelf, false));
+        // Music closed and nothing left: retracts
+        assert!(!empty(Tab::Media, true));
+        assert!(!empty(Tab::Call, true));
         assert!(has_content(Tab::Media, false, true, false, false, false, false));
     }
 
     #[test]
-    fn recorte_con_elipsis() {
-        // Ancho de prueba: 10 por letra
+    fn ellipsis_truncation() {
+        // Test width: 10 per letter
         let w = |s: &str| s.chars().count() as f32 * 10.0;
         assert_eq!(ellipsize("Hola", 40.0, w), "Hola");
         assert_eq!(ellipsize("Concentración", 60.0, w), "Conce…");
         assert!(w(&ellipsize("Miércoles, 30 de septiembre", 115.0, w)) <= 115.0);
-        // Sin espacio al final antes de «…»
+        // No trailing space before "…"
         assert_eq!(ellipsize("ab cd", 40.0, w), "ab…");
-        // Ni una letra cabe: solo «…»; texto vacío, vacío
+        // Not even one letter fits: just "…"; empty text stays empty
         assert_eq!(ellipsize("Hola", 5.0, w), "…");
         assert_eq!(ellipsize("", 0.0, w), "");
-        // Multibyte (no corta a mitad de un carácter)
+        // Multibyte (never cuts mid-character)
         assert_eq!(ellipsize("ñññññ", 30.0, w), "ññ…");
     }
 
     #[test]
-    fn botones_con_o_sin_texto() {
-        // Dos botones de 50 y 100 de texto, 36 de relleno y 6 de hueco: 228
+    fn buttons_with_or_without_text() {
+        // Two buttons with 50 and 100 of text, 36 padding and 6 gap: 228
         assert!(labels_fit(&[50.0, 100.0], 36.0, 6.0, 228.0));
         assert!(!labels_fit(&[50.0, 100.0], 36.0, 6.0, 227.0));
         assert!(labels_fit(&[], 36.0, 6.0, 0.0));
     }
 
     #[test]
-    fn pestana_inicial() {
-        // Isla del temporizador con temporizador: su pestaña; si no hay, la de la música
+    fn initial_tab_choice() {
+        // Timer island with a timer: its tab; otherwise the music one
         assert_eq!(initial_tab(2, true, true, false), Some(Tab::Timer));
         assert_eq!(initial_tab(2, true, false, false), Some(Tab::Media));
         assert_eq!(initial_tab(1, true, true, true), Some(Tab::Media));
-        // Desde un aviso o sin nada: la primera con contenido
+        // From a notice or nothing: the first with content
         assert_eq!(initial_tab(4, false, true, false), Some(Tab::Timer));
         assert_eq!(initial_tab(0, false, false, false), None);
-        // Cada pestaña cabe en la ventana (que tiene el tamaño de la mayor)
+        // Every tab fits the window (sized for the largest)
         for t in [Tab::Media, Tab::Timer] { let (w, h) = tab_size(t); assert!(w <= CARD_W && h <= WIN_H); }
-        // La bandeja llena (8 archivos, dos filas) cabe justa
+        // The full shelf (8 files, two rows) just fits
         assert!(shelf_h(8) <= WIN_H);
         assert_eq!(shelf_h(4), shelf_h(1));
         assert!(shelf_h(5) > shelf_h(4));
@@ -2065,13 +2056,13 @@ mod tests {
     }
 
     #[test]
-    fn avisos_en_la_tarjeta() {
-        // Batería baja y presentación cierran la tarjeta; «se acabó el tiempo» solo si no está en su pestaña
+    fn notices_in_card() {
+        // Low battery and presentation close the card; "time's up" only if not on its tab
         assert!(hud_closes(live::Hud::LowBat(8), Tab::Media));
         assert!(hud_closes(live::Hud::TimerDone, Tab::Media));
         assert!(!hud_closes(live::Hud::TimerDone, Tab::Timer));
         assert!(!hud_closes(live::Hud::Volume(0.4, false), Tab::Media));
-        // La bandeja y el pomodoro no se repiten donde ya se ven
+        // Shelf and pomodoro aren't repeated where they're already visible
         assert!(hud_skip(live::Hud::Shelf, Tab::Shelf));
         assert!(hud_skip(live::Hud::Pomo(true, 25), Tab::Timer));
         assert!(!hud_skip(live::Hud::Pomo(true, 25), Tab::Media));
@@ -2080,13 +2071,13 @@ mod tests {
     }
 
     #[test]
-    fn pausa_y_minuto_extra() {
+    fn pause_and_extra_minute() {
         live::timer_start(120);
         live::timer_pause_toggle();
         assert!(live::timer_paused());
         let (l1, t1) = live::timer_left().unwrap();
         std::thread::sleep(Duration::from_millis(1100));
-        // En pausa no corre
+        // Doesn't run while paused
         assert_eq!(live::timer_left().unwrap().0, l1);
         live::timer_add(60);
         assert_eq!(live::timer_left().unwrap(), (l1 + 60, t1 + 60));
@@ -2098,24 +2089,24 @@ mod tests {
     }
 
     #[test]
-    fn colocacion() {
+    fn placement() {
         let mon = (0, 0, 2560, 1600);
-        // Isla centrada arriba: la tarjeta se centra bajo ella y empieza donde empieza la isla
+        // Island centred on top: the card centres under it and starts where the island starts
         let (win, off) = place((1180, 8, 1380, 56), (760, 336), 32, 16, mon, false);
         assert_eq!(win, (900 - 32, 8, 900 + 760 + 32, 8 + 336 + 32));
         assert_eq!(off, (32, 0));
-        // Barra abajo: crece hacia arriba y su borde de abajo coincide con el de la isla
+        // Bottom bar: grows upward and its bottom edge matches the island's
         let (win, off) = place((1180, 1544, 1380, 1592), (760, 336), 32, 16, mon, true);
         assert_eq!(win.3, 1592);
         assert_eq!(win.1, 1592 - 336 - 32);
         assert_eq!(off, (32, 32));
-        // Isla pegada a un borde: se encaja dentro del monitor
+        // Island against an edge: fits inside the monitor
         let (win, off) = place((0, 8, 100, 56), (760, 336), 32, 16, mon, false);
         assert_eq!(win.0 + off.0, 16);
-        // Monitor con coordenadas negativas (a la izquierda del principal)
+        // Monitor with negative coordinates (left of the primary)
         let (win, off) = place((-1300, 8, -1100, 56), (760, 336), 32, 16, (-1920, 0, 0, 1080), false);
         assert_eq!(win.0 + off.0, -1200 - 380);
-        // Monitor más estrecho que la tarjeta: no revienta
+        // Monitor narrower than the card: doesn't blow up
         let (win, off) = place((100, 8, 200, 56), (760, 336), 32, 16, (0, 0, 500, 900), false);
         assert_eq!(win.0 + off.0, 16);
     }
