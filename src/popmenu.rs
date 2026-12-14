@@ -1,27 +1,5 @@
-//! Menús propios de Glassbar (los de clic derecho y los de la barra), pintados con Direct2D con el
-//! lenguaje de los demás paneles: el vidrio desenfocado de Windows con un velo casi opaco (legibilidad
-//! primero), el canto de luz de 1 px, esquinas redondeadas y sombra de ventana emergente. La fila bajo
-//! el ratón se aclara con tinta translúcida (blanca con el tema oscuro, negra con el claro); el acento
-//! solo va en la marca ✓. Atajos a la derecha en gris, separadores finos, chevron en los submenús y
-//! texto informativo en gris.
-//!
-//! La API es modal y síncrona, como `TrackPopupMenu`: `run` abre el menú, atiende su propio bucle de
-//! mensajes y devuelve lo elegido (o nada). Las ventanas del menú no se activan nunca (el dueño se queda
-//! con el foco, igual que con los menús nativos): el teclado se lee de la cola del hilo y el ratón, con
-//! la captura (y, si se pierde, consultando el estado de los botones).
-//!
-//! - Ratón: el resalte sigue al ratón; los submenús se abren tras un retardo corto y no se cierran al
-//!   cruzar en diagonal hacia ellos; clic fuera cierra (en la barra, en otro título salta a ese menú).
-//! - Teclado: flechas (saltan separadores, texto informativo y lo desactivado), Inicio/Fin, derecha e
-//!   izquierda para submenús (y para pasar al menú de al lado en la barra), Intro/Espacio elige, Esc
-//!   cierra un nivel, Alt cierra todo y una letra salta a la entrada que empieza por ella.
-//! - Colocación: dentro del monitor del punto de origen; si no cabe, al otro lado (también hacia arriba,
-//!   para el Dock y con la barra abajo); los submenús, a la derecha o, si no caben, a la izquierda.
-//! - Movimiento: aparece con un fundido rápido y una escala mínima desde el punto de origen (muelle
-//!   crítico, como los del Dock), a ritmo de la composición de pantalla; con movimiento reducido, sin
-//!   animación.
-//!
-//! `MACBAR_MENUSHOT=<carpeta>` pinta los menús de muestra fuera de pantalla (ver `shot.rs`).
+//! Glassbar's own menus (context and menu bar), drawn with Direct2D like the panels. Modal and synchronous
+//! like `TrackPopupMenu`: `run` runs its own loop and never activates its windows (the owner keeps focus).
 
 use super::*;
 use crate::dock::model::{approach, Spring};
@@ -29,38 +7,38 @@ use std::cell::Cell;
 
 pub(crate) mod shot;
 
-// ---------------------------------------------------------------- modelo
-/// Una fila del menú.
+// Model
+/// A menu row.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    /// Entrada que se puede elegir: texto, atajo (gris, a la derecha), activa, marcada y lo que devuelve.
+    /// Choosable entry: text, shortcut (grey, right-aligned), enabled, checked and what it returns.
     Item { label: String, keys: String, enabled: bool, checked: bool, id: usize },
-    /// Texto informativo (gris, no se puede elegir).
+    /// Informational text (grey, not choosable).
     Info(String),
     Sep,
     Sub { label: String, enabled: bool, kids: Vec<Row> },
 }
 
 impl Row {
-    /// Entrada a partir del texto de los menús de siempre: `\t` separa el atajo y una «✓» delante (los menús
-    /// de los widgets marcaban así) cuenta como marcada; los espacios de relleno se quitan.
+    /// Entry from classic menu text: `\t` separates the shortcut and a leading "✓" (how widget menus
+    /// marked it) counts as checked; padding spaces are trimmed.
     pub fn item(text: &str, id: usize, enabled: bool, checked: bool) -> Row {
         let (label, keys, mark) = parse(text);
         Row::Item { label, keys, enabled, checked: checked || mark, id }
     }
-    /// Submenú (desactivado si no tiene nada).
+    /// Submenu (disabled if empty).
     pub fn sub(text: &str, kids: Vec<Row>) -> Row {
         let (label, _, _) = parse(text);
         Row::Sub { label, enabled: !kids.is_empty(), kids }
     }
-    /// ¿Se puede ir a ella con el teclado o el ratón?
+    /// Reachable by keyboard or mouse?
     pub fn selectable(&self) -> bool { matches!(self, Row::Item { enabled: true, .. } | Row::Sub { enabled: true, .. }) }
     fn text(&self) -> &str {
         match self { Row::Item { label, .. } | Row::Sub { label, .. } => label, Row::Info(s) => s, Row::Sep => "" }
     }
 }
 
-/// (texto, atajo, marcada) de un texto de menú.
+/// (text, shortcut, checked) from menu text.
 pub(crate) fn parse(text: &str) -> (String, String, bool) {
     let (mut l, k) = match text.split_once('\t') { Some((a, b)) => (a, b.trim()), None => (text, "") };
     let l0 = l.trim_start();
@@ -69,7 +47,7 @@ pub(crate) fn parse(text: &str) -> (String, String, bool) {
     (l.trim().to_string(), k.to_string(), mark)
 }
 
-/// Sin separadores al principio, al final ni repetidos (también dentro de los submenús).
+/// No separators at the start, end or repeated (also inside submenus).
 pub fn normalize(rows: Vec<Row>) -> Vec<Row> {
     let mut out: Vec<Row> = Vec::new();
     for r in rows {
@@ -84,36 +62,36 @@ pub fn normalize(rows: Vec<Row>) -> Vec<Row> {
     out
 }
 
-// ---------------------------------------------------------------- medidas (DIP)
-/// Margen de arriba y abajo, y a los lados del resalte.
+// Measurements (DIP)
+/// Top/bottom padding, and side padding of the highlight.
 const PAD_Y: f32 = 5.0;
 const PAD_X: f32 = 5.0;
 const ROW_H: f32 = 26.0;
 const INFO_H: f32 = 24.0;
 const SEP_H: f32 = 9.0;
-/// Del borde del resalte al texto, y columna de la marca (si alguna entrada va marcada).
+/// From highlight edge to text, and the check column (if any entry is checked).
 const IN_L: f32 = 11.0;
 const CHECK_W: f32 = 18.0;
 const IN_R: f32 = 11.0;
-/// Hueco mínimo entre el texto y el atajo, y ancho del chevron.
+/// Min gap between text and shortcut, and chevron width.
 const GAP: f32 = 28.0;
 const CHEV_W: f32 = 7.0;
 const MIN_W: f32 = 176.0;
 const MAX_W: f32 = 380.0;
-/// Radio del resalte de la fila.
+/// Row highlight radius.
 const HL_R: f32 = 5.0;
-/// Cuánto monta el submenú sobre su menú (para que el ratón no caiga en un hueco).
+/// How much a submenu overlaps its menu (so the mouse never falls into a gap).
 const SUB_OVERLAP: f32 = 2.0;
 const FONT_SIZE: f32 = 13.0;
 
-/// Alto de cada clase de fila.
+/// Height of each row kind.
 pub fn row_h(r: &Row) -> f32 { match r { Row::Sep => SEP_H, Row::Info(_) => INFO_H, _ => ROW_H } }
 
-/// Medidas de un menú: tamaño, arriba de cada fila y dónde empieza el texto.
+/// Menu measurements: size, top of each row and where text starts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Metrics { pub w: f32, pub h: f32, pub tops: Vec<f32>, pub text_l: f32, pub checks: bool }
 
-/// Mide el menú con `tw` (ancho de un texto en DIP).
+/// Measures the menu with `tw` (text width in DIP).
 pub fn measure(rows: &[Row], tw: &dyn Fn(&str) -> f32) -> Metrics {
     let checks = rows.iter().any(|r| matches!(r, Row::Item { checked: true, .. }));
     let text_l = PAD_X + IN_L + if checks { CHECK_W } else { 0.0 };
@@ -134,13 +112,13 @@ pub fn measure(rows: &[Row], tw: &dyn Fn(&str) -> f32) -> Metrics {
     Metrics { w, h: y + PAD_Y, tops, text_l, checks }
 }
 
-/// Fila en la altura `y` (DIP desde arriba del menú).
+/// Row at height `y` (DIP from the menu top).
 pub fn row_at(m: &Metrics, rows: &[Row], y: f32) -> Option<usize> {
     rows.iter().enumerate().position(|(i, r)| y >= m.tops[i] && y < m.tops[i] + row_h(r))
 }
 
-// ---------------------------------------------------------------- teclado
-/// Siguiente fila que se puede elegir en la dirección `dir` (+1 abajo, -1 arriba), dando la vuelta.
+// Keyboard
+/// Next choosable row in direction `dir` (+1 down, -1 up), wrapping around.
 pub fn step(rows: &[Row], from: Option<usize>, dir: i32) -> Option<usize> {
     let n = rows.len() as i32;
     if n == 0 { return None; }
@@ -148,7 +126,7 @@ pub fn step(rows: &[Row], from: Option<usize>, dir: i32) -> Option<usize> {
     (1..=n).map(|k| (start + dir.signum() * k).rem_euclid(n) as usize).find(|&i| rows[i].selectable())
 }
 
-/// Letra sin tilde y en minúscula (para saltar con el teclado).
+/// Lowercase letter without accent (for keyboard jumps).
 fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
         'á' | 'à' | 'â' | 'ä' | 'ã' => 'a',
@@ -160,8 +138,8 @@ fn fold(c: char) -> char {
     }
 }
 
-/// Siguiente fila (después de `from`, dando la vuelta) cuyo texto empieza por la letra `c` (se saltan los
-/// signos del principio, como «¿»).
+/// Next row (after `from`, wrapping) whose text starts with letter `c` (leading punctuation such as "¿"
+/// is skipped).
 pub fn by_letter(rows: &[Row], from: Option<usize>, c: char) -> Option<usize> {
     if !c.is_alphanumeric() { return None; }
     let c = fold(c);
@@ -171,23 +149,23 @@ pub fn by_letter(rows: &[Row], from: Option<usize>, c: char) -> Option<usize> {
         .find(|&i| rows[i].selectable() && rows[i].text().chars().find(|ch| ch.is_alphanumeric()).map(fold) == Some(c))
 }
 
-// ---------------------------------------------------------------- colocación (píxeles de pantalla)
-/// Rectángulo (izquierda, arriba, derecha, abajo).
+// Placement (screen pixels)
+/// Rect (left, top, right, bottom).
 pub type Rc = (i32, i32, i32, i32);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Align { Left, Right, Center }
 
-/// De dónde sale el menú: el punto, cómo se alinea con él en horizontal, si sale hacia arriba y, si no
-/// cabe y se da la vuelta, desde qué altura sale hacia el otro lado (de serie, la misma).
+/// Where the menu comes from: the point, horizontal alignment, whether it opens upward and, if it flips
+/// for lack of room, the height it opens from on the other side (by default the same).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Place { pub x: i32, pub y: i32, pub align: Align, pub up: bool, pub alt_y: Option<i32> }
 
-/// Sitio del menú de `w`×`h` dentro del monitor `mon`: (x, y, sale hacia arriba).
+/// Menu position for `w`x`h` inside monitor `mon`: (x, y, opens upward).
 pub fn place(w: i32, h: i32, p: &Place, mon: Rc) -> (i32, i32, bool) {
     let (l, t, r, b) = mon;
     let mut x = match p.align { Align::Left => p.x, Align::Right => p.x - w, Align::Center => p.x - w / 2 };
-    // Si no cabe por su lado, al otro lado del punto (como los menús de Windows)
+    // If it does not fit on its side, the other side of the point (like Windows menus)
     if p.align == Align::Left && x + w > r { x = p.x - w; }
     if p.align == Align::Right && x < l { x = p.x; }
     x = x.min(r - w).max(l);
@@ -200,13 +178,13 @@ pub fn place(w: i32, h: i32, p: &Place, mon: Rc) -> (i32, i32, bool) {
     (x, y.min(b - h).max(t), up)
 }
 
-/// Sitio de un submenú de `w`×`h` junto a su menú `parent`, con su primera fila a la altura de la que lo
-/// abre (`row_top`; `pad`: el margen de arriba del submenú): (x, y, a la derecha).
+/// Position of a `w`x`h` submenu next to its `parent` menu, with its first row level with the row that
+/// opens it (`row_top`; `pad`: the submenu's top padding): (x, y, on the right).
 pub fn place_sub(w: i32, h: i32, parent: Rc, row_top: i32, pad: i32, overlap: i32, mon: Rc) -> (i32, i32, bool) {
     let mut right = true;
     let mut x = parent.2 - overlap;
     if x + w > mon.2 {
-        // A la izquierda (si ahí hay más sitio)
+        // To the left (if there is more room there)
         let lx = parent.0 + overlap - w;
         if lx >= mon.0 || parent.0 - mon.0 > mon.2 - parent.2 { x = lx; right = false; }
     }
@@ -215,9 +193,8 @@ pub fn place_sub(w: i32, h: i32, parent: Rc, row_top: i32, pad: i32, overlap: i3
     (x, y, right)
 }
 
-/// ¿El ratón, que fue de `prev` a `cur`, va hacia el submenú `sub` (a la derecha o a la izquierda)? Es el
-/// triángulo de macOS: mientras vaya dentro del que forman el punto de antes y el borde cercano del
-/// submenú, no se cambia de fila (así se puede cruzar en diagonal por las de en medio).
+/// Is the mouse, moving from `prev` to `cur`, heading to submenu `sub`? The macOS triangle: while inside
+/// the one formed by the previous point and the submenu's near edge, the row does not change.
 pub fn toward(prev: (f32, f32), cur: (f32, f32), sub: Rc, right: bool) -> bool {
     if (right && cur.0 < prev.0 - 0.5) || (!right && cur.0 > prev.0 + 0.5) { return false; }
     let ex = if right { sub.0 } else { sub.2 } as f32;
@@ -232,8 +209,8 @@ fn in_tri(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
     !(neg && pos)
 }
 
-// ---------------------------------------------------------------- pintado
-/// Recursos de texto (los mismos en pantalla y en el render fuera de pantalla).
+// Painting
+/// Text resources (same on screen and offscreen).
 pub(crate) struct Res { dw: IDWriteFactory, label: IDWriteTextFormat }
 
 impl Res {
@@ -243,13 +220,13 @@ impl Res {
             let f = dw.CreateTextFormat(FONT, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, FONT_SIZE, w!("es-es")).ok()?;
             let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            // Lo que no cabe (títulos de ventana muy largos) se corta con «…»
+            // Overflow (very long window titles) is trimmed with "…"
             let sign = dw.CreateEllipsisTrimmingSign(&f).ok()?;
             let _ = f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &sign);
             Some(Res { dw, label: f })
         }
     }
-    /// Ancho de un texto (DIP).
+    /// Text width (DIP).
     pub fn text_w(&self, s: &str) -> f32 {
         unsafe {
             let Ok(l) = self.dw.CreateTextLayout(&wide(s), &self.label, 4000.0, 100.0) else { return 0.0 };
@@ -261,24 +238,24 @@ impl Res {
     pub fn measure(&self, rows: &[Row]) -> Metrics { measure(rows, &|t| self.text_w(t)) }
 }
 
-/// Velo del menú sobre el desenfoque: casi opaco (el texto se lee sobre cualquier fondo); el vidrio se
-/// nota en el canto y en un poco de color de lo de detrás.
+/// Menu veil over the blur: almost opaque (text reads over any background); the glass shows at the edge
+/// and in a little color from behind.
 pub(crate) fn tint(light: bool) -> D2D1_COLOR_F { if light { rgba(0.975, 0.975, 0.98, 0.80) } else { rgba(0.13, 0.13, 0.145, 0.76) } }
 
-/// Lo que se ve de un nivel: filas, medidas, brillo de cada fila (0..1), la fila cuyo submenú está abierto,
-/// tema y escala de la entrada (con su pivote, DIP).
+/// What a level shows: rows, metrics, glow of each row (0..1), the row whose submenu is open, theme and
+/// entry scale (with its pivot, DIP).
 pub(crate) struct Look<'a> {
     pub rows: &'a [Row], pub m: &'a Metrics, pub glow: &'a [f32], pub open_row: Option<usize>,
     pub light: bool, pub scale: f32, pub pivot: (f32, f32),
 }
 
-/// Pinta un nivel entero desde (0, 0) en `rt` (escala `s`).
+/// Paints a whole level from (0, 0) on `rt` (scale `s`).
 pub(crate) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &Res, cache: &RefCell<Caches>, lk: &Look) {
     let p = Painter { rt, dw: &res.dw, cache, h: 100.0, s };
     let ink = if lk.light { 1.0 } else { 0.0 };
     let c = |a: f32| popup::ink_color(ink, a);
-    // Resalte de la fila y separadores: tinta translúcida directa (la curva de `ink_color` oscurecía de más
-    // las opacidades bajas con el tema claro)
+    // Row highlight and separators: plain translucent ink (the `ink_color` curve over-darkened low
+    // opacities in the light theme)
     let veil = |a: f32| if lk.light { rgba(0.0, 0.0, 0.0, a * 0.62) } else { rgba(1.0, 1.0, 1.0, a) };
     let (w, h) = (lk.m.w, lk.m.h);
     let px = 1.0 / s;
@@ -287,7 +264,7 @@ pub(crate) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &Res, cache: &RefCell<Ca
     let round = fac.as_ref().and_then(|f| unsafe {
         f.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() }, None).ok()
     });
-    // Trazo abierto (la marca y el chevron)
+    // Open stroke (check mark and chevron)
     let polyline = |pts: &[(f32, f32)], b: &ID2D1Brush, width: f32| unsafe {
         let Some(f) = &fac else { return };
         let Ok(geo) = f.CreatePathGeometry() else { return };
@@ -330,7 +307,7 @@ pub(crate) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &Res, cache: &RefCell<Ca
                         maxw -= kw + GAP * 0.5;
                     }
                     if *checked {
-                        // La marca: lo único con el color de acento
+                        // The check mark: the only thing in the accent color
                         let (cx, cy) = (PAD_X + IN_L + CHECK_W / 2.0 - 2.0, top + rh / 2.0);
                         let col = if *enabled { profiles::accent(1.0) } else { c(0.32) };
                         polyline(&[(cx - 3.8, cy + 0.2), (cx - 1.1, cy + 2.9), (cx + 3.9, cy - 3.0)], &p.brush(col), 1.6);
@@ -353,32 +330,32 @@ pub(crate) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &Res, cache: &RefCell<Ca
     }
 }
 
-// ---------------------------------------------------------------- ventanas
-/// Duración del fundido de entrada (s), escala de partida y muelle de la escala (crítico, como el Dock).
+// Windows
+/// Fade-in duration (s), starting scale and scale spring (critical, like the Dock).
 const OPEN_S: f32 = 0.14;
 const OPEN_FROM: f32 = 0.965;
 const SUB_FROM: f32 = 0.98;
 const OPEN_SPRING: (f32, f32) = (0.24, 1.0);
-/// Espera antes de abrir un submenú al pasar el ratón y margen para cruzar en diagonal hacia él.
+/// Delay before opening a submenu on hover, and grace period for crossing diagonally toward it.
 const SUB_DELAY: Duration = Duration::from_millis(170);
 const GRACE: Duration = Duration::from_millis(280);
 
 thread_local! {
-    /// Hay un menú abierto en este hilo (no se abre otro encima).
+    /// A menu is open on this thread (no other opens on top).
     static RUNNING: Cell<bool> = const { Cell::new(false) };
-    /// Alguna ventana del menú pidió repintarse (WM_PAINT).
+    /// Some menu window asked to repaint (WM_PAINT).
     static REPAINT: Cell<bool> = const { Cell::new(false) };
-    /// El último menú se cerró para saltar a otro de la barra (cuándo y si fue con el teclado): el
-    /// siguiente sale sin animación (y, con el teclado, con su primera entrada marcada).
+    /// The last menu closed to jump to another bar menu (when, and whether by keyboard): the next one
+    /// opens without animation (and, by keyboard, with its first entry selected).
     static LAST_SWITCH: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
 }
 
-/// Lo que devuelve el menú.
+/// What the menu returns.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pick { Id(usize), Switch(usize), Closed }
 
-/// Cómo se abre: dueño, sitio, si el dueño se pone delante antes (como pedía `TrackPopupMenu`) y, en la
-/// barra, qué título hay bajo un punto (`probe`), el abierto (`current`) y cuántos hay (`count`).
+/// How it opens: owner, position, whether the owner is brought to front first (as `TrackPopupMenu`
+/// required) and, in the bar, which title is under a point (`probe`), the open one and how many there are.
 pub struct Opts {
     pub owner: HWND,
     pub at: Place,
@@ -389,7 +366,7 @@ pub struct Opts {
 }
 
 impl Opts {
-    /// Menú contextual en un punto (hacia abajo y a la derecha), con el dueño delante.
+    /// Context menu at a point (down and to the right), with the owner in front.
     pub fn at_point(owner: HWND, pt: POINT) -> Opts {
         Opts { owner, at: Place { x: pt.x, y: pt.y, align: Align::Left, up: false, alt_y: None }, foreground: true, probe: None, current: usize::MAX, count: 0 }
     }
@@ -403,14 +380,14 @@ struct Level {
     s: f32,
     sel: Option<usize>,
     glow: Vec<f32>,
-    /// Fila del nivel de arriba que lo abrió
+    /// Row of the parent level that opened it
     parent_row: Option<usize>,
     born: Instant,
     anim: bool,
     alpha: f32,
     scale: Spring,
     pivot: (f32, f32),
-    /// Submenú a la derecha de su menú
+    /// Submenu to the right of its menu
     right: bool,
     target: Option<ID2D1HwndRenderTarget>,
     cache: RefCell<Caches>,
@@ -429,7 +406,7 @@ struct St {
     count: usize,
     done: Option<Pick>,
     quit: Option<i32>,
-    /// El ratón se movió desde que se abrió, o se pulsó dentro (soltar ya elige)
+    /// The mouse moved since opening, or was pressed inside (so releasing picks)
     moved: bool,
     pressed_in: bool,
     start: POINT,
@@ -463,15 +440,15 @@ fn class() -> PCWSTR {
     let name = w!("GlassbarMenu");
     DONE.get_or_init(|| unsafe {
         let hinst = GetModuleHandleW(None).unwrap_or_default();
-        // Con la sombra de los menús de Windows
+        // With the Windows menu drop shadow
         let wc = WNDCLASSW { style: CS_DROPSHADOW, lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&wc);
     });
     name
 }
 
-/// Ventana de un nivel: emergente, encima de todo, sin botón en la barra de tareas y que no se activa;
-/// con el vidrio desenfocado y las esquinas redondeadas de Windows 11 (como los paneles).
+/// A level's window: popup, topmost, no taskbar button and never activated; with the Windows 11 blurred
+/// glass and rounded corners (like the panels).
 fn make_window(rc: Rc, light: bool) -> Option<HWND> {
     unsafe {
         let hinst = GetModuleHandleW(None).ok()?;
@@ -496,7 +473,7 @@ fn make_target(h: HWND, s: f32, w: i32, hh: i32) -> Option<ID2D1HwndRenderTarget
     unsafe {
         let fac = popup::factory()?;
         let props = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, ..Default::default() };
-        // (sin esperar al refresco al presentar: el ritmo lo lleva `DwmFlush` en el bucle)
+        // (no vsync wait on present: `DwmFlush` in the loop sets the pace)
         let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: h, pixelSize: D2D_SIZE_U { width: w.max(1) as u32, height: hh.max(1) as u32 }, presentOptions: D2D1_PRESENT_OPTIONS_IMMEDIATELY };
         let t = fac.CreateHwndRenderTarget(&props, &hp).ok()?;
         t.SetDpi(96.0 * s, 96.0 * s);
@@ -557,7 +534,7 @@ impl Level {
 impl St {
     fn root(&self) -> HWND { self.levels[0].hwnd }
 
-    /// Enseña un nivel ya creado: se coloca transparente, se pinta y entonces aparece.
+    /// Shows an already created level: placed transparent, painted, then made visible.
     fn show(&mut self, mut lv: Level) {
         let open_row = None;
         unsafe {
@@ -585,8 +562,8 @@ impl St {
         if lv.sel != sel { lv.sel = sel; lv.dirty = true; }
     }
 
-    /// El ratón está sobre la fila `row` del nivel `li`: se resalta (si se puede elegir), se cierran los
-    /// submenús de más abajo y, si es un submenú, se abre tras un momento.
+    /// The mouse is over row `row` of level `li`: highlight it (if choosable), close deeper submenus and,
+    /// if it is a submenu, open it after a moment.
     fn hover(&mut self, li: usize, row: Option<usize>) {
         self.hover_at = None;
         self.close_from(li + 1);
@@ -640,13 +617,13 @@ impl St {
                 let row = self.levels[li].row_in(pt);
                 if let Some(child) = self.levels.get(li + 1) {
                     if row.is_some() && row == child.parent_row { self.hover_at = None; self.select(li, row); return; }
-                    // Va hacia el submenú abierto: se deja como está un momento
+                    // Heading to the open submenu: leave things as they are for a moment
                     if toward(fp(prev), fp(pt), child.rc, child.right) { self.hover_at = Some(Instant::now() + GRACE); return; }
                 }
                 self.hover(li, row);
             }
             None => {
-                // En la barra, sobre otro título: salta a ese menú
+                // In the bar, over another title: jump to that menu
                 if let Some(i) = self.probe.as_ref().and_then(|f| f(pt)) {
                     if i != self.current && self.current != usize::MAX { self.done = Some(Pick::Switch(i)); return; }
                 }
@@ -715,7 +692,7 @@ impl St {
         if let Some(r) = by_letter(&self.levels[li].rows, self.levels[li].sel, c) { self.keyboard = true; self.sub_at = None; self.select(li, Some(r)); }
     }
 
-    /// Mensaje del bucle: lo de teclado y ratón es del menú (no llega a nadie más). true = atendido.
+    /// Loop message: keyboard and mouse belong to the menu (reach no one else). true = handled.
     fn input(&mut self, m: &MSG) -> bool {
         match m.message {
             WM_KEYDOWN | WM_SYSKEYDOWN => { unsafe { let _ = TranslateMessage(m); } self.key(VIRTUAL_KEY(m.wParam.0 as u16)); true }
@@ -730,13 +707,13 @@ impl St {
         }
     }
 
-    /// Lo que no avisa con mensajes: el dueño desapareció, otra ventana pasó delante (Alt+Tab, clic en
-    /// otra app) o, sin la captura del ratón, un clic fuera.
+    /// What sends no message: the owner vanished, another window came to front (Alt+Tab, click in
+    /// another app) or, without mouse capture, a click outside.
     fn poll(&mut self) {
         unsafe {
             if !IsWindow(Some(self.owner)).as_bool() { self.done = Some(Pick::Closed); return; }
             let fg = GetForegroundWindow();
-            // (una ventana nuestra, la barra que se pone delante con retraso, no cuenta)
+            // (one of our own windows, the bar coming to front late, does not count)
             if fg != self.fg0 && !fg.0.is_null() && sys::window_pid(fg) != std::process::id() { self.done = Some(Pick::Closed); return; }
             if GetCapture() != self.root() {
                 let pressed = |vk: VIRTUAL_KEY| (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0;
@@ -750,7 +727,7 @@ impl St {
         }
     }
 
-    /// Esperas cumplidas: abrir el submenú bajo el ratón; acabó el margen para cruzar hacia uno.
+    /// Elapsed timers: open the submenu under the mouse; the grace period for crossing ended.
     fn deadlines(&mut self) {
         let now = Instant::now();
         if let Some((li, r, t)) = self.sub_at {
@@ -772,8 +749,7 @@ impl St {
         }
     }
 
-    /// Milisegundos que se puede dormir (lo que falte para la próxima espera; como mucho 30 ms, para mirar
-    /// lo que no avisa).
+    /// Milliseconds it may sleep (until the next timer; at most 30 ms, to poll what sends no message).
     fn wait_ms(&self) -> u32 {
         let now = Instant::now();
         let mut ms = 30u32;
@@ -783,7 +759,7 @@ impl St {
         ms
     }
 
-    /// Un fotograma: entrada (fundido y escala) y resaltes; pinta lo que cambió. true mientras algo se mueve.
+    /// One frame: entry (fade and scale) and highlights; paints what changed. true while something moves.
     fn frame(&mut self) -> bool {
         let now = Instant::now();
         let dt = crate::card::paso((now - self.last).as_secs_f32().clamp(0.0, 0.05));
@@ -807,7 +783,7 @@ impl St {
                 let to = if lv.sel == Some(i) || open_rows[li] == Some(i) { 1.0 } else { 0.0 };
                 let before = *g;
                 if reduced { *g = to; } else {
-                    // Rápido al encenderse, algo más suave al apagarse (como los paneles)
+                    // Fast to light up, a bit softer to fade (like the panels)
                     let tau = if to > *g { 0.028 } else { 0.085 };
                     if approach(g, to, dt, tau) { moving = true; }
                 }
@@ -819,10 +795,10 @@ impl St {
     }
 }
 
-/// Abre el menú y espera a que se elija algo (o se cierre). Las filas se ordenan solas (`normalize`).
-/// ¿Hay un menú abierto?
+/// Is a menu open?
 pub fn running() -> bool { RUNNING.with(|r| r.get()) }
 
+/// Opens the menu and waits for a pick (or close). Rows are normalized (`normalize`).
 pub fn run(rows: Vec<Row>, o: Opts) -> Pick {
     if RUNNING.with(|r| r.replace(true)) { return Pick::Closed; }
     let out = run_inner(rows, o);
@@ -836,7 +812,7 @@ fn run_inner(rows: Vec<Row>, o: Opts) -> Pick {
     let Some(res) = Res::new() else { return Pick::Closed };
     let light = popup::light_theme();
     let reduced = crate::deskv3::reduced();
-    // Justo después de saltar desde otro menú de la barra, sin animación (como en macOS)
+    // Right after jumping from another bar menu, no animation (as in macOS)
     let switched = LAST_SWITCH.with(|c| c.take()).filter(|(t, _)| t.elapsed() < Duration::from_millis(400));
     unsafe {
         if o.foreground { let _ = SetForegroundWindow(o.owner); }
@@ -848,7 +824,7 @@ fn run_inner(rows: Vec<Row>, o: Opts) -> Pick {
         let m = res.measure(&rows);
         let (wpx, hpx) = ((m.w * s).round() as i32, (m.h * s).round() as i32);
         let (x, y, up) = place(wpx, hpx, &o.at, mon);
-        // Crece desde el punto de donde sale
+        // Grows from the point it comes from
         let pivot = (((anchor.x - x) as f32 / s).clamp(0.0, m.w), if up { m.h } else { 0.0 });
         let anim = !reduced && switched.is_none();
         let btn = |vk: VIRTUAL_KEY| (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0;
@@ -871,7 +847,7 @@ fn run_inner(rows: Vec<Row>, o: Opts) -> Pick {
             if st.done.is_none() { st.deadlines(); }
             if st.done.is_some() { break; }
             if st.frame() {
-                // Al ritmo de la composición de la pantalla
+                // At the screen compositor's pace
                 if DwmFlush().is_err() { std::thread::sleep(Duration::from_millis(8)); }
             } else {
                 let _ = MsgWaitForMultipleObjectsEx(None, st.wait_ms(), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -895,53 +871,53 @@ mod tests {
     fn off(l: &str, id: usize) -> Row { Row::item(l, id, false, false) }
 
     #[test]
-    fn texto_atajo_y_marca() {
+    fn text_shortcut_and_mark() {
         assert_eq!(parse("Bloquear\tWin+L"), ("Bloquear".into(), "Win+L".into(), false));
         assert_eq!(parse("✓  Mediano"), ("Mediano".into(), String::new(), true));
         assert_eq!(parse("      Grande"), ("Grande".into(), String::new(), false));
         assert_eq!(Row::item("✓  Fijar en su sitio", 3, true, false), Row::Item { label: "Fijar en su sitio".into(), keys: String::new(), enabled: true, checked: true, id: 3 });
-        // Un submenú sin nada se desactiva
+        // An empty submenu is disabled
         assert!(matches!(Row::sub("Perfiles", vec![]), Row::Sub { enabled: false, .. }));
     }
 
     #[test]
-    fn separadores_sobrantes() {
+    fn redundant_separators() {
         let rows = normalize(vec![Row::Sep, it("a", 0), Row::Sep, Row::Sep, it("b", 1), Row::sub("s", vec![Row::Sep, it("c", 2), Row::Sep]), Row::Sep]);
         assert_eq!(rows.len(), 4);
         assert!(matches!(rows[1], Row::Sep));
         let Row::Sub { kids, .. } = &rows[3] else { panic!() };
         assert_eq!(kids.len(), 1);
-        // Un submenú que se queda vacío, desactivado
+        // A submenu left empty is disabled
         let r = normalize(vec![Row::Sub { label: "x".into(), enabled: true, kids: vec![Row::Sep] }]);
         assert!(matches!(r[0], Row::Sub { enabled: false, .. }));
     }
 
     #[test]
-    fn flechas_saltan_separadores_info_y_desactivadas() {
+    fn arrows_skip_separators_info_and_disabled() {
         let rows = vec![Row::Info("Título".into()), Row::Sep, it("a", 0), off("b", 1), Row::Sep, it("c", 2), Row::sub("d", vec![it("e", 3)])];
         assert_eq!(step(&rows, None, 1), Some(2));
         assert_eq!(step(&rows, Some(2), 1), Some(5));
         assert_eq!(step(&rows, Some(5), 1), Some(6));
-        // Da la vuelta
+        // Wraps around
         assert_eq!(step(&rows, Some(6), 1), Some(2));
         assert_eq!(step(&rows, Some(2), -1), Some(6));
         assert_eq!(step(&rows, None, -1), Some(6));
-        // Nada que elegir
+        // Nothing to pick
         assert_eq!(step(&[Row::Info("x".into()), Row::Sep], None, 1), None);
         assert_eq!(step(&[], None, 1), None);
     }
 
     #[test]
-    fn letra_inicial() {
+    fn initial_letter() {
         let rows = vec![it("Suspender", 0), it("Reiniciar…", 1), it("Apagar…", 2), it("¿Salir?", 3), it("Ocultar Firefox", 4), it("Ocultar las demás", 5), off("Abrir", 6), it("Último", 7)];
         assert_eq!(by_letter(&rows, None, 'r'), Some(1));
         assert_eq!(by_letter(&rows, None, 'A'), Some(2));
-        // Se salta el signo del principio, y desde la marcada busca la siguiente (dando la vuelta)
+        // Leading punctuation is skipped, and from the selected one it finds the next (wrapping)
         assert_eq!(by_letter(&rows, Some(0), 's'), Some(3));
         assert_eq!(by_letter(&rows, Some(3), 's'), Some(0));
         assert_eq!(by_letter(&rows, Some(4), 'o'), Some(5));
         assert_eq!(by_letter(&rows, Some(5), 'o'), Some(4));
-        // Sin tildes, y las desactivadas no cuentan
+        // Accent-insensitive, and disabled rows do not count
         assert_eq!(by_letter(&rows, None, 'u'), Some(7));
         assert_eq!(by_letter(&rows, Some(2), 'a'), Some(2));
         assert_eq!(by_letter(&rows, None, '?'), None);
@@ -949,28 +925,28 @@ mod tests {
     }
 
     #[test]
-    fn medidas_de_filas() {
-        // Ancho de mentira: 7 DIP por carácter
+    fn row_measurements() {
+        // Fake width: 7 DIP per char
         let tw = |s: &str| s.chars().count() as f32 * 7.0;
         let rows = vec![Row::Info("Batería".into()), Row::Sep, it("Bloquear\tWin+L", 0), it("Ok", 1)];
         let m = measure(&rows, &tw);
         assert_eq!(m.tops, vec![PAD_Y, PAD_Y + INFO_H, PAD_Y + INFO_H + SEP_H, PAD_Y + INFO_H + SEP_H + ROW_H]);
         assert_eq!(m.h, PAD_Y * 2.0 + INFO_H + SEP_H + ROW_H * 2.0);
         assert!(!m.checks);
-        // Corto: el ancho mínimo
+        // Short: the minimum width
         assert_eq!(m.w, MIN_W);
-        // Con texto largo y atajo: texto + hueco + atajo + márgenes
+        // Long text and shortcut: text + gap + shortcut + padding
         let rows = vec![it(&format!("{}\tCtrl+Mayús+Esc", "x".repeat(20)), 0)];
         let m = measure(&rows, &tw);
         assert_eq!(m.w, (PAD_X + IN_L + 140.0 + GAP + 98.0 + IN_R + PAD_X).ceil());
-        // Con una marca, el texto deja sitio a la columna
+        // With a check mark, text leaves room for the column
         let m = measure(&[Row::item("✓  a", 0, true, false)], &tw);
         assert!(m.checks);
         assert_eq!(m.text_l, PAD_X + IN_L + CHECK_W);
-        // Lo larguísimo se queda en el máximo (y se corta con «…» al pintar)
+        // Very long stays at the maximum (and is trimmed with "…" when painted)
         let m = measure(&[it(&"y".repeat(200), 0)], &tw);
         assert_eq!(m.w, MAX_W);
-        // Fila bajo una altura
+        // Row at a height
         let rows = vec![Row::Info("i".into()), Row::Sep, it("a", 0)];
         let m = measure(&rows, &tw);
         assert_eq!(row_at(&m, &rows, 1.0), None);
@@ -983,54 +959,54 @@ mod tests {
     const MON: Rc = (0, 0, 1920, 1080);
 
     #[test]
-    fn colocacion_dentro_del_monitor() {
+    fn placement_inside_monitor() {
         let at = |x, y, align, up| Place { x, y, align, up, alt_y: None };
-        // Cabe: hacia abajo a la derecha del punto
+        // Fits: down and to the right of the point
         assert_eq!(place(200, 300, &at(100, 100, Align::Left, false), MON), (100, 100, false));
-        // Cerca del borde derecho: a la izquierda del punto
+        // Near the right edge: to the left of the point
         assert_eq!(place(200, 300, &at(1850, 100, Align::Left, false), MON), (1650, 100, false));
-        // Alineado a la derecha y sin sitio a la izquierda: empieza en el punto
+        // Right-aligned with no room on the left: starts at the point
         assert_eq!(place(200, 300, &at(120, 40, Align::Right, false), MON), (120, 40, false));
         assert_eq!(place(200, 300, &at(1900, 40, Align::Right, false), MON), (1700, 40, false));
-        // Cerca de abajo: se da la vuelta hacia arriba
+        // Near the bottom: flips upward
         assert_eq!(place(200, 300, &at(500, 900, Align::Left, false), MON), (500, 600, true));
-        // Con la vuelta desde otra altura (la de arriba del botón)
+        // Flipping from another height (the top of the button)
         assert_eq!(place(200, 300, &Place { x: 500, y: 900, align: Align::Left, up: false, alt_y: Some(860) }, MON), (500, 560, true));
-        // El Dock: hacia arriba centrado; sin sitio arriba, hacia abajo
+        // The Dock: up and centered; with no room above, down
         assert_eq!(place(200, 300, &at(960, 1000, Align::Center, true), MON), (860, 700, true));
         assert_eq!(place(200, 300, &at(960, 200, Align::Center, true), MON), (860, 200, false));
-        // Centrado junto al borde: se mete dentro
+        // Centered near the edge: pulled inside
         assert_eq!(place(200, 300, &at(30, 1000, Align::Center, true), MON).0, 0);
-        // No cabe ni arriba ni abajo: al lado con más sitio, dentro del monitor
+        // Fits neither above nor below: the side with more room, inside the monitor
         let (_, y, up) = place(200, 1000, &at(500, 300, Align::Left, false), MON);
         assert!(!up && y == 80);
         let (_, y, up) = place(200, 1000, &at(500, 800, Align::Left, false), MON);
         assert!(up && y == 0);
-        // Otro monitor (a la izquierda, con coordenadas negativas)
+        // Another monitor (on the left, negative coordinates)
         let m2: Rc = (-1280, 0, 0, 1024);
         assert_eq!(place(200, 300, &at(-100, 100, Align::Left, false), m2), (-300, 100, false));
     }
 
     #[test]
-    fn submenus_a_un_lado_u_otro() {
-        // Cabe a la derecha: pegado (montando 2 px) y su primera fila a la altura de la que lo abre
+    fn submenus_on_either_side() {
+        // Fits on the right: flush (overlapping 2 px) with its first row level with the opener
         assert_eq!(place_sub(180, 200, (100, 100, 300, 400), 150, 5, 2, MON), (298, 145, true));
-        // Junto al borde derecho: a la izquierda
+        // Near the right edge: to the left
         assert_eq!(place_sub(180, 200, (1700, 100, 1900, 400), 150, 5, 2, MON), (1522, 145, false));
-        // Abajo del todo: sube hasta caber
+        // At the very bottom: moves up until it fits
         assert_eq!(place_sub(180, 200, (100, 700, 300, 1000), 1000, 5, 2, MON).1, 880);
     }
 
     #[test]
-    fn diagonal_hacia_el_submenu() {
+    fn diagonal_toward_submenu() {
         let sub: Rc = (300, 100, 480, 300);
-        // Hacia la esquina del submenú cruzando otras filas: sigue abierto
+        // Toward the submenu corner crossing other rows: stays open
         assert!(toward((200.0, 120.0), (220.0, 140.0), sub, true));
         assert!(toward((200.0, 120.0), (240.0, 115.0), sub, true));
-        // Hacia atrás o muy en vertical (fuera del triángulo): cambia de fila
+        // Backward or too vertical (outside the triangle): row changes
         assert!(!toward((200.0, 120.0), (190.0, 140.0), sub, true));
         assert!(!toward((200.0, 120.0), (205.0, 340.0), sub, true));
-        // Submenú a la izquierda
+        // Submenu on the left
         let left: Rc = (20, 100, 200, 300);
         assert!(toward((260.0, 120.0), (240.0, 150.0), left, false));
         assert!(!toward((260.0, 120.0), (270.0, 150.0), left, false));

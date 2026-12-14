@@ -1,4 +1,4 @@
-//! Tabla de traducciones: (español, inglés). El español es el texto tal cual aparece en el código.
+//! Translation table: (Spanish, English). The Spanish is the exact text as it appears in the code.
 
 pub static EN: &[(&str, &str)] = &[
     ("Idioma", "Language"),
@@ -317,14 +317,14 @@ pub static EN: &[(&str, &str)] = &[
     ("Exportar tema", "Export theme"),
     ("Importar tema", "Import theme"),
     ("Tema de Glassbar", "Glassbar theme"),
-    // ---- ccenter.rs (procesos)
+    // ---- ccenter.rs (processes)
     ("Explorador", "Explorer"),
     ("Ventanas (dwm)", "Windows (dwm)"),
     ("Búsqueda de Windows", "Windows Search"),
     ("Posición de la barra", "Bar position"),
     ("Arriba", "Top"),
     ("Abajo", "Bottom"),
-    // ---- avisos nuevos de la isla
+    // ---- new island notices
     ("La cámara se está usando", "Camera in use"),
     ("El micrófono se está usando", "Microphone in use"),
     ("Batería cargada", "Battery charged"),
@@ -332,7 +332,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Ahorro de batería desactivado", "Battery saver off"),
     ("Conectado a {}", "Connected to {}"),
     ("Disco casi lleno", "Disk almost full"),
-    // ---- buscador: comandos, temporizador, emojis, colores
+    // ---- search box: commands, timer, emojis, colors
     ("Comandos", "Commands"),
     ("Emojis", "Emoji"),
     ("Intro para copiar", "Enter to copy"),
@@ -430,7 +430,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Salida de audio", "Audio output"),
     ("Google Meet o llamada web", "Google Meet or web call"),
     ("Llamada web", "Web call"),
-    // ---- settings.rs (ventana de Configuración)
+    // ---- settings.rs (Settings window)
     ("Configuración…", "Settings…"),
     ("Configuración de Glassbar", "Glassbar settings"),
     ("Isla y tarjeta", "Island and card"),
@@ -488,7 +488,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Barra de menús estilo macOS para Windows 11", "macOS-style menu bar for Windows 11"),
     ("Lleno en {}", "Full in {}"),
     ("Descargando {}", "Downloading {}"),
-    // ---- deskw3.rs (relojes, tareas y cuenta atrás)
+    // ---- deskw3.rs (clocks, tasks and countdown)
     ("Relojes del mundo", "World clocks"),
     ("Tareas", "To-do"),
     ("Cuenta atrás", "Countdown"),
@@ -559,7 +559,7 @@ pub static EN: &[(&str, &str)] = &[
     ("agudos", "high"),
     ("{} libres", "{} free"),
     ("en pausa", "paused"),
-    // ---- news.rs y stocks.rs (noticias y bolsa)
+    // ---- news.rs and stocks.rs
     ("Noticias", "News"),
     ("Bolsa", "Stocks"),
     ("Cargando titulares…", "Loading headlines…"),
@@ -573,7 +573,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Editar símbolos…", "Edit symbols…"),
     ("notificación", "notification"),
     ("notificaciones", "notifications"),
-    // ---- tamaños de los widgets (desk.rs, settings.rs)
+    // ---- widget sizes (desk.rs, settings.rs)
     ("Tamaño", "Size"),
     ("Pequeño", "Small"),
     ("Mediano", "Medium"),
@@ -663,7 +663,7 @@ pub static EN: &[(&str, &str)] = &[
     ("No existe (error 404)", "Not found (error 404)"),
     ("El servidor contestó con un error ({})", "The server returned an error ({})"),
     ("Es demasiado grande", "It's too large"),
-    // ---- deskw.rs: widgets responsive (contenido según el tamaño)
+    // ---- deskw.rs: responsive widgets (content by size)
     ("hoy", "today"),
     ("en {} días", "in {} days"),
     ("PRÓXIMAS FECHAS", "UPCOMING DATES"),
@@ -692,7 +692,7 @@ pub static EN: &[(&str, &str)] = &[
     ("AVISOS", "NOTIFICATIONS"),
     ("Sin avisos", "No notifications"),
     ("{} sin leer · ábrelos en Enlace Móvil", "{} unread · open them in Phone Link"),
-    // Widgets responsive (Visualizador, Fotos, Relojes, Tareas, Cuenta atrás, Noticias y Bolsa)
+    // Responsive widgets (Visualizer, Photos, Clocks, Tasks, Countdown, News and Stocks)
     ("Sin sonido", "No sound"),
     ("Clic derecho: carpeta", "Right-click: folder"),
     ("Clic derecho: ciudades", "Right-click: cities"),
@@ -720,7 +720,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Renovar el abono de transporte", "Renew the travel pass"),
     ("Llamar a mamá", "Call mum"),
     ("Ordenar las fotos del viaje", "Sort the trip photos"),
-    // ---- deskv/deskv2/deskv3: diseños alternativos según el tamaño
+    // ---- deskv/deskv2/deskv3: alternative layouts by size
     ("SEMANA {}", "WEEK {}"),
     ("DÍA {} DE {}", "DAY {} OF {}"),
     ("TOTAL", "TOTAL"),
@@ -740,7 +740,7 @@ pub static EN: &[(&str, &str)] = &[
     ("A la derecha del Wi-Fi, con su panel de dispositivos", "Right of Wi-Fi, with its devices panel"),
     ("Avisos de Bluetooth", "Bluetooth notices"),
     ("Al conectar o desconectar un dispositivo emparejado", "When a paired device connects or disconnects"),
-    // ---- desk/arrange.rs (ordenar widgets)
+    // ---- desk/arrange.rs (arranging widgets)
     ("Ordenar widgets", "Arrange widgets"),
     ("Deshacer orden", "Undo arrange"),
     ("Widgets ordenados · clic para deshacer", "Widgets arranged · click to undo"),
@@ -752,7 +752,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Izquierda", "Left"),
     ("Derecha", "Right"),
     ("Ordenar solos", "Arrange automatically"),
-    // ---- desk/arrange (composición, zonas, vista previa, fijar, imán)
+    // ---- desk/arrange (layout, zones, preview, pin, magnet)
     ("Fijar en su sitio", "Pin in place"),
     ("Aplicar", "Apply"),
     ("Otra opción", "Another option"),
@@ -792,7 +792,7 @@ pub static EN: &[(&str, &str)] = &[
     ("Qué widgets, su tamaño, diseño y sitio", "Which widgets, their size, design and place"),
     ("Guardar actual…", "Save current…"),
     ("{} widgets · tuyo", "{} widgets · yours"),
-    // ---- news.rs / stocks.rs: imágenes, estado del mercado, rango del día y avisos de precio
+    // ---- news.rs / stocks.rs: images, market status, day range and price alerts
     ("Mostrar imágenes", "Show images"),
     ("Fotos e iconos: cargarlos contacta con los medios", "Photos and icons: loading them contacts the outlets"),
     ("Abierto", "Open"),
@@ -841,14 +841,14 @@ pub static EN: &[(&str, &str)] = &[
     ("Ajustes del Dock…", "Dock settings…"),
     ("Bloc de notas", "Notepad"),
     ("Fotos", "Photos"),
-    // ---- brillo.rs: brillo automático según el sol («Pantalla» ya está arriba)
+    // ---- brillo.rs: auto brightness by the sun ("Pantalla" is already above)
     ("Brillo automático", "Auto-brightness"),
     ("Sigue al sol y aprende de tus ajustes, como en Android", "Follows the sun and learns from your changes, like Android"),
     ("Esta pantalla no deja cambiar el brillo desde Windows", "This display doesn't allow changing brightness from Windows"),
     ("Restablecer aprendizaje", "Reset learning"),
     ("Olvida los ajustes a mano y vuelve a la curva del sol", "Forgets your manual changes and goes back to the sun curve"),
     ("Restablecer", "Reset"),
-    // ---- instalar.rs y bienvenida.rs: instalación por usuario («Cerrar» y «Cancelar» ya están arriba)
+    // ---- instalar.rs and bienvenida.rs: per-user install ("Cerrar" and "Cancelar" are already above)
     ("Barra de menús, isla dinámica, widgets y Dock para Windows 11.", "Menu bar, Dynamic Island, widgets and Dock for Windows 11."),
     ("Abrir al iniciar Windows", "Open when Windows starts"),
     ("Se instala solo para tu usuario, sin permisos de administrador.", "Installs for your user only. No administrator rights needed."),
@@ -887,7 +887,7 @@ pub static EN: &[(&str, &str)] = &[
     ("El archivo {} está en uso", "The file {} is in use"),
     ("Instalar Glassbar", "Install Glassbar"),
     ("Con acceso en Inicio y desinstalador", "With a Start menu shortcut and uninstaller"),
-    // ---- baritems.rs y la sección «Barra de menús»
+    // ---- baritems.rs and the "Barra de menús" section
     ("A la izquierda", "On the left"),
     ("A la derecha", "On the right"),
     ("El porcentaje a la vista, sin tener que pulsar", "Show the percentage without clicking"),

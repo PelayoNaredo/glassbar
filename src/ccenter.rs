@@ -1,6 +1,5 @@
-//! Centro de control (menú del logo de Windows): panel flotante con desenfoque acrílico.
-//! Interruptores reales (Wi-Fi, Bluetooth, modo oscuro, silencio), brillo y volumen, uso de CPU,
-//! RAM y disco, y botones de energía.
+//! Control center (Windows logo menu): floating acrylic panel with real toggles (Wi-Fi, Bluetooth,
+//! dark mode, mute), brightness and volume, CPU/RAM/disk usage and power buttons.
 
 use super::*;
 use std::sync::mpsc::{channel as cc_channel, Sender as CcSender};
@@ -16,7 +15,7 @@ const TIMER_STATS: usize = 1;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hit { User, Settings, Wifi, Bt, Dark, Mute, Bright, AutoBright, Vol, App(u8), AppName(u8), Stats, Proc(u8), Lock, Sleep, Restart, Shutdown }
 
-/// Estado que lee el hilo de trabajo (radios y brillo tardan; no pueden bloquear la interfaz).
+/// State read by the worker thread (radios and brightness are slow; they must not block the UI).
 #[derive(Clone, Default)]
 struct SysState { wifi: Option<bool>, ssid: String, bt: Option<bool>, bright: Option<f32> }
 static SYS: Mutex<SysState> = Mutex::new(SysState { wifi: None, ssid: String::new(), bt: None, bright: None });
@@ -31,7 +30,7 @@ struct Cc {
     cache: RefCell<Caches>,
     f_name: IDWriteTextFormat, f_sub: IDWriteTextFormat, f_lbl: IDWriteTextFormat, f_val: IDWriteTextFormat,
     f_icon: IDWriteTextFormat, f_icon_l: IDWriteTextFormat,
-    /// La «A» del brillo automático
+    /// The "A" of auto brightness
     f_auto: IDWriteTextFormat,
     hits: Vec<(D2D_RECT_F, Hit)>,
     hover: Option<Hit>,
@@ -40,29 +39,29 @@ struct Cc {
     avatar: Option<ID2D1Bitmap>,
     title: String,
     subtitle: String,
-    // Valores locales (rápidos)
+    // Local values (fast)
     vol: f32, mute: bool, dark: bool,
     cpu: f32, ram: f32, disk: f32,
     cpu_prev: Option<(u64, u64)>,
-    // Valor de brillo mientras se arrastra (para no esperar al hilo)
+    // Brightness value while dragging (so it does not wait for the thread)
     bright_drag: Option<f32>,
     height: f32,
     hidden_at: Option<Instant>,
-    /// Valores que se mueven con suavidad hacia su objetivo (brillos, colores, deslizadores, cifras).
+    /// Values that ease toward their target (glows, colors, sliders, figures).
     anim: HashMap<String, f32>,
     last_paint: Instant,
-    /// Al abrir: los bloques entran en cascada (como el panel del tiempo).
+    /// On open: blocks cascade in (like the weather panel).
     opened: Instant,
-    /// Apps que están sonando, con su volumen propio (mezclador)
+    /// Apps currently playing, with their own volume (mixer)
     apps: Vec<AppVol>,
-    /// Lista de procesos que más gastan (clic en CPU/RAM/Disco)
+    /// Top resource-using processes (click on CPU/RAM/Disk)
     procs_open: bool,
     procs: ProcSampler,
 }
 
 const TIMER_ANIM_CC: usize = 93;
 
-/// Lleva `key` hacia `target` (aproximación exponencial con constante `tau`) y devuelve el valor actual.
+/// Moves `key` toward `target` (exponential approach with time constant `tau`) and returns the current value.
 fn ease_to(m: &mut HashMap<String, f32>, key: &str, target: f32, tau: f32, dt: f32, moving: &mut bool) -> f32 {
     let v = m.entry(key.to_string()).or_insert(target);
     let eps = (target.abs() * 0.002).max(0.002);
@@ -72,7 +71,7 @@ fn ease_to(m: &mut HashMap<String, f32>, key: &str, target: f32, tau: f32, dt: f
 
 thread_local! { static CC: RefCell<Option<Cc>> = const { RefCell::new(None) }; }
 
-// ---------------------------------------------------------------- sistema: audio, tema, estadísticas
+// System: audio, theme, stats
 fn endpoint_volume() -> Option<IAudioEndpointVolume> {
     unsafe {
         let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
@@ -99,8 +98,7 @@ fn read_dark() -> bool {
     }
 }
 
-/// Cambia el tema de apps y sistema y avisa a Windows para que lo aplique al momento.
-/// Para el buscador: alterna modo claro/oscuro y silencio.
+/// For the search box: toggles light/dark mode and mute.
 pub(crate) fn toggle_dark() { set_dark(!read_dark()); }
 pub(crate) fn toggle_mute() { set_mute(!read_audio().1); }
 
@@ -143,7 +141,7 @@ pub(crate) fn disk_used() -> f32 {
     0.0
 }
 
-// ---------------------------------------------------------------- hilo de trabajo: radios, Wi-Fi y brillo (WMI)
+// Worker thread: radios, Wi-Fi and brightness (WMI)
 pub(crate) struct Wmi { svc: IWbemServices }
 
 impl Wmi {
@@ -151,8 +149,8 @@ impl Wmi {
         unsafe {
             let loc: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER).ok()?;
             let svc = loc.ConnectServer(&BSTR::from("ROOT\\WMI"), &BSTR::new(), &BSTR::new(), &BSTR::new(), 0, &BSTR::new(), None).ok()?;
-            // Sin suplantación WMI rechaza leer y cambiar el brillo
-            let _ = CoSetProxyBlanket(&svc, 10 /* WINNT */, 0 /* sin autorización */, PCWSTR::null(),
+            // Without impersonation WMI refuses to read or change brightness
+            let _ = CoSetProxyBlanket(&svc, 10 /* WINNT */, 0 /* no authorization */, PCWSTR::null(),
                 RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE);
             Some(Wmi { svc })
         }
@@ -166,13 +164,13 @@ impl Wmi {
             objs[0].take()
         }
     }
-    /// Un entero de la primera fila de la consulta.
-    pub(crate) fn u32(&self, q: &str, campo: &str) -> Option<u32> {
+    /// An integer from the first row of the query.
+    pub(crate) fn u32(&self, q: &str, field: &str) -> Option<u32> {
         use windows::Win32::System::Variant::{VariantClear, VariantToInt32, VARIANT};
         unsafe {
             let o = self.first(q)?;
             let mut v = VARIANT::default();
-            o.Get(&HSTRING::from(campo), 0, &mut v, None, None).ok()?;
+            o.Get(&HSTRING::from(field), 0, &mut v, None, None).ok()?;
             let r = VariantToInt32(&v).ok();
             let _ = VariantClear(&mut v);
             r.map(|x| x as u32)
@@ -197,11 +195,11 @@ impl Wmi {
             o.Get(w!("__PATH"), 0, &mut pv, None, None).ok()?;
             let path = BSTR::from((*pv.Anonymous.Anonymous).Anonymous.bstrVal.to_string());
             let _ = VariantClear(&mut pv);
-            // VARIANT a mano: la versión del crate no trae conversiones
+            // VARIANT by hand: this crate version has no conversions
             let mut vb = VARIANT::default();
             { let i = &mut *vb.Anonymous.Anonymous; i.vt = VT_UI1; i.Anonymous.bVal = (x.clamp(0.0, 1.0) * 100.0).round() as u8; }
             let mut vt = VARIANT::default();
-            { let i = &mut *vt.Anonymous.Anonymous; i.vt = VT_I4; i.Anonymous.lVal = 0; } // WMI quiere los uint32 como VT_I4
+            { let i = &mut *vt.Anonymous.Anonymous; i.vt = VT_I4; i.Anonymous.lVal = 0; } // WMI wants uint32 as VT_I4
             let mut cls = None;
             self.svc.GetObject(&BSTR::from("WmiMonitorBrightnessMethods"), WBEM_GENERIC_FLAG_TYPE(0), None, Some(&mut cls), None).ok()?;
             let mut inp = None;
@@ -226,7 +224,7 @@ fn radio_state(kind: windows::Devices::Radios::RadioKind) -> Option<bool> {
     radios().into_iter().find(|r| r.Kind().ok() == Some(kind)).and_then(|r| r.State().ok()).map(|s| s == RadioState::On)
 }
 
-/// SSID de la red Wi-Fi conectada (WLAN API).
+/// SSID of the connected Wi-Fi network (WLAN API).
 pub(crate) fn wifi_ssid() -> String {
     use windows::Win32::NetworkManagement::WiFi::*;
     if sys::demo() { return "Casa".into(); }
@@ -271,7 +269,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                     wifi: radio_state(RadioKind::WiFi),
                     ssid: wifi_ssid(),
                     bt: radio_state(RadioKind::Bluetooth),
-                    // La del portátil; sin ella (PC de sobremesa), la de los monitores por DDC/CI
+                    // The laptop's; without it (desktop PC), the monitors' via DDC/CI
                     bright: wmi.as_ref().and_then(|w| w.brightness()).or_else(crate::ddc::leer),
                 };
                 *SYS.lock().unwrap() = st;
@@ -288,13 +286,13 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                 if wifi { std::thread::sleep(Duration::from_millis(1500)); SYS.lock().unwrap().ssid = wifi_ssid(); }
             }
             Job::Bright(x) => {
-                // Solo el último valor pedido: al arrastrar llegan muchos seguidos
+                // Only the last requested value: dragging sends many in a row
                 let mut last = x;
                 while let Ok(Job::Bright(y)) = rx.try_recv() { last = y; }
-                let interna = wmi.as_ref().is_some_and(|w| w.set_brightness(last).is_some());
-                // Los externos siguen al mismo control
-                let externos = crate::ddc::poner(last);
-                if interna || externos { SYS.lock().unwrap().bright = Some(last); }
+                let internal = wmi.as_ref().is_some_and(|w| w.set_brightness(last).is_some());
+                // External monitors follow the same control
+                let external = crate::ddc::poner(last);
+                if internal || external { SYS.lock().unwrap().bright = Some(last); }
             }
         }
         post(cc_hwnd());
@@ -304,25 +302,25 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
 static CC_HWND: AtomicIsize = AtomicIsize::new(0);
 fn job(j: Job) { if let Some(tx) = JOBS.get() { let _ = tx.send(j); } }
 
-/// El brillo automático ha dado un paso: el deslizador lo sigue si el panel está abierto.
+/// Auto brightness took a step: the slider follows it if the panel is open.
 pub(crate) fn brillo_cambiado(v: f32) {
     SYS.lock().unwrap().bright = Some(v);
     let h = CC_HWND.load(Ordering::Relaxed);
     if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_CC_STATE, WPARAM(0), LPARAM(0)); } }
 }
 
-// ---------------------------------------------------------------- mezclador por app
-/// Una app que suena: todas sus sesiones de audio (Chrome abre varias) y su volumen.
-struct AppVol { name: String, vols: Vec<windows::Win32::Media::Audio::ISimpleAudioVolume>, vol: f32, mute: bool, pids: Vec<u32>, salida: bool }
+// Per-app mixer
+/// A playing app: all its audio sessions (Chrome opens several) and its volume.
+struct AppVol { name: String, vols: Vec<windows::Win32::Media::Audio::ISimpleAudioVolume>, vol: f32, mute: bool, pids: Vec<u32>, routed: bool }
 const APP_H: f32 = 30.0;
 const APPS_MAX: usize = 4;
 const APP_TL: f32 = PAD + 118.0;
 
-/// Apps con sonido ahora mismo en la salida por defecto (sin los sonidos del sistema ni Glassbar).
+/// Apps playing right now on the default output (without system sounds or Glassbar).
 fn app_sessions() -> Vec<AppVol> {
-    // Capturas: dos apps de ejemplo (una con su propia salida, otra silenciada)
+    // Screenshots: two sample apps (one with its own output, one muted)
     if sys::demo() && std::env::var_os("MACBAR_PANELSHOT").is_some() {
-        let ap = |n: &'static str, vol: f32, mute: bool, salida: bool| AppVol { name: i18n::t(n).to_string(), vols: Vec::new(), vol, mute, pids: Vec::new(), salida };
+        let ap = |n: &'static str, vol: f32, mute: bool, routed: bool| AppVol { name: i18n::t(n).to_string(), vols: Vec::new(), vol, mute, pids: Vec::new(), routed };
         return vec![ap("Música", 0.7, false, true), ap("Navegador", 0.45, true, false)];
     }
     use windows::Win32::Media::Audio::*;
@@ -347,17 +345,17 @@ fn app_sessions() -> Vec<AppVol> {
             let m = sv.GetMute().map(|b| b.as_bool()).unwrap_or(false);
             match out.iter_mut().find(|a| a.name == name) {
                 Some(a) => { a.vols.push(sv); if !a.pids.contains(&pid) { a.pids.push(pid); } }
-                None => out.push(AppVol { name, vols: vec![sv], vol: v, mute: m, pids: vec![pid], salida: false }),
+                None => out.push(AppVol { name, vols: vec![sv], vol: v, mute: m, pids: vec![pid], routed: false }),
             }
         }
     }
     out.truncate(APPS_MAX);
-    // ¿Alguna tiene su propia salida? (se marca con un punto junto al nombre)
-    for a in &mut out { a.salida = a.pids.iter().any(|&p| crate::audioout::de_app(p).is_some()); }
+    // Does any have its own output? (marked with a dot next to the name)
+    for a in &mut out { a.routed = a.pids.iter().any(|&p| crate::audioout::de_app(p).is_some()); }
     out
 }
 
-/// Nombre legible de un proceso: la descripción de su ejecutable («Microsoft Edge»), si no, su nombre.
+/// Readable process name: its executable's description ("Microsoft Edge"), else its file name.
 fn app_name(pid: u32) -> String {
     use windows::Win32::System::Threading::*;
     unsafe {
@@ -395,12 +393,12 @@ fn file_description(path: &str) -> Option<String> {
     }
 }
 
-// ---------------------------------------------------------------- procesos que más gastan
+// Top processes
 struct ProcRow { name: String, cpu: f32, mem: u64 }
 const PROC_H: f32 = 24.0;
 const PROCS_N: usize = 5;
 
-/// Muestrea los procesos: CPU desde la muestra anterior (sumada por programa: Chrome abre muchos) y memoria.
+/// Samples processes: CPU since the previous sample (summed per program: Chrome opens many) and memory.
 #[derive(Default)]
 struct ProcSampler { prev: HashMap<u32, u64>, at: Option<Instant>, rows: Vec<ProcRow> }
 impl ProcSampler {
@@ -445,14 +443,14 @@ impl ProcSampler {
         self.prev = cur;
         self.at = Some(now);
         let mut v: Vec<ProcRow> = agg.into_iter().map(|(exe, (c, m))| ProcRow { name: pretty_exe(&exe), cpu: c as f32, mem: m }).collect();
-        // La primera vez aún no hay CPU que comparar: se ordena por memoria
+        // The first time there is no CPU to compare yet: sorted by memory
         v.sort_by(|a, b| b.cpu.partial_cmp(&a.cpu).unwrap_or(std::cmp::Ordering::Equal).then(b.mem.cmp(&a.mem)));
         v.truncate(PROCS_N);
         self.rows = v;
     }
 }
 
-/// «msedge.exe» → «Microsoft Edge»; el resto, sin «.exe» y con mayúscula.
+/// "msedge.exe" -> "Microsoft Edge"; the rest without ".exe" and capitalized.
 fn pretty_exe(exe: &str) -> String {
     let stem = exe.strip_suffix(".exe").or_else(|| exe.strip_suffix(".EXE")).unwrap_or(exe);
     match stem.to_lowercase().as_str() {
@@ -470,13 +468,13 @@ fn mem_text(b: u64) -> String {
 
 fn procs_height(open: bool) -> f32 { if open { 4.0 + PROCS_N as f32 * PROC_H + 8.0 } else { 0.0 } }
 
-fn apps_height(n: usize) -> f32 { if n == 0 || !ver("apps") { 0.0 } else { 18.0 + n as f32 * APP_H + 4.0 } }
+fn apps_height(n: usize) -> f32 { if n == 0 || !module_shown("apps") { 0.0 } else { 18.0 + n as f32 * APP_H + 4.0 } }
 
-// ---------------------------------------------------------------- ventana
+// Window
 pub fn toggle(bar: HWND) {
     let now_visible = is_open();
     if now_visible { hide_restoring(); return; }
-    // Un clic en el logo justo después de cerrarse (al perder el foco) no debe reabrirlo
+    // A click on the logo right after closing (on focus loss) must not reopen it
     let just = CC.with(|c| c.borrow().as_ref().and_then(|c| c.hidden_at).is_some_and(|t| t.elapsed() < Duration::from_millis(350)));
     if just { return; }
     if CC.with(|c| c.borrow().is_none()) { create(); }
@@ -486,7 +484,7 @@ pub fn toggle(bar: HWND) {
 pub fn is_open() -> bool { CC.with(|c| c.borrow().as_ref().is_some_and(|c| popup::shown(c.hwnd))) }
 pub fn close() { hide(); }
 
-/// Crea el panel por adelantado (oculto) con los datos que no cambian: el primer clic es instantáneo.
+/// Creates the panel ahead of time (hidden) with the data that does not change: the first click is instant.
 pub fn prewarm() {
     if CC.with(|c| c.borrow().is_none()) { create(); }
     let title = sys::display_name();
@@ -499,8 +497,8 @@ pub fn prewarm() {
     job(Job::Refresh);
 }
 
-/// Oculta el panel. Las llamadas a Windows van FUERA del préstamo del estado: ShowWindow manda
-/// WM_ACTIVATE al momento, que vuelve a llamar a hide(), y un doble préstamo abortaría el programa.
+/// Hides the panel. Windows calls go OUTSIDE the state borrow: ShowWindow sends WM_ACTIVATE right away,
+/// which calls hide() again, and a double borrow would abort the program.
 fn hide() {
     let hwnd = CC.with(|c| c.borrow_mut().as_mut().map(|c| {
         c.hidden_at = Some(Instant::now());
@@ -516,10 +514,8 @@ fn hide() {
     }
 }
 
-/// Cierra con Esc o con el logo: el foco vuelve a la app de antes, como en los demás paneles (el centro de
-/// control era el único que no lo hacía y, al ocultarse, Windows activaba la ventana que pillara: a veces
-/// un widget o el Dock, y lo que se tecleaba después no llegaba a ninguna parte). Al cerrarse por un clic
-/// fuera no se toca: ya manda la ventana pulsada.
+/// Closes with Esc or the logo: focus returns to the previous app (otherwise Windows activates whatever,
+/// sometimes a widget or the Dock, and typing went nowhere). Closing by an outside click leaves it alone.
 fn hide_restoring() {
     let open = CC.with(|c| c.borrow().as_ref().map(|c| c.hwnd)).is_some_and(popup::shown);
     hide();
@@ -534,18 +530,18 @@ fn hide_restoring() {
 }
 
 fn create() {
-    // Vidrio con desenfoque y esquinas redondeadas de Windows 11 (ver popup.rs)
+    // Blurred glass and rounded Windows 11 corners (see popup.rs)
     let hwnd = popup::create_window(w!("GlassbarControlCenter"), w!("Centro de control"), Some(wndproc));
     CC_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
     let cc = new_cc(hwnd);
     CC.with(|c| *c.borrow_mut() = Some(cc));
-    // El canal existe ANTES de lanzar el hilo: así el primer trabajo nunca se pierde
+    // The channel exists BEFORE spawning the thread, so the first job is never lost
     let (tx, rx) = cc_channel::<Job>();
     let _ = JOBS.set(tx);
     std::thread::spawn(move || worker(rx));
 }
 
-/// Estado del panel (sin datos del sistema todavía) para la ventana `hwnd`.
+/// Panel state (no system data yet) for window `hwnd`.
 fn new_cc(hwnd: HWND) -> Cc {
     unsafe {
         let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
@@ -575,7 +571,7 @@ fn show(bar: HWND) {
         CC.with(|c| {
             let mut c = c.borrow_mut();
             let Some(c) = c.as_mut() else { return };
-            // La foto ya la tiene la barra (y la vigila): sin volver a leer el archivo
+            // The bar already has the photo (and watches it): no need to re-read the file
             if avatar.is_some() && avatar != c.avatar_px { c.avatar_px = avatar; c.avatar = None; }
             let (v, m) = read_audio();
             c.vol = v; c.mute = m; c.dark = read_dark();
@@ -583,7 +579,7 @@ fn show(bar: HWND) {
             c.cpu_prev = cpu_times();
             c.bright_drag = None;
             c.apps = app_sessions();
-            // Al abrir, las cifras del equipo cuentan desde 0
+            // On open, the system figures count up from 0
             c.anim.clear();
             for k in ["CPU", "RAM", "Disco"] { c.anim.insert(k.to_string(), 0.0); }
             c.last_paint = Instant::now();
@@ -593,7 +589,7 @@ fn show(bar: HWND) {
             c.height = layout_height(has_bright) + apps_height(c.apps.len());
             c.target = None;
         });
-        // Mostrar y dar el foco fuera del préstamo (mandan mensajes al panel al momento)
+        // Show and focus outside the borrow (they send messages to the panel right away)
         let Some((hwnd, hh)) = CC.with(|c| c.borrow().as_ref().map(|c| (c.hwnd, c.height))) else { return };
         let (wpx, hpx) = ((W_DIP * s) as i32, (hh * s) as i32);
         popup::begin(hwnd, (8.0 * s) as i32, crate::panel_y(hpx, s), wpx, hpx);
@@ -624,7 +620,7 @@ fn title_case(s: &str) -> String {
     out
 }
 
-// ---------------------------------------------------------------- composición
+// Layout
 const HEADER_H: f32 = 44.0;
 const CARD_H: f32 = 54.0;
 const SLIDER_H: f32 = 52.0;
@@ -632,33 +628,33 @@ const STATS_H: f32 = 56.0;
 const POWER_H: f32 = 44.0;
 const GAP: f32 = 8.0;
 
-/// Bloques que se pueden quitar del panel: (clave en `cc_ocultos`, nombre). El volumen general siempre está.
+/// Blocks that can be removed from the panel: (key in `cc_ocultos`, name). Master volume is always shown.
 pub const MODULOS: [(&str, &str); 5] = [
     ("interruptores", "Interruptores"), ("brillo", "Brillo"), ("apps", "Volumen de cada app"), ("estado", "Estado del equipo"), ("energia", "Bloquear, suspender y apagar"),
 ];
-static OCULTOS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
-fn ocultos() -> Vec<String> {
-    OCULTOS.lock().unwrap().get_or_insert_with(|| sys::config_value("cc_ocultos").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
+static HIDDEN: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+fn hidden_modules() -> Vec<String> {
+    HIDDEN.lock().unwrap().get_or_insert_with(|| sys::config_value("cc_ocultos").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()).clone()
 }
-fn ver(clave: &str) -> bool { !ocultos().iter().any(|o| o == clave) }
-pub fn modulo_on(i: usize) -> bool { MODULOS.get(i).is_some_and(|m| ver(m.0)) }
+fn module_shown(key: &str) -> bool { !hidden_modules().iter().any(|o| o == key) }
+pub fn modulo_on(i: usize) -> bool { MODULOS.get(i).is_some_and(|m| module_shown(m.0)) }
 pub fn set_modulo(i: usize, on: bool) {
     let Some(m) = MODULOS.get(i) else { return };
-    let mut o: Vec<String> = ocultos().into_iter().filter(|x| x != m.0).collect();
+    let mut o: Vec<String> = hidden_modules().into_iter().filter(|x| x != m.0).collect();
     if !on { o.push(m.0.to_string()); }
     if o.is_empty() { sys::remove_config_value("cc_ocultos") } else { sys::set_config_value("cc_ocultos", &o.join(",")) }
-    *OCULTOS.lock().unwrap() = None;
-    // Abierto: se cierra para que vuelva a abrirse con su alto nuevo
+    *HIDDEN.lock().unwrap() = None;
+    // If open, close it so it reopens with its new height
     if is_open() { close(); }
 }
 
 fn layout_height(has_bright: bool) -> f32 {
     let mut h = PAD + HEADER_H + 12.0;
-    if ver("interruptores") { h += CARD_H * 2.0 + GAP + 12.0; }
-    let sliders = if has_bright && ver("brillo") { 2.0 } else { 1.0 };
+    if module_shown("interruptores") { h += CARD_H * 2.0 + GAP + 12.0; }
+    let sliders = if has_bright && module_shown("brillo") { 2.0 } else { 1.0 };
     h += sliders * SLIDER_H + (sliders - 1.0) * GAP + 12.0;
-    if ver("estado") { h += STATS_H + 12.0; }
-    if ver("energia") { h += POWER_H; }
+    if module_shown("estado") { h += STATS_H + 12.0; }
+    if module_shown("energia") { h += POWER_H; }
     h + PAD
 }
 
@@ -690,23 +686,23 @@ fn paint(hwnd: HWND) {
             rt.BeginDraw();
             let moving = draw(c, &rt, hwnd, s);
             if moving { SetTimer(Some(hwnd), TIMER_ANIM_CC, 15, None); }
-            // Fotograma perdido: se repite con un lienzo nuevo (si no, quedaba lo viejo a la vista)
+            // Lost frame: retried with a new target (otherwise the old one stayed visible)
             if rt.EndDraw(None, None).is_err() { c.target = None; c.avatar = None; let _ = InvalidateRect(Some(hwnd), None, false); }
         });
         let _ = EndPaint(hwnd, &ps);
     }
 }
 
-/// Pinta el centro de control en `rt` (BeginDraw y EndDraw los pone quien llama). true = sigue
-/// animándose (pide otro fotograma).
+/// Paints the control center on `rt` (the caller does BeginDraw/EndDraw). true = still animating
+/// (asks for another frame).
 fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
     unsafe {
             let st = SYS.lock().unwrap().clone();
-            // Tinta según el tema de Windows: texto oscuro sobre vidrio claro en modo claro
+            // Ink per Windows theme: dark text on light glass in light mode
             let ink = popup::panel_ink();
             let w = W_DIP;
             let ph = c.height;
-            // Altura de referencia fija: el centrado vertical se cachea y no debe depender del alto del panel
+            // Fixed reference height: vertical centering is cached and must not depend on panel height
             let h = 100.0;
             let p = Painter { rt: &rt, dw: &c.dw, cache: &c.cache, h, s };
             let white = p.brush(popup::ink_color(ink, 0.95));
@@ -721,11 +717,10 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             let dt = crate::card::paso(c.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
             c.last_paint = Instant::now();
             let mut moving = false;
-            // Movimiento reducido: sin «pop» de los interruptores ni giro del engranaje (la cascada de entrada
-            // ya la quita `popup::rise`)
+            // Reduced motion: no toggle "pop" or gear spin (`popup::rise` already drops the entry cascade)
             let reduced = crate::deskv3::reduced();
             let mut anim = std::mem::take(&mut c.anim);
-            // Brillo de "ratón encima" de cada zona, con fundido (rápido al entrar, más lento al salir)
+            // Hover glow of each zone, faded (fast in, slower out)
             let glow = |anim: &mut HashMap<String, f32>, h: Hit, moving: &mut bool| -> f32 {
                 let t = if c.hover == Some(h) { 1.0 } else { 0.0 };
                 let key = format!("h{h:?}");
@@ -734,34 +729,34 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             };
 
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-            // Tinte oscuro encima del acrílico (el desenfoque lo pone Windows)
+            // Dark tint over the acrylic (Windows draws the blur)
             let tint = p.brush(popup::tint());
             rt.FillRectangle(&rect(0.0, 0.0, w, ph), &tint); popup::glass_edge(&rt, w, ph, s); rt.SetTransform(&popup::content_matrix(hwnd, w));
-            // Entrada: el contenido aparece con un fundido mientras el panel baja a su sitio
+            // Entry: content fades in while the panel slides into place
             popup::push_reveal(&rt, hwnd, ph, popup::alpha(hwnd));
 
-            // Texto en una caja [top, top+box]: centrado vertical por mayúscula, como en la barra
+            // Text in a box [top, top+box]: vertically centered by cap height, like the bar
             let text_in = |f: &IDWriteTextFormat, t: &str, x: f32, top: f32, box_h: f32, b: &ID2D1Brush| {
-                let cap = p.text_top(f) - h / 2.0; // desplazamiento relativo calculado para la altura h
+                let cap = p.text_top(f) - h / 2.0; // relative offset computed for height h
                 p.draw_at(f, t, x, top + box_h / 2.0 + cap, b, None);
             };
             let glyph_in = |f: &IDWriteTextFormat, g: &str, x: f32, top: f32, bw: f32, bh: f32, b: &ID2D1Brush| {
                 let [l, t, iw, ih] = p.ink(f, g);
                 p.draw_at(f, g, x + (bw - iw) / 2.0 - l, p.snap(top + bh / 2.0 - ih / 2.0 - t), b, None);
             };
-            // Sin cajas: el contenido va directamente sobre el vidrio; solo brilla al pasar el ratón
+            // No boxes: content sits directly on the glass; it only glows on hover
             let card_at = |r: D2D_RECT_F, k: f32| {
                 if k > 0.01 { rt.FillRoundedRectangle(&rrect(r, 10.0), &p.brush(popup::ink_color(ink, 0.07 * k))); }
             };
             let _ = &hov;
             let sep_at = |y: f32| { let px = 1.0 / s; rt.FillRectangle(&rect(PAD + 4.0, y, w - PAD - 4.0, y + px), &card_edge); };
 
-            // Cascada de entrada: cada bloque sube y aparece con un pequeño retraso
+            // Entry cascade: each block rises in with a small delay
             let since = c.opened.elapsed().as_secs_f32();
             if since < 0.9 { moving = true; }
             let enter = |delay: f32| popup::rise(&rt, popup::stagger(since, delay, 0.32));
 
-            // ---- Cabecera: avatar, nombre, equipo + Windows; engranaje a la derecha
+            // Header: avatar, name, PC + Windows; gear on the right
             let b0 = enter(0.0);
             let mut y = PAD;
             let av = 36.0;
@@ -770,16 +765,16 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 None => { let e = D2D1_ELLIPSE { point: Vector2 { X: PAD + av / 2.0, Y: y + HEADER_H / 2.0 }, radiusX: av / 2.0, radiusY: av / 2.0 }; rt.FillEllipse(&e, &off); }
             }
             let gear = rect(w - PAD - 30.0, y + 7.0, w - PAD, y + 37.0);
-            // Nombre largo (o equipo con nombre largo): se corta con «…» antes del engranaje en vez de pisarlo
+            // Long name: trimmed with "…" before the gear instead of overlapping it
             let tmax = gear.left - 6.0 - (PAD + av + 10.0);
             text_in(&c.f_name, &crate::card::ellipsize(&c.title, tmax, |t| p.width(&c.f_name, t)), PAD + av + 10.0, y + 3.0, 20.0, &white);
             text_in(&c.f_sub, &crate::card::ellipsize(&c.subtitle, tmax, |t| p.width(&c.f_sub, t)), PAD + av + 10.0, y + 22.0, 18.0, &dim);
             let gk = glow(&mut anim, Hit::Settings, &mut moving);
             if gk > 0.01 { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: (gear.left + gear.right) / 2.0, Y: (gear.top + gear.bottom) / 2.0 }, radiusX: 15.0, radiusY: 15.0 }, &p.brush(popup::ink_color(ink, 0.07 * gk))); }
-            // El engranaje gira un poco al pasar el ratón
+            // The gear turns a bit on hover
             let ang = if reduced { 0.0 } else { gk * std::f32::consts::FRAC_PI_3 };
             let (gcx, gcy) = ((gear.left + gear.right) / 2.0, (gear.top + gear.bottom) / 2.0);
-            // La transformación actual (incluye el desplazamiento de la cascada)
+            // Current transform (includes the cascade offset)
             let mut cm = Matrix3x2::default();
             rt.GetTransform(&mut cm);
             if ang > 0.001 {
@@ -795,8 +790,8 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             y += HEADER_H + 12.0;
             sep_at(y - 6.0);
 
-            // ---- Interruptores 2×2
-            if ver("interruptores") {
+            // Toggles 2x2
+            if module_shown("interruptores") {
             let cw = (w - PAD * 2.0 - GAP) / 2.0;
             let (s_on, s_off, s_na) = (i18n::t("Activado"), i18n::t("Desactivado"), i18n::t("No disponible"));
             let wifi_sub = match st.wifi { Some(true) if !st.ssid.is_empty() => st.ssid.clone(), Some(true) => s_on.into(), Some(false) => s_off.into(), None => s_na.into() };
@@ -813,7 +808,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 let r = rect(cx, cy0, cx + cw, cy0 + CARD_H);
                 let bt = enter(0.06 + i as f32 * 0.04);
                 card_at(r, glow(&mut anim, *hit, &mut moving));
-                // El círculo pasa de gris a azul (y al revés) con fundido, y da un pequeño "pop" al cambiar
+                // The circle fades grey to blue (and back) and gives a small "pop" on change
                 let ak = ease_to(&mut anim, &format!("a{hit:?}"), if *active { 1.0 } else { 0.0 }, 0.09, dt, &mut moving);
                 let pop = if reduced { 1.0 } else { 1.0 + 0.12 * (ak * std::f32::consts::PI).sin() };
                 let cr = 15.0 * pop;
@@ -824,7 +819,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 rt.FillEllipse(&e, &p.brush(rgba(mix(c0, 0.23), mix(c0, 0.51), mix(c0, 0.96), mix(0.13, 1.0))));
                 let _ = (&on, &off);
                 let cr = 15.0;
-                // Sobre el círculo azul, el glifo siempre blanco
+                // On the blue circle, the glyph is always white
                 let gb = if *active { p.brush(rgba(1.0, 1.0, 1.0, 0.98)) } else { white.clone() };
                 glyph_in(&c.f_icon, gl, ccx - cr, cy0 + CARD_H / 2.0 - cr, cr * 2.0, cr * 2.0, &gb);
                 let tx = cx + 10.0 + cr * 2.0 + 9.0;
@@ -837,16 +832,16 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             sep_at(y - 6.0);
             }
 
-            // ---- Deslizadores
+            // Sliders
             let drag = c.drag;
             let mut slider = |y: &mut f32, gl: &str, lbl: &str, val: f32, hit: Hit, anim: &mut HashMap<String, f32>, moving: &mut bool| {
                 let r = rect(PAD, *y, w - PAD, *y + SLIDER_H);
                 card_at(r, 0.0);
-                // Arrastrando: sigue al dedo al instante; si cambia desde fuera, se desliza
+                // Dragging: follows the finger instantly; external changes slide
                 let dragging = drag == Some(hit);
                 let key = format!("v{hit:?}");
                 let val = if dragging { anim.insert(key, val); val } else { ease_to(anim, &key, val, 0.08, dt, moving) };
-                // El pomo crece un poco mientras se arrastra o al pasar por encima
+                // The knob grows a bit while dragged or hovered
                 let kk = ease_to(anim, &format!("k{hit:?}"), if dragging { 1.0 } else if c.hover == Some(hit) { 0.5 } else { 0.0 }, 0.06, dt, moving);
                 text_in(&c.f_sub, lbl, PAD + 12.0, *y + 7.0, 16.0, &dim);
                 glyph_in(&c.f_icon, gl, PAD + 8.0, *y + 24.0, 22.0, 20.0, &white);
@@ -860,16 +855,16 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 let kr = 7.0 + 2.5 * kk;
                 let knob = D2D1_ELLIPSE { point: Vector2 { X: fx.clamp(tl + 7.0, tr - 7.0), Y: ty }, radiusX: kr, radiusY: kr };
                 rt.FillEllipse(&knob, &white);
-                // La zona de arrastre es la pista entera, algo más alta para acertar fácil
+                // The drag zone is the whole track, a bit taller to hit easily
                 hits.push((rect(tl - 6.0, *y + 20.0, tr + 6.0, *y + SLIDER_H), hit));
                 *y += SLIDER_H + GAP;
             };
             let mut auto_hit = None;
-            if let Some(b) = c.bright_drag.or(st.bright).filter(|_| ver("brillo")) {
+            if let Some(b) = c.bright_drag.or(st.bright).filter(|_| module_shown("brillo")) {
                 let bs = enter(0.22);
                 let y0 = y;
                 slider(&mut y, "\u{E706}", i18n::t("Brillo"), b, Hit::Bright, &mut anim, &mut moving);
-                // «A» de brillo automático (como en Android), arriba a la derecha de la tarjeta
+                // Auto brightness "A" (like Android), top right of the card
                 let auto = crate::brillo::activo();
                 let ka = ease_to(&mut anim, "aAuto", if auto { 1.0 } else { 0.0 }, 0.09, dt, &mut moving);
                 let hk = glow(&mut anim, Hit::AutoBright, &mut moving);
@@ -888,24 +883,24 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             let bs = enter(0.26);
             slider(&mut y, if c.mute || c.vol == 0.0 { "\u{E74F}" } else { "\u{E995}" }, i18n::t("Volumen"), if c.mute { 0.0 } else { c.vol }, Hit::Vol, &mut anim, &mut moving);
             popup::rise_end(&rt, bs);
-            // Delante de la pista del brillo: la «A» se solapa un poco con su zona de arrastre
+            // In front of the brightness track: the "A" overlaps its drag zone a little
             if let Some(r) = auto_hit { hits.insert(0, (r, Hit::AutoBright)); }
-            // Mezclador: una pista fina por cada app que suena
-            if !c.apps.is_empty() && ver("apps") {
+            // Mixer: a thin track per playing app
+            if !c.apps.is_empty() && module_shown("apps") {
                 let bm = enter(0.29);
                 text_in(&c.f_sub, i18n::t("Apps"), PAD + 12.0, y - 2.0, 16.0, &dim);
                 y += 18.0;
                 for (i, a) in c.apps.iter().enumerate() {
                     let hit = Hit::App(i as u8);
-                    // Nombre: clic = silenciar; clic derecho = su salida de audio
+                    // Name: click = mute; right click = its audio output
                     let nh = Hit::AppName(i as u8);
                     let nk = ease_to(&mut anim, &format!("n{nh:?}"), if c.hover == Some(nh) { 1.0 } else { 0.0 }, 0.06, dt, &mut moving);
                     if nk > 0.01 { rt.FillRoundedRectangle(&rrect(rect(PAD + 6.0, y + 3.0, APP_TL - 10.0, y + APP_H - 3.0), 6.0), &p.brush(popup::ink_color(ink, 0.07 * nk))); }
-                    let nombre = trunc(&a.name, if a.mute || a.salida { 13 } else { 16 });
-                    text_in(&c.f_sub, &nombre, PAD + 12.0, y, APP_H, if a.mute { &dim } else { &white });
-                    let nx = PAD + 12.0 + p.width(&c.f_sub, &nombre) + 5.0;
+                    let shown_name = trunc(&a.name, if a.mute || a.routed { 13 } else { 16 });
+                    text_in(&c.f_sub, &shown_name, PAD + 12.0, y, APP_H, if a.mute { &dim } else { &white });
+                    let nx = PAD + 12.0 + p.width(&c.f_sub, &shown_name) + 5.0;
                     if a.mute { glyph_in(&c.f_icon, "\u{E74F}", nx, y, 14.0, APP_H, &dim); }
-                    else if a.salida { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: nx + 3.0, Y: y + APP_H / 2.0 }, radiusX: 2.5, radiusY: 2.5 }, &on); }
+                    else if a.routed { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: nx + 3.0, Y: y + APP_H / 2.0 }, radiusX: 2.5, radiusY: 2.5 }, &on); }
                     hits.push((rect(PAD + 6.0, y, APP_TL - 10.0, y + APP_H), nh));
                     let (tl, tr, ty, th) = (APP_TL, w - PAD - 14.0, y + APP_H / 2.0, 6.0);
                     let key = format!("v{hit:?}");
@@ -923,10 +918,10 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 popup::rise_end(&rt, bm);
             }
             y += 12.0 - GAP;
-            if ver("estado") || ver("energia") { sep_at(y - 6.0); }
+            if module_shown("estado") || module_shown("energia") { sep_at(y - 6.0); }
 
-            // ---- Estado del equipo
-            if ver("estado") {
+            // System status
+            if module_shown("estado") {
             let r = rect(PAD, y, w - PAD, y + STATS_H);
             card_at(r, glow(&mut anim, Hit::Stats, &mut moving).max(if c.procs_open { 0.6 } else { 0.0 }));
             hits.push((r, Hit::Stats));
@@ -934,7 +929,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
             for (i, (v, l)) in [(c.cpu, "CPU"), (c.ram, "RAM"), (c.disk, "Disco")].iter().enumerate() {
                 let x0 = PAD + i as f32 * colw;
                 let bc = enter(0.32 + i as f32 * 0.03);
-                // Las cifras cuentan hasta su valor nuevo
+                // Figures count up to their new value
                 let v = ease_to(&mut anim, l, *v, 0.25, dt, &mut moving);
                 let vt = format!("{}%", v.round() as i32);
                 let vw = p.width(&c.f_val, &vt);
@@ -945,7 +940,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 popup::rise_end(&rt, bc);
             }
             y += STATS_H;
-            // Lo que más gasta ahora mismo (como el menú de iStat): nombre, CPU y memoria
+            // Top consumers right now (like iStat's menu): name, CPU and memory
             if c.procs_open {
                 y += 4.0;
                 let cw2 = 64.0;
@@ -968,11 +963,11 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
                 y += 8.0;
             }
             y += 12.0;
-            if ver("energia") { sep_at(y - 6.0); }
+            if module_shown("energia") { sep_at(y - 6.0); }
             }
 
-            // ---- Energía: bloquear, suspender, reiniciar, apagar
-            if ver("energia") {
+            // Power: lock, sleep, restart, shut down
+            if module_shown("energia") {
             let pw = (w - PAD * 2.0) / 4.0;
             for (i, (gl, hit)) in [("\u{E72E}", Hit::Lock), ("\u{E708}", Hit::Sleep), ("\u{E72C}", Hit::Restart), ("\u{E7E8}", Hit::Shutdown)].iter().enumerate() {
                 let cx = PAD + i as f32 * pw + pw / 2.0;
@@ -995,8 +990,8 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
     }
 }
 
-/// Render fuera de pantalla (`panelshot`): deja preparado un centro de control sin ventana, ya abierto y
-/// quieto, con valores de demostración. Devuelve su tamaño (DIP).
+/// Offscreen render (`panelshot`): prepares a windowless control center, open and still, with demo values.
+/// Returns its size (DIP).
 pub(crate) fn shot_prepare() -> (f32, f32) {
     let en = i18n::en();
     *SYS.lock().unwrap() = SysState { wifi: Some(true), ssid: if en { "Home".into() } else { "Casa".into() }, bt: Some(true), bright: Some(0.72) };
@@ -1014,12 +1009,12 @@ pub(crate) fn shot_prepare() -> (f32, f32) {
     size
 }
 
-/// Pinta el centro de control preparado por `shot_prepare` (el desenfoque de detrás lo pone quien llama).
+/// Paints the control center prepared by `shot_prepare` (the caller draws the blur behind).
 pub(crate) fn shot_draw(rt: &ID2D1RenderTarget, s: f32) {
     CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { draw(c, rt, HWND::default(), s); });
 }
 
-// ---------------------------------------------------------------- interacción
+// Interaction
 fn hit_at(hwnd: HWND, lp: LPARAM) -> Option<(Hit, f32)> {
     let s = scale_of(hwnd);
     let x = (lp.0 & 0xFFFF) as i16 as f32 / s;
@@ -1027,7 +1022,7 @@ fn hit_at(hwnd: HWND, lp: LPARAM) -> Option<(Hit, f32)> {
     CC.with(|c| c.borrow().as_ref().and_then(|c| c.hits.iter().find(|(r, _)| x >= r.left && x <= r.right && y >= r.top && y <= r.bottom).map(|(_, h)| (*h, x))))
 }
 
-/// Valor 0..1 de un deslizador según la X del ratón (misma pista que se dibuja).
+/// Slider value 0..1 from the mouse X (same track as drawn).
 fn slider_value(x: f32) -> f32 { let (tl, tr) = (PAD + 36.0, W_DIP - PAD - 14.0); ((x - tl) / (tr - tl)).clamp(0.0, 1.0) }
 
 fn apply_slider(hit: Hit, x: f32) {
@@ -1070,7 +1065,7 @@ fn click(hit: Hit) {
         Hit::AutoBright => crate::brillo::alternar(),
         Hit::Stats => {
             let hwnd = CC.with(|c| c.borrow_mut().as_mut().map(|c| { c.procs_open = !c.procs_open; if c.procs_open { c.procs.sample(); } c.hwnd }));
-            // Recalcula el alto (y la ventana) como cuando aparece el brillo
+            // Recompute height (and window) like when brightness appears
             if let Some(h) = hwnd { unsafe { let _ = PostMessageW(Some(h), WM_CC_STATE, WPARAM(0), LPARAM(0)); } }
         }
         Hit::Proc(_) => { hide(); sys::open_args("taskmgr.exe", ""); }
@@ -1085,7 +1080,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_PAINT => { paint(hwnd); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_ACTIVATE => {
-                // Al hacer clic fuera se cierra, como un menú
+                // Clicking outside closes it, like a menu
                 if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE { hide(); }
                 LRESULT(0)
             }
@@ -1111,27 +1106,27 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_CC_STATE => {
-                // Si el brillo ya se aplicó, deja de mostrar el valor provisional del arrastre
+                // Once brightness is applied, stop showing the provisional drag value
                 CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if c.drag.is_none() { c.bright_drag = None; } });
-                // La altura cambia si aparece o desaparece el brillo
+                // Height changes if brightness appears or disappears
                 let has_b = SYS.lock().unwrap().bright.is_some();
                 let resize = CC.with(|c| c.borrow_mut().as_mut().map(|c| { let nh = layout_height(has_b) + apps_height(c.apps.len()) + procs_height(c.procs_open); let ch = c.height != nh; c.height = nh; ch }).unwrap_or(false));
                 if resize {
                     let s = scale_of(hwnd);
                     let hh = CC.with(|c| c.borrow().as_ref().map(|c| c.height).unwrap_or(400.0));
-                    // Con la barra abajo el panel crece hacia arriba (su borde de abajo no se mueve)
+                    // With the bar at the bottom the panel grows upward (its bottom edge stays)
                     let hpx = (hh * s) as i32;
                     let mut wr = RECT::default();
                     let _ = GetWindowRect(hwnd, &mut wr);
                     let top = if crate::bar_bottom() { wr.bottom - hpx } else { wr.top };
                     let _ = SetWindowPos(hwnd, None, wr.left, top, (W_DIP * s) as i32, hpx, SWP_NOZORDER | SWP_NOACTIVATE);
-                    // La superficie se ajusta al tamaño nuevo (como en popup.rs) en vez de rehacerse: rehecha,
-                    // al abrir «procesos» salía un fotograma vacío o estirado
+                    // Resize the surface (as in popup.rs) instead of recreating it: recreated, opening
+                    // "processes" showed an empty or stretched frame
                     let mut rc = RECT::default();
                     let _ = GetClientRect(hwnd, &mut rc);
                     let sz = D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 };
                     CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if let Some(t) = &c.target { if t.Resize(&sz).is_err() { c.target = None; c.avatar = None; } } });
-                    // Y se pinta en el mismo paso que el cambio de tamaño
+                    // And paint in the same step as the resize
                     redraw(hwnd);
                     let _ = UpdateWindow(hwnd);
                 }
@@ -1167,7 +1162,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
-                if let Some((Hit::AppName(i), _)) = hit_at(hwnd, lp) { menu_salida(hwnd, i, lp); }
+                if let Some((Hit::AppName(i), _)) = hit_at(hwnd, lp) { output_menu(hwnd, i, lp); }
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
@@ -1185,22 +1180,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-/// Clic derecho en el nombre de una app del mezclador: a qué salida manda su sonido.
-fn menu_salida(hwnd: HWND, i: u8, lp: LPARAM) {
+/// Right click on a mixer app name: which output its sound goes to.
+fn output_menu(hwnd: HWND, i: u8, lp: LPARAM) {
     use crate::popmenu::{Opts, Pick, Row};
-    let Some((pids, nombre)) = CC.with(|c| c.borrow().as_ref().and_then(|c| c.apps.get(i as usize).map(|a| (a.pids.clone(), a.name.clone())))) else { return };
-    let salidas = crate::audioout::outputs();
-    let actual = pids.iter().find_map(|&p| crate::audioout::de_app(p));
-    let mut rows = vec![Row::Info(i18n::tf("Salida de {}", &[&nombre])), Row::item(i18n::t("Predeterminada del sistema"), 0, true, actual.is_none())];
-    if !salidas.is_empty() { rows.push(Row::Sep); }
-    for (k, o) in salidas.iter().enumerate() { rows.push(Row::item(&o.name, k + 1, true, actual.as_deref() == Some(o.id.as_str()))); }
+    let Some((pids, name)) = CC.with(|c| c.borrow().as_ref().and_then(|c| c.apps.get(i as usize).map(|a| (a.pids.clone(), a.name.clone())))) else { return };
+    let outputs = crate::audioout::outputs();
+    let current = pids.iter().find_map(|&p| crate::audioout::de_app(p));
+    let mut rows = vec![Row::Info(i18n::tf("Salida de {}", &[&name])), Row::item(i18n::t("Predeterminada del sistema"), 0, true, current.is_none())];
+    if !outputs.is_empty() { rows.push(Row::Sep); }
+    for (k, o) in outputs.iter().enumerate() { rows.push(Row::item(&o.name, k + 1, true, current.as_deref() == Some(o.id.as_str()))); }
     let mut pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
     unsafe { let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt); }
     let Pick::Id(k) = crate::popmenu::run(rows, Opts::at_point(hwnd, pt)) else { return };
-    let id = if k == 0 { None } else { salidas.get(k - 1).map(|o| o.id.clone()) };
+    let id = if k == 0 { None } else { outputs.get(k - 1).map(|o| o.id.clone()) };
     if k > 0 && id.is_none() { return; }
     let ok = crate::audioout::poner_a_app(&pids, id.as_deref());
-    CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if let Some(a) = c.apps.get_mut(i as usize) { a.salida = ok && id.is_some(); } });
+    CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if let Some(a) = c.apps.get_mut(i as usize) { a.routed = ok && id.is_some(); } });
     if !ok { crate::live::show(crate::live::Hud::Audio, 1); }
     redraw(hwnd);
 }

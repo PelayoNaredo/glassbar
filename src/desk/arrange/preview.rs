@@ -1,37 +1,32 @@
-//! Vista previa de «Ordenar widgets»: contornos fantasma (rectángulos redondeados finos con el nombre de
-//! cada widget, como el del asa de redimensionar) donde quedará cada uno, en una capa por monitor que
-//! deja pasar los clics, y una barra flotante con «Aplicar», «Otra opción» (las 3-4 mejores
-//! disposiciones), el anclaje, la zona y «Cancelar». Intro aplica, Esc cancela y las flechas cambian de
-//! opción. Los contornos viajan con un deslizamiento corto de la disposición anterior a la nueva.
-//!
-//! Estilo Glassbar: casi monocromo; el acento solo en el punto de la opción elegida.
+//! "Arrange widgets" preview: ghost outlines where each widget will go, on click-through layers (one per
+//! monitor), plus a floating bar to apply, cycle options, set anchor/zone or cancel (Enter, Esc, arrows).
 
 use super::*;
 
 const TIMER_ANIM: usize = 1;
-/// Duración del deslizamiento de los contornos (s).
+/// Outline slide duration (s).
 const ANIM_S: f32 = 0.28;
-/// Alto de la barra (DIP).
+/// Bar height (DIP).
 const BAR_H: f32 = 48.0;
 
-/// Una capa con los contornos sobre un monitor.
+/// An outline layer over one monitor.
 struct Layer { hwnd: HWND, bounds: RECT, gpu: Option<Gpu> }
 
-/// Partes de la barra que se pulsan.
+/// Clickable bar parts.
 const ID_APPLY: u32 = 1;
 const ID_NEXT: u32 = 2;
 const ID_CANCEL: u32 = 3;
 const ID_ANCHOR: u32 = 10;
 const ID_ZONE: u32 = 20;
-/// Perfil anterior y siguiente (vista previa de un perfil de widgets)
+/// Previous and next profile (widget profile preview)
 const ID_PPREV: u32 = 4;
 const ID_PNEXT: u32 = 5;
 
-/// Qué se está previsualizando: un orden o un perfil de widgets (el `k` de la lista de `perfiles`, cuántos
-/// hay, su nombre y la disposición completa que dejaría).
+/// What is previewed: an arrangement or a widget profile (index in `perfiles`, count, name and the full
+/// layout it would leave).
 enum Mode { Arrange, Profile { k: usize, n: usize, name: String, targets: Vec<perfiles::Target> } }
 
-/// Un contorno: clase, tamaño, diseño, fijado y estado (0 = sigue, 1 = aparece, 2 = se quita).
+/// An outline: kind, size, layout, pinned and state (0 = stays, 1 = appears, 2 = removed).
 #[derive(Clone, Copy)]
 struct Mark { kind: Kind, sz: Sz, var: usize, pin: bool, st: u8 }
 
@@ -43,7 +38,7 @@ struct Pv {
     n_alt: usize,
     ok: bool,
     sc: Scene,
-    /// Disposición mostrada (la que se aplicará) y desde la que vienen los contornos
+    /// Layout shown (the one that will be applied) and the one outlines slide from
     to: Vec<RECT>,
     from: Vec<RECT>,
     t0: Instant,
@@ -53,7 +48,7 @@ struct Pv {
     hits: Vec<(D2D_RECT_F, u32)>,
     hover: Option<u32>,
     dw: IDWriteFactory,
-    /// Botones, nombre del widget, detalle y glifos
+    /// Buttons, widget name, detail and glyphs
     f_btn: IDWriteTextFormat,
     f_name: IDWriteTextFormat,
     f_small: IDWriteTextFormat,
@@ -64,7 +59,6 @@ thread_local! {
     static PV: RefCell<Option<Pv>> = const { RefCell::new(None) };
 }
 
-/// ¿Está abierta?
 pub(crate) fn open_now() -> bool { PV.with(|p| p.borrow().is_some()) }
 
 fn classes() {
@@ -88,7 +82,7 @@ fn fmt(dw: &IDWriteFactory, fam: PCWSTR, size: f32, wt: DWRITE_FONT_WEIGHT) -> I
     f
 }
 
-/// Abre la vista previa con esas opciones y esa alternativa (si ya estaba abierta, la trae delante).
+/// Opens the preview with these options and alternative (brings it forward if already open).
 pub(crate) fn open(opts: Opts, alt: usize) {
     if open_now() {
         if let Some(b) = PV.with(|p| p.borrow().as_ref().map(|p| p.bar)) { unsafe { let _ = SetForegroundWindow(b); } }
@@ -99,10 +93,10 @@ pub(crate) fn open(opts: Opts, alt: usize) {
     if build(sc, opts, Mode::Arrange, marks) { recompute(Some(opts), alt); show(); }
 }
 
-/// Vista previa del perfil de widgets `k` (si ya había una abierta, la sustituye).
+/// Preview of widget profile `k` (replaces any open preview).
 pub(crate) fn open_profile(k: usize) {
     close();
-    // Todos los widgets puestos y los monitores donde están más el de la barra (donde va el perfil)
+    // Every placed widget, and the monitors they are on plus the bar's (where the profile goes)
     let busy = DESKS.with(|d| d.borrow().iter().any(|w| w.drag.is_some_and(|d| d.2) || w.resize.is_some()));
     if busy { return; }
     let live: Vec<(HWND, Kind, RECT)> = DESKS.with(|d| d.borrow().iter().filter(|w| w.dying.is_none()).map(|w| (w.hwnd, w.kind, win_rect(w.hwnd))).collect());
@@ -113,7 +107,7 @@ pub(crate) fn open_profile(k: usize) {
     if build(sc, opts(), Mode::Profile { k, n: 1, name: String::new(), targets: Vec::new() }, Vec::new()) { recompute_profile(k); show(); }
 }
 
-/// Enseña las capas y la barra (con el foco del teclado).
+/// Shows the layers and the bar (with keyboard focus).
 fn show() {
     let Some((lh, bar)) = PV.with(|p| p.borrow().as_ref().map(|pv| (pv.layers.iter().map(|l| l.hwnd).collect::<Vec<_>>(), pv.bar))) else { return };
     unsafe {
@@ -124,13 +118,13 @@ fn show() {
     }
 }
 
-/// Crea las capas (una por monitor) y la barra, y deja la vista previa lista (sin enseñar).
+/// Creates the layers (one per monitor) and the bar, leaving the preview ready but hidden.
 fn build(sc: Scene, opts: Opts, mode: Mode, marks: Vec<Mark>) -> bool {
     classes();
     let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap() };
     let (f_btn, f_name, f_small, f_icon) = (fmt(&dw, FONT, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), fmt(&dw, FONT, 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), fmt(&dw, FONT, 11.5, DWRITE_FONT_WEIGHT_NORMAL), fmt(&dw, ICONS, 13.0, DWRITE_FONT_WEIGHT_NORMAL));
     let hinst = unsafe { GetModuleHandleW(None).unwrap() };
-    // Una capa por monitor con widgets (transparente a los clics y por encima de todo)
+    // One layer per monitor with widgets (click-through, topmost)
     let mut layers = Vec::new();
     for m in &sc.mons {
         let b = m.bounds;
@@ -150,8 +144,8 @@ fn build(sc: Scene, opts: Opts, mode: Mode, marks: Vec<Mark>) -> bool {
     true
 }
 
-/// Pasa al perfil `k` en la vista previa: los contornos viajan desde donde se ven (los nuevos aparecen
-/// en su sitio y los que se quitan se quedan, tenues, donde están).
+/// Switches the preview to profile `k`: outlines slide from where they are shown (new ones appear in
+/// place and removed ones stay, faded, where they are).
 fn recompute_profile(k: usize) {
     let Some((targets, ok, p)) = perfiles::targets(k) else { return };
     let n = perfiles::list().len();
@@ -167,7 +161,7 @@ fn recompute_profile(k: usize) {
         for t in &targets {
             if let (None, Some(r)) = (t.r, live(t.kind)) { marks.push(Mark { kind: t.kind, sz: sz(t.kind), var: variant(t.kind), pin: false, st: 2 }); to.push(r); }
         }
-        // Desde donde se ve ahora (o, la primera vez, desde donde está el widget)
+        // From where it is shown now (or, the first time, from where the widget is)
         let from: Vec<RECT> = marks.iter().zip(&to).map(|(m, r)| {
             seen.iter().find(|s| s.0 == m.kind).map(|s| s.1).or_else(|| if m.st == 0 { live(m.kind) } else { None }).unwrap_or(*r)
         }).collect();
@@ -189,7 +183,7 @@ fn recompute_profile(k: usize) {
     redraw();
 }
 
-/// Otro perfil (flechas de la barra o del teclado): `d` = +1 el siguiente, -1 el anterior.
+/// Another profile (bar or keyboard arrows): `d` = +1 next, -1 previous.
 fn step_profile(d: i32) {
     let st = PV.with(|p| p.borrow().as_ref().and_then(|pv| match pv.mode { Mode::Profile { k, n, .. } => Some((k, n)), _ => None }));
     if let Some((k, n)) = st { if n > 1 { recompute_profile(((k as i32 + d).rem_euclid(n as i32)) as usize); } }
@@ -197,7 +191,7 @@ fn step_profile(d: i32) {
 
 fn is_profile() -> bool { PV.with(|p| p.borrow().as_ref().is_some_and(|pv| matches!(pv.mode, Mode::Profile { .. }))) }
 
-/// Cierra la vista previa sin aplicar.
+/// Closes the preview without applying.
 pub(crate) fn close() {
     let Some(pv) = PV.with(|p| p.borrow_mut().take()) else { return };
     unsafe {
@@ -207,7 +201,7 @@ pub(crate) fn close() {
     }
 }
 
-/// Aplica la disposición que se ve (y guarda el anclaje y la zona elegidos).
+/// Applies the shown layout (and saves the chosen anchor and zone).
 fn apply_now() {
     let Some(pv) = PV.with(|p| p.borrow_mut().take()) else { return };
     unsafe {
@@ -223,14 +217,14 @@ fn apply_now() {
     let saved = opts();
     if pv.opts.anchor != saved.anchor { set_anchor(pv.opts.anchor); }
     if pv.opts.zone != saved.zone { set_zone(pv.opts.zone); }
-    // Solo los que siguen puestos
+    // Only widgets still placed
     let keep: Vec<usize> = (0..pv.sc.live.len()).filter(|&i| with_dw(pv.sc.live[i].0, |w| w.dying.is_none()).unwrap_or(false)).collect();
     let live: Vec<(HWND, Kind, RECT)> = keep.iter().map(|&i| { let (h, k, _) = pv.sc.live[i]; (h, k, win_rect(h)) }).collect();
     let to: Vec<RECT> = keep.iter().map(|&i| pv.to[i]).collect();
     apply(&live, &to, pv.ok, true);
 }
 
-/// Recalcula con otras opciones o alternativa; los contornos viajan desde donde se ven ahora.
+/// Recomputes with other options or alternative; outlines slide from where they are shown now.
 fn recompute(opts: Option<Opts>, alt: usize) {
     let bar = PV.with(|p| {
         let mut b = p.borrow_mut();
@@ -255,7 +249,7 @@ fn recompute(opts: Option<Opts>, alt: usize) {
     redraw();
 }
 
-/// Rectángulos que se ven ahora (a mitad del deslizamiento).
+/// Rects shown right now (mid-slide).
 fn shown(pv: &Pv) -> Vec<RECT> {
     let k = popup::ease_out((pv.t0.elapsed().as_secs_f32() / ANIM_S).min(1.0));
     pv.from.iter().zip(&pv.to).map(|(a, b)| {
@@ -269,8 +263,8 @@ fn redraw() {
     for h in hs { unsafe { let _ = InvalidateRect(Some(h), None, false); } }
 }
 
-// ---------------------------------------------------------------- barra
-/// Ancho de un texto (DIP).
+// Bar
+/// Text width (DIP).
 fn text_w(dw: &IDWriteFactory, f: &IDWriteTextFormat, s: &str) -> f32 {
     unsafe {
         let Ok(l) = dw.CreateTextLayout(&wide(s), f, 4000.0, 100.0) else { return 0.0 };
@@ -280,11 +274,11 @@ fn text_w(dw: &IDWriteFactory, f: &IDWriteTextFormat, s: &str) -> f32 {
     }
 }
 
-/// Qué hay en cada trozo de la barra.
+/// Contents of each bar part.
 #[derive(Clone)]
 enum Part { Apply(String), Next(String), Anchor(Anchor), Zone(Zone), Cancel(String), Sep, PPrev, PNext, Label(String) }
 
-/// Trozos de la barra con su rectángulo (DIP) y el ancho total.
+/// Bar parts with their rect (DIP) and the total width.
 fn bar_parts(pv: &Pv) -> (Vec<(D2D_RECT_F, Part)>, f32) {
     let (pad, h) = (8.0, 32.0);
     let top = (BAR_H - h) / 2.0;
@@ -294,7 +288,7 @@ fn bar_parts(pv: &Pv) -> (Vec<(D2D_RECT_F, Part)>, f32) {
     let apply = i18n::t("Aplicar").to_string();
     push(text_w(&pv.dw, &pv.f_btn, &apply) + 30.0, Part::Apply(apply), &mut x);
     x += 4.0;
-    // Perfil de widgets: ‹ nombre (k/n) › y Cancelar
+    // Widget profile: < name (k/n) > and Cancel
     if let Mode::Profile { k, n, name, .. } = &pv.mode {
         push(17.0, Part::Sep, &mut x);
         push(30.0, Part::PPrev, &mut x);
@@ -307,7 +301,7 @@ fn bar_parts(pv: &Pv) -> (Vec<(D2D_RECT_F, Part)>, f32) {
         return (out, x + pad);
     }
     let next = i18n::t("Otra opción").to_string();
-    // (con los puntos de las opciones a la derecha del texto)
+    // (option dots go to the right of the text)
     let dots = if pv.n_alt > 1 { 8.0 + pv.n_alt as f32 * 9.0 } else { 0.0 };
     push(text_w(&pv.dw, &pv.f_btn, &next) + 24.0 + dots, Part::Next(next), &mut x);
     push(17.0, Part::Sep, &mut x);
@@ -320,13 +314,13 @@ fn bar_parts(pv: &Pv) -> (Vec<(D2D_RECT_F, Part)>, f32) {
     (out, x + pad)
 }
 
-/// Coloca la barra: centrada en el monitor con más widgets, abajo (arriba si el bloque va abajo).
+/// Places the bar centered on the monitor with most widgets, at the bottom (top if the block goes down).
 fn place_bar() {
     let Some((bar, w, mon, at_top)) = PV.with(|p| {
         let b = p.borrow();
         let pv = b.as_ref()?;
         let (_, w) = bar_parts(pv);
-        // El monitor con más contornos
+        // Monitor with the most outlines
         let mut best = (0usize, 0usize);
         for (k, m) in pv.sc.mons.iter().enumerate() {
             let n = pv.to.iter().filter(|r| { let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2); cx >= m.bounds.left && cx < m.bounds.right && cy >= m.bounds.top && cy < m.bounds.bottom }).count();
@@ -348,7 +342,7 @@ fn place_bar() {
     }
 }
 
-/// Lienzo de una ventana dibujado en DIP reales (sin el `ZOOM` de los widgets).
+/// Window target drawn in real DIP (without the widgets' `ZOOM`).
 fn target(hwnd: HWND) -> Option<Gpu> {
     let g = make_target(hwnd)?;
     let s = scale_of(hwnd);
@@ -390,7 +384,7 @@ fn paint_bar(hwnd: HWND) {
                         let dots = if on { 8.0 + pv.n_alt as f32 * 9.0 } else { 0.0 };
                         txt(&pv.f_btn, l, rect(r.left, r.top, r.right - dots, r.bottom), rgba(1.0, 1.0, 1.0, if on { 0.88 } else { 0.32 }));
                         if on {
-                            // Un punto por opción; la elegida, con el acento
+                            // One dot per option; the chosen one in the accent color
                             let cy = (r.top + r.bottom) / 2.0;
                             for k in 0..pv.n_alt {
                                 let cx = r.right - dots + 4.0 + k as f32 * 9.0 + 2.5;
@@ -432,7 +426,7 @@ fn paint_bar(hwnd: HWND) {
     });
 }
 
-/// Pulsar un trozo de la barra (o su tecla).
+/// Clicking a bar part (or its key).
 fn act(id: u32) {
     let st = PV.with(|p| p.borrow().as_ref().map(|pv| (pv.opts, pv.alt, pv.n_alt)));
     let Some((o, alt, n)) = st else { return };
@@ -449,7 +443,7 @@ fn act(id: u32) {
     }
 }
 
-/// Alternativa anterior (flechas izquierda y arriba).
+/// Previous alternative (left and up arrows).
 fn prev_alt() {
     if is_profile() { step_profile(-1); return; }
     let st = PV.with(|p| p.borrow().as_ref().map(|pv| (pv.alt, pv.n_alt)));
@@ -516,7 +510,7 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
     }
 }
 
-// ---------------------------------------------------------------- capas con los contornos
+// Outline layers
 fn paint_layer(hwnd: HWND) {
     PV.with(|p| {
         let mut b = p.borrow_mut();
@@ -536,16 +530,16 @@ fn paint_layer(hwnd: HWND) {
             let fac = dc.GetFactory().ok();
             let dash = fac.as_ref().and_then(|f| f.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, dashStyle: D2D1_DASH_STYLE_DASH, ..Default::default() }, None).ok());
             let loc = |r: &RECT| rect((r.left - bounds.left) as f32 / s, (r.top - bounds.top) as f32 / s, (r.right - bounds.left) as f32 / s, (r.bottom - bounds.top) as f32 / s);
-            // Un velo muy suave para que los contornos se lean sobre cualquier fondo
+            // A very light veil so outlines read on any background
             if let Some(x) = br(rgba(0.0, 0.0, 0.0, 0.16)) { dc.FillRectangle(&rect(0.0, 0.0, (bounds.right - bounds.left) as f32 / s, (bounds.bottom - bounds.top) as f32 / s), &x); }
-            // La zona elegida (si no es «lo justo»), muy suave
+            // The chosen zone (unless it is "fit"), very light
             if pv.opts.zone != Zone::Fit {
                 if let Some(m) = pv.sc.mons.iter().find(|m| m.bounds == bounds) {
                     let z = loc(&pack::zone_rect(m.work, m.s, pv.opts));
                     if let Some(x) = br(rgba(1.0, 1.0, 1.0, 0.18)) { dc.DrawRoundedRectangle(&rrect(rect(z.left - 8.0, z.top - 8.0, z.right + 8.0, z.bottom + 8.0), 18.0), &x, 1.0, dash.as_ref()); }
                 }
             }
-            // (los que se quitan, debajo de los demás)
+            // (removed ones under the rest)
             let mut ord: Vec<usize> = (0..rs.len()).collect();
             ord.sort_by_key(|&i| (pv.marks.get(i).is_none_or(|m| m.st != 2), i));
             for i in ord {
@@ -553,14 +547,14 @@ fn paint_layer(hwnd: HWND) {
                 if r.right <= bounds.left || r.left >= bounds.right || r.bottom <= bounds.top || r.top >= bounds.bottom { continue; }
                 let Some(mk) = pv.marks.get(i).copied() else { continue };
                 let (kind, pin, z) = (mk.kind, mk.pin, mk.sz);
-                // Los que se quitan (perfil): tenues y a trazos
+                // Removed (profile): faded and dashed
                 let gone = mk.st == 2;
                 let q = loc(r);
                 let rr = rrect(rect(q.left + 1.0, q.top + 1.0, q.right - 1.0, q.bottom - 1.0), 14.0);
                 let soft = pin || gone;
                 if let Some(x) = br(rgba(0.06, 0.06, 0.07, if gone { 0.22 } else if pin { 0.40 } else { 0.66 })) { dc.FillRoundedRectangle(&rr, &x); }
                 if let Some(x) = br(rgba(1.0, 1.0, 1.0, if gone { 0.30 } else if pin { 0.40 } else { 0.80 })) { dc.DrawRoundedRectangle(&rr, &x, 1.5, if soft { dash.as_ref() } else { None }); }
-                // Nombre y tamaño en el centro (con el diseño si no es el clásico; «nuevo» o «se quita» en un perfil)
+                // Name and size in the center (layout if not classic; "new" or "removed" in a profile)
                 let (cy, w) = ((q.top + q.bottom) / 2.0, q.right - q.left - 24.0);
                 let name = kind.label();
                 let mut det = format!("{} · {}", i18n::t(z.name()), z.short());
@@ -570,7 +564,7 @@ fn paint_layer(hwnd: HWND) {
                 let tr = |t: f32, b2: f32| rect(q.left + 12.0, t, q.left + 12.0 + w.max(10.0), b2);
                 if let Some(x) = br(rgba(1.0, 1.0, 1.0, if gone { 0.40 } else if pin { 0.55 } else { 0.92 })) { dc.DrawText(&wide(name), &pv.f_name, &tr(cy - 20.0, cy + 1.0), &x, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL); }
                 if let Some(x) = br(rgba(1.0, 1.0, 1.0, if gone { 0.36 } else { 0.48 })) { dc.DrawText(&wide(&det), &pv.f_small, &tr(cy + 1.0, cy + 19.0), &x, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL); }
-                // Fijado: una chincheta arriba a la derecha
+                // Pinned: a pushpin at the top right
                 if pin { if let Some(x) = br(rgba(1.0, 1.0, 1.0, 0.6)) { dc.DrawText(&wide("\u{E718}"), &pv.f_icon, &rect(q.right - 30.0, q.top + 6.0, q.right - 8.0, q.top + 28.0), &x, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); } }
             }
             if dc.EndDraw(None, None).is_err() || gpu.swap.Present(1, DXGI_PRESENT(0)).is_err() { lost = true; }
