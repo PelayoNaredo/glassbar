@@ -51,7 +51,7 @@ pub fn ps_command(assistant: &str, file: &str) -> String {
     }
 }
 
-pub fn preguntar(assistant: &str, question: &str) {
+pub fn ask(assistant: &str, question: &str) {
     if !ASSISTANTS.iter().any(|a| a.0 == assistant) { return; }
     let dir = std::env::temp_dir().join("glassbar");
     let _ = std::fs::create_dir_all(&dir);

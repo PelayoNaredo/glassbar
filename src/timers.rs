@@ -96,7 +96,7 @@ impl Alarm {
         Some(Alarm { h, m, days, name: p.next().unwrap_or("").trim().to_string() })
     }
     /// "07:30 · every day · Wake up"
-    pub fn texto(&self) -> String {
+    pub fn text(&self) -> String {
         let d = match self.days { 1 => i18n::t("cada día"), 2 => i18n::t("entre semana"), 3 => i18n::t("fin de semana"), _ => i18n::t("una vez") };
         let mut s = format!("{:02}:{:02} · {d}", self.h, self.m);
         if !self.name.is_empty() { s += " · "; s += &self.name; }
@@ -147,7 +147,7 @@ fn save(v: &[Alarm]) {
 pub fn add_alarm(a: Alarm) {
     let mut v = alarms();
     v.retain(|x| !(x.h == a.h && x.m == a.m));
-    let txt = a.texto();
+    let txt = a.text();
     v.push(a);
     v.sort_by_key(|x| (x.h, x.m));
     save(&v);

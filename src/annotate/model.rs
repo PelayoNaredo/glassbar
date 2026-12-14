@@ -269,7 +269,7 @@ pub struct Editor {
     /// Annotation being drawn.
     pub current: Option<Annotation>,
     /// Text being typed (corner and content).
-    pub texto: Option<(P, String)>,
+    pub text: Option<(P, String)>,
     pub hover: Option<Button>,
     pub mouse: P,
     /// Where the current annotation started.
@@ -281,7 +281,7 @@ impl Editor {
         let monitors = if monitors.is_empty() { vec![R::new(0, 0, w, h)] } else { monitors };
         Editor {
             w, h, monitors: monitors, s, phase: Phase::Select, sel: R::default(), drag_start: None, tool: Tool::Arrow, color: 0, palette: palette,
-            canvas: Canvas::default(), current: None, texto: None, hover: None, mouse: (0.0, 0.0), anchor: (0.0, 0.0),
+            canvas: Canvas::default(), current: None, text: None, hover: None, mouse: (0.0, 0.0), anchor: (0.0, 0.0),
         }
     }
 
@@ -308,7 +308,7 @@ impl Editor {
     pub fn over_toolbar(&self, p: P) -> bool { self.toolbar_hit(p).is_some() }
 
     fn commit_text(&mut self) {
-        if let Some((p, t)) = self.texto.take() {
+        if let Some((p, t)) = self.text.take() {
             let a = Annotation { shape: Shape::Text(p, t), color: self.ink(), stroke_width: self.stroke_width() };
             self.canvas.push(a);
         }
@@ -333,7 +333,7 @@ impl Editor {
             }
             return None;
         }
-        let had_text = self.texto.is_some();
+        let had_text = self.text.is_some();
         self.commit_text();
         if !self.sel.contains(p) {
             // Outside the area with nothing drawn: pick again
@@ -341,7 +341,7 @@ impl Editor {
             return None;
         }
         let shape = match self.tool {
-            Tool::Text => { self.texto = Some((p, String::new())); return None; }
+            Tool::Text => { self.text = Some((p, String::new())); return None; }
             Tool::Arrow => Shape::Arrow(p, p),
             Tool::Rect => Shape::Rect(p, p),
             Tool::Pixelate => Shape::Pixelate(R::from_points(p, p)),
@@ -395,7 +395,7 @@ impl Editor {
     }
 
     pub fn undo(&mut self) {
-        if self.texto.take().is_some() { return; }
+        if self.text.take().is_some() { return; }
         self.canvas.undo();
     }
 
@@ -403,12 +403,12 @@ impl Editor {
     pub fn on_key(&mut self, k: u16, ctrl: bool) -> Option<Action> {
         match (k, ctrl) {
             (vk::ESC, _) => {
-                if self.texto.take().is_some() || self.current.take().is_some() { return None; }
+                if self.text.take().is_some() || self.current.take().is_some() { return None; }
                 return Some(Action::Close);
             }
-            (vk::BACKSPACE, false) => if let Some((_, t)) = &mut self.texto { t.pop(); },
+            (vk::BACKSPACE, false) => if let Some((_, t)) = &mut self.text { t.pop(); },
             (vk::ENTER, false) => {
-                if self.texto.is_some() { self.commit_text(); } else if self.phase == Phase::Edit { return Some(Action::CopyImage); }
+                if self.text.is_some() { self.commit_text(); } else if self.phase == Phase::Edit { return Some(Action::CopyImage); }
             }
             (vk::Z, true) => self.undo(),
             (vk::C, true) if self.phase == Phase::Edit => { self.commit_text(); return Some(Action::CopyImage); }
@@ -420,7 +420,7 @@ impl Editor {
 
     /// Typed character (only counts while typing a text).
     pub fn on_char(&mut self, c: char) -> bool {
-        match &mut self.texto {
+        match &mut self.text {
             Some((_, t)) if !c.is_control() && t.chars().count() < 200 => { t.push(c); true }
             _ => false,
         }
@@ -717,7 +717,7 @@ mod tests {
         // Esc with a half-typed text only discards it
         let mut e2 = e.clone();
         assert_eq!(e2.on_key(vk::ESC, false), None);
-        assert!(e2.canvas.items.is_empty() && e2.texto.is_none());
+        assert!(e2.canvas.items.is_empty() && e2.text.is_none());
         // Enter commits it; a click elsewhere starts another
         e.on_key(vk::ENTER, false);
         assert!(matches!(&e.canvas.items[0].shape, Shape::Text(p, t) if *p == (300.0, 300.0) && t == "Hola"));

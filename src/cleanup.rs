@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// Top-level entries of `dir` not modified in more than `days` days.
-pub fn viejos(dir: &Path, days: u64, now: SystemTime) -> Vec<PathBuf> {
+pub fn old_files(dir: &Path, days: u64, now: SystemTime) -> Vec<PathBuf> {
     let cutoff = now.checked_sub(Duration::from_secs(days * 86_400)).unwrap_or(SystemTime::UNIX_EPOCH);
     let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
     rd.flatten().filter(|e| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < cutoff)).map(|e| e.path()).collect()
@@ -22,7 +22,7 @@ pub fn dir_size(p: &Path) -> u64 {
 /// Deletes entries older than a day in `dir`; returns bytes freed (files in use fail and stay).
 pub fn clean_in(dir: &Path) -> u64 {
     let mut freed = 0;
-    for p in viejos(dir, 1, SystemTime::now()) {
+    for p in old_files(dir, 1, SystemTime::now()) {
         let size = dir_size(&p);
         let ok = if p.is_dir() { std::fs::remove_dir_all(&p).is_ok() } else { std::fs::remove_file(&p).is_ok() };
         // A partially deleted folder still frees space: measure what is left
@@ -45,7 +45,7 @@ pub fn temp_files() {
 pub fn downloads() {
     use windows::Win32::UI::Shell::FOLDERID_Downloads;
     let Some(dir) = crate::live::known_folder(&FOLDERID_Downloads) else { return };
-    let old: Vec<String> = viejos(Path::new(&dir), 90, SystemTime::now()).into_iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let old: Vec<String> = old_files(Path::new(&dir), 90, SystemTime::now()).into_iter().map(|p| p.to_string_lossy().into_owned()).collect();
     if old.is_empty() { crate::live::note("\u{E896}", crate::i18n::t("No hay descargas de hace más de 90 días")); return; }
     crate::dock::to_recycle_bin(old);
 }
@@ -63,8 +63,8 @@ mod tests {
         std::fs::write(d.join("sub").join("b.tmp"), vec![0u8; 2000]).unwrap();
         assert_eq!(super::dir_size(&d), 5000);
         // Nothing is old today; everything is in two days
-        assert!(super::viejos(&d, 1, SystemTime::now()).is_empty());
-        let mut v = super::viejos(&d, 1, SystemTime::now() + Duration::from_secs(2 * 86_400));
+        assert!(super::old_files(&d, 1, SystemTime::now()).is_empty());
+        let mut v = super::old_files(&d, 1, SystemTime::now() + Duration::from_secs(2 * 86_400));
         v.sort();
         assert_eq!(v.len(), 2);
         let _ = std::fs::remove_dir_all(&d);

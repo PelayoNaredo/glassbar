@@ -7,7 +7,7 @@ use crate::{i18n, sys};
 pub fn whats_new_url() -> String { format!("https://github.com/PelayoNaredo/glassbar/releases/tag/v{}", env!("CARGO_PKG_VERSION")) }
 
 /// Always in English: it is for whoever reads the issue.
-pub fn texto() -> String {
+pub fn text() -> String {
     let b = |v: bool| if v { "on" } else { "off" };
     let mut s = format!("Glassbar {} ({})\n", env!("CARGO_PKG_VERSION"), if crate::install::installed() { "installed" } else { "portable" });
     s += &format!("Windows: {}\n", windows_text());
@@ -30,7 +30,7 @@ pub fn texto() -> String {
 
 /// Copies the diagnostics and says so on the island.
 pub fn copy() {
-    crate::deskw::copy_text(&texto());
+    crate::deskw::copy_text(&text());
     crate::live::show(crate::live::Hud::Copied, 1500);
 }
 

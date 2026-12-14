@@ -8,8 +8,8 @@ const NO_WINDOW: u32 = 0x0800_0000;
 pub struct Container { pub name: String, pub running: bool, pub status: String }
 
 /// Parses `docker ps -a --format "{{.Names}}|{{.State}}|{{.Status}}"`.
-pub fn parse_docker(texto: &str) -> Vec<Container> {
-    texto.lines().filter_map(|l| {
+pub fn parse_docker(text: &str) -> Vec<Container> {
+    text.lines().filter_map(|l| {
         let mut p = l.trim().splitn(3, '|');
         let (n, st, s) = (p.next()?, p.next()?, p.next().unwrap_or(""));
         (!n.is_empty()).then(|| Container { name: n.into(), running: st == "running", status: s.into() })
@@ -17,8 +17,8 @@ pub fn parse_docker(texto: &str) -> Vec<Container> {
 }
 
 /// Parses `wsl -l -v` (UTF-16 output): «* Ubuntu    Running   2».
-pub fn parse_wsl(texto: &str) -> Vec<Container> {
-    texto.lines().skip(1).filter_map(|l| {
+pub fn parse_wsl(text: &str) -> Vec<Container> {
+    text.lines().skip(1).filter_map(|l| {
         let l = l.trim().trim_start_matches('*').trim();
         let mut c = l.split_whitespace();
         let (n, st) = (c.next()?, c.next()?);

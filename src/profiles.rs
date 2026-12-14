@@ -100,7 +100,7 @@ pub fn accent(a: f32) -> D2D1_COLOR_F {
 }
 
 /// The wallpaper changed: recompute the accent if it comes from it.
-pub fn fondo_cambiado() {
+pub fn wallpaper_changed() {
     if sys::config_value("acento").is_some_and(|v| v.trim().eq_ignore_ascii_case("fondo")) {
         load_accent();
         unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
@@ -374,7 +374,7 @@ fn url_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `glassbar://tema?name=Rosa&accent=%23EC4899&texto=auto&estilo=flotante` → (name, valid keys).
+/// `glassbar://tema?name=Rosa&accent=%23EC4899&text=auto&estilo=flotante` → (name, valid keys).
 /// Non-theme keys or invalid values are dropped; None if no key survives.
 pub fn parse_link(url: &str) -> Option<(String, Vec<(&'static str, String)>)> {
     let rest = url.trim().trim_matches('"');

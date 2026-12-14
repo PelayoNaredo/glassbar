@@ -551,10 +551,10 @@ impl Widget for QuoteW {
 
 // ---- Analog clock (Clocks design)
 #[derive(Default)]
-pub struct AnalogW { sec: i32, sec_prev: i32, tic: Option<Instant>, read: bool }
+pub struct AnalogW { sec: i32, sec_prev: i32, tick_at: Option<Instant>, read: bool }
 
 impl AnalogW {
-    fn tic_k(&self) -> f32 { self.tic.map(|t| (t.elapsed().as_secs_f32() / 0.12).min(1.0)).unwrap_or(1.0) }
+    fn tick_k(&self) -> f32 { self.tick_at.map(|t| (t.elapsed().as_secs_f32() / 0.12).min(1.0)).unwrap_or(1.0) }
 }
 
 /// "sábado, 13 de diciembre" / "Saturday, December 13".
@@ -570,9 +570,9 @@ impl Widget for AnalogW {
         let (w, h) = (l.w, l.h);
         let n = desk::local_now();
         let s = n.wSecond as i32;
-        if s != self.sec { self.sec_prev = if self.read { self.sec } else { s }; if self.read { self.tic = Some(Instant::now()); } self.sec = s; self.read = true; }
+        if s != self.sec { self.sec_prev = if self.read { self.sec } else { s }; if self.read { self.tick_at = Some(Instant::now()); } self.sec = s; self.read = true; }
         let jump = (self.sec - self.sec_prev).rem_euclid(60) as f32;
-        let sec = self.sec_prev as f32 + jump * crate::ease_back(self.tic_k());
+        let sec = self.sec_prev as f32 + jump * crate::ease_back(self.tick_k());
         let (hh, mm) = (n.wHour as f32, n.wMinute as f32);
         let ang = (((hh % 12.0) + mm / 60.0) / 12.0 * std::f32::consts::TAU, (mm + sec / 60.0) / 60.0 * std::f32::consts::TAU, Some(sec / 60.0 * std::f32::consts::TAU));
         let big = l.sz != Sz::Small;
@@ -596,8 +596,8 @@ impl Widget for AnalogW {
     }
     fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
     fn tick(&mut self) -> bool { true }
-    fn animating(&self, t: f32) -> bool { t < 1.4 || self.tic_k() < 1.0 }
-    fn smooth(&self) -> bool { self.tic_k() < 1.0 }
+    fn animating(&self, t: f32) -> bool { t < 1.4 || self.tick_k() < 1.0 }
+    fn smooth(&self) -> bool { self.tick_k() < 1.0 }
     fn frame_ms(&self) -> u32 { 16 }
 }
 

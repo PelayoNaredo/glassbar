@@ -202,7 +202,7 @@ pub fn codex_usage() -> Option<f32> {
 }
 
 /// Text next to the icon: Codex % or OpenCode's tokens today (per Settings).
-pub fn texto(ia: Ia) -> Option<String> {
+pub fn text(ia: Ia) -> Option<String> {
     let o = options();
     match ia {
         Ia::Codex if o.codex != CodexFigure::Nothing => codex_usage().map(|p| format!("{}%", p.round() as i32)),

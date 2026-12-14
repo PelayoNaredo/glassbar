@@ -160,7 +160,7 @@ impl Painter {
         }
     }
 
-    fn texto(&self, rt: &ID2D1RenderTarget, l: Font, size: f32, s: &str, p: P, c: D2D1_COLOR_F) {
+    fn text(&self, rt: &ID2D1RenderTarget, l: Font, size: f32, s: &str, p: P, c: D2D1_COLOR_F) {
         unsafe {
             let (Some(f), Ok(b)) = (self.text_format(l, size), rt.CreateSolidColorBrush(&c, None)) else { return };
             if let Ok(lay) = self.dw.CreateTextLayout(&wide(s), &f, 10000.0, 1000.0) {
@@ -187,7 +187,7 @@ impl Painter {
                 rt.DrawRoundedRectangle(&rr(rect(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), ph / 2.0 - 0.5), &b, 1.0, None);
             }
         }
-        self.texto(rt, Font::Text, 12.0 * s, txt, ((p.0 + 9.0 * s).round(), (p.1 + (ph - th) / 2.0).round()), rgba(1.0, 1.0, 1.0, 0.95));
+        self.text(rt, Font::Text, 12.0 * s, txt, ((p.0 + 9.0 * s).round(), (p.1 + (ph - th) / 2.0).round()), rgba(1.0, 1.0, 1.0, 0.95));
         [p.0, p.1, p.0 + pw, p.1 + ph]
     }
 
@@ -237,7 +237,7 @@ impl Painter {
                 Shape::Stroke(v) => {
                     if let Some(geo) = self.path_geometry(v, false, off) { rt.DrawGeometry(&geo, &b, g * 1.3, self.round_stroke.as_ref()); }
                 }
-                Shape::Text(p, s) => self.texto(rt, Font::Bold, g * TEXT_RATIO, s, (p.0 + off.0, p.1 + off.1), c),
+                Shape::Text(p, s) => self.text(rt, Font::Bold, g * TEXT_RATIO, s, (p.0 + off.0, p.1 + off.1), c),
                 Shape::Pixelate(_) => {}
             }
         }
@@ -289,7 +289,7 @@ impl Painter {
                         Some(a) => self.annotation(rt, a, (0.0, 0.0)),
                         None => {}
                     }
-                    if let Some((p, txt)) = &ed.texto {
+                    if let Some((p, txt)) = &ed.text {
                         let g = ed.stroke_width();
                         let a = Annotation { shape: Shape::Text(*p, txt.clone()), color: ed.ink(), stroke_width: g };
                         self.annotation(rt, &a, (0.0, 0.0));
@@ -338,7 +338,7 @@ impl Painter {
                     }
                 }
             }
-            let empty = ed.canvas.items.is_empty() && ed.texto.is_none();
+            let empty = ed.canvas.items.is_empty() && ed.text.is_none();
             for (b, r) in &bs {
                 let hover = ed.hover == Some(*b);
                 let button_box = rr(rect(r[0], r[1], r[2], r[3]), 7.0 * s);

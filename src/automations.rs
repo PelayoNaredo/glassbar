@@ -25,7 +25,7 @@ pub enum Trigger {
     /// On switching to that virtual desktop (1-based)
     Desktop(u8),
     /// When that many monitors remain
-    Pantallas(u8),
+    Displays(u8),
     Startup,
     /// At sunrise and sunset (Open-Meteo times for your location)
     Sunrise,
@@ -93,7 +93,7 @@ pub fn parse_trigger(s: &str) -> Option<Trigger> {
     if after_keyword(s, &["al enchufar", "enchufar", "plug", "plugged"]).is_some_and(str::is_empty) { return Some(Trigger::PlugIn); }
     if let Some(r) = after_keyword(s, &["bateria", "battery"]) { let n: u8 = r.trim_end_matches('%').trim().parse().ok()?; return (1..=99).contains(&n).then_some(Trigger::Battery(n)); }
     if let Some(r) = after_keyword(s, &["escritorio", "desktop"]) { let n: u8 = r.parse().ok()?; return (n >= 1).then_some(Trigger::Desktop(n)); }
-    if let Some(r) = after_keyword(s, &["pantallas", "displays", "screens"]) { let n: u8 = r.parse().ok()?; return (n >= 1).then_some(Trigger::Pantallas(n)); }
+    if let Some(r) = after_keyword(s, &["pantallas", "displays", "screens"]) { let n: u8 = r.parse().ok()?; return (n >= 1).then_some(Trigger::Displays(n)); }
     if after_keyword(s, &["arranque", "al arrancar", "startup"]).is_some_and(str::is_empty) { return Some(Trigger::Startup); }
     if after_keyword(s, &["amanecer", "al amanecer", "sunrise"]).is_some_and(str::is_empty) { return Some(Trigger::Sunrise); }
     if after_keyword(s, &["anochecer", "al anochecer", "sunset"]).is_some_and(str::is_empty) { return Some(Trigger::Sunset); }
@@ -148,7 +148,7 @@ pub struct Snapshot {
     pub plugged: Option<bool>,
     pub battery: Option<u8>,
     pub desktop: u8,
-    pub pantallas: u8,
+    pub displays: u8,
     /// Daytime? (None: no sun times yet)
     pub daytime: Option<bool>,
 }
@@ -177,7 +177,7 @@ pub fn fires(c: &Trigger, prev: Option<&Snapshot>, now: &Snapshot) -> bool {
         Trigger::Unplug => now.plugged == Some(false) && a.plugged == Some(true),
         Trigger::Battery(n) => now.plugged == Some(false) && now.battery.is_some_and(|b| b < *n) && a.battery.is_some_and(|b| b >= *n),
         Trigger::Desktop(n) => now.desktop == *n && a.desktop != *n,
-        Trigger::Pantallas(n) => now.pantallas == *n && a.pantallas != *n,
+        Trigger::Displays(n) => now.displays == *n && a.displays != *n,
         Trigger::Startup => false,
         Trigger::Sunrise => now.daytime == Some(true) && a.daytime == Some(false),
         Trigger::Sunset => now.daytime == Some(false) && a.daytime == Some(true),
@@ -241,7 +241,7 @@ fn current_state() -> Snapshot {
         wifi: crate::ccenter::wifi_ssid(),
         plugged: plugged, battery: battery,
         desktop: live::desktops().iter().position(|e| e.1).map(|i| i as u8 + 1).unwrap_or(1),
-        pantallas: unsafe { GetSystemMetrics(SM_CMONITORS) }.clamp(1, 255) as u8,
+        displays: unsafe { GetSystemMetrics(SM_CMONITORS) }.clamp(1, 255) as u8,
         daytime: is_daytime(t.wHour as u8, t.wMinute as u8, crate::weather::FORECAST.lock().unwrap().as_ref().and_then(|f| f.sun.as_ref())),
     }
 }
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn rules_fire_only_on_change() {
-        let base = Snapshot { time: (8, 59, 1), wifi: "Casa".into(), plugged: Some(true), battery: Some(50), desktop: 1, pantallas: 1, ..Default::default() };
+        let base = Snapshot { time: (8, 59, 1), wifi: "Casa".into(), plugged: Some(true), battery: Some(50), desktop: 1, displays: 1, ..Default::default() };
         let mut now = base.clone();
         now.time = (9, 0, 1);
         assert!(fires(&Trigger::Time(9, 0, 1), Some(&base), &now));

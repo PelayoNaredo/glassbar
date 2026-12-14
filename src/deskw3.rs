@@ -204,10 +204,10 @@ fn read_cal(c: &windows::Globalization::Calendar) -> Option<[i32; 6]> {
     Some([c.Year().ok()?, c.Month().ok()?, c.Day().ok()?, c.Hour().ok()?, c.Minute().ok()?, c.Second().ok()?])
 }
 
-const TIC_S: f32 = 0.12;
+const TICK_S: f32 = 0.12;
 
 #[derive(Default)]
-pub struct ClocksW { cfg: Option<String>, zones: Vec<Zone>, checked: Option<Instant>, read_at: Option<Instant>, local: [i32; 6], sec: i32, sec_prev: i32, tic: Option<Instant>, seconds: bool }
+pub struct ClocksW { cfg: Option<String>, zones: Vec<Zone>, checked: Option<Instant>, read_at: Option<Instant>, local: [i32; 6], sec: i32, sec_prev: i32, tick_at: Option<Instant>, seconds: bool }
 
 impl ClocksW {
     /// Rereads the city list (every few seconds, so editing widgets.ini applies on its own).
@@ -231,10 +231,10 @@ impl ClocksW {
         if self.local[5] != self.sec {
             self.sec_prev = if first { self.local[5] } else { self.sec };
             self.sec = self.local[5];
-            if !first { self.tic = Some(Instant::now()); }
+            if !first { self.tick_at = Some(Instant::now()); }
         }
     }
-    fn tic_k(&self) -> f32 { self.tic.map(|t| (t.elapsed().as_secs_f32() / TIC_S).min(1.0)).unwrap_or(1.0) }
+    fn tick_k(&self) -> f32 { self.tick_at.map(|t| (t.elapsed().as_secs_f32() / TICK_S).min(1.0)).unwrap_or(1.0) }
 }
 
 /// A hand from the centre: `a` in radians (0 = 12 o'clock, clockwise).
@@ -300,7 +300,7 @@ impl Widget for ClocksW {
         let r = if list { (ch * 0.30).min(24.0) } else { (cw * 0.36).min((ch - 48.0) / 2.0).min(70.0) };
         let content = if list { 2.0 * r } else { 2.0 * r + 44.0 };
         // Second hand: jumps every second with a short elastic tick
-        let kt = self.tic_k();
+        let kt = self.tick_k();
         let jump = (self.sec - self.sec_prev).rem_euclid(60) as f32;
         let sec = self.sec_prev as f32 + jump * crate::ease_back(kt);
         if self.zones.is_empty() {
@@ -359,8 +359,8 @@ impl Widget for ClocksW {
         None
     }
     fn tick(&mut self) -> bool { true }
-    fn animating(&self, t: f32) -> bool { t < 1.4 || self.tic_k() < 1.0 }
-    fn smooth(&self) -> bool { self.tic_k() < 1.0 }
+    fn animating(&self, t: f32) -> bool { t < 1.4 || self.tick_k() < 1.0 }
+    fn smooth(&self) -> bool { self.tick_k() < 1.0 }
     fn frame_ms(&self) -> u32 { 16 }
 }
 

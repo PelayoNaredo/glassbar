@@ -337,7 +337,7 @@ fn scene(p: &Sel) -> Scene {
         CellView { img: off(img), icon_r: off(ic), icon: c.icon.clone(), live: c.source.as_ref().is_some_and(|f| f.live && f.id.is_some()) }
     }).collect();
     let title = p.cells.get(p.sel).map(|c| c.v.title.clone()).unwrap_or_default();
-    Scene { panel: p.panel, cells, mark: Some(off(p.mark)), mark_radius: (am::RADIO - am::PAD + 4.0) * p.disp.k.max(0.8), title, title_r: off(p.disp.title), view: p.view, light: p.light, covered: p.covered, alpha: p.alpha }
+    Scene { panel: p.panel, cells, mark: Some(off(p.mark)), mark_radius: (am::RADIUS - am::PAD + 4.0) * p.disp.k.max(0.8), title, title_r: off(p.disp.title), view: p.view, light: p.light, covered: p.covered, alpha: p.alpha }
 }
 
 fn render() {
@@ -354,7 +354,7 @@ fn render() {
             rt.BeginDraw();
             rt.SetTransform(&popup::IDENTITY);
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-            let glass = p.res.glass.brush(&rt, s, w, hh, sc.panel, am::RADIO, wall.as_ref());
+            let glass = p.res.glass.brush(&rt, s, w, hh, sc.panel, am::RADIUS, wall.as_ref());
             draw(&rt, s, &p.res, &sc, glass.as_ref());
             if rt.EndDraw(None, None).is_err() || gpu.swap.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).is_err() { p.gpu = None; ok = false; }
         }
@@ -494,7 +494,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &Scene,
     let px = 1.0 / s;
     unsafe {
         popup::push_alpha(rt, sc.alpha);
-        paint::plate(rt, res, s, sc.panel, am::RADIO, sc.light, sc.covered, glass);
+        paint::plate(rt, res, s, sc.panel, am::RADIUS, sc.light, sc.covered, glass);
         if let Some(m) = sc.mark { paint::well(rt, res, s, m, sc.mark_radius, sc.light, 1.0); }
         for c in &sc.cells {
             let ic = rect(p.snap(c.icon_r.left), p.snap(c.icon_r.top), p.snap(c.icon_r.left) + (c.icon_r.right - c.icon_r.left), p.snap(c.icon_r.top) + (c.icon_r.bottom - c.icon_r.top));
@@ -590,7 +590,7 @@ pub fn shot(dir: &str) -> i32 {
             CellView { img: off(img), icon_r: off(ic), icon: load_icon(&rt, &(d.1.clone(), None), ipx), live }
         }).collect();
         let title = demo[sel % demo.len()].0.to_string();
-        let sc = Scene { panel, cells, mark: Some(off(disp.cells[sel])), mark_radius: (am::RADIO - am::PAD + 4.0) * disp.k.max(0.8), title, title_r: off(disp.title), view, light, covered: behind, alpha: 1.0 };
+        let sc = Scene { panel, cells, mark: Some(off(disp.cells[sel])), mark_radius: (am::RADIUS - am::PAD + 4.0) * disp.k.max(0.8), title, title_r: off(disp.title), view, light, covered: behind, alpha: 1.0 };
         let p = Painter { rt: &rt, dw: &res.dw, cache: &res.cache, h: 100.0, s: S };
         unsafe {
             dc.SetTarget(&target);
@@ -604,7 +604,7 @@ pub fn shot(dir: &str) -> i32 {
                 rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r * 0.75 }, &p.brush(c));
             }
             if behind { shot::fake_window(&p, rect(110.0, 70.0, CW - 160.0, CH - 60.0), light, 0); }
-            let glass = res.glass.brush(&rt, S, CW, CH, sc.panel, am::RADIO, None);
+            let glass = res.glass.brush(&rt, S, CW, CH, sc.panel, am::RADIUS, None);
             draw(&rt, S, &res, &sc, glass.as_ref());
             // On screen DWM draws live thumbnails on top; here, fake ones
             for (r, k) in &fakes { shot::fake_window(&p, *r, light, *k); }

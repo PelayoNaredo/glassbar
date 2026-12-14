@@ -26,7 +26,7 @@ const NO_WINDOW: u32 = 0x0800_0000;
 /// One menu line of a script.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Line {
-    pub texto: String,
+    pub text: String,
     pub level: u8,
     pub sep: bool,
     pub href: Option<String>,
@@ -109,7 +109,7 @@ pub fn parse_output(txt: &str) -> Output {
             (c, args.into_iter().map(|a| a.1).collect())
         });
         s.menu.push(Line {
-            texto: text.trim().to_string(), level: level.min(3) as u8, sep: false,
+            text: text.trim().to_string(), level: level.min(3) as u8, sep: false,
             href: get("href").filter(|h| { let h = h.to_ascii_lowercase(); h.starts_with("https://") || h.starts_with("http://") || h.starts_with("mailto:") }),
             shell, refresh: get("refresh").as_deref() == Some("true"), off: get("disabled").as_deref() == Some("true"),
         });
@@ -229,13 +229,13 @@ pub fn menu(i: usize, x: i32, y: i32, owner: windows::Win32::Foundation::HWND, r
             let has_children = k + 1 < l.len() && l[k + 1].level > level;
             if has_children {
                 let (h, end) = build_rows(l, k + 1, level + 1);
-                let mut sub = Row::sub(&x.texto, h);
+                let mut sub = Row::sub(&x.text, h);
                 if let Row::Sub { enabled, .. } = &mut sub { *enabled &= !x.off; }
                 out.push(sub);
                 k = end;
             } else {
                 let act = x.href.is_some() || x.shell.is_some() || x.refresh;
-                out.push(if act { Row::item(&x.texto, k, !x.off, false) } else { Row::Info(x.texto.clone()) });
+                out.push(if act { Row::item(&x.text, k, !x.off, false) } else { Row::Info(x.text.clone()) });
                 k += 1;
             }
         }
@@ -298,7 +298,7 @@ mod tests {
         // File links are never opened
         assert_eq!(s.menu[2].href, None);
         assert!(s.menu[3].sep);
-        assert_eq!((s.menu[5].texto.as_str(), s.menu[5].level, s.menu[5].off), ("Dentro", 1, true));
+        assert_eq!((s.menu[5].text.as_str(), s.menu[5].level, s.menu[5].off), ("Dentro", 1, true));
         assert_eq!(parse_output("solo título").title, "solo título");
     }
 }

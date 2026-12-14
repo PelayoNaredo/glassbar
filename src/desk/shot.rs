@@ -35,7 +35,7 @@ pub fn run(dir: &str) -> i32 {
     // Dark ink is meant for light wallpapers: use a plain light background unless FONDO=real
     let plain = match env("MACBAR_WIDGETSHOT_FONDO").as_str() { "real" => false, "claro" => true, _ => ink > 0.5 };
     if plain { wallpaper::set_shot_plain(Some([222, 226, 232])); }
-    let solo: Vec<String> = env("MACBAR_WIDGETSHOT_SOLO").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let only: Vec<String> = env("MACBAR_WIDGETSHOT_SOLO").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
     // Sizes and variants in memory only (never from or to widgets.ini)
     *SZ.lock().unwrap() = Some(HashMap::new());
     *VARIANT.lock().unwrap() = Some(HashMap::new());
@@ -49,7 +49,7 @@ pub fn run(dir: &str) -> i32 {
     let (f, d) = fonts(&dw);
     let px_s = DPI_SCALE * ZOOM;
     let mon = primary_monitor();
-    let kinds: Vec<Kind> = ALL.iter().copied().filter(|k| solo.is_empty() || solo.iter().any(|s| s == k.key())).collect();
+    let kinds: Vec<Kind> = ALL.iter().copied().filter(|k| only.is_empty() || only.iter().any(|s| s == k.key())).collect();
     if let Ok(tag) = std::env::var("MACBAR_WIDGETSHOT_REJILLA") { return grid_shots(&dc, &rt, &dw, &f, &d, dir, &tag, ink); }
     if std::env::var_os("MACBAR_WIDGETSHOT_ESCRITORIO").is_some() { return desktop_shot(&dc, &rt, &dw, &f, &d, dir, fl, ink); }
     if std::env::var_os("MACBAR_WIDGETSHOT_GALERIA").is_some() {

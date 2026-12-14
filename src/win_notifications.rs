@@ -54,7 +54,7 @@ pub fn ignored(aumid: &str) -> bool {
 }
 
 /// Island text: title, plus the body if any.
-pub fn texto(texts: &[String]) -> Option<String> {
+pub fn text(texts: &[String]) -> Option<String> {
     let t = texts.first()?.trim();
     if t.is_empty() { return None; }
     Some(match texts.get(1).map(|s| s.trim()).filter(|s| !s.is_empty()) { Some(c) => format!("{t}: {c}"), None => t.to_string() })
@@ -98,7 +98,7 @@ pub fn start() {
                 .filter(|a| match &test_app { Some(p) => a.3 == *p, None => !ignored(&a.3) })
                 .max_by_key(|a| a.1);
             let Some((_, _, xml, aumid)) = newest else { continue };
-            let Some(txt) = texto(&crate::phone::notice_texts(xml)) else { continue };
+            let Some(txt) = text(&crate::phone::notice_texts(xml)) else { continue };
             // The test skips windows_accepts: with the screen locked it says no
             if (test_app.is_none() && !windows_accepts()) || crate::profiles::presenting() { continue; }
             *NOTICE.lock().unwrap() = (app_name(aumid, &mut names), txt);
@@ -144,9 +144,9 @@ mod tests {
 
     #[test]
     fn text_joins_title_and_body() {
-        assert_eq!(texto(&["Build".into(), "Todo verde".into()]).as_deref(), Some("Build: Todo verde"));
-        assert_eq!(texto(&["Solo título".into()]).as_deref(), Some("Solo título"));
-        assert_eq!(texto(&[]), None);
+        assert_eq!(text(&["Build".into(), "Todo verde".into()]).as_deref(), Some("Build: Todo verde"));
+        assert_eq!(text(&["Solo título".into()]).as_deref(), Some("Solo título"));
+        assert_eq!(text(&[]), None);
     }
 }
 
@@ -159,7 +159,7 @@ pub fn test_read(fragment: &str) {
         Some(v) => {
             log += &format!("filas: {} tipos: {:?}\n", v.len(), crate::phone::notice_kinds());
             for (id, when, xml, aumid) in v.iter().filter(|a| a.3.to_ascii_lowercase().contains(&t)) {
-                log += &format!("{id} {when} {aumid} | {:?} | {:?}\n", texto(&crate::phone::notice_texts(xml)), target(xml, aumid));
+                log += &format!("{id} {when} {aumid} | {:?} | {:?}\n", text(&crate::phone::notice_texts(xml)), target(xml, aumid));
             }
         }
     }

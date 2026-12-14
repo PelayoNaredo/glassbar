@@ -482,7 +482,7 @@ pub fn run_cmd(code: &str) {
     if let Some(t) = code.strip_prefix("frag:") { crate::snippets::paste(t.to_string()); return; }
     if let Some(h) = code.strip_prefix("irv:").and_then(|h| h.parse::<isize>().ok()) { sys::activate(HWND(h as _)); return; }
     if let Some((h, t)) = code.strip_prefix("irp:").and_then(|r| r.split_once('|')) { if let Ok(h) = h.parse() { crate::tabs::go_to(h, t.to_string()); } return; }
-    if let Some((a, p)) = code.strip_prefix("ia:").and_then(|r| r.split_once('|')) { crate::ask_ai::preguntar(a, p); return; }
+    if let Some((a, p)) = code.strip_prefix("ia:").and_then(|r| r.split_once('|')) { crate::ask_ai::ask(a, p); return; }
     if let Some(t) = code.strip_prefix("definir:") { crate::translate::define(t.to_string()); return; }
     if let Some(t) = code.strip_prefix("traducir:") { crate::translate::in_background(t.to_string()); return; }
     if let Some(r) = code.strip_prefix("ci:") { crate::ci::set_repo(Some(r).filter(|r| !r.is_empty())); return; }

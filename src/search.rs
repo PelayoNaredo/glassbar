@@ -709,7 +709,7 @@ impl SearchPanel {
             }
             // «alarma 7:30 cada día Levantarse»; «alarmas» lists them (Enter removes one)
             if let Some(a) = crate::timers::parse_alarm(&q) {
-                list.push((Item { cat: Cat::Cmd, title: i18n::tf("Alarma: {}", &[&a.texto()]), sub: i18n::t("Intro para ponerla").into(), target: format!("alarma:{}", a.line()), icon: None, score: 0 }, Sec::Best));
+                list.push((Item { cat: Cat::Cmd, title: i18n::tf("Alarma: {}", &[&a.text()]), sub: i18n::t("Intro para ponerla").into(), target: format!("alarma:{}", a.line()), icon: None, score: 0 }, Sec::Best));
             }
             // «hora en tokio», «15:00 madrid en tokio» and «100 usd en eur»: Enter copies the result
             if let Some((title, sub)) = crate::time_zones::time_in(&q) {
@@ -935,7 +935,7 @@ impl SearchPanel {
                 let v = crate::timers::alarms();
                 if v.is_empty() { list.push((Item { cat: Cat::Cmd, title: i18n::t("Sin alarmas").into(), sub: i18n::t("Escribe «alarma 7:30» para poner una").into(), target: String::new(), icon: None, score: 0 }, Sec::Best)); }
                 for (i, a) in v.iter().enumerate() {
-                    list.push((Item { cat: Cat::Cmd, title: a.texto(), sub: i18n::t("Intro para quitarla").into(), target: format!("alarma-:{i}"), icon: None, score: 0 }, Sec::Best));
+                    list.push((Item { cat: Cat::Cmd, title: a.text(), sub: i18n::t("Intro para quitarla").into(), target: format!("alarma-:{i}"), icon: None, score: 0 }, Sec::Best));
                 }
             }
             if ql.chars().count() >= 5 && ["cronómetro", "cronometro", "stopwatch"].iter().any(|k| k.starts_with(ql.as_str())) {

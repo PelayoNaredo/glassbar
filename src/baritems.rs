@@ -400,7 +400,7 @@ fn usage_thread() {
             unsafe { let _ = GlobalMemoryStatusEx(&mut m); }
             let u = Usage { cpu, ram: m.dwMemoryLoad as f32, down: net.0.saturating_sub(n0.0) as f32 / secs, up: net.1.saturating_sub(n0.1) as f32 / secs };
             let prev_usage = USAGE.lock().unwrap().replace(u);
-            if prev_usage.map(textos) != Some(textos(u)) { crate::repaint_bars(); }
+            if prev_usage.map(usage_texts) != Some(usage_texts(u)) { crate::repaint_bars(); }
         }
         prev = Some((cpu_t, net, t));
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -416,7 +416,7 @@ pub fn speed(bps: f32) -> String {
 }
 
 /// (network, [CPU, memory]) as drawn (the numbers follow small icons, not "CPU" and "RAM").
-pub fn textos(u: Usage) -> (String, [String; 2]) {
+pub fn usage_texts(u: Usage) -> (String, [String; 2]) {
     (format!("\u{2193} {}  \u{2191} {}", speed(u.down), speed(u.up)), [format!("{:.0}%", u.cpu), format!("{:.0}%", u.ram)])
 }
 

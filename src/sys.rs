@@ -261,7 +261,7 @@ pub fn set_autostart_exe(on: bool, exe: &std::path::Path) {
 }
 
 /// Removes the old macbar entry (after install the new one is in place; after uninstall it's surplus).
-pub fn quitar_arranque_viejo() { run_value_delete(RUN_VALUE_LEGACY); }
+pub fn remove_legacy_autostart() { run_value_delete(RUN_VALUE_LEGACY); }
 
 /// Startup plan from the two Run entries (old macbar, Glassbar): `(write, drop_legacy)`. The old one
 /// only exists if the user enabled autostart in macbar, so it moves to Glassbar; an existing Glassbar entry is kept.

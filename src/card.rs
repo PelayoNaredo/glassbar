@@ -1217,12 +1217,12 @@ fn render() -> bool {
                         txt(&p, &c.f.sub, &fit(&p, &c.f.sub, &date, date_r - (cl + 20.0)), cl + 20.0, ct + 62.0 + lift(k2), 16.0, &wa(0.6 * k2));
                         // Latest island notices (at most three), between the date and the shortcuts
                         let hist: Vec<_> = live::HISTORY.lock().unwrap().iter().rev().take(HISTORY_N).cloned().collect();
-                        for (i, (time, gl, texto)) in hist.iter().enumerate() {
+                        for (i, (time, gl, text)) in hist.iter().enumerate() {
                             let kh = row(3.0 + i as f32 * 0.5);
                             let y = ct + 96.0 + i as f32 * HISTORY_ROW + lift(kh);
                             txt(&p, &c.f.small, time, cl + 20.0, y, 18.0, &wa(0.45 * kh));
                             glyph_c(&p, &c.f.icon_s, gl, cl + 66.0, y + 9.0, &wa(0.7 * kh));
-                            txt(&p, &c.f.small, &fit(&p, &c.f.small, texto, cw - 106.0), cl + 82.0, y, 18.0, &wa(0.85 * kh));
+                            txt(&p, &c.f.small, &fit(&p, &c.f.small, text, cw - 106.0), cl + 82.0, y, 18.0, &wa(0.85 * kh));
                         }
                         // Shortcuts: caffeine, pomodoro, colour picker and capture
                         let k3 = row(3.0);

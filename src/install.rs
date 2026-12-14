@@ -426,7 +426,7 @@ pub fn run_install(autostart: Option<bool>) -> Result<PathBuf, String> {
     let on = autostart.unwrap_or_else(crate::sys::autostart_enabled);
     // Always point at the installed exe; the old macbar entry is redundant (already counted in `on`)
     crate::sys::set_autostart_exe(on, &r.exe);
-    crate::sys::quitar_arranque_viejo();
+    crate::sys::remove_legacy_autostart();
     Ok(r.exe)
 }
 
@@ -442,7 +442,7 @@ pub fn uninstall(delete_settings: bool) -> Result<(), String> {
     let r = paths();
     close_instances();
     crate::sys::set_autostart_exe(false, &r.exe);
-    crate::sys::quitar_arranque_viejo();
+    crate::sys::remove_legacy_autostart();
     let _ = std::fs::remove_file(&r.shortcut);
     unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(r.uninstall_key())); }
     unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(r.protocol_key())); }
@@ -482,7 +482,7 @@ pub fn on_exit() {
 
 /// Removes the `RunOnce` fallback entry (used by the test-mode test to leave nothing behind).
 #[allow(dead_code)]
-pub fn quitar_respaldo() { reg_delete_value(&paths().runonce_key(), "GlassbarLimpieza"); }
+pub fn remove_fallback() { reg_delete_value(&paths().runonce_key(), "GlassbarLimpieza"); }
 
 /// Settings' "Install Glassbar" button: runs this exe with `--run_install` (its window).
 pub fn open_installer() {

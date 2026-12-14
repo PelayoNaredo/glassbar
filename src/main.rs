@@ -236,9 +236,9 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
             (if permit { "\u{E72E}" } else { "\u{E73E}" }, trunc(&i18n::tf(if permit { "{} necesita tu permiso" } else { "{} ha terminado" }, &[&n]), 44), false)
         }
         WinNotice => { let (app, t) = win_notifications::NOTICE.lock().unwrap().clone(); ("\u{EA8F}", trunc(&if app.is_empty() { t } else { format!("{app} · {t}") }, 46), false) }
-        Event(ya, join) => {
+        Event(starting, join) => {
             let t = events::NOTICE.lock().unwrap().as_ref().map(|e| e.title.clone()).unwrap_or_default();
-            let base = if ya { i18n::tf("{} empieza ahora", &[&trunc(&t, 26)]) } else { i18n::tf("{} en 5 min", &[&trunc(&t, 28)]) };
+            let base = if starting { i18n::tf("{} empieza ahora", &[&trunc(&t, 26)]) } else { i18n::tf("{} en 5 min", &[&trunc(&t, 28)]) };
             ("\u{E787}", trunc(&if join { format!("{base} · {}", i18n::t("Unirse")) } else { base }, 46), false)
         }
         WhatsNew => ("\u{E789}", trunc(&i18n::tf("Glassbar {} · clic para ver las novedades", &[&env!("CARGO_PKG_VERSION")]), 44), false),
@@ -1574,7 +1574,7 @@ fn run(a: Act) {
                 (Some(live::Hud::WinNotice), _) => { live::dismiss(); win_notifications::open(); }
                 (Some(live::Hud::Event(..)), _) => {
                     live::dismiss();
-                    match events::NOTICE.lock().unwrap().as_ref().and_then(|e| e.unirse.clone()) { Some(u) => sys::open(&u), None => { popup::toggle(popup::Kind::Calendar, displays::bar_display().rc.right); } }
+                    match events::NOTICE.lock().unwrap().as_ref().and_then(|e| e.join_link.clone()) { Some(u) => sys::open(&u), None => { popup::toggle(popup::Kind::Calendar, displays::bar_display().rc.right); } }
                 }
                 (Some(live::Hud::WhatsNew), _) => { live::dismiss(); sys::open(&diagnostics::whats_new_url()); }
                 // Just arranged: the click undoes the arrangement
@@ -2921,11 +2921,11 @@ fn paint(hwnd: HWND) {
             let usage_txt = g.usage.map(|_| format!("{}%", g.usage_disp.round() as i32));
             // AI assistants show only while they're open
             let ia_of = |i: It| match i { It::Claude => Some(assistants::Ia::Claude), It::Codex => Some(assistants::Ia::Codex), It::Gemini => Some(assistants::Ia::Gemini), It::OpenCode => Some(assistants::Ia::OpenCode), _ => None };
-            let ia_txt = |ia: assistants::Ia| -> Option<String> { if ia == assistants::Ia::Claude { usage_txt.clone().filter(|_| assistants::options().claude_usage) } else { assistants::texto(ia) } };
+            let ia_txt = |ia: assistants::Ia| -> Option<String> { if ia == assistants::Ia::Claude { usage_txt.clone().filter(|_| assistants::options().claude_usage) } else { assistants::text(ia) } };
             // Bar scripts: their titles (empty if none)
             let stit = scripts::titles();
             // Network speed and CPU (None if neither is on the bar)
-            let net_cpu_txt = baritems::usage().map(baritems::textos);
+            let net_cpu_txt = baritems::usage().map(baritems::usage_texts);
             // Keyboard language and virtual desktop (only if there's more than one of each)
             let (kbd_txt, esc_n) = if lay.shown(It::Keyboard) || lay.shown(It::Desktops) { live::bar_context() } else { (None, None) };
             let esc_txt = esc_n.map(|(i, _)| i.to_string());
@@ -3907,7 +3907,7 @@ unsafe fn wndproc_bar(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 LRESULT(0)
             }
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
-                if msg == WM_SETTINGCHANGE && wp.0 == 0x14 /* SPI_SETDESKWALLPAPER */ { profiles::fondo_cambiado(); }
+                if msg == WM_SETTINGCHANGE && wp.0 == 0x14 /* SPI_SETDESKWALLPAPER */ { profiles::wallpaper_changed(); }
                 // Displays connected or disconnected: the bar returns to its own (or the primary)
                 displays::invalidate();
                 if msg == WM_DISPLAYCHANGE { other_bars(); }
@@ -4097,7 +4097,7 @@ fn restart_storm() -> bool {
 
 /// What to show at startup given where this exe is and what's installed (see `install::decide`). Returns
 /// whether to keep starting the bar here. `force`: `--install` (the Settings button).
-fn bienvenida_al_arrancar(force: bool) -> bool {
+fn welcome_at_start(force: bool) -> bool {
     use install::Screen as P;
     // Portable: stays where it is, without offering to install
     if sys::laptop().is_some() && !force { return true; }
@@ -4195,7 +4195,7 @@ fn main() {
         // test instances)
         let relaunched = arg("--tras-fallo") || arg("--reinicio");
         let separate = std::env::var("MACBAR_INSTANCIA").is_ok_and(|s| !s.is_empty());
-        if !relaunched && !separate && !bienvenida_al_arrancar(arg("--instalar")) { return; }
+        if !relaunched && !separate && !welcome_at_start(arg("--instalar")) { return; }
     }
     // If something panics, record where before the process ends
     std::panic::set_hook(Box::new(|info| {
@@ -4319,7 +4319,7 @@ fn main() {
         tray::repair();
         let fg = GetForegroundWindow();
         if !fg.0.is_null() && fg != hwnd { LAST_FG.store(fg.0 as isize, Ordering::Relaxed); }
-        GFX.with(|g| *g.borrow_mut() = Some(nuevo_gfx()));
+        GFX.with(|g| *g.borrow_mut() = Some(new_gfx()));
 
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: WM_APPBAR, ..Default::default() };
         appbar(ABM_NEW, &mut abd);
@@ -4626,7 +4626,7 @@ unsafe fn create_bar_window(hinst: HINSTANCE, class: PCWSTR, r: RECT) -> HWND {
 }
 
 /// A bar's graphics state: factories, fonts and everything kept between frames.
-unsafe fn nuevo_gfx() -> Gfx {
+unsafe fn new_gfx() -> Gfx {
     unsafe {
         let factory: ID2D1Factory = popup::factory().unwrap();
         let round_cap = factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() }, None).ok();
@@ -4808,7 +4808,7 @@ fn create_other(p: &displays::Display) {
         let hwnd = create_bar_window(hinst.into(), class, p.rc);
         if hwnd.0.is_null() { return; }
         displays::register(hwnd.0 as isize, &p.name);
-        SAVED_GFX.with(|o| o.borrow_mut().insert(hwnd.0 as isize, nuevo_gfx()));
+        SAVED_GFX.with(|o| o.borrow_mut().insert(hwnd.0 as isize, new_gfx()));
         if !p.is_test() {
             let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: WM_APPBAR, ..Default::default() };
             appbar(ABM_NEW, &mut abd);

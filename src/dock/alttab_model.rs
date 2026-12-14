@@ -180,7 +180,7 @@ pub(crate) enum View { Thumbnails, Icons }
 pub(crate) const PAD: f32 = 16.0;
 pub(crate) const GAP: f32 = 8.0;
 pub(crate) const TITLE_H: f32 = 38.0;
-pub(crate) const RADIO: f32 = 26.0;
+pub(crate) const RADIUS: f32 = 26.0;
 /// Full-size tile (DIP): thumbnail and large icon.
 const THUMB: (f32, f32) = (216.0, 164.0);
 const ICON: (f32, f32) = (116.0, 116.0);

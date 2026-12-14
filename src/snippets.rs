@@ -85,13 +85,13 @@ pub fn on_key(vk: u32, scan: u32) {
     std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(40)); type_text(n, &text); });
 }
 
-/// Sends `backwards` backspaces, then `texto` as Unicode (newlines as Enter).
-pub fn type_text(backwards: usize, texto: &str) {
+/// Sends `backwards` backspaces, then `text` as Unicode (newlines as Enter).
+pub fn type_text(backwards: usize, text: &str) {
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
     let uni = |u: u16, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wScan: u, dwFlags: KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
     let mut v = Vec::new();
     for _ in 0..backwards { v.push(key(VK_BACK, false)); v.push(key(VK_BACK, true)); }
-    for c in texto.replace("\r\n", "\n").chars() {
+    for c in text.replace("\r\n", "\n").chars() {
         if c == '\n' { v.push(key(VK_RETURN, false)); v.push(key(VK_RETURN, true)); continue; }
         let mut b = [0u16; 2];
         for u in c.encode_utf16(&mut b) { v.push(uni(*u, false)); v.push(uni(*u, true)); }
@@ -100,8 +100,8 @@ pub fn type_text(backwards: usize, texto: &str) {
 }
 
 /// Types a snippet into the previous foreground app (from search or the shelf).
-pub fn paste(texto: String) {
-    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(250)); type_text(0, &texto); });
+pub fn paste(text: String) {
+    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(250)); type_text(0, &text); });
 }
 
 #[cfg(test)]

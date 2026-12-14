@@ -7,7 +7,7 @@ use crate::{i18n, sys};
 
 /// A placed event: start and end (local seconds), title, all-day flag and join link.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Event { pub start: i64, pub end: i64, pub title: String, pub all_day: bool, pub unirse: Option<String> }
+pub struct Event { pub start: i64, pub end: i64, pub title: String, pub all_day: bool, pub join_link: Option<String> }
 
 // ---- Dates (pure)
 /// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
@@ -235,7 +235,7 @@ pub fn parse_ics(txt: &str, from: i64, to: i64, offset: i64) -> Vec<Event> {
             _ => vec![start],
         };
         for t in starts {
-            if t + len > from && t < to { out.push(Event { start: t, end: t + len, title: title.clone(), all_day: all_day, unirse: join.clone() }); }
+            if t + len > from && t < to { out.push(Event { start: t, end: t + len, title: title.clone(), all_day: all_day, join_link: join.clone() }); }
         }
     }
     out.sort_by_key(|e| e.start);
@@ -369,7 +369,7 @@ fn notify() {
         notified.retain(|a| a.0 > now - 86_400);
         drop(notified);
         if crate::profiles::presenting() { continue; }
-        let has_join = e.unirse.is_some();
+        let has_join = e.join_link.is_some();
         *NOTICE.lock().unwrap() = Some(e);
         crate::live::show(crate::live::Hud::Event(which == 1, has_join), if which == 1 { 15_000 } else { 9_000 });
     }
@@ -429,7 +429,7 @@ BEGIN:VEVENT\r\nUID:c\r\nDTSTART:20261215T150000Z\r\nDURATION:PT30M\r\nSUMMARY:C
             (t(11, 9, 30), "Daily, equipo", false),
         ]);
         assert_eq!(v[0].end - v[0].start, 15 * 60);
-        assert_eq!(v[0].unirse.as_deref(), Some("https://meet.google.com/aaa-bbbb-ccc"));
+        assert_eq!(v[0].join_link.as_deref(), Some("https://meet.google.com/aaa-bbbb-ccc"));
     }
 
     #[test]
@@ -448,7 +448,7 @@ BEGIN:VEVENT\r\nUID:c\r\nDTSTART:20261215T150000Z\r\nDURATION:PT30M\r\nSUMMARY:C
     #[test]
     fn countdown_reads_right() {
         let base = days_since_epoch(2026, 12, 14) * 86_400;
-        let e = |start: i64| Event { start, end: start + 1800, title: String::new(), all_day: false, unirse: None };
+        let e = |start: i64| Event { start, end: start + 1800, title: String::new(), all_day: false, join_link: None };
         let now = base + 9 * 3600;
         assert_eq!(when_text(&e(now + 25 * 60), now), i18n::tf("en {} min", &[&25]));
         assert_eq!(when_text(&e(now - 60), now), i18n::t("en curso"));

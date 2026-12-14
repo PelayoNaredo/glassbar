@@ -78,7 +78,7 @@ impl Content for Calendar {
             let (_, now_s) = crate::events::local_now();
             for (i, e) in self.ev.iter().enumerate() {
                 let yy = y + 4.0 + i as f32 * EV_H;
-                let has_button = e.unirse.is_some();
+                let has_button = e.join_link.is_some();
                 let width = W - PAD * 2.0 - 20.0 - if has_button { 86.0 } else { 0.0 };
                 // An accent bar in front: the block's only colour.
                 unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(PAD + 10.0, yy + 4.0, PAD + 13.0, yy + 36.0), 1.5), &ui.on); }
@@ -202,7 +202,7 @@ impl Content for Calendar {
             ID_NOTIF => Re::CloseRun(Box::new(|| combo(&[VK_LWIN, vk(b'N')]))),
             ID_SETTINGS => Re::CloseRun(Box::new(|| sys::open("ms-settings:dateandtime"))),
             ID_STOP => { live::timer_stop(); Re::Stay }
-            i if (ID_JOIN0..ID_JOIN0 + EV_MAX as u32).contains(&i) => match self.ev.get((i - ID_JOIN0) as usize).and_then(|e| e.unirse.clone()) {
+            i if (ID_JOIN0..ID_JOIN0 + EV_MAX as u32).contains(&i) => match self.ev.get((i - ID_JOIN0) as usize).and_then(|e| e.join_link.clone()) {
                 Some(u) => Re::CloseRun(Box::new(move || sys::open(&u))),
                 None => Re::Stay,
             },

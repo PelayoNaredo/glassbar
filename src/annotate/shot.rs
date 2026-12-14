@@ -142,23 +142,23 @@ fn demo(pt: &Painter, w: i32, h: i32) -> Option<Vec<u8>> {
         }
         let ink = rgba(0.12, 0.12, 0.14, 1.0);
         let grey = rgba(0.45, 0.45, 0.5, 1.0);
-        pt.texto(rt, Font::Bold, 15.0 * s, "Informe trimestral.xlsx", (v.left + 140.0, v.top + 18.0), grey);
-        pt.texto(rt, Font::Bold, 30.0 * s, "Ventas del tercer trimestre", (v.left + 90.0, v.top + 120.0), ink);
-        pt.texto(rt, Font::Text, 15.0 * s, "Resumen para el equipo comercial · actualizado el 12 de diciembre", (v.left + 92.0, v.top + 205.0), grey);
+        pt.text(rt, Font::Bold, 15.0 * s, "Informe trimestral.xlsx", (v.left + 140.0, v.top + 18.0), grey);
+        pt.text(rt, Font::Bold, 30.0 * s, "Ventas del tercer trimestre", (v.left + 90.0, v.top + 120.0), ink);
+        pt.text(rt, Font::Text, 15.0 * s, "Resumen para el equipo comercial · actualizado el 12 de diciembre", (v.left + 92.0, v.top + 205.0), grey);
         // Bar chart
         let base_y = v.top + 760.0;
         for (i, (height, c)) in [(260.0, 0x5B8DEFu32), (330.0, 0x5B8DEF), (300.0, 0x5B8DEF), (420.0, 0x34C759)].iter().enumerate() {
             let x = v.left + 940.0 + i as f32 * 170.0;
             if let Some(b) = br(color(*c, 1.0)) { rt.FillRoundedRectangle(&rr(rect(x, base_y - height, x + 110.0, base_y), 8.0), &b); }
-            pt.texto(rt, Font::Text, 13.0 * s, ["Jul", "Ago", "Sep", "Total"][i], (x + 30.0, base_y + 14.0), grey);
+            pt.text(rt, Font::Text, 13.0 * s, ["Jul", "Ago", "Sep", "Total"][i], (x + 30.0, base_y + 14.0), grey);
         }
         // Table and contact
         for (i, (k, val)) in [("Clientes nuevos", "1.284"), ("Pedidos", "9.731"), ("Ingresos", "412.560 €")].iter().enumerate() {
             let y = v.top + 300.0 + i as f32 * 80.0;
-            pt.texto(rt, Font::Text, 17.0 * s, k, (v.left + 92.0, y), grey);
-            pt.texto(rt, Font::Bold, 17.0 * s, val, (v.left + 520.0, y), ink);
+            pt.text(rt, Font::Text, 17.0 * s, k, (v.left + 92.0, y), grey);
+            pt.text(rt, Font::Bold, 17.0 * s, val, (v.left + 520.0, y), ink);
         }
-        pt.texto(rt, Font::Text, 15.0 * s, "Contacto: ana.garcia@ejemplo.com · +34 600 123 456", (v.left + 92.0, v.top + 610.0), ink);
+        pt.text(rt, Font::Text, 15.0 * s, "Contacto: ana.garcia@ejemplo.com · +34 600 123 456", (v.left + 92.0, v.top + 610.0), ink);
         if let Some(b) = br(rgba(0.0, 0.0, 0.0, 0.07)) {
             for i in 0..4 { let y = v.top + 860.0 + i as f32 * 46.0; rt.FillRoundedRectangle(&rr(rect(v.left + 92.0, y, v.left + 92.0 + [1400.0, 1250.0, 1480.0, 900.0][i], y + 18.0), 9.0), &b); }
         }

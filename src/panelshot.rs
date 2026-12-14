@@ -13,7 +13,7 @@ const M: f32 = 24.0;
 
 fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\panelshot.txt"), format!("{s}\n")); }
 /// The diagnostics text, as it would be copied.
-fn diag(dir: &str) { let _ = std::fs::write(format!("{dir}\\diagnostico.txt"), crate::diagnostics::texto()); }
+fn diag(dir: &str) { let _ = std::fs::write(format!("{dir}\\diagnostico.txt"), crate::diagnostics::text()); }
 
 pub fn run(dir: &str) -> i32 {
     let _ = std::fs::create_dir_all(dir);
