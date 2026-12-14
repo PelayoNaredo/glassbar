@@ -632,7 +632,8 @@ struct MediaInfo { title: String, artist: String, playing: bool, art_ver: u64, a
 struct Weather { temp: f32, is_day: bool, code: i32 }
 
 #[derive(Clone, Copy)]
-enum Cmd { Toggle, Next, Prev, Seek(i64) }
+// Refresh: a player event (sent by the media thread's own subscriptions), read the session again
+enum Cmd { Toggle, Next, Prev, Seek(i64), Refresh }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Act {
@@ -1186,9 +1187,9 @@ fn pick_session(mgr: &MediaManager) -> Option<windows::Media::Control::GlobalSys
     // With several sources, list them (to pick in the island menu); the picked one wins
     let n = all.Size().unwrap_or(0);
     let mut list = Vec::new();
-    // (titles of all, every 6 s: the thread runs every 1.5 s)
-    static ROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let due = ROUND.fetch_add(1, Ordering::Relaxed) % 4 == 0;
+    // (titles of all, at most every 6 s: the thread wakes on every player event)
+    static LISTED: Mutex<Option<Instant>> = Mutex::new(None);
+    let due = { let mut l = LISTED.lock().unwrap(); let d = l.is_none_or(|t| t.elapsed() >= Duration::from_secs(6)); if d { *l = Some(Instant::now()); } d };
     if n > 1 && due {
         for i in 0..n {
             let Ok(s) = all.GetAt(i) else { continue };
@@ -1249,6 +1250,28 @@ fn demo_media() {
 /// Longest wait for a media player's WinRT answer (a hung player must not freeze this thread).
 const WINRT_WAIT: Duration = Duration::from_secs(3);
 
+type MediaSession = windows::Media::Control::GlobalSystemMediaTransportControlsSession;
+
+/// Listens to every open player (any of them can become the one shown); drops the previous subscriptions.
+fn media_subscribe(mgr: &MediaManager, subs: &mut Vec<(MediaSession, [i64; 3])>) {
+    for (s, t) in subs.drain(..) {
+        let _ = s.RemoveMediaPropertiesChanged(t[0]);
+        let _ = s.RemovePlaybackInfoChanged(t[1]);
+        let _ = s.RemoveTimelinePropertiesChanged(t[2]);
+    }
+    let (Some(tx), Ok(all)) = (CMD_TX.get(), mgr.GetSessions()) else { return };
+    for i in 0..all.Size().unwrap_or(0) {
+        let Ok(s) = all.GetAt(i) else { continue };
+        let (a, b, c) = (tx.clone(), tx.clone(), tx.clone());
+        let t = [
+            s.MediaPropertiesChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| { let _ = a.send(Cmd::Refresh); Ok(()) })).unwrap_or(0),
+            s.PlaybackInfoChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| { let _ = b.send(Cmd::Refresh); Ok(()) })).unwrap_or(0),
+            s.TimelinePropertiesChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| { let _ = c.send(Cmd::Refresh); Ok(()) })).unwrap_or(0),
+        ];
+        subs.push((s, t));
+    }
+}
+
 fn media_thread(rx: Receiver<Cmd>) {
     unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
     // Retried if the media service doesn't answer in time (it used to wait forever)
@@ -1263,11 +1286,30 @@ fn media_thread(rx: Receiver<Cmd>) {
     let mut ver = 0u64;
     let mut art_tries = 0;
     let mut prev_art: Option<Arc<Vec<u8>>> = None;
+    // Woken by the players' events; the slow check only backs them up (and rereads art for a new song)
+    let resub = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut subs = Vec::new();
+    if let Some(tx) = CMD_TX.get() {
+        let wake = { let (tx, r) = (tx.clone(), resub.clone()); move || { r.store(true, Ordering::Relaxed); let _ = tx.send(Cmd::Refresh); } };
+        let w = wake.clone();
+        let _ = mgr.SessionsChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| { w(); Ok(()) }));
+        let _ = mgr.CurrentSessionChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| { wake(); Ok(()) }));
+    }
     loop {
-        match rx.recv_timeout(Duration::from_millis(1500)) {
+        if resub.swap(false, Ordering::Relaxed) { media_subscribe(&mgr, &mut subs); }
+        let wait = if art_tries < 8 && !key.is_empty() { Duration::from_millis(1500) } else { Duration::from_secs(10) };
+        let mut got = rx.recv_timeout(wait);
+        if matches!(got, Ok(Cmd::Refresh)) {
+            // A burst of events (timeline, state, title) makes a single read
+            std::thread::sleep(Duration::from_millis(150));
+            while let Ok(c) = rx.try_recv() { if !matches!(c, Cmd::Refresh) { got = Ok(c); break; } }
+        }
+        match got {
+            Ok(Cmd::Refresh) => {}
             Ok(cmd) => {
                 if let Some(s) = pick_session(&mgr) {
                     let _ = match cmd {
+                        Cmd::Refresh => Ok(true),
                         Cmd::Toggle => sys::await_timeout(s.TryTogglePlayPauseAsync(), WINRT_WAIT),
                         Cmd::Next => sys::await_timeout(s.TrySkipNextAsync(), WINRT_WAIT),
                         Cmd::Prev => sys::await_timeout(s.TrySkipPreviousAsync(), WINRT_WAIT),
