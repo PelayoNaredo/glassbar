@@ -287,6 +287,7 @@ pub fn set_link(v: Option<&str>) {
     EVENTS.lock().unwrap().clear();
     *STATUS.lock().unwrap() = (String::new(), 0);
     REQUEST.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::scheduler::poke("calendario");
 }
 
 static REQUEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -328,33 +329,51 @@ pub fn when_text(e: &Event, now: i64) -> String {
     if min < 60 { i18n::tf("en {} min", &[&min]) } else if min % 60 == 0 { i18n::tf("en {} h", &[&(min / 60)]) } else { i18n::tf("en {} h {} min", &[&(min / 60), &(min % 60)]) }
 }
 
-/// Thread: fetches the calendar every 10 minutes and checks alerts every 15 s.
-pub fn start() {
-    std::thread::spawn(|| {
-        let mut last: Option<std::time::Instant> = None;
-        loop {
-            let due = REQUEST.swap(false, std::sync::atomic::Ordering::Relaxed) || last.is_none_or(|t| t.elapsed() > Duration::from_secs(600));
-            if due {
-                if let Some(url) = link() {
-                    last = Some(std::time::Instant::now());
-                    match crate::net::fetch(&url) {
-                        Ok(b) => {
-                            let (offset, now) = local_now();
-                            let v = parse_ics(&String::from_utf8_lossy(&b), now - 86_400, now + 3 * 86_400, offset);
-                            *STATUS.lock().unwrap() = (String::new(), v.iter().filter(|e| e.end > now).count());
-                            *EVENTS.lock().unwrap() = v;
-                        }
-                        Err(f) => *STATUS.lock().unwrap() = (f.message(), 0),
+/// Seconds until the next alert window opens (5 min before or at a start), at most `cap`, at least 1.
+fn next_check(starts: &[i64], now: i64, cap: i64) -> u64 {
+    starts.iter().flat_map(|s| [s - 300, *s]).filter(|t| *t > now).map(|t| t - now).min().unwrap_or(cap).clamp(1, cap.max(1)) as u64
+}
+
+static LAST_FETCH: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static FETCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Scheduler job: fetches the calendar every 10 minutes (on its own thread) and checks alerts.
+pub fn start() { crate::scheduler::add("calendario", Duration::ZERO, tick); }
+
+fn tick() -> Duration {
+    use std::sync::atomic::Ordering;
+    let link = link();
+    let since = LAST_FETCH.lock().unwrap().map(|t| t.elapsed().as_secs() as i64);
+    let due = REQUEST.load(Ordering::Relaxed) || since.is_none_or(|s| s > 600);
+    match &link {
+        Some(url) if due && !FETCHING.swap(true, Ordering::SeqCst) => {
+            REQUEST.store(false, Ordering::Relaxed);
+            *LAST_FETCH.lock().unwrap() = Some(std::time::Instant::now());
+            let url = url.clone();
+            std::thread::spawn(move || {
+                match crate::net::fetch(&url) {
+                    Ok(b) => {
+                        let (offset, now) = local_now();
+                        let v = parse_ics(&String::from_utf8_lossy(&b), now - 86_400, now + 3 * 86_400, offset);
+                        *STATUS.lock().unwrap() = (String::new(), v.iter().filter(|e| e.end > now).count());
+                        *EVENTS.lock().unwrap() = v;
                     }
-                    crate::settings::refresh();
-                } else {
-                    EVENTS.lock().unwrap().clear();
+                    Err(f) => *STATUS.lock().unwrap() = (f.message(), 0),
                 }
-            }
-            notify();
-            std::thread::sleep(Duration::from_secs(15));
+                FETCHING.store(false, Ordering::SeqCst);
+                crate::settings::refresh();
+                crate::scheduler::poke("calendario");
+            });
         }
-    });
+        None if due => { REQUEST.store(false, Ordering::Relaxed); EVENTS.lock().unwrap().clear(); }
+        _ => {}
+    }
+    notify();
+    let (_, now) = local_now();
+    let starts: Vec<i64> = upcoming().iter().map(|e| e.start).collect();
+    // Without a link only alerts from a test file matter; `set_link` pokes this job
+    let cap = if link.is_some() { (600 - since.unwrap_or(0)).clamp(1, 600) } else { 300 };
+    Duration::from_secs(next_check(&starts, now, cap))
 }
 
 /// Alerts 5 minutes before and at start, once each.
@@ -378,6 +397,17 @@ fn notify() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn next_check_waits_for_the_next_alert_window() {
+        assert_eq!(next_check(&[], 1000, 600), 600);
+        assert_eq!(next_check(&[2000], 1000, 600), 600);
+        assert_eq!(next_check(&[1500], 1000, 600), 200);
+        assert_eq!(next_check(&[1200], 1000, 600), 200);
+        assert_eq!(next_check(&[1000], 1000, 600), 600);
+        assert_eq!(next_check(&[1001], 1000, 300), 1);
+        assert_eq!(next_check(&[5000], 1000, 0), 1);
+    }
 
     #[test]
     fn dates_round_trip() {

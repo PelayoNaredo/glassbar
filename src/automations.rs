@@ -246,33 +246,35 @@ fn current_state() -> Snapshot {
     }
 }
 
-/// Starts watching on a separate thread. Not in demo mode.
+static PREV: Mutex<Option<Snapshot>> = Mutex::new(None);
+static LOADED: Mutex<Option<(std::time::SystemTime, Vec<Rule>)>> = Mutex::new(None);
+
+/// Starts watching as a scheduler job: every 2 s with rules, otherwise only the file every 10 s. Not in demo mode.
 pub fn start() {
     if sys::demo() { return; }
-    std::thread::Builder::new().name("automatizaciones".into()).spawn(|| {
-        let mut prev: Option<Snapshot> = None;
-        let mut loaded: Option<(std::time::SystemTime, Vec<Rule>)> = None;
-        loop {
-            let mt = std::fs::metadata(file()).and_then(|m| m.modified()).ok();
-            let rules = match (mt, &loaded) {
-                (Some(t), Some((t0, r))) if t == *t0 => r.clone(),
-                (Some(t), _) => { let r = parse(&std::fs::read_to_string(file()).unwrap_or_default()).0; loaded = Some((t, r.clone())); r }
-                (None, _) => { loaded = None; Vec::new() }
-            };
-            if !rules.is_empty() {
-                let now = current_state();
-                let mut any = false;
-                for r in &rules {
-                    if fires(&r.trigger, prev.as_ref(), &now) { QUEUE.lock().unwrap().extend(r.actions.iter().cloned()); any = true; }
-                }
-                if any { unsafe { let _ = PostMessageW(Some(crate::bar_hwnd()), WM_AUTO, WPARAM(0), LPARAM(0)); } }
-                prev = Some(now);
-            } else {
-                prev = None;
-            }
-            std::thread::sleep(Duration::from_secs(2));
+    crate::scheduler::add("automatizaciones", Duration::ZERO, tick);
+}
+
+fn tick() -> Duration {
+    let mt = std::fs::metadata(file()).and_then(|m| m.modified()).ok();
+    let rules = {
+        let mut loaded = LOADED.lock().unwrap();
+        match (mt, loaded.as_ref()) {
+            (Some(t), Some((t0, r))) if t == *t0 => r.clone(),
+            (Some(t), _) => { let r = parse(&std::fs::read_to_string(file()).unwrap_or_default()).0; *loaded = Some((t, r.clone())); r }
+            (None, _) => { *loaded = None; Vec::new() }
         }
-    }).ok();
+    };
+    let mut prev = PREV.lock().unwrap();
+    if rules.is_empty() { *prev = None; return Duration::from_secs(10); }
+    let now = current_state();
+    let mut any = false;
+    for r in &rules {
+        if fires(&r.trigger, prev.as_ref(), &now) { QUEUE.lock().unwrap().extend(r.actions.iter().cloned()); any = true; }
+    }
+    if any { unsafe { let _ = PostMessageW(Some(crate::bar_hwnd()), WM_AUTO, WPARAM(0), LPARAM(0)); } }
+    *prev = Some(now);
+    Duration::from_secs(2)
 }
 
 /// On the bar thread: runs the queued actions.

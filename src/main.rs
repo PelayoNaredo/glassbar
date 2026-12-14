@@ -110,6 +110,7 @@ mod ask_ai;
 mod bookmarks;
 mod tabs;
 mod snippets;
+mod scheduler;
 mod quick_look;
 mod battery;
 mod ddc;

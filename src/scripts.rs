@@ -164,30 +164,52 @@ fn rescan(list: &mut Vec<Script>) -> bool {
     changed
 }
 
-pub fn start() {
-    std::thread::spawn(|| {
-        let mut tick = 0u32;
-        loop {
-            let now = RUN_NOW.swap(false, std::sync::atomic::Ordering::Relaxed);
-            let mut changed = false;
-            if tick % 5 == 0 || now { changed |= rescan(&mut SCRIPTS.lock().unwrap()); }
-            tick = tick.wrapping_add(1);
-            let due: Vec<(usize, String)> = SCRIPTS.lock().unwrap().iter().enumerate().filter(|(_, s)| now || Instant::now() >= s.next_run).map(|(i, s)| (i, s.path.clone())).collect();
-            for (i, path) in due {
-                let (prog, args) = command(&path);
-                let r = run(&prog, &args, &folder());
-                let mut l = SCRIPTS.lock().unwrap();
-                let Some(s) = l.get_mut(i).filter(|s| s.path == path) else { continue };
-                s.next_run = Instant::now() + s.every;
-                match r {
-                    Ok(t) => { let n = parse_output(&t); if s.output.as_ref() != Some(&n) || s.error.is_some() { changed = true; } s.output = Some(n); s.error = None; }
-                    Err(e) => { if s.error.as_ref() != Some(&e) { changed = true; } s.error = Some(e); }
-                }
+static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LAST_SCAN: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Scheduler job: rescans the folder (every 5 s with scripts, 10 s without) and runs due scripts on a worker.
+pub fn start() { crate::scheduler::add("scripts", Duration::ZERO, tick); }
+
+fn tick() -> Duration {
+    use std::sync::atomic::Ordering;
+    // The worker pokes this job when it finishes
+    if RUNNING.load(Ordering::SeqCst) { return Duration::from_secs(30); }
+    let now = RUN_NOW.swap(false, Ordering::Relaxed);
+    let rescan_every = if SCRIPTS.lock().unwrap().is_empty() { Duration::from_secs(10) } else { Duration::from_secs(5) };
+    let scanned = *LAST_SCAN.lock().unwrap();
+    let mut changed = false;
+    if now || scanned.is_none_or(|t| t.elapsed() >= rescan_every) {
+        changed |= rescan(&mut SCRIPTS.lock().unwrap());
+        *LAST_SCAN.lock().unwrap() = Some(Instant::now());
+    }
+    let due: Vec<(usize, String)> = SCRIPTS.lock().unwrap().iter().enumerate().filter(|(_, s)| now || Instant::now() >= s.next_run).map(|(i, s)| (i, s.path.clone())).collect();
+    if due.is_empty() {
+        if changed { crate::repaint_bar(); }
+        let l = SCRIPTS.lock().unwrap();
+        let rescan_every = if l.is_empty() { Duration::from_secs(10) } else { Duration::from_secs(5) };
+        let next = l.iter().map(|s| s.next_run.saturating_duration_since(Instant::now())).min().unwrap_or(rescan_every);
+        return next.min(rescan_every).max(Duration::from_millis(200));
+    }
+    RUNNING.store(true, Ordering::SeqCst);
+    let spawned = std::thread::Builder::new().name("scripts".into()).spawn(move || {
+        let mut changed = changed;
+        for (i, path) in due {
+            let (prog, args) = command(&path);
+            let r = run(&prog, &args, &folder());
+            let mut l = SCRIPTS.lock().unwrap();
+            let Some(s) = l.get_mut(i).filter(|s| s.path == path) else { continue };
+            s.next_run = Instant::now() + s.every;
+            match r {
+                Ok(t) => { let n = parse_output(&t); if s.output.as_ref() != Some(&n) || s.error.is_some() { changed = true; } s.output = Some(n); s.error = None; }
+                Err(e) => { if s.error.as_ref() != Some(&e) { changed = true; } s.error = Some(e); }
             }
-            if changed { crate::repaint_bar(); }
-            std::thread::sleep(Duration::from_secs(1));
         }
+        if changed { crate::repaint_bar(); }
+        RUNNING.store(false, Ordering::SeqCst);
+        crate::scheduler::poke("scripts");
     });
+    if spawned.is_err() { RUNNING.store(false, Ordering::SeqCst); return Duration::from_secs(1); }
+    Duration::from_secs(30)
 }
 
 /// Bar titles (empty without scripts). A failing script shows its name with a warning sign.
@@ -248,7 +270,7 @@ pub fn menu(i: usize, x: i32, y: i32, owner: windows::Win32::Foundation::HWND, r
     }
 }
 
-pub fn run_now() { RUN_NOW.store(true, std::sync::atomic::Ordering::Relaxed); }
+pub fn run_now() { RUN_NOW.store(true, std::sync::atomic::Ordering::Relaxed); crate::scheduler::poke("scripts"); }
 
 pub fn open_folder() {
     let c = folder();
