@@ -61,7 +61,7 @@ fn disable() {
     close();
     let h = WINDOW.swap(0, Ordering::Relaxed);
     SEL.with(|s| { if let Some(mut st) = s.borrow_mut().take() { st.release(); } });
-    if h != 0 { unsafe { let _ = DestroyWindow(HWND(h as _)); } }
+    if h != 0 { unsafe { let _ = DestroyWindow(HWND(h as _)); } crate::wallpaper::forget(HWND(h as _)); }
 }
 
 thread_local! { static KEYS: std::cell::Cell<Keys> = const { std::cell::Cell::new(Keys::new()) }; }
