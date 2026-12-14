@@ -1084,7 +1084,7 @@ fn wic_square_n(wic: &IWICImagingFactory, src: &IWICBitmapSource, px: u32) -> Op
 
 /// Album art at island size and also large for the music widget.
 fn load_art(props: &MediaProps) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
-    let s = props.Thumbnail().ok()?.OpenReadAsync().ok()?.join().ok()?;
+    let s = sys::await_timeout(props.Thumbnail().ok()?.OpenReadAsync(), WINRT_WAIT).ok()?;
     unsafe {
         let stream: IStream = CreateStreamOverRandomAccessStream(&s).ok()?;
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -1126,7 +1126,7 @@ fn pick_session(mgr: &MediaManager) -> Option<windows::Media::Control::GlobalSys
         for i in 0..n {
             let Ok(s) = all.GetAt(i) else { continue };
             let app = s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
-            let title = s.TryGetMediaPropertiesAsync().and_then(|o| o.join()).and_then(|p| p.Title()).map(|t| t.to_string()).unwrap_or_default();
+            let title = sys::await_timeout(s.TryGetMediaPropertiesAsync(), WINRT_WAIT).and_then(|p| p.Title()).map(|t| t.to_string()).unwrap_or_default();
             let playing = s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|st| st == PlayStatus::Playing).unwrap_or(false);
             if !title.is_empty() { list.push((app, title, playing)); }
         }
@@ -1179,9 +1179,19 @@ fn demo_media() {
     }
 }
 
+/// Longest wait for a media player's WinRT answer (a hung player must not freeze this thread).
+const WINRT_WAIT: Duration = Duration::from_secs(3);
+
 fn media_thread(rx: Receiver<Cmd>) {
     unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
-    let Some(mgr) = MediaManager::RequestAsync().ok().and_then(|o| o.join().ok()) else { return };
+    // Retried if the media service doesn't answer in time (it used to wait forever)
+    let mgr = loop {
+        match sys::await_timeout(MediaManager::RequestAsync(), Duration::from_secs(10)) {
+            Ok(m) => break m,
+            Err(e) if e.code() == ERROR_TIMEOUT.to_hresult() => std::thread::sleep(Duration::from_secs(5)),
+            Err(_) => return,
+        }
+    };
     let mut key = String::new();
     let mut ver = 0u64;
     let mut art_tries = 0;
@@ -1191,13 +1201,13 @@ fn media_thread(rx: Receiver<Cmd>) {
             Ok(cmd) => {
                 if let Some(s) = pick_session(&mgr) {
                     let _ = match cmd {
-                        Cmd::Toggle => s.TryTogglePlayPauseAsync().and_then(|o| o.join()),
-                        Cmd::Next => s.TrySkipNextAsync().and_then(|o| o.join()),
-                        Cmd::Prev => s.TrySkipPreviousAsync().and_then(|o| o.join()),
+                        Cmd::Toggle => sys::await_timeout(s.TryTogglePlayPauseAsync(), WINRT_WAIT),
+                        Cmd::Next => sys::await_timeout(s.TrySkipNextAsync(), WINRT_WAIT),
+                        Cmd::Prev => sys::await_timeout(s.TrySkipPreviousAsync(), WINRT_WAIT),
                         // Seek within the song (100 ns units), if the player allows it.
                         // If it refuses, the card stops offering seeks for this song
                         Cmd::Seek(t) => {
-                            let r = s.TryChangePlaybackPositionAsync(t).and_then(|o| o.join());
+                            let r = sys::await_timeout(s.TryChangePlaybackPositionAsync(t), WINRT_WAIT);
                             if !matches!(r, Ok(true)) && !sys::demo() {
                                 let title = MEDIA.lock().unwrap().as_ref().map(|m| m.title.clone()).unwrap_or_default();
                                 *SEEK_BAD_FOR.lock().unwrap() = title;
@@ -1220,7 +1230,7 @@ fn media_thread(rx: Receiver<Cmd>) {
         }
         let snap = (|| {
             let s = pick_session(&mgr)?;
-            let p = s.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+            let p = sys::await_timeout(s.TryGetMediaPropertiesAsync(), WINRT_WAIT).ok()?;
             let title = p.Title().ok()?.to_string();
             if title.is_empty() { return None; }
             let artist = p.Artist().ok()?.to_string();
@@ -1302,7 +1312,7 @@ fn geocode(city: &str) -> Option<(f64, f64)> {
 fn system_location() -> Option<(f64, f64)> {
     use windows::Devices::Geolocation::Geolocator;
     let g = Geolocator::new().ok()?;
-    let pos = g.GetGeopositionAsync().ok()?.join().ok()?;
+    let pos = sys::await_timeout(g.GetGeopositionAsync(), Duration::from_secs(20)).ok()?;
     let p = pos.Coordinate().ok()?.Point().ok()?.Position().ok()?;
     Some((p.Latitude, p.Longitude))
 }

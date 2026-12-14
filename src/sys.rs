@@ -337,6 +337,24 @@ pub fn sleep() { unsafe { let _ = windows::Win32::System::Power::SetSuspendState
 pub fn restart() { let _ = std::process::Command::new("shutdown").args(["/r", "/t", "0"]).spawn(); }
 pub fn shutdown() { let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).spawn(); }
 
+/// `.join()` of a WinRT operation with a time limit: past it, cancels it and fails with ERROR_TIMEOUT
+/// (a stuck media player or location service must not freeze the thread that asked).
+pub fn await_timeout<T: windows::core::RuntimeType + 'static>(op: windows::core::Result<windows_future::IAsyncOperation<T>>, limit: std::time::Duration) -> windows::core::Result<T> {
+    use windows_future::AsyncStatus;
+    let op = op?;
+    let end = std::time::Instant::now() + limit;
+    let mut nap = 1u64;
+    while op.Status()? == AsyncStatus::Started {
+        if std::time::Instant::now() >= end {
+            let _ = op.Cancel();
+            return Err(windows::core::Error::from(ERROR_TIMEOUT.to_hresult()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(nap));
+        nap = (nap * 2).min(20);
+    }
+    op.GetResults()
+}
+
 /// Waits for `child` at most `limit`; past it, kills it and returns None.
 pub fn wait_child(child: &mut std::process::Child, limit: std::time::Duration) -> Option<std::process::ExitStatus> {
     let end = std::time::Instant::now() + limit;
@@ -731,6 +749,18 @@ mod tests {
         let e = output_timeout(std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(0x0800_0000), Duration::from_millis(300)).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn await_timeout_returns_or_gives_up() {
+        use std::time::{Duration, Instant};
+        use windows_future::IAsyncOperation;
+        assert_eq!(await_timeout(Ok(IAsyncOperation::<i32>::ready(Ok(7))), Duration::from_secs(1)).unwrap(), 7);
+        assert_eq!(await_timeout(Ok(IAsyncOperation::<i32>::spawn(|| { std::thread::sleep(Duration::from_millis(50)); Ok(8) })), Duration::from_secs(5)).unwrap(), 8);
+        let t = Instant::now();
+        let e = await_timeout(Ok(IAsyncOperation::<i32>::spawn(|| { std::thread::sleep(Duration::from_secs(3)); Ok(9) })), Duration::from_millis(200)).unwrap_err();
+        assert_eq!(e.code(), ERROR_TIMEOUT.to_hresult());
+        assert!(t.elapsed() < Duration::from_secs(2));
     }
 
     #[test]
