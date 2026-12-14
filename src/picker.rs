@@ -1,10 +1,6 @@
-//! Cuentagotas de color de pantalla (como el de PowerToys o ColorSlurp, con aire de macOS).
-//!
-//! Dos ventanas: una capa casi invisible que cubre todo el escritorio virtual (recoge el ratón y pone
-//! el cursor de cruz) y, encima, la lupa: una ventana pequeña con alfa por píxel que se pinta con
-//! Direct2D sobre un DIB y se sube con `UpdateLayeredWindow`. Las dos se excluyen de la captura
-//! (`WDA_EXCLUDEFROMCAPTURE`), así que el `BitBlt` de la pantalla ve lo que hay debajo.
-//! Todo es autocontenido: no usa nada del resto de la barra.
+//! Screen color picker (like PowerToys or ColorSlurp). A near-invisible overlay over the virtual desktop
+//! takes the mouse; a per-pixel-alpha loupe sits on top. Both are excluded from capture
+//! (`WDA_EXCLUDEFROMCAPTURE`) so `BitBlt` of the screen sees what's underneath. Self-contained.
 
 use std::cell::RefCell;
 use std::mem::ManuallyDrop;
@@ -23,47 +19,45 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
-/// Píxeles por lado de la zona capturada (impar: hay un píxel central).
+/// Captured pixels per side (odd: there's a center pixel).
 const N: i32 = 13;
 const HALF: i32 = N / 2;
 const ENTER_MS: f32 = 180.0;
 const EXIT_MS: f32 = 140.0;
-/// Constante de tiempo con la que la lupa persigue al cursor (s).
+/// Time constant for the loupe following the cursor (s).
 const FOLLOW_TAU: f32 = 0.045;
-/// Si el ratón sigue pulsado al acabar la salida, se espera a que se suelte (como mucho esto).
+/// If a mouse button is still down after the exit animation, wait for release (at most this long).
 const RELEASE_WAIT_MS: f32 = 1500.0;
 
-/// Abre el cuentagotas (bloquea el hilo que lo llama, con su propio bucle de mensajes).
-/// Devuelve el color elegido (r, g, b) o None si se cancela con Esc o clic derecho.
+/// Opens the picker (blocks the calling thread with its own message loop).
+/// Returns the picked (r, g, b), or None if cancelled with Esc or right click.
 pub fn pick() -> Option<(u8, u8, u8)> {
     EVENTS.with(|e| e.borrow_mut().clear());
     let mut p = Picker::new()?;
     let (res, quit) = p.run();
     drop(p);
-    // Si alguien pidió cerrar el hilo mientras estaba abierto, el aviso se devuelve a la cola
+    // If someone asked the thread to quit meanwhile, re-post it
     if let Some(code) = quit { unsafe { PostQuitMessage(code); } }
     res
 }
 
-// ---------------------------------------------------------------- funciones puras
 
-/// `#RRGGBB` en mayúsculas.
+/// Uppercase `#RRGGBB`.
 fn hex(r: u8, g: u8, b: u8) -> String { format!("#{r:02X}{g:02X}{b:02X}") }
 
-/// Esquina superior izquierda de la caja visible de la lupa (`w`×`h`) para un cursor en (`cx`, `cy`):
-/// abajo a la derecha del cursor, a `off` píxeles; si no cabe, al otro lado (izquierda / arriba), y al
-/// final se encaja dentro del monitor `mon` = (izq, arriba, der, abajo).
+/// Top-left of the loupe's visible box (`w`×`h`) for a cursor at (`cx`, `cy`): below-right at `off`
+/// px, flipping left/up when it doesn't fit, then clamped into monitor `mon` = (left, top, right, bottom).
 fn place(cx: i32, cy: i32, w: i32, h: i32, off: i32, mon: (i32, i32, i32, i32)) -> (i32, i32) {
     let (l, t, r, b) = mon;
     let mut x = cx + off;
     if x + w > r { x = cx - off - w; }
     let mut y = cy + off;
     if y + h > b { y = cy - off - h; }
-    // Monitor diminuto: al menos que no se salga (si no cabe, manda la esquina de arriba a la izquierda)
+    // Tiny monitor: at least stay inside (top-left wins if it doesn't fit)
     (x.min(r - w).max(l), y.min(b - h).max(t))
 }
 
-/// Deshace el velo de la capa (negro con alfa 1/255) si no se pudo excluir de la captura.
+/// Undoes the overlay's veil (black at alpha 1/255) when capture exclusion failed.
 fn unblend(c: u8) -> u8 { ((c as u32 * 255 + 127) / 254).min(255) as u8 }
 
 fn ease_out(t: f32) -> f32 { let u = 1.0 - t.clamp(0.0, 1.0); 1.0 - u * u * u }
@@ -74,20 +68,20 @@ fn rect(l: f32, t: f32, r: f32, b: f32) -> D2D_RECT_F { D2D_RECT_F { left: l, to
 fn ellipse(x: f32, y: f32, r: f32) -> D2D1_ELLIPSE { D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: r, radiusY: r } }
 fn rrect(r: D2D_RECT_F, rad: f32) -> D2D1_ROUNDED_RECT { D2D1_ROUNDED_RECT { rect: r, radiusX: rad, radiusY: rad } }
 
-/// Medidas de la lupa en píxeles físicos para una escala de monitor.
+/// Loupe dimensions in physical pixels for a monitor scale.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Geo {
     s: f32,
-    /// Lado de cada píxel ampliado (entero: así la cuadrícula queda nítida).
+    /// Side of each magnified pixel (integer, so the grid stays crisp).
     cell: i32,
-    /// Diámetro de la lupa.
+    /// Loupe diameter.
     d: i32,
-    /// Margen transparente alrededor (sombra y rebote de la escala).
+    /// Transparent margin around it (shadow and scale overshoot).
     m: i32,
     gap: i32,
     pill_h: i32,
     off: i32,
-    /// Tamaño de la ventana.
+    /// Window size.
     w: i32,
     h: i32,
 }
@@ -100,11 +94,10 @@ impl Geo {
         let (m, gap, pill_h, off) = (px(20.0), px(8.0), px(28.0), px(20.0));
         Geo { s, cell, d, m, gap, pill_h, off, w: d + 2 * m, h: d + gap + pill_h + 2 * m }
     }
-    /// Alto de la parte visible (lupa + pastilla).
+    /// Height of the visible part (loupe + pill).
     fn body_h(&self) -> i32 { self.d + self.gap + self.pill_h }
 }
 
-// ---------------------------------------------------------------- eventos (ventanas y gancho → bucle)
 
 #[derive(Clone, Copy, Debug)]
 enum Ev { Pick, Cancel, Nudge(i32, i32), Reframe }
@@ -113,7 +106,7 @@ thread_local! { static EVENTS: RefCell<Vec<Ev>> = const { RefCell::new(Vec::new(
 
 fn push(e: Ev) { EVENTS.with(|v| v.borrow_mut().push(e)); }
 
-/// Teclas que usa el cuentagotas (Mayús + flecha mueve 10 px).
+/// Picker keys (Shift + arrow moves 10 px).
 fn key_event(vk: u32) -> Option<Ev> {
     let step = if unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } < 0 { 10 } else { 1 };
     match VIRTUAL_KEY(vk as u16) {
@@ -127,8 +120,8 @@ fn key_event(vk: u32) -> Option<Ev> {
     }
 }
 
-/// Gancho de teclado: las teclas del cuentagotas llegan aunque Windows no deje traer la capa al
-/// frente, y no se escapan a la ventana de debajo.
+/// Low-level keyboard hook: picker keys arrive even if Windows won't bring the overlay to front, and they
+/// don't leak to the window below.
 unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if code == HC_ACTION as i32 && lp.0 != 0 {
@@ -167,16 +160,15 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
 unsafe extern "system" fn loupe_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
-            // La lupa no estorba al ratón: todo va a la capa de debajo
+            // The loupe never takes the mouse: everything goes to the overlay below
             WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
 }
 
-// ---------------------------------------------------------------- superficies GDI
 
-/// DIB de 32 bits (de arriba abajo) seleccionado en un DC de memoria.
+/// Top-down 32-bit DIB selected into a memory DC.
 pub(crate) struct Surface { pub(crate) dc: HDC, bmp: HBITMAP, old: HGDIOBJ, pub(crate) bits: *mut u32 }
 
 impl Surface {
@@ -214,7 +206,6 @@ impl Drop for Surface {
     }
 }
 
-// ---------------------------------------------------------------- el cuentagotas
 
 struct Picker {
     overlay: HWND,
@@ -232,20 +223,20 @@ struct Picker {
     geo: Geo,
     hmon: HMONITOR,
     mon: (i32, i32, i32, i32),
-    /// Píxeles capturados alrededor del cursor (BGRA, alfa a 0).
+    /// Captured pixels around the cursor (BGRA, alpha 0).
     px: [u32; (N * N) as usize],
     cur: POINT,
-    /// Posición actual de la ventana de la lupa (persigue a la de destino).
+    /// Current loupe window position (chases the target).
     pos: (f32, f32),
     snap: bool,
     refresh: bool,
-    /// La capa no se pudo excluir de la captura: hay que deshacer su velo.
+    /// Overlay couldn't be excluded from capture: undo its veil.
     compensate: bool,
-    /// La lupa se puede deslizar por encima del cursor (excluida de la captura).
+    /// Loupe may glide over the cursor (it's excluded from capture).
     glide: bool,
     t0: Instant,
     last: Instant,
-    /// Salida en curso: (inicio, escala y opacidad de partida).
+    /// Exit in progress: (start, starting scale and opacity).
     exit: Option<(Instant, f32, f32)>,
     result: Option<(u8, u8, u8)>,
     dirty: bool,
@@ -257,7 +248,7 @@ impl Picker {
             let fac = crate::popup::factory()?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
             let family = pick_family(&dw);
-            // Coordenadas físicas en este hilo, pase lo que pase con el resto del proceso
+            // Physical coordinates on this thread, whatever the rest of the process uses
             let prev_dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let now = Instant::now();
             let mut p = Picker {
@@ -267,7 +258,7 @@ impl Picker {
                 px: [0; (N * N) as usize], cur: POINT::default(), pos: (0.0, 0.0), snap: true, refresh: true,
                 compensate: false, glide: true, t0: now, last: now, exit: None, result: None, dirty: true,
             };
-            // Si algo falla a medias, el Drop deshace lo que se llegó a crear
+            // If anything fails halfway, Drop cleans up what was created
             p.init()?;
             Some(p)
         }
@@ -278,7 +269,7 @@ impl Picker {
             let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
             let (oc, lc) = (w!("GlassbarPickerOverlay"), w!("GlassbarPickerLoupe"));
             let cross = LoadCursorW(None, IDC_CROSS).unwrap_or_default();
-            // Fondo negro: el velo (alfa 1/255) es siempre el mismo, y se puede deshacer si hace falta
+            // Black background: the veil (alpha 1/255) is always the same and can be undone if needed
             let black = HBRUSH(GetStockObject(BLACK_BRUSH).0);
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(overlay_proc), hInstance: hinst, lpszClassName: oc, hCursor: cross, hbrBackground: black, ..Default::default() });
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(loupe_proc), hInstance: hinst, lpszClassName: lc, ..Default::default() });
@@ -286,14 +277,14 @@ impl Picker {
             let (vx, vy, vw, vh) = virtual_screen();
             self.overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, oc, w!("Glassbar picker"), WS_POPUP,
                 vx, vy, vw, vh, None, None, Some(hinst), None).ok()?;
-            // Alfa 1 (no 0): así la capa sigue recibiendo el ratón
+            // Alpha 1 (not 0) so the overlay still receives the mouse
             SetLayeredWindowAttributes(self.overlay, COLORREF(0), 1, LWA_ALPHA).ok()?;
             self.compensate = SetWindowDisplayAffinity(self.overlay, WDA_EXCLUDEFROMCAPTURE).is_err();
-            // La lupa es "propiedad" de la capa: siempre queda encima de ella
+            // The loupe is owned by the overlay: always stays above it
             self.loupe = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, lc, w!("Glassbar loupe"), WS_POPUP,
                 0, 0, 1, 1, Some(self.overlay), None, Some(hinst), None).ok()?;
-            // Si no se puede excluir, la colocación la mantiene lejos del cursor, pero sin deslizarse por encima
-            // MACBAR_PICKER_SHOW=1 deja la lupa visible en capturas (para comprobarla a la vista)
+            // Without exclusion, placement keeps it away from the cursor but it doesn't glide over it.
+            // MACBAR_PICKER_SHOW=1 keeps the loupe visible in screenshots
             self.glide = std::env::var_os("MACBAR_PICKER_SHOW").is_none() && SetWindowDisplayAffinity(self.loupe, WDA_EXCLUDEFROMCAPTURE).is_ok();
 
             self.screen = GetDC(None);
@@ -301,7 +292,7 @@ impl Picker {
             self.grab = Some(Surface::new(N, N)?);
             self.rt = Some(self.make_rt()?);
 
-            // Primer fotograma (invisible) antes de enseñar nada
+            // First (invisible) frame before showing anything
             let _ = GetCursorPos(&mut self.cur);
             self.update();
             self.t0 = Instant::now();
@@ -327,15 +318,15 @@ impl Picker {
                 ..Default::default()
             };
             let rt = self.fac.CreateDCRenderTarget(&props).ok()?;
-            // Se pinta en píxeles físicos: la escala la pone `Geo`
+            // Paint in physical pixels: `Geo` applies the scale
             rt.SetDpi(96.0, 96.0);
-            // Sobre fondo transparente, ClearType deja bordes de colores
+            // ClearType leaves colored fringes on a transparent background
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             Some(rt)
         }
     }
 
-    /// Bucle propio: devuelve el resultado y, si llegó un WM_QUIT, su código.
+    /// Own loop: returns the result and, if a WM_QUIT arrived, its code.
     fn run(&mut self) -> (Option<(u8, u8, u8)>, Option<i32>) {
         let mut msg = MSG::default();
         loop {
@@ -345,7 +336,7 @@ impl Picker {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
-                // Alguien cerró la capa por su cuenta
+                // Someone closed the overlay on their own
                 if !IsWindow(Some(self.overlay)).as_bool() { return (None, None); }
             }
             for ev in EVENTS.with(|e| std::mem::take(&mut *e.borrow_mut())) { self.handle(ev); }
@@ -354,11 +345,11 @@ impl Picker {
             if self.dirty { self.render(); }
             unsafe {
                 if self.animating() {
-                    // Al ritmo de la composición: movimiento sin tirones
+                    // Paced by composition: smooth motion
                     if DwmFlush().is_err() { std::thread::sleep(Duration::from_millis(8)); }
                 } else {
-                    // Quieto: se duerme hasta el próximo mensaje, y cada 200 ms se vuelve a mirar la
-                    // pantalla (por si lo de debajo cambia, un vídeo por ejemplo)
+                    // Idle: sleep until the next message, re-reading the screen every 200 ms (what's
+                    // underneath may change, e.g. a video)
                     if MsgWaitForMultipleObjects(None, false, 200, QS_ALLINPUT) == WAIT_TIMEOUT { self.refresh = true; }
                 }
             }
@@ -396,7 +387,7 @@ impl Picker {
         self.dirty = true;
     }
 
-    /// Escala y opacidad de ahora (entrada con rebote, salida encogiéndose).
+    /// Current scale and opacity (bouncy enter, shrinking exit).
     fn anim(&self) -> (f32, f32) {
         if let Some((t, s0, a0)) = self.exit {
             let k = ease_out(t.elapsed().as_secs_f32() * 1000.0 / EXIT_MS);
@@ -420,7 +411,7 @@ impl Picker {
         self.entering() || self.exit.is_some() || (self.pos.0 - t.0).abs() > 0.5 || (self.pos.1 - t.1).abs() > 0.5
     }
 
-    /// ¿Terminó? (la salida acabó y ya no hay botones pulsados).
+    /// Done? (exit finished and no buttons held).
     fn finished(&self) -> Option<Option<(u8, u8, u8)>> {
         let (t, _, _) = self.exit?;
         let ms = t.elapsed().as_secs_f32() * 1000.0;
@@ -455,7 +446,7 @@ impl Picker {
         if before != (self.pos.0.round(), self.pos.1.round()) || self.entering() { self.dirty = true; }
     }
 
-    /// Monitor bajo el cursor: si cambia, la lupa se rehace a su escala y salta (sin deslizarse).
+    /// Monitor under the cursor: on change, rebuild the loupe at its scale and jump (no glide).
     fn monitor(&mut self) {
         unsafe {
             let hm = MonitorFromPoint(self.cur, MONITOR_DEFAULTTONEAREST);
@@ -480,7 +471,7 @@ impl Picker {
         }
     }
 
-    /// Copia la zona de N×N alrededor del cursor. true = cambió algo.
+    /// Copies the N×N area around the cursor. true = something changed.
     fn capture(&mut self) -> bool {
         let Some(g) = &self.grab else { return false };
         unsafe {
@@ -517,12 +508,12 @@ impl Picker {
             if rt.BindDC(c.dc, &rc).is_err() { self.rt = None; self.dirty = true; return; }
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-            // Escala alrededor del centro de la lupa
+            // Scale around the loupe center
             let (px, py) = (g.w as f32 / 2.0, g.m as f32 + g.d as f32 / 2.0);
             rt.SetTransform(&Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: px * (1.0 - sc), M32: py * (1.0 - sc) });
             let _ = self.draw(&rt);
             rt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
-            // Si el fotograma no sale, se rehace el render target y se repite
+            // If the frame fails, rebuild the render target and retry
             if rt.EndDraw(None, None).is_err() { self.rt = None; self.dirty = true; return; }
             let dst = POINT { x: self.pos.0.round() as i32, y: self.pos.1.round() as i32 };
             let size = SIZE { cx: g.w, cy: g.h };
@@ -532,7 +523,7 @@ impl Picker {
         }
     }
 
-    /// Lupa + pastilla, en píxeles físicos de la ventana.
+    /// Loupe + pill, in the window's physical pixels.
     fn draw(&self, rt: &ID2D1DCRenderTarget) -> Option<()> {
         let g = &self.geo;
         let s = g.s;
@@ -542,14 +533,14 @@ impl Picker {
         let r = d / 2.0;
         let (cx, cy) = (x0 + r, y0 + r);
         unsafe {
-            // Sombra suave: círculos concéntricos muy tenues, algo desplazados hacia abajo
+            // Soft shadow: faint concentric circles, slightly offset down
             let sh = brush(rgba(0.0, 0.0, 0.0, 0.03))?;
             for i in 0..9 {
                 let e = r + i as f32 * 1.2 * s;
                 rt.FillEllipse(&ellipse(cx, cy + 2.5 * s, e), &sh);
             }
 
-            // Píxeles ampliados, sin suavizado, recortados al círculo
+            // Magnified pixels, unsmoothed, clipped to the circle
             let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE }, dpiX: 96.0, dpiY: 96.0 };
             let bmp = rt.CreateBitmap(D2D_SIZE_U { width: N as u32, height: N as u32 }, Some(self.px.as_ptr() as _), (N * 4) as u32, &props).ok()?;
             let mask: ID2D1Geometry = self.fac.CreateEllipseGeometry(&ellipse(cx, cy, r)).ok()?.cast().ok()?;
@@ -565,7 +556,7 @@ impl Picker {
             rt.PushLayer(&lp, None);
             ManuallyDrop::drop(&mut lp.geometricMask);
             rt.DrawBitmap(&bmp, Some(&rect(x0, y0, x0 + d, y0 + d)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
-            // Retícula fina (gris: se ve igual sobre claro que sobre oscuro)
+            // Thin grid (grey: reads the same on light and dark)
             if let Some(grid) = brush(rgba(0.5, 0.5, 0.5, 0.26)) {
                 for i in 1..N {
                     let o = (i * g.cell) as f32;
@@ -573,7 +564,7 @@ impl Picker {
                     rt.FillRectangle(&rect(x0, y0 + o, x0 + d, y0 + o + 1.0), &grid);
                 }
             }
-            // Píxel central: marco blanco con un filo negro por fuera (se ve sobre cualquier color)
+            // Center pixel: white frame with a black outer edge (visible on any color)
             let (ccx, ccy, cs) = (x0 + (HALF * g.cell) as f32, y0 + (HALF * g.cell) as f32, g.cell as f32);
             let bw = (1.5 * s).max(1.5);
             if let Some(k) = brush(rgba(0.0, 0.0, 0.0, 0.6)) {
@@ -585,13 +576,13 @@ impl Picker {
             }
             rt.PopLayer();
 
-            // Aro blanco con filos oscuros dentro y fuera
+            // White ring with dark edges inside and out
             let ring = 3.0 * s;
             rt.DrawEllipse(&ellipse(cx, cy, r - ring / 2.0), &brush(rgba(1.0, 1.0, 1.0, 0.95))?, ring, None);
             if let Some(k) = brush(rgba(0.0, 0.0, 0.0, 0.18)) { rt.DrawEllipse(&ellipse(cx, cy, r - ring - 0.5), &k, 1.0, None); }
             if let Some(k) = brush(rgba(0.0, 0.0, 0.0, 0.35)) { rt.DrawEllipse(&ellipse(cx, cy, r + 0.5), &k, 1.0, None); }
 
-            // Pastilla: muestra de color + hex
+            // Pill: color swatch + hex
             let (cr, cg, cb) = self.center();
             let txt: Vec<u16> = hex(cr, cg, cb).encode_utf16().collect();
             let fmt = self.fmt.as_ref()?;
@@ -640,7 +631,7 @@ impl Drop for Picker {
     }
 }
 
-/// Escritorio virtual (todos los monitores), en píxeles físicos.
+/// Virtual desktop (all monitors), in physical pixels.
 pub(crate) fn virtual_screen() -> (i32, i32, i32, i32) {
     unsafe {
         (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
@@ -648,10 +639,10 @@ pub(crate) fn virtual_screen() -> (i32, i32, i32, i32) {
     }
 }
 
-/// Segoe UI Variable (Windows 11) si está; si no, Segoe UI. Terminada en 0, lista para PCWSTR.
+/// Chosen font, else Segoe UI Variable (Windows 11), else Segoe UI. NUL-terminated for PCWSTR.
 pub(crate) fn pick_family(dw: &IDWriteFactory) -> Vec<u16> {
-    let elegida = crate::tipografia_elegida();
-    let want = elegida.as_deref().unwrap_or("Segoe UI Variable Text");
+    let chosen = crate::tipografia_elegida();
+    let want = chosen.as_deref().unwrap_or("Segoe UI Variable Text");
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let found = unsafe {
         let mut col: Option<IDWriteFontCollection> = None;
@@ -669,7 +660,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hex_en_mayusculas_y_con_ceros() {
+    fn hex_uppercase_zero_padded() {
         assert_eq!(hex(0, 0, 0), "#000000");
         assert_eq!(hex(255, 255, 255), "#FFFFFF");
         assert_eq!(hex(0x1A, 0x0B, 0xC3), "#1A0BC3");
@@ -679,50 +670,50 @@ mod tests {
     const MON: (i32, i32, i32, i32) = (0, 0, 1920, 1080);
 
     #[test]
-    fn lupa_abajo_a_la_derecha_si_cabe() {
+    fn loupe_below_right_when_it_fits() {
         assert_eq!(place(500, 400, 130, 166, 20, MON), (520, 420));
     }
 
     #[test]
-    fn lupa_salta_al_otro_lado_en_los_bordes() {
-        // Borde derecho: a la izquierda del cursor
+    fn loupe_flips_at_edges() {
+        // Right edge: left of the cursor
         assert_eq!(place(1900, 400, 130, 166, 20, MON), (1750, 420));
-        // Borde de abajo: encima del cursor
+        // Bottom edge: above the cursor
         assert_eq!(place(500, 1070, 130, 166, 20, MON), (520, 884));
-        // Esquina de abajo a la derecha: arriba a la izquierda
+        // Bottom-right corner: top-left
         assert_eq!(place(1919, 1079, 130, 166, 20, MON), (1769, 893));
     }
 
     #[test]
-    fn lupa_no_sale_del_monitor_ni_tapa_el_cursor() {
-        // Monitor secundario a la izquierda, con coordenadas negativas
+    fn loupe_stays_on_monitor_and_off_cursor() {
+        // Secondary monitor on the left, with negative coordinates
         let mon = (-1280, -200, 0, 824);
         for &(cx, cy) in &[(-1280, -200), (-1, 823), (-640, 300), (-1279, 823), (-1, -200)] {
             let (x, y) = place(cx, cy, 130, 166, 20, mon);
-            assert!(x >= mon.0 && x + 130 <= mon.2, "x fuera: {x} para {cx},{cy}");
-            assert!(y >= mon.1 && y + 166 <= mon.3, "y fuera: {y} para {cx},{cy}");
-            // El píxel central (y su vecindad capturada) nunca queda debajo de la lupa
-            let dentro = cx + HALF >= x && cx - HALF < x + 130 && cy + HALF >= y && cy - HALF < y + 166;
-            assert!(!dentro, "la lupa tapa el cursor en {cx},{cy}");
+            assert!(x >= mon.0 && x + 130 <= mon.2, "x outside: {x} for {cx},{cy}");
+            assert!(y >= mon.1 && y + 166 <= mon.3, "y outside: {y} for {cx},{cy}");
+            // The center pixel (and its captured neighbourhood) is never under the loupe
+            let covered = cx + HALF >= x && cx - HALF < x + 130 && cy + HALF >= y && cy - HALF < y + 166;
+            assert!(!covered, "loupe covers the cursor at {cx},{cy}");
         }
     }
 
     #[test]
-    fn lupa_en_monitor_diminuto_se_encaja() {
+    fn loupe_clamped_on_tiny_monitor() {
         assert_eq!(place(50, 50, 130, 166, 20, (0, 0, 100, 100)), (0, 0));
     }
 
     #[test]
-    fn velo_se_deshace() {
+    fn veil_is_undone() {
         assert_eq!(unblend(0), 0);
         assert_eq!(unblend(254), 255);
         assert_eq!(unblend(255), 255);
-        // 128 * 254/255 ≈ 127,5 → la pantalla da 127 o 128; ambos vuelven a ~128
+        // 128 * 254/255 ≈ 127.5 → the screen gives 127 or 128; both map back to ~128
         assert!((127..=129).contains(&unblend(127)));
     }
 
     #[test]
-    fn geometria_entera_a_cualquier_escala() {
+    fn integer_geometry_at_any_scale() {
         for s in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
             let g = Geo::new(s);
             assert_eq!(g.d, g.cell * N);

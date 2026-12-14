@@ -1,25 +1,22 @@
-//! Papelera flotante al arrastrar un widget: aparece abajo, en el centro de la pantalla del widget, y
-//! soltarlo encima lo quita (como apagarlo en Configuración: vuelve a su sitio si se enciende otra vez).
-//!
-//! Es una ventana propia, transparente a los clics: el widget arrastrado tiene el ratón capturado y
-//! pregunta con `over` si el cursor está encima.
+//! Floating trash shown while dragging a widget; dropping it there removes the widget (same as turning it
+//! off in Settings). Click-through window: the dragged widget holds the mouse capture and asks `over`.
 
 use super::*;
 
-/// Ventana (DIP) y radio del círculo.
+/// Window size (DIP) and circle radius.
 const BOX: f32 = 96.0;
 const R: f32 = 30.0;
-/// Margen hasta el borde de abajo del área de trabajo.
+/// Gap to the bottom of the work area.
 const BOTTOM: f32 = 36.0;
 
 struct Trash {
     hwnd: HWND,
     gpu: Option<Gpu>,
     born: Instant,
-    /// Cursor encima ahora, y su resaltado animado (0..1)
+    /// Cursor over it now, and its animated highlight (0..1)
     hot: bool,
     heat: f32,
-    /// Yéndose: se desvanece y se cierra
+    /// Leaving: fades out and closes
     leaving: Option<Instant>,
     last: Instant,
 }
@@ -35,7 +32,7 @@ pub(super) fn register(hinst: HINSTANCE) {
     }
 }
 
-/// Centro (px de pantalla) donde va, en la pantalla de `over`.
+/// Center (screen px) on the monitor of `over`.
 fn spot(over: HWND) -> (i32, i32, f32) {
     unsafe {
         let mon = MonitorFromWindow(over, MONITOR_DEFAULTTONEAREST);
@@ -47,7 +44,7 @@ fn spot(over: HWND) -> (i32, i32, f32) {
     }
 }
 
-/// Empieza un arrastre: sale la papelera (si ya estaba yéndose, vuelve).
+/// A drag started: show the trash (or cancel its fade-out).
 pub(super) fn show(over: HWND) {
     if T.with(|t| t.borrow_mut().as_mut().map(|t| { t.leaving = None; t.hot = false; }).is_some()) { return; }
     let (cx, cy, s) = spot(over);
@@ -62,7 +59,7 @@ pub(super) fn show(over: HWND) {
     }
 }
 
-/// ¿Está el cursor encima? (y la papelera se resalta). Con holgura: no hace falta apuntar al píxel.
+/// Is the cursor over it? Also updates the highlight. Generous hit radius.
 pub(super) fn over() -> bool {
     T.with(|t| {
         let mut t = t.borrow_mut();
@@ -79,7 +76,7 @@ pub(super) fn over() -> bool {
     })
 }
 
-/// Se acabó el arrastre: se va con un fundido.
+/// Drag ended: fade out.
 pub(super) fn hide() {
     T.with(|t| if let Some(t) = t.borrow_mut().as_mut() {
         if t.leaving.is_none() { t.leaving = Some(Instant::now()); }
@@ -108,7 +105,7 @@ fn paint(h: HWND) {
         let Some(gpu) = t.gpu.as_ref() else { return };
         let dc = &gpu.dc;
         let c = BOX / 2.0;
-        // Entra subiendo un poco; con el cursor encima crece (nada de eso con «Reducir movimiento»)
+        // Rises in and grows on hover (neither with reduced motion)
         let lift = if reduced { 0.0 } else { (1.0 - k_in) * 10.0 };
         let r = R * if reduced { 1.0 } else { 1.0 + 0.14 * t.heat };
         unsafe {
@@ -116,17 +113,17 @@ fn paint(h: HWND) {
             dc.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             let e = D2D1_ELLIPSE { point: Vector2 { X: c, Y: c + lift }, radiusX: r, radiusY: r };
             let es = D2D1_ELLIPSE { point: Vector2 { X: c, Y: c + lift + 2.0 }, radiusX: r + 1.0, radiusY: r + 1.0 };
-            // Cristal oscuro que, al apuntarle, se vuelve rojo
+            // Dark glass that turns red on hover
             let h_ = t.heat;
             let fill = rgba(0.11 + 0.75 * h_, 0.11 + 0.11 * h_, 0.13 + 0.09 * h_, (0.74 + 0.14 * h_) * a);
             if let Ok(b) = dc.CreateSolidColorBrush(&rgba(0.0, 0.0, 0.0, 0.22 * a), None) { dc.FillEllipse(&es, &b); }
             if let Ok(b) = dc.CreateSolidColorBrush(&fill, None) { dc.FillEllipse(&e, &b); }
             if let Ok(b) = dc.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.22 * a), None) { dc.DrawEllipse(&e, &b, 1.0, None); }
-            // El cubo, a trazos: tapa, asa y cuerpo con dos rayas
+            // Stroked bin: lid, handle and body with two lines
             if let Ok(w) = dc.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.95 * a), None) {
                 let (x, y) = (c, c + lift);
                 let line = |x0: f32, y0: f32, x1: f32, y1: f32| dc.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &w, 1.8, None);
-                // La tapa se levanta un poco al apuntarle
+                // Lid tilts up on hover
                 let tilt = if reduced { 0.0 } else { 3.0 * h_ };
                 line(x - 11.0, y - 7.0 - tilt, x + 11.0, y - 7.0);
                 line(x - 4.0, y - 10.5 - tilt * 0.8, x + 4.0, y - 10.5 - tilt * 0.4);

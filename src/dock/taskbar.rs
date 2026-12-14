@@ -1,13 +1,5 @@
-//! Ocultar la barra de tareas de Windows para que el Dock la sustituya (opción apagada de serie).
-//!
-//! Se hace como lo hacen las barras alternativas, y siempre de forma reversible: se pone la barra en
-//! «ocultar automáticamente» (así Windows deja de reservarle su hueco y las ventanas maximizadas llegan
-//! hasta el Dock) y se esconden sus ventanas (la principal y las de los demás monitores). Antes de tocar
-//! nada se apunta en `barra_windows_oculta.ini` cómo estaba. Al salir, al apagar la opción, al cerrar la
-//! sesión o si Glassbar se cae (aviso de fallo), se deja como estaba y se borra la nota; si Glassbar se cerró
-//! sin poder hacerlo (lo mataron, se fue la luz), al arrancar encuentra la nota y lo arregla. No se
-//! escribe nada en el registro: el estado de «ocultar automáticamente» lo guarda Windows por su cuenta y
-//! se le devuelve el que tenía.
+//! Hides the Windows taskbar so the Dock replaces it (off by default). Always reversible: the original
+//! auto-hide state is saved to `barra_windows_oculta.ini` first and restored on exit, crash or next start.
 
 use super::*;
 use std::sync::atomic::AtomicBool;
@@ -16,13 +8,13 @@ static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 fn marker() -> String { sys::config_dir() + "\\barra_windows_oculta.ini" }
 
-/// Estado que se apuntó antes de ocultarla (None si no hay nota).
+/// State saved before hiding (None if there is no marker).
 fn saved_state() -> Option<u32> {
     let txt = std::fs::read_to_string(marker()).ok()?;
     txt.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == "estado").and_then(|(_, v)| v.trim().parse().ok())).or(Some(0))
 }
 
-/// Barras de tareas del Explorador: la principal y la de cada monitor secundario.
+/// Explorer taskbars: the primary one and one per secondary monitor.
 fn trays() -> Vec<(HWND, bool)> {
     let mut v: Vec<(HWND, bool)> = trayhost::explorer_tray().map(|h| (h, true)).into_iter().collect();
     unsafe {
@@ -47,16 +39,15 @@ fn set_state(st: u32) {
     crate::appbar(ABM_SETSTATE, &mut abd);
 }
 
-/// ¿Está oculta por el Dock?
 pub(super) fn hidden() -> bool { HIDDEN.load(Ordering::Relaxed) }
 
-/// La oculta (apuntando antes cómo estaba).
+/// Auto-hide makes Windows release the reserved strip, so maximized windows reach the Dock.
 pub(super) fn hide() {
     if trayhost::explorer_tray().is_none() { return; }
     if saved_state().is_none() {
         let st = get_state();
         let _ = std::fs::create_dir_all(sys::config_dir());
-        // Escritura atómica: nunca queda una nota a medias
+        // Atomic write: never leave a half-written marker
         let tmp = marker() + ".tmp";
         if std::fs::write(&tmp, format!("; Glassbar ocultó la barra de tareas de Windows; al arrancar se deja como estaba\nestado = {st}\n")).is_err() || std::fs::rename(&tmp, marker()).is_err() { return; }
     }
@@ -66,8 +57,7 @@ pub(super) fn hide() {
     enforce();
 }
 
-/// Mientras está oculta: el Explorador la vuelve a enseñar (al reiniciarse, al cambiar de pantalla, con
-/// el ratón en el borde…) y se esconde otra vez.
+/// Explorer shows it again (on restart, display change, mouse at the edge…), so hide it again.
 pub(super) fn enforce() {
     if !hidden() { return; }
     for (h, _) in trays() {
@@ -75,7 +65,7 @@ pub(super) fn enforce() {
     }
 }
 
-/// La deja como estaba y borra la nota. Se puede llamar siempre (sin nota y sin ocultar, no hace nada).
+/// Restores the original state and deletes the marker. Safe to call anytime.
 pub(crate) fn restore() {
     let saved = saved_state();
     if saved.is_none() && !hidden() { return; }
@@ -84,14 +74,14 @@ pub(crate) fn restore() {
         if get_state() != orig { set_state(orig); }
     }
     for (h, primary) in trays() {
-        // Con la barra de Glassbar abajo, la principal la gestiona ella (sigue escondida)
+        // With Glassbar's bar at the bottom, the bar owns the primary taskbar (stays hidden)
         if primary && crate::bar_bottom() { continue; }
         unsafe { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); }
     }
     let _ = std::fs::remove_file(marker());
 }
 
-/// Al arrancar: si un cierre anterior la dejó oculta, se arregla.
+/// On startup: fixes a taskbar left hidden by a previous unclean exit.
 pub(super) fn recover() {
     if saved_state().is_some() { restore(); }
 }

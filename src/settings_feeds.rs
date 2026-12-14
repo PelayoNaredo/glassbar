@@ -1,24 +1,14 @@
-//! Secciones «Noticias» y «Bolsa» de la ventana de Configuración: todo lo que antes había que escribir a
-//! mano en widgets.ini, con campos de texto propios (`textfield.rs`).
-//!
-//! - Bolsa: lista de valores (se reordena arrastrando o con ↑ ↓, × para quitar), buscador con
-//!   sugerencias de Yahoo Finance (en un hilo, 300 ms después de dejar de escribir; la petición solo lleva
-//!   lo escrito) y opciones de la gráfica, la variación y el refresco.
-//! - Noticias: temas de Google Noticias, país e idioma, fuentes propias (se comprueban al añadirlas),
-//!   palabras a silenciar, medios a ocultar y opciones de las páginas.
-//!
-//! Cada cambio se guarda al momento en widgets.ini (`stocks::set_cfg`, `news::set_cfg`) y el widget lo
-//! enseña en el siguiente tic. Es un submódulo de `settings` para usar sus controles (interruptor,
-//! selector) tal cual.
+//! Settings «Noticias» and «Bolsa» sections: everything once hand-edited in widgets.ini. Each change is
+//! saved at once (`stocks::set_cfg`, `news::set_cfg`); the Yahoo search request carries only the typed text.
 
 use super::*;
 use crate::textfield::{Ev, TextField};
 use crate::{news, stocks};
 
-/// Ids de las zonas de estas secciones (por encima de los de `settings`).
+/// Hit ids for these sections (above the `settings` ones).
 pub(super) const FID: u32 = 60_000;
 pub(super) const END: u32 = FID + 2000;
-/// Filas con un control de `settings` (interruptor o selector): FID + hueco × 16 (+ 1.. sus opciones).
+/// Rows with a `settings` control (switch or selector): FID + slot × 16 (+ 1.. for its options).
 const L_PERIOD: u32 = 1;
 const L_CHART: u32 = 2;
 const L_VAR: u32 = 3;
@@ -30,10 +20,10 @@ const L_IMAGES: u32 = 13;
 fn lid(slot: u32) -> u32 { FID + slot * 16 }
 const FIELD0: u32 = FID + 1000;
 const SUGG0: u32 = FID + 1100;
-/// «Añadir tal cual» (sin sugerencia).
+/// «Añadir tal cual» (no suggestion).
 const RAW: u32 = SUGG0 + 99;
 const STOCK0: u32 = FID + 1200;
-/// Avisos de precio (pastillas con ×).
+/// Price alerts (pills with ×).
 const ALERT0: u32 = FID + 1300;
 const TOPIC0: u32 = FID + 1500;
 const REGION0: u32 = FID + 1530;
@@ -41,7 +31,7 @@ const SRC0: u32 = FID + 1600;
 const MUTE0: u32 = FID + 1700;
 const HIDE0: u32 = FID + 1800;
 const NOW0: u32 = FID + 1900;
-/// Claves de animación propias (no son zonas pulsables).
+/// Own animation keys (not hit zones).
 const ANIM0: u32 = 900_000;
 
 const STOCK_H: f32 = 46.0;
@@ -56,7 +46,7 @@ impl Page {
     pub(super) fn of(s: Sec) -> Option<Page> { match s { Sec::Stocks => Some(Page::Stocks), Sec::News => Some(Page::News), _ => None } }
 }
 
-/// Campos de texto (índice en `Feeds::fields`).
+/// Text fields (index into `Feeds::fields`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Fid { Search = 0, Src = 1, Mute = 2, Hide = 3, Alert = 4 }
 const FIELDS: [Fid; 5] = [Fid::Search, Fid::Src, Fid::Mute, Fid::Hide, Fid::Alert];
@@ -66,8 +56,7 @@ impl Fid {
     fn id(self) -> u32 { FIELD0 + self as u32 * 4 }
 }
 
-// ================================================================ búsqueda de valores (Yahoo Finance)
-/// Una sugerencia del buscador.
+/// One search suggestion.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Sugg { pub sym: String, pub name: String, pub exch: String, pub kind: String }
 
@@ -75,7 +64,7 @@ pub(crate) fn search_url(q: &str) -> String {
     format!("https://query1.finance.yahoo.com/v1/finance/search?q={}&quotesCount={SUGGS}&newsCount=0", net::encode(q.trim()))
 }
 
-/// Objetos `{…}` de primer nivel dentro de un array JSON (`s` empieza tras el `[`).
+/// Top-level `{…}` objects in a JSON array (`s` starts after the `[`).
 fn json_objects(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut depth, mut start, mut in_str, mut esc) = (0i32, 0usize, false, false);
@@ -95,16 +84,16 @@ fn json_objects(s: &str) -> Vec<&str> {
     out
 }
 
-/// Tipos de valor de Yahoo y su rótulo (en español; se traduce al pintarlo).
+/// Yahoo quote types and their label (Spanish; translated when painted).
 const KINDS: [(&str, &str); 8] = [
     ("EQUITY", "Acción"), ("ETF", "ETF"), ("INDEX", "Índice"), ("CRYPTOCURRENCY", "Cripto"), ("CURRENCY", "Divisa"),
     ("MUTUALFUND", "Fondo"), ("FUTURE", "Futuro"), ("OPTION", "Opción"),
 ];
 fn kind_label(qt: &str) -> &'static str { KINDS.iter().find(|k| k.0 == qt).map(|k| k.1).unwrap_or("") }
-/// Rótulo del tipo en el idioma de la interfaz (los que no son nuestros, tal cual).
+/// Kind label in the UI language (unknown ones as-is).
 fn kind_t(k: &str) -> String { KINDS.iter().find(|x| x.1 == k).map(|x| i18n::t(x.1).to_string()).unwrap_or_else(|| k.to_string()) }
 
-/// Respuesta de `v1/finance/search` → sugerencias (las de símbolo raro, fuera).
+/// `v1/finance/search` response → suggestions (odd symbols dropped).
 pub(crate) fn parse_search(json: &str) -> Vec<Sugg> {
     let Some(i) = json.find("\"quotes\":") else { return Vec::new() };
     let Some(r) = json[i + 9..].trim_start().strip_prefix('[') else { return Vec::new() };
@@ -119,7 +108,7 @@ pub(crate) fn parse_search(json: &str) -> Vec<Sugg> {
     }).take(SUGGS).collect()
 }
 
-/// Sugerencias de muestra para el modo demo (sin red).
+/// Sample suggestions for demo mode (offline).
 fn demo_search(q: &str) -> Vec<Sugg> {
     const L: [(&str, &str, &str, &str); 14] = [
         ("SAN.MC", "Banco Santander", "Madrid", "Acción"), ("SAN", "Banco Santander", "NYSE", "Acción"),
@@ -133,11 +122,11 @@ fn demo_search(q: &str) -> Vec<Sugg> {
         .map(|s| Sugg { sym: s.0.into(), name: s.1.into(), exch: s.2.into(), kind: s.3.into() }).collect()
 }
 
-// ================================================================ estado
+
 enum Search { Idle, Waiting, Busy, Done(Vec<Sugg>), Failed }
 enum Check { Idle, Busy, Ok(String), Err(String) }
 
-/// Lo que traen los hilos (búsqueda y comprobación de feeds), con su número de petición.
+/// What the threads bring back (search and feed check), with their request number.
 #[derive(Default)]
 struct Inbox {
     search: Option<(u64, Option<Vec<Sugg>>)>,
@@ -145,10 +134,10 @@ struct Inbox {
 }
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox { search: None, check: None });
 
-/// Arrastre de una fila de la bolsa: cuál, dónde se cogió y dónde va el ratón.
+/// Stock row drag: which, where it was grabbed and where the mouse is.
 struct Drag { from: usize, y0: f32, y: f32, live: bool }
 
-/// Hueco en el que cae la fila arrastrada (todas miden lo mismo: basta con lo que se movió).
+/// Slot the dragged row lands in (all rows are the same height, so the offset is enough).
 fn drag_to(d: &Drag, n: usize) -> usize {
     let pos = (d.from as f32 * STOCK_H + d.y - d.y0) / STOCK_H;
     (pos.round().max(0.0) as usize).min(n.saturating_sub(1))
@@ -156,7 +145,7 @@ fn drag_to(d: &Drag, n: usize) -> usize {
 
 pub(super) struct Feeds {
     fields: [TextField; 5],
-    /// Por qué no se pudo añadir el último aviso de precio
+    /// Why the last price alert couldn't be added
     alert_err: Option<String>,
     focus: Option<Fid>,
     st: stocks::Cfg,
@@ -164,15 +153,15 @@ pub(super) struct Feeds {
     search: Search,
     req: u64,
     due: Option<Instant>,
-    /// Sugerencia resaltada con ↑ ↓.
+    /// Suggestion highlighted with ↑ ↓.
     sel: usize,
     check: Check,
     check_gen: u64,
     drag: Option<Drag>,
-    /// Arriba de la primera fila de la lista de la bolsa en el último fotograma (todas miden STOCK_H).
+    /// Top of the first stock row in the last frame (all are STOCK_H tall).
     list_top: Option<f32>,
     swallow: bool,
-    /// Medios de los titulares de ahora (para ofrecer ocultarlos).
+    /// Sources of the current headlines (to offer hiding them).
     now_src: Vec<String>,
 }
 
@@ -210,7 +199,7 @@ impl Feeds {
         self.fields[f as usize].focus();
         self.focus = Some(f);
     }
-    /// El clic que llega al soltar un arrastre no cuenta (podría caer en el × de otra fila).
+    /// The click that arrives when a drag ends doesn't count (it could land on another row's ×).
     pub(super) fn swallow_click(&mut self) -> bool { std::mem::take(&mut self.swallow) }
     pub(super) fn wake_ms(&self) -> Option<u32> {
         let blink = self.focus.and_then(|f| self.fields[f as usize].wake_ms());
@@ -220,13 +209,13 @@ impl Feeds {
     pub(super) fn caret(&self) -> Option<(f32, f32, f32)> { self.focus.and_then(|f| self.fields[f as usize].caret_point()) }
 
     fn suggestions(&self) -> &[Sugg] { if let Search::Done(v) = &self.search { v.as_slice() } else { &[] } }
-    /// Lo escrito, si vale como símbolo para añadirlo tal cual.
+    /// The typed text, if it's a valid symbol to add as-is.
     fn raw_symbol(&self) -> Option<String> {
         let s = self.fields[0].text().trim().to_uppercase();
         stocks::valid_symbol(&s).then_some(s)
     }
 
-    // ------------------------------------------------------------ bolsa
+    // ------------------------------------------------------------ stocks
     fn save_stocks(&mut self) { stocks::set_cfg(self.st.clone()); }
     fn add_stock(&mut self, sym: &str, name: &str, market: &str) {
         let sym = sym.trim().to_uppercase();
@@ -235,7 +224,7 @@ impl Feeds {
         self.st.names.retain(|n| n.0 != sym);
         if !name.is_empty() || !market.is_empty() { self.st.names.push((sym, name.to_string(), market.to_string())); }
         self.save_stocks();
-        // Se vacía el buscador para el siguiente
+        // Clear the search box for the next one
         self.fields[0].set_text("");
         self.search = Search::Idle;
         self.due = None;
@@ -257,7 +246,7 @@ impl Feeds {
         self.st.syms.remove(i);
         self.save_stocks();
     }
-    /// Añade el aviso de precio escrito («SAN.MC > 7,20»); si no se entiende, dice por qué.
+    /// Adds the typed price alert («SAN.MC > 7,20»); if it can't be parsed, says why.
     fn add_alert(&mut self) {
         let text = self.fields[Fid::Alert as usize].text().trim().to_string();
         if text.is_empty() { return; }
@@ -272,7 +261,7 @@ impl Feeds {
         }
     }
 
-    /// Nombre y mercado de un valor de la lista.
+    /// Name and market of a listed symbol.
     fn stock_info(&self, sym: &str) -> (String, String) {
         let known = self.st.names.iter().find(|n| n.0 == sym);
         let name = known.map(|n| n.1.clone()).filter(|n| !n.is_empty()).or_else(|| stocks::known_name(sym)).unwrap_or_default();
@@ -280,7 +269,7 @@ impl Feeds {
         (name, market)
     }
 
-    // ------------------------------------------------------------ noticias
+    // ------------------------------------------------------------ news
     fn save_news(&mut self) { news::set_cfg(self.nw.clone()); }
     fn add_word(&mut self, f: Fid) {
         let w = self.fields[f as usize].text().trim().to_string();
@@ -290,11 +279,11 @@ impl Feeds {
         self.field(f).set_text("");
         self.save_news();
     }
-    /// Comprueba la URL escrita en un hilo; si funciona, se añade (ver `data`).
+    /// Checks the typed URL on a thread; if it works it's added (see `data`).
     fn start_check(&mut self) {
         let mut url = self.fields[1].text().trim().to_string();
         if url.is_empty() { return; }
-        // «elpais.com/rss» también vale
+        // «elpais.com/rss» works too
         if !url.contains("://") { url = format!("https://{url}"); }
         if self.nw.feeds.iter().any(|f| f.eq_ignore_ascii_case(&url)) { self.check = Check::Err(i18n::t("Ya está en la lista").into()); return; }
         if self.nw.feeds.len() >= news::MAX_FEEDS { self.check = Check::Err(i18n::tf("Como mucho {} fuentes propias", &[&news::MAX_FEEDS])); return; }
@@ -318,23 +307,22 @@ impl Feeds {
     }
 }
 
-// ================================================================ filas
-/// Clase de pastilla: casilla (varias), opción (una), quitar (×) o añadir (+).
+/// Pill kind: checkbox (many), radio (one), remove (×) or add (+).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ChipK { Check, Radio, Remove, Add }
 struct Chip { label: String, on: bool, id: u32, k: ChipK }
 
 enum R {
-    /// Etiqueta y descripción con un control de `settings` (id0 = la fila; sus opciones, id0 + 1..).
+    /// Label and description with a `settings` control (id0 = the row; its options id0 + 1..).
     Line(String, String, Ctl, u32),
     Chips(Vec<Chip>),
-    /// Campo de texto con su botón (glifo, texto) opcional.
+    /// Text field with an optional (glyph, text) button.
     Field(Fid, Option<(&'static str, String)>),
-    /// Texto suelto (con un glifo; `accent` = el glifo en el color de acento).
+    /// Plain text (with a glyph; `accent` = glyph in the accent color).
     Note(String, Option<&'static str>, bool),
     Sugg(usize),
     Raw(String),
-    /// Hueco `k` de la lista de la bolsa con el valor `i` (None = el que se arrastra).
+    /// Slot `k` of the stock list holding item `i` (None = the one being dragged).
     Stock(usize, Option<usize>),
     Source(usize),
 }
@@ -347,7 +335,7 @@ fn chip_w(ui: &Ui, c: &Chip) -> f32 {
     ui.p.width(&ui.f.lbl, &c.label) + 24.0 + extra
 }
 
-/// Posición de cada pastilla en filas que se parten al no caber: (x, y) desde arriba a la izquierda.
+/// Position of each pill in wrapping rows: (x, y) from the top-left.
 fn chip_layout(ui: &Ui, chips: &[Chip], avail: f32) -> (Vec<(f32, f32, f32)>, f32) {
     let (mut x, mut y) = (0.0f32, 0.0f32);
     let mut v = Vec::new();
@@ -361,12 +349,12 @@ fn chip_layout(ui: &Ui, chips: &[Chip], avail: f32) -> (Vec<(f32, f32, f32)>, f3
 }
 
 impl Settings {
-    /// Pinta una de estas secciones desde `y`; devuelve dónde acaba.
+    /// Paints one of these sections from `y`; returns where it ends.
     pub(super) fn feeds_page(&mut self, ui: &mut Ui, page: Page, y: f32, live: bool, dt: f32) -> f32 {
         let groups = match page { Page::Stocks => self.stocks_groups(), Page::News => self.news_groups() };
         if live { self.feeds.list_top = None; }
         let y = self.render(ui, groups, y, live, dt);
-        // La fila que se arrastra, por encima de todo y donde va el ratón
+        // The dragged row, above everything and following the mouse
         if live {
             if let (Some(d), Some(t0)) = (self.feeds.drag.as_ref().filter(|d| d.live), self.feeds.list_top) {
                 let (from, dy) = (d.from, d.y - d.y0);
@@ -378,7 +366,7 @@ impl Settings {
                     ui.rt.FillRoundedRectangle(&rrect(r, 9.0), &ui.brush(rgba(v, v, v + 0.01, 0.97)));
                     ui.rt.FillRoundedRectangle(&rrect(r, 9.0), &ui.wa(0.06));
                 }
-                // Al soltarla, se desliza desde aquí a su hueco
+                // On release it slides from here into its slot
                 self.anim.insert(ANIM0 + from as u32, top);
                 self.stock_row(ui, from, top, STOCK_H, false, true);
             }
@@ -410,7 +398,7 @@ impl Settings {
         if n >= stocks::MAX_SYMBOLS { add.push(R::Note(i18n::tf("Como mucho {} valores: quita alguno para añadir otro", &[&stocks::MAX_SYMBOLS]), None, false)); }
         let mut list: Vec<R> = Vec::new();
         if n == 0 { list.push(R::Note(t("Aún no hay valores: búscalos arriba"), None, false)); }
-        // Mientras se arrastra, las demás filas dejan el hueco donde caería
+        // While dragging, the other rows leave a gap where it would land
         let order: Vec<Option<usize>> = match f.drag.as_ref().filter(|d| d.live) {
             Some(d) => {
                 let to = self.drag_target();
@@ -421,7 +409,7 @@ impl Settings {
             None => (0..n).map(Some).collect(),
         };
         for (k, i) in order.into_iter().enumerate() { list.push(R::Stock(k, i)); }
-        // Avisos de precio: el campo y los que hay (× para quitarlos)
+        // Price alerts: the field and existing ones (× removes)
         let mut alerts = vec![R::Note(t("Un aviso en la isla cada vez que el precio cruce la cifra"), None, false), R::Field(Fid::Alert, Some(("\u{E710}", t("Añadir"))))];
         if let Some(e) = &f.alert_err { alerts.push(R::Note(e.clone(), Some("\u{E7BA}"), false)); }
         if !f.st.alerts.is_empty() {
@@ -454,7 +442,7 @@ impl Settings {
         let t = |s: &'static str| i18n::t(s).to_string();
         let region = news::REGIONS.iter().find(|r| r.0 == f.nw.region).unwrap_or(&news::REGIONS[0]);
         let topics: Vec<Chip> = news::TOPICS.iter().enumerate().map(|(i, tp)| Chip {
-            // «Nacional» es el país elegido
+            // «Nacional» is the chosen country
             label: if tp.0 == "nacional" { t(region.1) } else { t(tp.1) },
             on: f.nw.topics.iter().any(|k| k == tp.0), id: TOPIC0 + i as u32, k: ChipK::Check,
         }).collect();
@@ -476,7 +464,7 @@ impl Settings {
         if !f.nw.mute.is_empty() { mute.push(words(&f.nw.mute, MUTE0)); }
         let mut hide = vec![R::Field(Fid::Hide, Some(("\u{E710}", t("Añadir"))))];
         if !f.nw.hide.is_empty() { hide.push(words(&f.nw.hide, HIDE0)); }
-        // Los medios que salen ahora, para ocultarlos de un toque
+        // Sources in the current headlines, to hide with one tap
         let now: Vec<Chip> = f.now_src.iter().filter(|s| !f.nw.hide.iter().any(|h| news::matches_term(s, h))).take(10).enumerate()
             .map(|(i, s)| Chip { label: s.clone(), on: false, id: NOW0 + i as u32, k: ChipK::Add }).collect();
         if !now.is_empty() { hide.push(R::Note(t("Salen ahora (toca para ocultar):"), None, false)); hide.push(R::Chips(now)); }
@@ -499,7 +487,7 @@ impl Settings {
         ]
     }
 
-    /// Hueco al que iría la fila que se arrastra.
+    /// Slot the dragged row would go to.
     fn drag_target(&self) -> usize {
         self.feeds.drag.as_ref().map(|d| drag_to(d, self.feeds.st.syms.len())).unwrap_or(0)
     }
@@ -538,7 +526,7 @@ impl Settings {
             let mut prev_field = false;
             let mut prev_note = false;
             for (j, (r, h)) in rows.into_iter().zip(hs).enumerate() {
-                // Sin raya delante de las notas ni de las pastillas que van con su campo
+                // No divider before notes or before pills that belong to their field
                 let joined = matches!(r, R::Note(..)) || ((prev_field || prev_note) && matches!(r, R::Chips(_)));
                 if j > 0 && !joined { unsafe { ui.rt.FillRectangle(&rect(X0 + IN, ry, X1 - IN, ry + px), &ui.card_edge); } }
                 prev_field = matches!(r, R::Field(..));
@@ -634,9 +622,9 @@ impl Settings {
             }
             R::Stock(k, i) => {
                 if hits && k == 0 { self.feeds.list_top = Some(y); }
-                // El hueco de la que se arrastra se queda vacío (ella se pinta encima, al final)
+                // The dragged row's slot stays empty (it's painted on top, at the end)
                 let Some(i) = i else { return };
-                // Con el arrastre en marcha, cada fila se desliza a su hueco nuevo
+                // While dragging, each row slides to its new slot
                 let ty = y;
                 let ay = if self.feeds.drag.as_ref().is_some_and(|d| d.live) || self.anim.contains_key(&(ANIM0 + i as u32)) {
                     let v = self.ease(ANIM0 + i as u32, ty, dt);
@@ -661,7 +649,7 @@ impl Settings {
         }
     }
 
-    /// × redondo que aparece al pasar el ratón por la fila (centrado en cx, cy).
+    /// Round × shown when hovering the row (centered at cx, cy).
     fn remove_btn(&self, ui: &mut Ui, cx: f32, cy: f32, id: u32, row_k: f32, hits: bool) {
         let a = row_k.max(0.0);
         if a > 0.01 {
@@ -673,14 +661,14 @@ impl Settings {
         if hits { ui.hit(rect(cx - 12.0, cy - 12.0, cx + 12.0, cy + 12.0), id); }
     }
 
-    /// Una fila de la lista de la bolsa: asa, símbolo y nombre, mercado; al pasar el ratón, ↑ ↓ ×.
+    /// One stock row: handle, symbol and name, market; on hover, ↑ ↓ ×.
     fn stock_row(&self, ui: &mut Ui, i: usize, y: f32, h: f32, hits: bool, lifted: bool) {
         let Some(sym): Option<String> = self.feeds.st.syms.get(i).cloned() else { return };
         let (l, rr) = (X0 + IN, X1 - IN);
         let id = STOCK0 + i as u32 * 4;
         let k = if lifted { 1.0 } else { (0..4).map(|s| ui.heat(id + s)).fold(0.0f32, f32::max) };
         if k > 0.01 && !lifted { unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(X0 + 4.0, y + 3.0, X1 - 4.0, y + h - 3.0), 8.0), &ui.wa(0.045 * k)); } }
-        // Asa (de donde se coge para arrastrar; vale toda la fila)
+        // Handle (the whole row is draggable)
         ui.glyph(&ui.f.icon, "\u{E700}", l - 4.0, y, 20.0, h, &ui.wa(0.28 + 0.3 * k));
         let (name, market) = self.feeds.stock_info(&sym);
         let x = l + 24.0;
@@ -712,14 +700,14 @@ impl Settings {
         }
     }
 
-    /// Una pastilla (tema, país, palabra…).
+    /// A pill (topic, country, word…).
     fn chip(&self, ui: &mut Ui, c: &Chip, r: D2D_RECT_F, hits: bool) {
         let k = ui.heat(c.id);
         let rad = CHIP_H / 2.0;
         let filled = c.on && matches!(c.k, ChipK::Check | ChipK::Radio);
         unsafe {
             if filled {
-                // Como la opción elegida de un selector
+                // Like the selected option of a selector
                 let fill = if ui.ink > 0.5 { rgba(1.0, 1.0, 1.0, 1.0) } else { rgba(1.0, 1.0, 1.0, 0.17 + 0.04 * k) };
                 if ui.ink > 0.5 { ui.rt.FillRoundedRectangle(&rrect(rect(r.left, r.top + 0.6, r.right, r.bottom + 0.6), rad), &ui.brush(rgba(0.0, 0.0, 0.0, 0.10))); }
                 ui.rt.FillRoundedRectangle(&rrect(r, rad), &ui.brush(fill));
@@ -742,8 +730,8 @@ impl Settings {
         if hits { ui.hit(r, c.id); }
     }
 
-    // ------------------------------------------------------------ eventos
-    /// Lanza la búsqueda cuando pasó la espera (se llama al pintar).
+    // ------------------------------------------------------------ events
+    /// Starts the search once the debounce has passed (called on paint).
     pub(super) fn feeds_pump(&mut self) {
         let f = &mut self.feeds;
         let Some(d) = f.due else { return };
@@ -761,12 +749,12 @@ impl Settings {
         });
     }
 
-    /// Llegó algo de un hilo (WM_PANEL_DATA).
+    /// Something arrived from a thread (WM_PANEL_DATA).
     pub(super) fn feeds_data(&mut self) {
         let (s, c) = { let mut ib = INBOX.lock().unwrap(); (ib.search.take(), ib.check.take()) };
         let f = &mut self.feeds;
         if let Some((g, r)) = s {
-            // Solo la respuesta a lo último que se escribió
+            // Only the reply to the latest input
             if g == f.req && f.due.is_none() {
                 f.search = match r { Some(v) => Search::Done(v), None => Search::Failed };
                 f.sel = 0;
@@ -809,7 +797,7 @@ impl Settings {
                 let key = news::TOPICS[(i - TOPIC0) as usize].0;
                 let on = f.nw.topics.iter().any(|k| k == key);
                 if on { f.nw.topics.retain(|k| k != key); } else { f.nw.topics.push(key.to_string()); }
-                // En el orden de la lista (el de las URLs)
+                // In list order (the URL order)
                 let order: Vec<String> = news::TOPICS.iter().filter(|t| f.nw.topics.iter().any(|k| k == t.0)).map(|t| t.0.to_string()).collect();
                 f.nw.topics = order;
                 f.save_news();
@@ -841,7 +829,7 @@ impl Settings {
         Re::Stay
     }
 
-    /// Teclas con un campo enfocado: todas son suyas (también ↑ ↓ y Esc).
+    /// Keys with a field focused: all are its own (↑ ↓ and Esc too).
     pub(super) fn feeds_key(&mut self, vk: u16) -> Option<Re> {
         let fid = self.feeds.focus?;
         if Page::of(self.sec) != Some(fid.page()) { self.feeds.blur(); return None; }
@@ -866,7 +854,7 @@ impl Settings {
                 Fid::Alert => f.add_alert(),
             },
             Some(Ev::Cancel) => {
-                // Esc: lo escrito se descarta y el campo deja de editarse
+                // Esc: discard the text and stop editing
                 f.field(fid).set_text("");
                 if fid == Fid::Search { f.search = Search::Idle; f.due = None; }
                 if fid == Fid::Src { f.check = Check::Idle; }
@@ -885,7 +873,7 @@ impl Settings {
         true
     }
 
-    /// Cambió el texto de un campo: el buscador espera un poco antes de pedir sugerencias.
+    /// A field's text changed: the search box waits a bit before asking for suggestions.
     fn feeds_changed(&mut self, fid: Fid) {
         let f = &mut self.feeds;
         match fid {
@@ -911,7 +899,7 @@ impl Settings {
                     None => {
                         let was = f.focus.is_some();
                         f.blur();
-                        // ¿Se coge una fila de la bolsa? (no sus botones de la derecha)
+                        // Grabbing a stock row? (not its buttons on the right)
                         if let (Page::Stocks, Some(t0)) = (page, f.list_top) {
                             let k = ((y - t0) / STOCK_H).floor();
                             if x < X1 - IN - 3.0 * 26.0 && y >= TOP - 6.0 && k >= 0.0 && (k as usize) < f.st.syms.len() {
@@ -942,10 +930,8 @@ impl Settings {
         }
     }
 
-    /// Prueba visual (MACBAR_SETTINGSTEST): `bolsa`, `bolsa_buscar` (escribe «santander» en el buscador),
-    /// `bolsa_abajo`, `bolsa_arrastre` (una fila a medio arrastrar),
-    /// `noticias`, `noticias_medio` (añade una fuente de ejemplo y una palabra, y escribe otra) o
-    /// `noticias_abajo` (baja hasta el final); `escritorio` abre «Escritorio y widgets» (ordenar); `acerca`, «Acerca de».
+    /// Visual test (MACBAR_SETTINGSTEST): `bolsa`, `bolsa_buscar`, `bolsa_abajo`, `bolsa_arrastre`, `noticias`,
+    /// `noticias_medio`, `noticias_abajo`, `escritorio`, `acerca`, `atajos`, `perfiles`.
     pub(super) fn feeds_test_hook(&mut self) {
         static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let Ok(v) = std::env::var("MACBAR_SETTINGSTEST") else { return };
@@ -955,10 +941,10 @@ impl Settings {
             "escritorio" => self.sec = Sec::Desk,
             "acerca" => self.sec = Sec::About,
             "atajos" => self.sec = Sec::Shortcuts,
-            // Perfiles de widgets, con el nombre de uno nuevo a medio escribir
+            // Widget profiles, with a new one's name half typed
             "perfiles" => { self.sec = Sec::Desk; self.wp_start(None); }
             "bolsa_abajo" => { self.sec = Sec::Stocks; self.scroll_to = 10_000.0; }
-            // Una fila cogida y arrastrada fila y media hacia abajo (sin soltar)
+            // A row grabbed and dragged one and a half rows down (not released)
             "bolsa_arrastre" => { self.sec = Sec::Stocks; self.feeds.drag = Some(Drag { from: 0, y0: 0.0, y: STOCK_H * 1.6, live: true }); }
             "bolsa_buscar" => {
                 self.sec = Sec::Stocks;
@@ -994,27 +980,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn busqueda_de_yahoo() {
+    fn yahoo_search() {
         let j = r#"{"explains":[],"count":3,"quotes":[{"exchange":"MCE","shortname":"BANCO SANTANDER S.A.","quoteType":"EQUITY","symbol":"SAN.MC","index":"quotes","score":20219.0,"typeDisp":"Equity","longname":"Banco Santander, S.A.","exchDisp":"Madrid Stock Exchange CATS","sector":"Financial {Services}","industry":"Banks—Diversified","isYahooFinance":true},{"exchange":"NYQ","shortname":"Banco \"Santander\" Chile","quoteType":"EQUITY","symbol":"BSAC","typeDisp":"Equity","exchDisp":"NYSE"},{"symbol":"$$$ raro","quoteType":"EQUITY"},{"exchange":"CCC","quoteType":"CRYPTOCURRENCY","symbol":"btc-usd","shortname":"Bitcoin USD","typeDisp":"Cryptocurrency","exchDisp":"CCC"},{"exchange":"X","quoteType":"MONEYMARKET","symbol":"MM1","typeDisp":"Money Market"}],"news":[{"uuid":"x","title":"no es un valor","symbol":"NO"}],"nav":[]}"#;
         let v = parse_search(j);
-        assert_eq!(v.len(), 4, "el de símbolo raro, fuera; las noticias no cuentan: {v:?}");
+        assert_eq!(v.len(), 4, "odd symbol dropped; news don't count: {v:?}");
         assert_eq!(v[0], Sugg { sym: "SAN.MC".into(), name: "Banco Santander".into(), exch: "Madrid Stock Exchange CATS".into(), kind: "Acción".into() });
         assert_eq!(v[1].name, "Banco \"Santander\" Chile");
         assert_eq!(v[1].exch, "NYSE");
         assert_eq!((v[2].sym.as_str(), v[2].kind.as_str()), ("BTC-USD", "Cripto"));
-        assert_eq!(v[3].kind, "Money Market", "tipo desconocido: el que da Yahoo");
+        assert_eq!(v[3].kind, "Money Market", "unknown kind: Yahoo's own");
         assert!(parse_search(r#"{"quotes":[],"news":[]}"#).is_empty());
         assert!(parse_search("<html>error</html>").is_empty());
-        assert!(parse_search(r#"{"quotes":[{"symbol":"A""#).is_empty(), "cortado a medias: nada");
+        assert!(parse_search(r#"{"quotes":[{"symbol":"A""#).is_empty(), "truncated: nothing");
         assert_eq!(search_url("Banco Santander"), "https://query1.finance.yahoo.com/v1/finance/search?q=Banco%20Santander&quotesCount=8&newsCount=0");
         assert_eq!(search_url(" ñ&x=1 "), "https://query1.finance.yahoo.com/v1/finance/search?q=%C3%B1%26x%3D1&quotesCount=8&newsCount=0");
     }
 
-    /// Red de verdad (manual): `cargo test --release --offline -- --ignored red_buscador_y_temas --nocapture`
+    /// Live network (manual): `cargo test --release --offline -- --ignored live_search_and_topics --nocapture`
     #[test]
     #[ignore]
-    fn red_buscador_y_temas() {
-        let body = net::get(&search_url("santander")).expect("Yahoo busca");
+    fn live_search_and_topics() {
+        let body = net::get(&search_url("santander")).expect("Yahoo search");
         let v = parse_search(&String::from_utf8_lossy(&body));
         println!("Yahoo «santander»: {:?}", v.iter().map(|s| format!("{} {} [{} · {}]", s.sym, s.name, s.exch, s.kind)).collect::<Vec<_>>());
         assert!(v.iter().any(|s| s.sym == "SAN.MC"));
@@ -1023,14 +1009,14 @@ mod tests {
                 let url = news::topic_url(t.2, region);
                 let b = net::fetch(&url).unwrap_or_else(|e| panic!("{url}: {e:?}"));
                 let items = news::parse_feed(&news::decode_text(&b));
-                println!("{region} {:16} {:3} titulares · {}", t.0, items.len(), items.first().map(|i| i.title.as_str()).unwrap_or(""));
-                // (Algún tema de algún país trae pocos: lo que importa es que responda y se entienda)
+                println!("{region} {:16} {:3} headlines · {}", t.0, items.len(), items.first().map(|i| i.title.as_str()).unwrap_or(""));
+                // (Some topics in some countries bring few: what matters is that it answers and parses)
                 assert!(!items.is_empty(), "{url}");
             }
         }
-        // Comprobar una fuente propia: un feed, una web que anuncia el suyo y algo que no es un feed
+        // Check a custom source: a feed, a site announcing its feed, and something that isn't a feed
         let ok = news::check_feed("https://hnrss.org/frontpage").expect("feed");
-        println!("hnrss: {} titulares · {}", ok.0, ok.1);
+        println!("hnrss: {} headlines · {}", ok.0, ok.1);
         let bad = news::check_feed("https://example.com/");
         println!("example.com: {bad:?}");
         assert!(bad.is_err());
@@ -1038,28 +1024,28 @@ mod tests {
     }
 
     #[test]
-    fn objetos_json() {
+    fn json_objects_split() {
         let o = json_objects(r#"{"a":"}"},{"b":{"c":1}} , {"d":"\"{"}] , {"fuera":1}"#);
         assert_eq!(o, vec![r#"{"a":"}"}"#, r#"{"b":{"c":1}}"#, r#"{"d":"\"{"}"#]);
     }
 
     #[test]
-    fn demo_sin_red() {
+    fn demo_offline() {
         let v = demo_search("santander");
         assert!(v.len() >= 2 && v.iter().all(|s| s.name.contains("Santander")));
-        assert_eq!(demo_search("TELEFONICA")[0].sym, "TEF.MC", "sin distinguir tildes");
+        assert_eq!(demo_search("TELEFONICA")[0].sym, "TEF.MC", "accent-insensitive");
     }
 
     #[test]
-    fn arrastre_e_ids() {
+    fn drag_and_ids() {
         let d = |from: usize, dy: f32| Drag { from, y0: 100.0, y: 100.0 + dy, live: true };
         assert_eq!(drag_to(&d(0, 10.0), 4), 0);
         assert_eq!(drag_to(&d(0, STOCK_H * 0.6), 4), 1);
-        assert_eq!(drag_to(&d(1, STOCK_H * 9.0), 4), 3, "no pasa del último");
-        assert_eq!(drag_to(&d(2, -STOCK_H * 9.0), 4), 0, "ni del primero");
+        assert_eq!(drag_to(&d(1, STOCK_H * 9.0), 4), 3, "not past the last");
+        assert_eq!(drag_to(&d(2, -STOCK_H * 9.0), 4), 0, "nor before the first");
         let ids = [FID, END - 1, lid(L_IMAGES) + 3, FIELD0 + 3 * 4 + 1, NOW0 + 9, STOCK0 + 4 * 12];
         assert!(ids.iter().all(|i| (FID..END).contains(i)));
-        assert!(lid(L_IMAGES) + 15 < FIELD0, "las filas no pisan los campos");
+        assert!(lid(L_IMAGES) + 15 < FIELD0, "rows don't overlap fields");
         assert!(SUGG0 + SUGGS as u32 <= RAW && RAW < STOCK0);
     }
 }

@@ -1,11 +1,5 @@
-//! Mission Control: todas las ventanas a la vista. Con su atajo (Ctrl+Win+↑ de fábrica) sale una capa a
-//! pantalla completa en el monitor del ratón: el fondo de escritorio se funde encima de todo, con un velo
-//! oscuro, y cada ventana abierta viaja desde su sitio hasta su hueco en una rejilla (miniaturas en vivo
-//! de `DwmRegisterThumbnail`: las compone Windows). Arriba, los escritorios virtuales: clic en uno para
-//! ir a él, «+» para crear otro. Clic en una ventana: vuelve todo a su sitio y esa queda delante. Esc,
-//! clic en el fondo o el atajo otra vez: todo vuelve a su sitio sin cambiar nada.
-//!
-//! Lo que se decide (dónde va cada miniatura) está en `rejilla`, sin ventanas, y tiene pruebas.
+//! Mission Control: a fullscreen layer where every window flies into a grid (live DWM thumbnails) under
+//! a strip of virtual desktops. Layout logic lives in `rejilla`, window-free and tested.
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -23,121 +17,114 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::Vector2;
 use crate::{desk, i18n, popup, sys};
 
-/// (x, y, ancho, alto)
+/// (x, y, width, height)
 pub type Caja = [f32; 4];
 
-/// Cuánto tarda en abrirse o cerrarse (s).
-const DURA: f32 = 0.30;
-/// Como mucho tantas ventanas.
+/// Open/close duration (s).
+const DURATION: f32 = 0.30;
 const MAX: usize = 36;
-/// Alto de la franja de los escritorios y márgenes (DIP).
-const FRANJA: f32 = 64.0;
-const MARGEN: f32 = 48.0;
-const HUECO: f32 = 28.0;
-/// Sitio bajo cada miniatura para su título (DIP).
-const TITULO: f32 = 30.0;
+/// Height of the desktops strip and margins (DIP).
+const STRIP: f32 = 64.0;
+const MARGIN: f32 = 48.0;
+const GAP: f32 = 28.0;
+/// Room under each thumbnail for its title (DIP).
+const TITLE_H: f32 = 30.0;
 const T_ANIM: usize = 1;
-const T_PRUEBA: usize = 2;
+const T_TEST: usize = 2;
 
-// ---------------------------------------------------------------- dónde va cada una
-
-/// Coloca ventanas de tamaño real `tam` (ancho, alto) en `area`: prueba cada número de filas y se queda
-/// con el que deja las miniaturas más grandes (nunca más que la ventana de verdad). Cada una va centrada
-/// en su celda, y la última fila, si tiene menos, centrada en el ancho. `pie`: hueco bajo cada una.
-pub fn rejilla(tam: &[(f32, f32)], area: Caja, hueco: f32, pie: f32) -> Vec<Caja> {
-    let n = tam.len();
+/// Lays out windows of real size `sizes` in `area`: tries every row count and keeps the one giving the
+/// largest thumbnails (never larger than the window). The last row is centered. `footer`: gap below each.
+pub fn rejilla(sizes: &[(f32, f32)], area: Caja, gap: f32, footer: f32) -> Vec<Caja> {
+    let n = sizes.len();
     if n == 0 { return Vec::new(); }
-    let celda = |filas: usize| {
-        let cols = n.div_ceil(filas);
-        let cw = (area[2] - hueco * (cols as f32 - 1.0)) / cols as f32;
-        let ch = (area[3] - hueco * (filas as f32 - 1.0)) / filas as f32 - pie;
+    let cell = |rows: usize| {
+        let cols = n.div_ceil(rows);
+        let cw = (area[2] - gap * (cols as f32 - 1.0)) / cols as f32;
+        let ch = (area[3] - gap * (rows as f32 - 1.0)) / rows as f32 - footer;
         (cols, cw.max(1.0), ch.max(1.0))
     };
-    let escala = |(w, h): (f32, f32), cw: f32, ch: f32| (cw / w.max(1.0)).min(ch / h.max(1.0)).min(1.0);
-    let mut mejor = (1usize, f32::MIN);
-    for filas in 1..=n {
-        let (_, cw, ch) = celda(filas);
-        let total: f32 = tam.iter().map(|&t| { let k = escala(t, cw, ch); k * k * t.0 * t.1 }).sum();
-        if total > mejor.1 * 1.0001 { mejor = (filas, total); }
+    let scale = |(w, h): (f32, f32), cw: f32, ch: f32| (cw / w.max(1.0)).min(ch / h.max(1.0)).min(1.0);
+    let mut best = (1usize, f32::MIN);
+    for rows in 1..=n {
+        let (_, cw, ch) = cell(rows);
+        let total: f32 = sizes.iter().map(|&t| { let k = scale(t, cw, ch); k * k * t.0 * t.1 }).sum();
+        if total > best.1 * 1.0001 { best = (rows, total); }
     }
-    let filas = mejor.0;
-    let (cols, cw, ch) = celda(filas);
-    let alto_total = filas as f32 * (ch + pie) + hueco * (filas as f32 - 1.0);
-    let y0 = area[1] + (area[3] - alto_total) / 2.0;
-    tam.iter().enumerate().map(|(i, &t)| {
+    let rows = best.0;
+    let (cols, cw, ch) = cell(rows);
+    let total_h = rows as f32 * (ch + footer) + gap * (rows as f32 - 1.0);
+    let y0 = area[1] + (area[3] - total_h) / 2.0;
+    sizes.iter().enumerate().map(|(i, &t)| {
         let (f, c) = (i / cols, i % cols);
-        let en_fila = if f == filas - 1 { n - f * cols } else { cols };
-        let ancho_fila = en_fila as f32 * cw + hueco * (en_fila as f32 - 1.0);
-        let x0 = area[0] + (area[2] - ancho_fila) / 2.0;
-        let k = escala(t, cw, ch);
+        let in_row = if f == rows - 1 { n - f * cols } else { cols };
+        let row_w = in_row as f32 * cw + gap * (in_row as f32 - 1.0);
+        let x0 = area[0] + (area[2] - row_w) / 2.0;
+        let k = scale(t, cw, ch);
         let (w, h) = (t.0 * k, t.1 * k);
-        let (cx, cy) = (x0 + c as f32 * (cw + hueco) + cw / 2.0, y0 + f as f32 * (ch + pie + hueco) + ch / 2.0);
+        let (cx, cy) = (x0 + c as f32 * (cw + gap) + cw / 2.0, y0 + f as f32 * (ch + footer + gap) + ch / 2.0);
         [cx - w / 2.0, cy - h / 2.0, w, h]
     }).collect()
 }
 
-/// Suave al llegar (y al irse, al revés).
-fn suave(p: f32) -> f32 { let q = 1.0 - p.clamp(0.0, 1.0); 1.0 - q * q * q }
+/// Ease-out cubic (reversed when closing).
+fn ease(p: f32) -> f32 { let q = 1.0 - p.clamp(0.0, 1.0); 1.0 - q * q * q }
 
-fn mezcla(a: Caja, b: Caja, k: f32) -> Caja { [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k] }
+fn lerp_box(a: Caja, b: Caja, k: f32) -> Caja { [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k] }
 
-// ---------------------------------------------------------------- estado
-
-struct Vent {
+struct Win {
     hwnd: HWND,
-    titulo: String,
+    title: String,
     id: Option<isize>,
-    /// Recorte de la miniatura (sin el borde invisible de Windows 11)
+    /// Thumbnail source crop (without the Windows 11 invisible border)
     src: Option<RECT>,
-    /// Dónde está la ventana y adónde va (píxeles de la capa)
-    desde: Caja,
-    hasta: Caja,
+    /// Where the window is and where it goes (layer px)
+    from: Caja,
+    to: Caja,
 }
 
-/// Qué hacer al terminar de cerrarse.
+/// What to do once closing finishes.
 #[derive(Clone, Copy, PartialEq)]
-enum Luego { Nada, Activar(isize), Escritorio(i32), Nuevo }
+enum Then { Nothing, Activate(isize), Desktop(i32), New }
 
 struct Mc {
     hwnd: HWND,
     gpu: Option<desk::Gpu>,
     s: f32,
-    /// Tamaño de la capa (px)
-    tam: (f32, f32),
-    vents: Vec<Vent>,
-    escritorios: Vec<(String, bool)>,
-    /// Caja de cada chip de escritorio y la del «+» (DIP)
+    /// Layer size (px)
+    size: (f32, f32),
+    wins: Vec<Win>,
+    desktops: Vec<(String, bool)>,
+    /// Box of each desktop chip plus the "+" (DIP)
     chips: Vec<Caja>,
-    /// Avance 0..1 y hacia dónde va
+    /// Progress 0..1 and direction
     p: f32,
-    abriendo: bool,
-    ultimo: Instant,
-    luego: Luego,
+    opening: bool,
+    last: Instant,
+    then: Then,
     hover: Option<usize>,
     hover_chip: Option<usize>,
-    fondo: Option<ID2D1Bitmap>,
-    texto: Option<(IDWriteTextFormat, IDWriteTextFormat)>,
+    wallpaper: Option<ID2D1Bitmap>,
+    fonts: Option<(IDWriteTextFormat, IDWriteTextFormat)>,
     dw: Option<IDWriteFactory>,
 }
 
-static PRUEBA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static PASO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TEST_STEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 thread_local! { static MC: RefCell<Option<Mc>> = const { RefCell::new(None) }; }
 
-fn con<R>(f: impl FnOnce(&mut Mc) -> R) -> Option<R> { MC.with(|m| m.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f))) }
+fn with<R>(f: impl FnOnce(&mut Mc) -> R) -> Option<R> { MC.with(|m| m.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f))) }
 
-/// ¿Está a la vista?
-pub fn abierto() -> bool { con(|_| ()).is_some() }
+pub fn abierto() -> bool { with(|_| ()).is_some() }
 
-/// El atajo: abre, o cierra si ya estaba.
-pub fn alternar() { if abierto() { cerrar(Luego::Nada); } else { abrir(); } }
+/// The hotkey: open, or close if already open.
+pub fn alternar() { if abierto() { close(Then::Nothing); } else { open(); } }
 
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { r, g, b, a } }
 fn rect(c: Caja) -> D2D_RECT_F { D2D_RECT_F { left: c[0], top: c[1], right: c[0] + c[2], bottom: c[1] + c[3] } }
 
-/// Rectángulo visible de una ventana (sin su borde invisible) y el recorte de su miniatura.
-fn marco(h: HWND, id: isize) -> (RECT, Option<RECT>) {
+/// Visible window rect (without its invisible border) and the thumbnail crop.
+fn frame(h: HWND, id: isize) -> (RECT, Option<RECT>) {
     unsafe {
         let (mut wr, mut ef) = (RECT::default(), RECT::default());
         let _ = GetWindowRect(h, &mut wr);
@@ -151,7 +138,7 @@ fn marco(h: HWND, id: isize) -> (RECT, Option<RECT>) {
     }
 }
 
-fn abrir() {
+fn open() {
     if crate::profiles::presenting() { return; }
     unsafe {
         let mut pt = POINT::default();
@@ -164,30 +151,30 @@ fn abrir() {
         let s = dx as f32 / 96.0;
         let m = mi.rcMonitor;
         let Ok(hinst) = GetModuleHandleW(None) else { return };
-        let clase = w!("GlassbarMissionControl");
-        let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: clase, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
+        let class = w!("GlassbarMissionControl");
+        let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&wc);
-        let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, clase, w!("Mission Control"), WS_POPUP,
+        let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, class, w!("Mission Control"), WS_POPUP,
             m.left, m.top, m.right - m.left, m.bottom - m.top, None, None, Some(hinst.into()), None) else { return };
-        let tam = ((m.right - m.left) as f32, (m.bottom - m.top) as f32);
-        // Las ventanas, de la de delante a la de atrás (sin las minimizadas: no tienen imagen)
-        let mut vents = Vec::new();
+        let size = ((m.right - m.left) as f32, (m.bottom - m.top) as f32);
+        // Front to back, skipping minimized windows (they have no image)
+        let mut wins = Vec::new();
         for v in sys::app_windows().into_iter().filter(|v| !IsIconic(*v).as_bool()).take(MAX) {
             let Ok(id) = DwmRegisterThumbnail(h, v) else { continue };
-            let (r, src) = marco(v, id);
+            let (r, src) = frame(v, id);
             if r.right - r.left < 60 || r.bottom - r.top < 40 { let _ = DwmUnregisterThumbnail(id); continue; }
-            let desde = [(r.left - m.left) as f32, (r.top - m.top) as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32];
-            vents.push(Vent { hwnd: v, titulo: crate::search_extra::win_title(v), id: Some(id), src, desde, hasta: desde });
+            let from = [(r.left - m.left) as f32, (r.top - m.top) as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32];
+            wins.push(Win { hwnd: v, title: crate::search_extra::win_title(v), id: Some(id), src, from, to: from });
         }
-        // Rejilla en lo que queda bajo la franja de escritorios
-        let area = [MARGEN * s, (FRANJA + MARGEN * 0.6) * s, tam.0 - 2.0 * MARGEN * s, tam.1 - (FRANJA + MARGEN * 1.4) * s];
-        let tams: Vec<(f32, f32)> = vents.iter().map(|v| (v.desde[2], v.desde[3])).collect();
-        for (v, c) in vents.iter_mut().zip(rejilla(&tams, area, HUECO * s, TITULO * s)) { v.hasta = c; }
+        // Grid in the space below the desktops strip
+        let area = [MARGIN * s, (STRIP + MARGIN * 0.6) * s, size.0 - 2.0 * MARGIN * s, size.1 - (STRIP + MARGIN * 1.4) * s];
+        let sizes: Vec<(f32, f32)> = wins.iter().map(|v| (v.from[2], v.from[3])).collect();
+        for (v, c) in wins.iter_mut().zip(rejilla(&sizes, area, GAP * s, TITLE_H * s)) { v.to = c; }
         let gpu = desk::make_target_s(h, s);
         let dw: Option<IDWriteFactory> = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok();
-        let texto = dw.as_ref().and_then(|dw| {
-            let f = |t: f32, peso| -> Option<IDWriteTextFormat> {
-                let f = dw.CreateTextFormat(&crate::tipografia(), None, peso, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
+        let fonts = dw.as_ref().and_then(|dw| {
+            let f = |t: f32, weight| -> Option<IDWriteTextFormat> {
+                let f = dw.CreateTextFormat(&crate::tipografia(), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, t, w!("")).ok()?;
                 let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -197,14 +184,14 @@ fn abrir() {
             };
             Some((f(13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?, f(12.5, DWRITE_FONT_WEIGHT_MEDIUM)?))
         });
-        let escritorios = crate::live::escritorios();
-        let chips = chips(&escritorios, tam.0 / s);
+        let desktops = crate::live::escritorios();
+        let chips = chips(&desktops, size.0 / s);
         MC.with(|c| *c.borrow_mut() = Some(Mc {
-            hwnd: h, gpu, s, tam, vents, escritorios, chips, p: 0.0, abriendo: true, ultimo: Instant::now(),
-            luego: Luego::Nada, hover: None, hover_chip: None, fondo: None, texto, dw,
+            hwnd: h, gpu, s, size, wins, desktops, chips, p: 0.0, opening: true, last: Instant::now(),
+            then: Then::Nothing, hover: None, hover_chip: None, wallpaper: None, fonts, dw,
         }));
-        // Primer fotograma (todo transparente y cada miniatura encima de su ventana) antes de enseñarla
-        con(|mc| { if let Some(g) = &mc.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { mc.fondo = crate::fondo::under_rt(&rt, s, Some(h)).map(|b| b.0); } } pintar(mc); });
+        // First frame (transparent, each thumbnail over its window) before showing
+        with(|mc| { if let Some(g) = &mc.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { mc.wallpaper = crate::fondo::under_rt(&rt, s, Some(h)).map(|b| b.0); } } paint(mc); });
         let _ = ShowWindow(h, SW_SHOW);
         let _ = SetForegroundWindow(h);
         let _ = SetFocus(Some(h));
@@ -212,63 +199,63 @@ fn abrir() {
     }
 }
 
-/// Chips de los escritorios (y el «+») centrados arriba (DIP).
-fn chips(esc: &[(String, bool)], ancho: f32) -> Vec<Caja> {
-    let (w, h, hueco) = (150.0f32, 34.0f32, 10.0f32);
-    let n = esc.len() + 1;
-    let anchos: Vec<f32> = (0..n).map(|i| if i + 1 == n { h } else { w }).collect();
-    let total: f32 = anchos.iter().sum::<f32>() + hueco * (n as f32 - 1.0);
-    let mut x = (ancho - total) / 2.0;
-    anchos.iter().map(|&a| { let c = [x, (FRANJA - h) / 2.0 + 8.0, a, h]; x += a + hueco; c }).collect()
+/// Desktop chips (plus "+") centered at the top (DIP).
+fn chips(desktops: &[(String, bool)], width: f32) -> Vec<Caja> {
+    let (w, h, gap) = (150.0f32, 34.0f32, 10.0f32);
+    let n = desktops.len() + 1;
+    let widths: Vec<f32> = (0..n).map(|i| if i + 1 == n { h } else { w }).collect();
+    let total: f32 = widths.iter().sum::<f32>() + gap * (n as f32 - 1.0);
+    let mut x = (width - total) / 2.0;
+    widths.iter().map(|&a| { let c = [x, (STRIP - h) / 2.0 + 8.0, a, h]; x += a + gap; c }).collect()
 }
 
-/// Empieza a cerrarse (todo vuelve a su sitio) y, al acabar, hace `luego`.
-fn cerrar(luego: Luego) {
-    con(|mc| {
-        if !mc.abriendo { return; }
-        mc.abriendo = false;
-        mc.luego = luego;
-        // La que se elige, encima de las demás al volver
-        if let Luego::Activar(h) = luego {
-            if let Some(i) = mc.vents.iter().position(|v| v.hwnd.0 as isize == h) {
-                let v = mc.vents.remove(i);
+/// Starts closing (everything flies back) and runs `then` when done.
+fn close(then: Then) {
+    with(|mc| {
+        if !mc.opening { return; }
+        mc.opening = false;
+        mc.then = then;
+        // The chosen window goes back on top of the others
+        if let Then::Activate(h) = then {
+            if let Some(i) = mc.wins.iter().position(|v| v.hwnd.0 as isize == h) {
+                let v = mc.wins.remove(i);
                 if let Some(id) = v.id { unsafe { let _ = DwmUnregisterThumbnail(id); } }
                 let id = unsafe { DwmRegisterThumbnail(mc.hwnd, v.hwnd).ok() };
-                mc.vents.push(Vent { id, ..v });
+                mc.wins.push(Win { id, ..v });
             }
         }
         mc.hover = None;
         mc.hover_chip = None;
-        mc.ultimo = Instant::now();
+        mc.last = Instant::now();
         unsafe { SetTimer(Some(mc.hwnd), T_ANIM, 8, None); }
     });
 }
 
-/// Ya cerrada: fuera la capa y sus miniaturas, y lo que se pidió.
-fn terminar() {
+/// Closed: drop the layer and thumbnails, then do what was asked.
+fn finish() {
     let Some(mc) = MC.with(|c| c.borrow_mut().take()) else { return };
     unsafe {
-        for v in &mc.vents { if let Some(id) = v.id { let _ = DwmUnregisterThumbnail(id); } }
+        for v in &mc.wins { if let Some(id) = v.id { let _ = DwmUnregisterThumbnail(id); } }
         let _ = DestroyWindow(mc.hwnd);
     }
-    match mc.luego {
-        Luego::Nada => {}
-        Luego::Activar(h) => sys::activate(HWND(h as _)),
-        Luego::Escritorio(d) => {
+    match mc.then {
+        Then::Nothing => {}
+        Then::Activate(h) => sys::activate(HWND(h as _)),
+        Then::Desktop(d) => {
             let vk = if d < 0 { VK_LEFT } else { VK_RIGHT };
-            for _ in 0..d.unsigned_abs().min(20) { teclas(&[VK_CONTROL, VK_LWIN, vk]); }
+            for _ in 0..d.unsigned_abs().min(20) { send_keys(&[VK_CONTROL, VK_LWIN, vk]); }
         }
-        Luego::Nuevo => teclas(&[VK_CONTROL, VK_LWIN, VK_D]),
+        Then::New => send_keys(&[VK_CONTROL, VK_LWIN, VK_D]),
     }
 }
 
-/// Pasa al escritorio virtual de al lado (`-1` = el de la izquierda).
-pub fn escritorio(d: i32) { teclas(&[VK_CONTROL, VK_LWIN, if d < 0 { VK_LEFT } else { VK_RIGHT }]); }
+/// Switches to the adjacent virtual desktop (`-1` = left).
+pub fn escritorio(d: i32) { send_keys(&[VK_CONTROL, VK_LWIN, if d < 0 { VK_LEFT } else { VK_RIGHT }]); }
 
-/// Pulsa una combinación (las teclas en orden y se sueltan al revés): así cambia Windows de escritorio.
-fn teclas(vk: &[VIRTUAL_KEY]) {
-    let ev = |k: VIRTUAL_KEY, arriba: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
-        wVk: k, dwFlags: if arriba { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) } | if matches!(k, VK_LEFT | VK_RIGHT | VK_LWIN) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) },
+/// Presses a key combo (in order, released in reverse): how Windows switches desktops.
+fn send_keys(vk: &[VIRTUAL_KEY]) {
+    let ev = |k: VIRTUAL_KEY, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
+        wVk: k, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) } | if matches!(k, VK_LEFT | VK_RIGHT | VK_LWIN) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) },
         ..Default::default() } } };
     let mut v: Vec<INPUT> = vk.iter().map(|k| ev(*k, false)).collect();
     v.extend(vk.iter().rev().map(|k| ev(*k, true)));
@@ -276,87 +263,87 @@ fn teclas(vk: &[VIRTUAL_KEY]) {
 }
 
 impl Mc {
-    fn k(&self) -> f32 { suave(self.p) }
-    /// Caja de una miniatura ahora (px).
-    fn caja(&self, v: &Vent) -> Caja { mezcla(v.desde, v.hasta, self.k()) }
+    fn k(&self) -> f32 { ease(self.p) }
+    /// Current thumbnail box (px).
+    fn current_box(&self, v: &Win) -> Caja { lerp_box(v.from, v.to, self.k()) }
 
-    fn avanzar(&mut self) -> bool {
-        let ahora = Instant::now();
-        let dt = crate::card::paso(ahora.duration_since(self.ultimo).as_secs_f32().min(0.05));
-        self.ultimo = ahora;
-        let dur = if crate::deskv3::reduced() { 0.001 } else { DURA };
-        let antes = self.p;
-        self.p = if self.abriendo { (self.p + dt / dur).min(1.0) } else { (self.p - dt / dur).max(0.0) };
-        self.p != antes
+    fn advance(&mut self) -> bool {
+        let now = Instant::now();
+        let dt = crate::card::paso(now.duration_since(self.last).as_secs_f32().min(0.05));
+        self.last = now;
+        let dur = if crate::deskv3::reduced() { 0.001 } else { DURATION };
+        let before = self.p;
+        self.p = if self.opening { (self.p + dt / dur).min(1.0) } else { (self.p - dt / dur).max(0.0) };
+        self.p != before
     }
 
-    fn sobre(&self, x: f32, y: f32) -> (Option<usize>, Option<usize>) {
-        let ven = self.vents.iter().rposition(|v| { let c = self.caja(v); x >= c[0] && x <= c[0] + c[2] && y >= c[1] && y <= c[1] + c[3] });
+    fn hit_test(&self, x: f32, y: f32) -> (Option<usize>, Option<usize>) {
+        let win = self.wins.iter().rposition(|v| { let c = self.current_box(v); x >= c[0] && x <= c[0] + c[2] && y >= c[1] && y <= c[1] + c[3] });
         let (dx, dy) = (x / self.s, y / self.s);
         let chip = self.chips.iter().position(|c| dx >= c[0] && dx <= c[0] + c[2] && dy >= c[1] && dy <= c[1] + c[3]);
-        (ven, chip)
+        (win, chip)
     }
 }
 
-fn pintar(mc: &mut Mc) {
+fn paint(mc: &mut Mc) {
     let s = mc.s;
     let k = mc.k();
     let Some(g) = mc.gpu.clone() else { return };
     let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() else { return };
-    let (w, h) = (mc.tam.0 / s, mc.tam.1 / s);
+    let (w, h) = (mc.size.0 / s, mc.size.1 / s);
     unsafe {
         rt.BeginDraw();
         rt.SetTransform(&popup::IDENTITY);
         rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-        // El fondo de escritorio se funde encima de todo, con un velo oscuro
+        // Wallpaper fades in over everything, with a dark veil
         let full = rect([0.0, 0.0, w, h]);
-        match &mc.fondo {
+        match &mc.wallpaper {
             Some(b) => rt.DrawBitmap(b, Some(&full), k, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None),
             None => if let Ok(br) = rt.CreateSolidColorBrush(&rgba(0.08, 0.08, 0.10, k), None) { rt.FillRectangle(&full, &br); },
         }
         if let Ok(br) = rt.CreateSolidColorBrush(&rgba(0.0, 0.0, 0.0, 0.38 * k), None) { rt.FillRectangle(&full, &br); }
-        let brocha = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None).ok();
-        // Escritorios: bajan un poco mientras se funden
-        let baja = (1.0 - k) * -14.0;
-        if let Some((f_chip, f_tit)) = &mc.texto {
+        let brush = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None).ok();
+        // Desktops slide down a little while fading in
+        let drop = (1.0 - k) * -14.0;
+        if let Some((f_chip, f_title)) = &mc.fonts {
             for (i, c) in mc.chips.iter().enumerate() {
-                let c = [c[0], c[1] + baja, c[2], c[3]];
-                let actual = mc.escritorios.get(i).is_some_and(|e| e.1);
-                let enc = mc.hover_chip == Some(i);
-                let fondo = if actual { 0.30 } else if enc { 0.22 } else { 0.12 };
+                let c = [c[0], c[1] + drop, c[2], c[3]];
+                let current = mc.desktops.get(i).is_some_and(|e| e.1);
+                let hovered = mc.hover_chip == Some(i);
+                let bg = if current { 0.30 } else if hovered { 0.22 } else { 0.12 };
                 let rr = D2D1_ROUNDED_RECT { rect: rect(c), radiusX: c[3] / 2.0, radiusY: c[3] / 2.0 };
-                if let Some(b) = brocha(rgba(1.0, 1.0, 1.0, fondo * k)) { rt.FillRoundedRectangle(&rr, &b); }
-                if actual { if let Some(b) = brocha(rgba(1.0, 1.0, 1.0, 0.35 * k)) { rt.DrawRoundedRectangle(&rr, &b, 1.0, None); } }
-                let t = mc.escritorios.get(i).map(|e| e.0.clone()).unwrap_or_else(|| "+".into());
+                if let Some(b) = brush(rgba(1.0, 1.0, 1.0, bg * k)) { rt.FillRoundedRectangle(&rr, &b); }
+                if current { if let Some(b) = brush(rgba(1.0, 1.0, 1.0, 0.35 * k)) { rt.DrawRoundedRectangle(&rr, &b, 1.0, None); } }
+                let t = mc.desktops.get(i).map(|e| e.0.clone()).unwrap_or_else(|| "+".into());
                 let wide: Vec<u16> = t.encode_utf16().collect();
-                if let Some(b) = brocha(rgba(1.0, 1.0, 1.0, 0.95 * k)) {
+                if let Some(b) = brush(rgba(1.0, 1.0, 1.0, 0.95 * k)) {
                     rt.DrawText(&wide, f_chip, &rect([c[0] + 10.0, c[1], (c[2] - 20.0).max(10.0), c[3]]), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 }
             }
-            // Bajo la ventana de debajo del ratón: un filo claro y su título
-            if let Some(v) = mc.hover.and_then(|i| mc.vents.get(i)) {
-                let c = mc.caja(v);
+            // Hovered window: a light outline and its title
+            if let Some(v) = mc.hover.and_then(|i| mc.wins.get(i)) {
+                let c = mc.current_box(v);
                 let c = [c[0] / s, c[1] / s, c[2] / s, c[3] / s];
-                let filo = D2D1_ROUNDED_RECT { rect: rect([c[0] - 5.0, c[1] - 5.0, c[2] + 10.0, c[3] + 10.0]), radiusX: 10.0, radiusY: 10.0 };
-                if let Some(b) = brocha(rgba(1.0, 1.0, 1.0, 0.85 * k)) { rt.DrawRoundedRectangle(&filo, &b, 2.5, None); }
-                let t: Vec<u16> = (if v.titulo.trim().is_empty() { i18n::t("Sin título").to_string() } else { v.titulo.clone() }).encode_utf16().collect();
+                let outline = D2D1_ROUNDED_RECT { rect: rect([c[0] - 5.0, c[1] - 5.0, c[2] + 10.0, c[3] + 10.0]), radiusX: 10.0, radiusY: 10.0 };
+                if let Some(b) = brush(rgba(1.0, 1.0, 1.0, 0.85 * k)) { rt.DrawRoundedRectangle(&outline, &b, 2.5, None); }
+                let t: Vec<u16> = (if v.title.trim().is_empty() { i18n::t("Sin título").to_string() } else { v.title.clone() }).encode_utf16().collect();
                 let tw = (c[2] + 40.0).max(160.0);
                 let tr = [c[0] + c[2] / 2.0 - tw / 2.0, c[1] + c[3] + 10.0, tw, 24.0];
-                if let Some(Ok(lay)) = mc.dw.as_ref().map(|dw| dw.CreateTextLayout(&t, f_tit, tw, 24.0)) {
+                if let Some(Ok(lay)) = mc.dw.as_ref().map(|dw| dw.CreateTextLayout(&t, f_title, tw, 24.0)) {
                     let mut m = DWRITE_TEXT_METRICS::default();
                     let _ = lay.GetMetrics(&mut m);
                     let pw = (m.width + 22.0).min(tw);
                     let pill = D2D1_ROUNDED_RECT { rect: rect([tr[0] + (tw - pw) / 2.0, tr[1], pw, tr[3]]), radiusX: 12.0, radiusY: 12.0 };
-                    if let Some(b) = brocha(rgba(0.10, 0.10, 0.12, 0.78 * k)) { rt.FillRoundedRectangle(&pill, &b); }
-                    if let Some(b) = brocha(rgba(1.0, 1.0, 1.0, 0.95 * k)) { rt.DrawTextLayout(Vector2 { X: tr[0], Y: tr[1] }, &lay, &b, D2D1_DRAW_TEXT_OPTIONS_NONE); }
+                    if let Some(b) = brush(rgba(0.10, 0.10, 0.12, 0.78 * k)) { rt.FillRoundedRectangle(&pill, &b); }
+                    if let Some(b) = brush(rgba(1.0, 1.0, 1.0, 0.95 * k)) { rt.DrawTextLayout(Vector2 { X: tr[0], Y: tr[1] }, &lay, &b, D2D1_DRAW_TEXT_OPTIONS_NONE); }
                 }
             }
         }
         if rt.EndDraw(None, None).is_err() || g.swap.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).is_err() { mc.gpu = None; }
-        // Las miniaturas, en el mismo fotograma
-        for v in &mc.vents {
+        // Thumbnails, in the same frame
+        for v in &mc.wins {
             let Some(id) = v.id else { continue };
-            let c = mc.caja(v);
+            let c = mc.current_box(v);
             let mut pr = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
                 rcDestination: RECT { left: c[0].round() as i32, top: c[1].round() as i32, right: (c[0] + c[2]).round() as i32, bottom: (c[1] + c[3]).round() as i32 },
@@ -368,88 +355,88 @@ fn pintar(mc: &mut Mc) {
     }
 }
 
-fn redibujar() { con(pintar); }
+fn redraw() { with(paint); }
 
 extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let xy = || ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32);
     match msg {
         WM_TIMER if wp.0 == T_ANIM => {
-            let estado = con(|mc| { let mov = mc.avanzar(); pintar(mc); (mov, mc.abriendo, mc.p) });
-            match estado {
-                Some((_, false, p)) if p <= 0.0 => terminar(),
+            let state = with(|mc| { let moved = mc.advance(); paint(mc); (moved, mc.opening, mc.p) });
+            match state {
+                Some((_, false, p)) if p <= 0.0 => finish(),
                 Some((false, true, _)) => unsafe { let _ = KillTimer(Some(h), T_ANIM); },
                 _ => {}
             }
             LRESULT(0)
         }
-        WM_TIMER if wp.0 == T_PRUEBA => {
-            // Prueba: el ratón sobre la primera ventana y, a la siguiente, cerrar
-            let primera = !PASO.swap(true, std::sync::atomic::Ordering::Relaxed);
-            let paso = primera && con(|mc| { if !mc.vents.is_empty() { mc.hover = Some(0); } }).is_some();
-            if paso { redibujar(); } else { unsafe { let _ = KillTimer(Some(h), T_PRUEBA); } cerrar(Luego::Nada); }
+        WM_TIMER if wp.0 == T_TEST => {
+            // Test: hover the first window, then close on the next tick
+            let first = !TEST_STEP.swap(true, std::sync::atomic::Ordering::Relaxed);
+            let step = first && with(|mc| { if !mc.wins.is_empty() { mc.hover = Some(0); } }).is_some();
+            if step { redraw(); } else { unsafe { let _ = KillTimer(Some(h), T_TEST); } close(Then::Nothing); }
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
             let (x, y) = xy();
-            if PRUEBA.load(std::sync::atomic::Ordering::Relaxed) { return LRESULT(0); }
-            let cambio = con(|mc| {
-                if !mc.abriendo || mc.p < 1.0 { return false; }
-                let (v, c) = mc.sobre(x, y);
-                let cambio = v != mc.hover || c != mc.hover_chip;
+            if TEST.load(std::sync::atomic::Ordering::Relaxed) { return LRESULT(0); }
+            let changed = with(|mc| {
+                if !mc.opening || mc.p < 1.0 { return false; }
+                let (v, c) = mc.hit_test(x, y);
+                let changed = v != mc.hover || c != mc.hover_chip;
                 mc.hover = v; mc.hover_chip = c;
-                cambio
+                changed
             }).unwrap_or(false);
-            if cambio { redibujar(); }
+            if changed { redraw(); }
             LRESULT(0)
         }
         WM_LBUTTONUP => {
             let (x, y) = xy();
-            let que = con(|mc| {
-                let (v, c) = mc.sobre(x, y);
-                if let Some(i) = v { return Luego::Activar(mc.vents[i].hwnd.0 as isize); }
+            let what = with(|mc| {
+                let (v, c) = mc.hit_test(x, y);
+                if let Some(i) = v { return Then::Activate(mc.wins[i].hwnd.0 as isize); }
                 if let Some(i) = c {
-                    if i >= mc.escritorios.len() { return Luego::Nuevo; }
-                    let actual = mc.escritorios.iter().position(|e| e.1).unwrap_or(0);
-                    return if i == actual { Luego::Nada } else { Luego::Escritorio(i as i32 - actual as i32) };
+                    if i >= mc.desktops.len() { return Then::New; }
+                    let current = mc.desktops.iter().position(|e| e.1).unwrap_or(0);
+                    return if i == current { Then::Nothing } else { Then::Desktop(i as i32 - current as i32) };
                 }
-                Luego::Nada
-            }).unwrap_or(Luego::Nada);
-            cerrar(que);
+                Then::Nothing
+            }).unwrap_or(Then::Nothing);
+            close(what);
             LRESULT(0)
         }
-        WM_RBUTTONUP => { cerrar(Luego::Nada); LRESULT(0) }
+        WM_RBUTTONUP => { close(Then::Nothing); LRESULT(0) }
         WM_KEYDOWN => {
             match VIRTUAL_KEY(wp.0 as u16) {
-                VK_ESCAPE => cerrar(Luego::Nada),
-                VK_RETURN => { let h = con(|mc| mc.hover.map(|i| mc.vents[i].hwnd.0 as isize)).flatten(); cerrar(h.map(Luego::Activar).unwrap_or(Luego::Nada)); }
+                VK_ESCAPE => close(Then::Nothing),
+                VK_RETURN => { let h = with(|mc| mc.hover.map(|i| mc.wins[i].hwnd.0 as isize)).flatten(); close(h.map(Then::Activate).unwrap_or(Then::Nothing)); }
                 k @ (VK_LEFT | VK_RIGHT | VK_TAB) => {
-                    con(|mc| {
-                        let n = mc.vents.len();
+                    with(|mc| {
+                        let n = mc.wins.len();
                         if n == 0 { return; }
-                        let atras = k == VK_LEFT || (k == VK_TAB && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0);
-                        mc.hover = Some(match mc.hover { None => 0, Some(i) if atras => (i + n - 1) % n, Some(i) => (i + 1) % n });
+                        let back = k == VK_LEFT || (k == VK_TAB && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0);
+                        mc.hover = Some(match mc.hover { None => 0, Some(i) if back => (i + n - 1) % n, Some(i) => (i + 1) % n });
                     });
-                    redibujar();
+                    redraw();
                 }
                 _ => {}
             }
             LRESULT(0)
         }
-        WM_ACTIVATE if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE && !PRUEBA.load(std::sync::atomic::Ordering::Relaxed) => { cerrar(Luego::Nada); LRESULT(0) }
+        WM_ACTIVATE if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE && !TEST.load(std::sync::atomic::Ordering::Relaxed) => { close(Then::Nothing); LRESULT(0) }
         WM_MOUSEACTIVATE => LRESULT(MA_ACTIVATE as isize),
         _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
 }
 
-/// `MACBAR_MISIONTEST=1`: abre Mission Control, a los 2,5 s pone el ratón (de mentira) sobre una ventana
-/// y a los 4,5 s se cierra; sale al terminar. No toca el ratón ni el teclado de verdad.
+/// `MACBAR_MISIONTEST=1`: opens Mission Control, fakes a hover at 2.5 s and closes at 4.5 s, then exits.
+/// Doesn't touch the real mouse or keyboard.
 pub fn prueba() {
-    // (lanzada desde una consola no puede ponerse delante: perder el foco no la cierra)
-    PRUEBA.store(true, std::sync::atomic::Ordering::Relaxed);
-    abrir();
-    let Some(h) = con(|mc| mc.hwnd) else { return };
+    // (launched from a console it can't take foreground, so losing focus must not close it)
+    TEST.store(true, std::sync::atomic::Ordering::Relaxed);
+    open();
+    let Some(h) = with(|mc| mc.hwnd) else { return };
     unsafe {
-        SetTimer(Some(h), T_PRUEBA, 2500, None);
+        SetTimer(Some(h), T_TEST, 2500, None);
         let mut msg = MSG::default();
         while abierto() && GetMessageW(&mut msg, None, 0, 0).as_bool() { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
@@ -460,35 +447,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn la_rejilla_no_se_sale_ni_se_pisa_ni_agranda() {
+    fn grid_stays_inside_no_overlap_no_upscale() {
         let area = [0.0, 0.0, 1920.0, 1000.0];
         for n in 1..=20 {
-            let tam: Vec<(f32, f32)> = (0..n).map(|i| if i % 3 == 0 { (1600.0, 900.0) } else if i % 3 == 1 { (800.0, 1000.0) } else { (300.0, 200.0) }).collect();
-            let r = rejilla(&tam, area, 20.0, 30.0);
+            let sizes: Vec<(f32, f32)> = (0..n).map(|i| if i % 3 == 0 { (1600.0, 900.0) } else if i % 3 == 1 { (800.0, 1000.0) } else { (300.0, 200.0) }).collect();
+            let r = rejilla(&sizes, area, 20.0, 30.0);
             assert_eq!(r.len(), n);
             for (i, c) in r.iter().enumerate() {
-                assert!(c[0] >= -0.01 && c[1] >= -0.01 && c[0] + c[2] <= 1920.01 && c[1] + c[3] <= 1000.01, "n={n} {i} sale: {c:?}");
-                assert!(c[2] <= tam[i].0 + 0.01 && c[3] <= tam[i].1 + 0.01, "n={n} {i} agranda");
-                // Misma proporción
-                assert!((c[2] / c[3] - tam[i].0 / tam[i].1).abs() < 0.01);
+                assert!(c[0] >= -0.01 && c[1] >= -0.01 && c[0] + c[2] <= 1920.01 && c[1] + c[3] <= 1000.01, "n={n} {i} outside: {c:?}");
+                assert!(c[2] <= sizes[i].0 + 0.01 && c[3] <= sizes[i].1 + 0.01, "n={n} {i} upscaled");
+                // Same aspect ratio
+                assert!((c[2] / c[3] - sizes[i].0 / sizes[i].1).abs() < 0.01);
                 for d in &r[..i] {
-                    let pisa = c[0] < d[0] + d[2] && d[0] < c[0] + c[2] && c[1] < d[1] + d[3] + 30.0 && d[1] < c[1] + c[3] + 30.0;
-                    assert!(!pisa, "n={n}: {c:?} pisa {d:?} (o su título)");
+                    let overlaps = c[0] < d[0] + d[2] && d[0] < c[0] + c[2] && c[1] < d[1] + d[3] + 30.0 && d[1] < c[1] + c[3] + 30.0;
+                    assert!(!overlaps, "n={n}: {c:?} overlaps {d:?} (or its title)");
                 }
             }
         }
     }
 
     #[test]
-    fn la_rejilla_elige_bien_las_filas() {
-        // Cuatro ventanas anchas en una pantalla ancha: dos filas de dos
+    fn grid_picks_row_count() {
+        // Four wide windows on a wide screen: two rows of two
         let r = rejilla(&[(1600.0, 900.0); 4], [0.0, 0.0, 1920.0, 1080.0], 20.0, 0.0);
-        let filas: std::collections::BTreeSet<i32> = r.iter().map(|c| c[1] as i32).collect();
-        assert_eq!(filas.len(), 2);
-        // Una sola: centrada y sin agrandar
+        let rows: std::collections::BTreeSet<i32> = r.iter().map(|c| c[1] as i32).collect();
+        assert_eq!(rows.len(), 2);
+        // A single one: centered, not upscaled
         let r = rejilla(&[(400.0, 300.0)], [0.0, 0.0, 1000.0, 800.0], 20.0, 0.0);
         assert_eq!(r[0], [300.0, 250.0, 400.0, 300.0]);
-        // La última fila, centrada
+        // Last row centered
         let r = rejilla(&[(1000.0, 1000.0); 3], [0.0, 0.0, 1000.0, 1000.0], 0.0, 0.0);
         if r[2][1] > r[0][1] { assert!((r[2][0] + r[2][2] / 2.0 - 500.0).abs() < 0.5); }
     }

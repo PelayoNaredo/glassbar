@@ -1,6 +1,5 @@
 #![windows_subsystem = "windows"]
-//! Glassbar: barra superior estilo macOS para Windows 11.
-//! Win32 + Direct2D, sin webview. Fondo transparente con "píldoras" flotantes.
+//! Glassbar: macOS-style top bar for Windows 11. Win32 + Direct2D, no webview.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -132,7 +131,7 @@ mod wifi;
 use popup::ease_out;
 use std::collections::HashMap;
 
-/// Contenido de la isla central. Cada modo entra con un fundido y la isla cambia de ancho con un muelle.
+/// Contents of the central island. Each mode fades in and the island resizes on a spring.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Mode { Idle, Media, Timer, Shelf, Call, Dl, Act, Hud(live::Hud) }
 
@@ -158,16 +157,16 @@ impl Mode {
     }
 }
 
-/// Curva con un pequeño rebote al final (para los "pop").
+/// Curve with a small overshoot at the end (for "pops").
 fn ease_back(t: f32) -> f32 { let t = t.clamp(0.0, 1.0) - 1.0; 1.0 + 2.70158 * t * t * t + 1.70158 * t * t }
 
-/// Icono, texto y si lleva barra de cada aviso de la isla.
+/// Icon, text and whether each island notice has a bar.
 fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
     use live::Hud::*;
     match h {
         Volume(v, m) => (if m || v <= 0.001 { "\u{E74F}" } else if v < 0.34 { "\u{E993}" } else if v < 0.67 { "\u{E994}" } else { "\u{E995}" }, if m { i18n::t("Silencio").into() } else { i18n::t("Volumen").into() }, true),
         Bright(_) => ("\u{E706}", i18n::t("Brillo").into(), true),
-        // Cargando: cuánto falta para llenarse, si Windows lo sabe
+        // Charging: time to full, if Windows knows it
         Power(_, ch) => (if ch { "\u{EA93}" } else { "\u{E83F}" }, if ch { match live::charge_eta() { Some(m) => i18n::tf("Lleno en {}", &[&live::hm(m)]), None => i18n::t("Cargando").into() } } else { i18n::t("Con batería").into() }, true),
         DlStart => ("\u{E896}", trunc(&i18n::tf("Descargando {}", &[&live::DL.lock().unwrap().as_ref().map(|d| d.0.clone()).unwrap_or_default()]), 40), false),
         TimerDone => ("\u{EA8F}", i18n::t("Se acabó el tiempo").into(), false),
@@ -186,7 +185,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Num(on) => ("\u{E75F}", if on { i18n::t("Bloq Num activado").into() } else { i18n::t("Bloq Num desactivado").into() }, false),
         Lang => ("\u{E8D3}", live::LANG.lock().unwrap().clone(), false),
         Desk(..) => ("\u{E7C4}", trunc(&live::DESK_NAME.lock().unwrap(), 26), false),
-        // Sin barra lineal: lleva un anillo radial pequeño a la derecha (ver Mode::Hud)
+        // No linear bar: a small radial ring on the right instead (see Mode::Hud)
         Mem(_) => ("\u{E964}", i18n::t("Memoria casi llena").into(), false),
         Cpu(pc) => ("\u{E950}", i18n::tf("Procesador al {} %", &[&pc]), false),
         Face(icons) => (if icons { "\u{E8B7}" } else { "\u{E8A9}" }, if icons { i18n::t("Iconos del escritorio").into() } else { i18n::t("Widgets").into() }, false),
@@ -230,7 +229,7 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
         Arrange(4) => ("\u{E74E}", i18n::t("Perfil de widgets guardado").into(), false),
         Arrange(5) => ("\u{F0E2}", i18n::t("Perfil de widgets aplicado · clic para deshacer").into(), false),
         Arrange(_) => ("\u{E7A7}", i18n::t("Orden deshecho").into(), false),
-        // Aviso de precio: «SAN.MC sube de 7,20 € · 7,23 €» (▲▼ como en el widget, sin color)
+        // Price alert: «SAN.MC sube de 7,20 € · 7,23 €» (▲▼ as in the widget, no color)
         ActFin(ok) => (if ok { "\u{E73E}" } else { "\u{E783}" }, trunc(&i18n::tf(if ok { "{} terminado" } else { "{} falló" }, &[&actividad::FIN.lock().unwrap().0]), 44), false),
         Agente(ia, permiso) => {
             let n = ["Claude", "Codex", "Gemini", "OpenCode"][(ia as usize).min(3)];
@@ -250,10 +249,10 @@ fn hud_parts(h: live::Hud) -> (&'static str, String, bool) {
     }
 }
 
-/// ¿Está abierta la app de escritorio de Claude? (lo comprueba el hilo de uso)
+/// Is the Claude desktop app open? (checked by the usage thread)
 static CLAUDE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Acciones de menú que resuelve la propia barra.
+/// Menu actions handled by the bar itself.
 pub const BAR_DESKTOP: u32 = 1;
 pub const BAR_WEATHER_NOW: u32 = 2;
 pub const BAR_QUIT: u32 = 3;
@@ -262,13 +261,13 @@ pub const BAR_TOGGLE: u32 = 5;
 pub const BAR_NEXT: u32 = 6;
 pub const BAR_PLAYER: u32 = 7;
 pub const BAR_WIDGETS: u32 = 8;
-/// Del 400 en adelante (uno por widget): poner o quitar cada widget del escritorio.
+/// 400 and up (one per widget): add or remove each desktop widget.
 pub const BAR_WIDGET0: u32 = 400;
-/// Modo del texto de los widgets (auto, oscuro, claro): 40..42
+/// Widget text mode (auto, dark, light): 40..42
 pub const BAR_INK0: u32 = 40;
-/// Idioma (automático, español, inglés y los de archivo, ver i18n::OTROS): 50..57
+/// Language (auto, Spanish, English and file-based ones, see i18n::OTROS): 50..57
 pub const BAR_LANG0: u32 = 50;
-/// Color de acento: 60..67; tema: exportar 70, importar 71; perfiles 80..82, su carpeta 84; presentación 85
+/// Accent color: 60..67; theme: export 70, import 71; profiles 80..82, their folder 84; presenting 85
 pub const BAR_ACCENT0: u32 = 60;
 pub const BAR_THEME_EXPORT: u32 = 70;
 pub const BAR_THEME_IMPORT: u32 = 71;
@@ -277,7 +276,7 @@ pub const BAR_CONFIG_IMPORT: u32 = 73;
 pub const BAR_SIMPLE: u32 = 74;
 pub const BAR_NO_ANIM: u32 = 75;
 
-/// Modo simple: activado mientras quede apuntado lo que había antes (para devolverlo al quitarlo).
+/// Simple mode: on while the previous state is stored (to restore it when turned off).
 pub fn modo_simple() -> bool { sys::config_value("modo_simple").is_some() }
 
 fn alternar_modo_simple() {
@@ -306,35 +305,35 @@ pub const BAR_SOLID: u32 = 94;
 pub const BAR_NOTE: u32 = 95;
 pub const BAR_FACE: u32 = 96;
 pub const BAR_FACE_DBL: u32 = 97;
-/// Ordenar los widgets en la rejilla y deshacer el último orden
+/// Arrange widgets on the grid and undo the last arrangement
 pub const BAR_ARRANGE: u32 = 98;
 pub const BAR_ARRANGE_UNDO: u32 = 99;
-/// Ocultar la barra automáticamente (sí/no)
+/// Auto-hide the bar (yes/no)
 pub const BAR_AUTOHIDE: u32 = 100;
-/// Galería de widgets
+/// Widget gallery
 pub const BAR_GALLERY: u32 = 101;
-/// Captura anotada (elegir zona, marcar, copiar/guardar/fijar)
+/// Annotated capture (pick area, mark up, copy/save/pin)
 pub const BAR_ANOTAR: u32 = 102;
-/// Perfiles de widgets: vista previa del perfil i (300 + i) y «Guardar disposición actual como perfil…»
+/// Widget profiles: preview of profile i (300 + i) and «Guardar disposición actual como perfil…»
 pub const BAR_WPROFILE0: u32 = 300;
 pub const BAR_ENERGIA0: u32 = 420;
 pub const BAR_ENFOQUE0: u32 = 450;
-/// Perfil del enfoque: ninguno y los tres perfiles (455..459).
+/// Focus profile: none and the three profiles (455..459).
 pub const BAR_ENFOQUE_PERFIL0: u32 = 455;
 pub const BAR_FUENTE0: u32 = 460;
 pub const BAR_LUZ: u32 = 425;
 pub const BAR_AVISO80: u32 = 426;
 pub const BAR_VPN0: u32 = 430;
 pub const BAR_WPROFILE_SAVE: u32 = 299;
-/// Posición: arriba 86, abajo 87
+/// Position: top 86, bottom 87
 pub const BAR_POS_TOP: u32 = 86;
 pub const BAR_POS_BOTTOM: u32 = 87;
 static WEATHER_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Última ventana activa que no es la barra: destino de los menús y atajos.
+/// Last active window that isn't the bar: target for menus and shortcuts.
 static LAST_FG: AtomicIsize = AtomicIsize::new(0);
 
-// ---------------------------------------------------------------- constantes
-const BAR_H: f32 = 40.0; // alto en DIP (medido en la referencia a 1920 px)
+// ---------------------------------------------------------------- constants
+const BAR_H: f32 = 40.0; // height in DIP (measured on the 1920 px reference)
 const PILL_H: f32 = 30.0;
 const WM_APPBAR: u32 = WM_USER + 1;
 const WM_MEDIA: u32 = WM_USER + 2;
@@ -344,29 +343,29 @@ const TIMER_ANIM: usize = 2;
 const TIMER_KEEP: usize = 3;
 const TIMER_FOCUS: usize = 4;
 const TIMER_COLLAPSE: usize = 6;
-/// Fotograma de animación (solo mientras algo se mueve)
+/// Animation frame (only while something moves)
 const TIMER_FX: usize = 7;
-/// Cuenta atrás del temporizador
+/// Timer countdown
 const TIMER_COUNT: usize = 8;
-/// Fin de un aviso de la isla
+/// End of an island notice
 const TIMER_HUD: usize = 9;
-/// Ratón quieto sobre la isla: abre la tarjeta (si está activado).
+/// Mouse resting on the island: opens the card (if enabled).
 const TIMER_CARD_HOVER: usize = 14;
 const WM_CARDTEST: u32 = WM_USER + 97;
 const WM_FACETEST: u32 = WM_USER + 98;
-/// Progreso de la canción (isla desplegada)
+/// Song progress (expanded island)
 const TIMER_PROG: usize = 10;
-/// Nueva petición del hueco tras volver de suspensión
+/// Re-request the reserved space after resuming from sleep
 const TIMER_RESERVE: usize = 11;
-/// Vigilancia del hueco de la barra y de ventanas maximizadas que la tapen.
+/// Watches the bar's reserved space and maximized windows covering it.
 const TIMER_GUARD: usize = 12;
 static FOCUS_TARGET: AtomicIsize = AtomicIsize::new(0);
 static KEEP_LEFT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 static FULLSCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// La ventana activa está maximizada en el monitor de la barra.
+/// The active window is maximized on the bar's monitor.
 static MAXED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// ¿Barra sólida con ventanas maximizadas? (config «barra_solida», por defecto sí)
+/// Solid bar with maximized windows? (config «barra_solida», default yes)
 static SOLID: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 pub(crate) fn solid_bar() -> bool {
     match SOLID.load(Ordering::Relaxed) {
@@ -382,13 +381,13 @@ fn toggle_solid_bar() {
     unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
 }
 
-/// Ocultar la barra automáticamente: cambia en todas las barras (con o sin hueco reservado).
+/// Auto-hide: applies to every bar (with or without reserved space).
 fn toggle_autohide() {
     ocultar::set(!ocultar::activo());
     for h in todas_las_barras() { ocultar::arrancar(h); con_gfx(h, || reserve(h)); }
 }
 
-/// Mira si la ventana activa está maximizada en el monitor de la barra; si cambia, repinta.
+/// Checks whether the active window is maximized on the bar's monitor; repaints on change.
 fn check_maxed(bar: HWND) {
     let m = unsafe {
         let fg = GetForegroundWindow();
@@ -397,17 +396,16 @@ fn check_maxed(bar: HWND) {
     };
     if MAXED.swap(m, Ordering::Relaxed) != m { unsafe { let _ = InvalidateRect(Some(bar), None, false); } }
 }
-/// ¿Hay una app a pantalla completa? (juego, vídeo, F11). Entonces no se lee nada de otras apps ni de la pantalla.
+/// Is a fullscreen app running? (game, video, F11). Then nothing is read from other apps or the screen.
 pub fn fullscreen() -> bool { FULLSCREEN.load(Ordering::Relaxed) }
-/// Fondo claro detrás de la barra: texto e iconos oscuros (lo decide `bar_ink_thread`).
+/// Light background behind the bar: dark text and icons (decided by `bar_ink_thread`).
 static BAR_LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Identidad de un lienzo para las cachés ligadas a él. Guarda una referencia: mientras la tenga, el lienzo
-/// viejo no se libera y uno nuevo no puede caer en su misma dirección (comparar solo la dirección fallaba:
-/// tras recrearse, pinceles e imágenes del viejo hacían fallar cada fotograma y la barra salía vacía).
+/// Identity of a canvas for caches tied to it. Holds a reference so the old canvas isn't freed and a new one
+/// can't reuse its address (comparing addresses alone failed: stale brushes broke every frame).
 #[derive(Default)]
 pub struct RtKey(Option<windows::core::IUnknown>);
 impl RtKey {
-    /// ¿Es un lienzo distinto del último visto? (y lo recuerda)
+    /// Is this a different canvas from the last one seen? (and remembers it)
     pub fn fresh(&mut self, rt: &impl windows::core::Interface) -> bool {
         let u = rt.cast::<windows::core::IUnknown>().ok();
         if self.0 == u { return false; }
@@ -415,7 +413,7 @@ impl RtKey {
         true
     }
 }
-/// Deja en graficos.log por qué falló un fotograma (como mucho una línea por minuto).
+/// Logs to graficos.log why a frame failed (at most one line per minute).
 fn log_draw_fail(where_: &str, e: &windows::core::Error) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let mut l = LAST.lock().unwrap();
@@ -428,8 +426,8 @@ fn log_draw_fail(where_: &str, e: &windows::core::Error) {
 }
 thread_local! { static BAR_INK: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) }; }
 
-/// Vigía: cada 2 s comprueba que la interfaz de Glassbar responde. Si tarda más de un segundo, apunta en
-/// crash.log cuánto estuvo parada (para saber, si algo se congela, si fue Glassbar o no).
+/// Watchdog: every 2 s checks that Glassbar's UI responds. If it takes over a second, logs to crash.log
+/// how long it stalled (to tell whether a freeze was Glassbar's).
 fn hang_watch() {
     std::thread::spawn(|| {
         let mut stuck_since: Option<Instant> = None;
@@ -456,11 +454,11 @@ fn hang_watch() {
     });
 }
 
-/// Mira cada 3 s el fondo justo debajo de la barra (solo donde se ve el escritorio, no ventanas) y
-/// decide la tinta, con histéresis. Con el modo fijo del menú, la tinta es la elegida.
+/// Every 3 s samples the background right under the bar (only where the desktop shows, not windows) and
+/// picks the ink with hysteresis. With the menu's fixed mode, the ink is the chosen one.
 fn bar_ink_thread() {
     std::thread::spawn(|| loop {
-        // A pantalla completa la barra no se ve: no se captura la pantalla (estorbaría al juego o al vídeo)
+        // In fullscreen the bar isn't visible: don't capture the screen (it would hinder the game or video)
         if fullscreen() { std::thread::sleep(Duration::from_millis(1500)); continue; }
         let want = match desk::ink_mode() {
             1 => Some(true),
@@ -474,7 +472,7 @@ fn bar_ink_thread() {
     });
 }
 
-/// Luminosidad media de una franja bajo la barra, contando solo los puntos donde asoma el escritorio.
+/// Average luminance of a strip under the bar, counting only points where the desktop shows.
 fn bar_backdrop_luma() -> Option<f32> {
     unsafe {
         let bar = bar_hwnd();
@@ -483,9 +481,9 @@ fn bar_backdrop_luma() -> Option<f32> {
         let pm = pantallas::barra();
         let (x0, sw) = (pm.rc.left, pm.ancho());
         let hh = (10.0 * s) as i32;
-        // La franja de fondo junto a la barra: debajo si va arriba, encima si va abajo
+        // The background strip next to the bar: below if it's at the top, above if at the bottom
         let y = if bar_bottom() { pm.rc.bottom - ((BAR_H + 4.0) * s) as i32 - hh } else { pm.rc.top + ((BAR_H + 4.0) * s) as i32 };
-        // Al volver de suspensión la pantalla puede no tener aún tamaño ni escala: no se mide
+        // After resume the screen may not have a size or scale yet: don't measure
         if sw < 96 || hh < 4 || s <= 0.0 { return None; }
         let sdc = GetDC(None);
         let mdc = CreateCompatibleDC(Some(sdc));
@@ -500,7 +498,7 @@ fn bar_backdrop_luma() -> Option<f32> {
                 for i in 0..48 {
                     if px.is_empty() { break; }
                     let x = sw * (2 * i + 1) / 96;
-                    // ¿Es escritorio (fondo o un widget) lo que hay ahí, o una ventana?
+                    // Is it desktop (wallpaper or a widget) there, or a window?
                     let wnd = WindowFromPoint(POINT { x: x0 + x, y: y + hh / 2 });
                     let mut cls = [0u16; 32];
                     let n_ = GetClassNameW(wnd, &mut cls) as usize;
@@ -513,7 +511,7 @@ fn bar_backdrop_luma() -> Option<f32> {
                         n += 1;
                     }
                 }
-                // Con menos de un tercio de escritorio a la vista no se cambia nada
+                // With less than a third of desktop visible, change nothing
                 if n >= 48 { out = Some(sum / n as f32); }
             }
             SelectObject(mdc, old);
@@ -534,24 +532,24 @@ static MEDIA: Mutex<Option<MediaInfo>> = Mutex::new(None);
 static ART: Mutex<Option<(u64, Arc<Vec<u8>>)>> = Mutex::new(None);
 static WEATHER: Mutex<Option<Weather>> = Mutex::new(None);
 static CMD_TX: OnceLock<Sender<Cmd>> = OnceLock::new();
-/// Línea de tiempo de la canción: (posición, duración, cuándo se midió), en unidades de 100 ns.
+/// Song timeline: (position, duration, when measured), in 100 ns units.
 static TIMELINE: Mutex<Option<(i64, i64, i64)>> = Mutex::new(None);
-/// ¿El reproductor dice que deja saltar a otro punto de la canción?
+/// Does the player say it allows seeking within the song?
 static CAN_SEEK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-/// Canción en la que un salto falló (ahí ya no se ofrecen).
+/// Song where a seek failed (no more seeking offered there).
 static SEEK_BAD_FOR: Mutex<String> = Mutex::new(String::new());
 
-/// Hora del sistema en unidades de 100 ns (la misma escala que la línea de tiempo).
+/// System time in 100 ns units (same scale as the timeline).
 fn filetime_now() -> i64 { unsafe { let f = windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime(); ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64 } }
 
-/// Salta a `secs` de la canción y lo refleja al momento en la línea de tiempo (sin esperar al reproductor).
+/// Seeks to `secs` and reflects it in the timeline at once (without waiting for the player).
 fn seek_to(secs: f32) {
     let t = (secs.max(0.0) * 1e7) as i64;
     if let Some(tl) = TIMELINE.lock().unwrap().as_mut() { *tl = (t.min(tl.1), tl.1, filetime_now()); }
     media(Cmd::Seek(t));
 }
 
-/// Progreso 0..1 de la canción, avanzando solo mientras suena.
+/// Song progress 0..1, advancing only while playing.
 fn media_progress(playing: bool) -> Option<f32> {
     let (pos, end, upd) = (*TIMELINE.lock().unwrap())?;
     if end <= 0 { return None; }
@@ -571,40 +569,40 @@ enum Cmd { Toggle, Next, Prev, Seek(i64) }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Act {
-    // Abren un menú nativo
+    // Open a native menu
     AppMenu, Battery, User,
-    // Abren un panel propio
+    // Open an own panel
     Logo, Weather, Tray, Wifi, Bluetooth, Clock,
-    // Acción directa
+    // Direct action
     Desktop, OpenPlayer, OpenYtm, Prev, Toggle, Next, Island, Claude, Codex, Gemini, OpenCode, Search, TimerStop, HudDismiss, TimerOpen, ShelfOpen(u8), Script(u8), ShelfClear, ShelfShare, Caffeine, ShelfCard, Glance, CallMic, CallOpen, DlOpen, NetUse, SysUse, Teclado, Escritorios, Energia, Luz, Vpn, Suena, Ci,
 }
 
 impl Act {
     fn is_menu(self) -> bool { matches!(self, Act::AppMenu | Act::Battery | Act::User | Act::Energia | Act::Luz | Act::Vpn) }
     fn is_panel(self) -> bool { matches!(self, Act::Logo | Act::Weather | Act::Tray | Act::Wifi | Act::Bluetooth | Act::Clock) }
-    /// Menús y paneles se abren al pulsar (como en macOS); el resto, al soltar.
+    /// Menus and panels open on press (as in macOS); the rest on release.
     fn on_press(self) -> bool { self.is_menu() || self.is_panel() || matches!(self, Act::Script(_)) }
-    /// Botones dentro de la isla: su resaltado es un círculo pequeño, no una píldora de la barra.
+    /// Buttons inside the island: their highlight is a small circle, not a bar pill.
     fn in_island(self) -> bool { matches!(self, Act::Island | Act::OpenPlayer | Act::OpenYtm | Act::HudDismiss | Act::TimerOpen | Act::ShelfCard | Act::CallOpen | Act::CallMic) }
-    /// Elementos fijos de la barra a los lados de la isla (lo que la isla no puede pisar).
+    /// Fixed bar items beside the island (what the island can't overlap).
     fn on_bar(self) -> bool {
         matches!(self, Act::Script(_) | Act::Logo | Act::AppMenu | Act::Clock | Act::User | Act::Weather | Act::Desktop | Act::Bluetooth | Act::Wifi | Act::Battery | Act::Tray | Act::Search | Act::Claude | Act::Codex | Act::Gemini | Act::OpenCode | Act::Caffeine | Act::NetUse | Act::SysUse | Act::Teclado | Act::Escritorios | Act::Suena | Act::Ci)
     }
-    /// El asistente de IA de este botón de la barra.
+    /// The AI assistant of this bar button.
     fn ia(self) -> Option<asistentes::Ia> {
         use asistentes::Ia;
         match self { Act::Claude => Some(Ia::Claude), Act::Codex => Some(Ia::Codex), Act::Gemini => Some(Ia::Gemini), Act::OpenCode => Some(Ia::OpenCode), _ => None }
     }
 }
 
-/// Claves de aparición (el icono y su texto) de cada asistente.
+/// Reveal keys (icon and its text) for each assistant.
 fn ia_claves(ia: asistentes::Ia) -> (&'static str, &'static str) {
     use asistentes::Ia;
     match ia { Ia::Claude => ("ia_claude", "usage"), Ia::Codex => ("ia_codex", "txt_codex"), Ia::Gemini => ("ia_gemini", "txt_gemini"), Ia::OpenCode => ("ia_opencode", "txt_opencode") }
 }
 
-/// Ancho máximo de la isla (centrada en una barra de ancho `w`) sin pisar los elementos de los lados
-/// (`sides`: izquierda y derecha de cada uno) con `margin` de aire. Nunca menos de 170 (el de un aviso).
+/// Max island width (centered in a bar of width `w`) without overlapping side items (`sides`: left and right
+/// of each) with `margin` of air. Never below 170 (a notice's width).
 fn island_room(w: f32, sides: &[(f32, f32)], margin: f32) -> f32 {
     let cx = w / 2.0;
     let mut half = cx;
@@ -614,9 +612,8 @@ fn island_room(w: f32, sides: &[(f32, f32)], margin: f32) -> f32 {
     (half * 2.0).max(170.0)
 }
 
-/// Reparte `avail` entre el título (ancho natural `tw`) y el artista (`aw`, 0 = sin artista), separados
-/// 8 DIP. Devuelve el ancho máximo de cada uno; 0 para el artista = no cabe y se quita. El título manda: el
-/// artista se queda como mucho con el 40 % y, si le tocan menos de 40 DIP, desaparece.
+/// Splits `avail` between title (natural width `tw`) and artist (`aw`, 0 = none), 8 DIP apart. Returns each
+/// max width; 0 for the artist = dropped. The title wins: the artist gets at most 40 %, and under 40 DIP, none.
 fn text_budget(avail: f32, tw: f32, aw: f32) -> (f32, f32) {
     let avail = avail.max(0.0);
     if aw <= 0.0 { return (tw.min(avail), 0.0); }
@@ -627,7 +624,7 @@ fn text_budget(avail: f32, tw: f32, aw: f32) -> (f32, f32) {
     ((avail - 8.0 - a).min(tw), a)
 }
 
-// ---------------------------------------------------------------- estado de dibujo
+// ---------------------------------------------------------------- drawing state
 struct Fonts { app: IDWriteTextFormat, small: IDWriteTextFormat, mid: IDWriteTextFormat, bold: IDWriteTextFormat, title: IDWriteTextFormat, icon: IDWriteTextFormat, icon_s: IDWriteTextFormat }
 
 struct Gfx {
@@ -639,18 +636,18 @@ struct Gfx {
     user: String,
     hits: Vec<(D2D_RECT_F, Act)>,
     hover: Option<Act>,
-    /// Menú desplegado ahora mismo (su título se queda resaltado).
+    /// Menu currently open (its title stays highlighted).
     open: Option<Act>,
     avatar_px: Option<Vec<u8>>,
     avatar_path: Option<String>,
-    /// Uso semanal de Claude (porcentaje, reinicio), leído de la línea de estado.
+    /// Claude weekly usage (percent, reset), read from the status line.
     usage: Option<(f32, u64)>,
-    /// Trazado del logotipo de Claude (se crea una vez).
+    /// Claude logo path (created once).
     claude_geo: Option<ID2D1PathGeometry>,
-    /// Logotipos de los demás asistentes (se crean al verse por primera vez).
+    /// Other assistants' logos (created when first seen).
     logos: HashMap<asistentes::Ia, Vec<asistentes::Pieza>>,
-    // Isla reactiva: ancho actual (animado) y objetivo, si el ratón está encima y hasta cuándo se
-    // queda desplegada tras un cambio de canción
+    // Reactive island: current (animated) and target width, whether hovered, and until when it stays
+    // expanded after a song change
     isl_w: f32,
     isl_target: f32,
     isl_hover: bool,
@@ -664,12 +661,12 @@ struct Gfx {
     eq_rect: Option<D2D_RECT_F>,
     wcache: RefCell<Caches>,
     t0: Instant,
-    // ---- animación
+    // ---- animation
     last_frame: Instant,
-    /// Intensidad actual del resaltado de cada botón (se acerca a su objetivo con suavidad)
+    /// Current highlight intensity per button (eases towards its target)
     hl: HashMap<Act, f32>,
     pressed: Option<Act>,
-    /// Cuándo apareció cada elemento opcional (tiempo, uso de Claude…): entra con fundido
+    /// When each optional item appeared (weather, Claude usage…): fades in
     born: HashMap<&'static str, Instant>,
     app_prev: String,
     app_at: Instant,
@@ -685,7 +682,7 @@ struct Gfx {
     tray_rot: f32,
     shelf_bmps: (u64, Vec<Option<ID2D1Bitmap>>),
     hud_bmp: Option<(u64, ID2D1Bitmap)>,
-    /// Ya se avisó de batería llena / disco lleno; último estado del ahorro de batería
+    /// Already warned about full battery / full disk; last battery saver state
     full_warned: bool, disk_warned: bool, saver: Option<bool>,
     usage_disp: f32,
     low_warned: u8,
@@ -694,13 +691,13 @@ struct Gfx {
     art_at: Instant,
     desk_x: f32,
     round_cap: Option<ID2D1StrokeStyle>,
-    /// Atenuado de una barra que no es la activa (1 = normal)
+    /// Dimming of a bar that isn't the active one (1 = normal)
     dim_k: f32,
     glide: (D2D_RECT_F, f32),
     clock_roll: Roll,
-    /// Barra sólida (0..1, animada) cuando hay una ventana maximizada.
+    /// Solid bar (0..1, animated) when a window is maximized.
     solid_k: f32,
-    /// Deslizar en horizontal sobre la isla: acumulado, último movimiento y empujón visual (dirección, cuándo).
+    /// Horizontal swipe on the island: accumulated, last move and visual nudge (direction, when).
     swipe: (i32, Instant, Instant),
     nudge: (f32, Instant),
     timer_roll: std::cell::RefCell<Roll>,
@@ -709,19 +706,19 @@ struct Gfx {
     play_state: (bool, Instant),
 }
 
-/// Texto que "rueda" al cambiar (reloj, temperatura): lo que cambia sube y se va, lo nuevo entra desde abajo.
+/// Text that "rolls" on change (clock, temperature): changed part slides up and out, new comes from below.
 #[derive(Default)]
 struct Roll { prev: String, cur: String, at: Option<Instant> }
 
 impl Roll {
-    /// Dibuja `text` en x. Devuelve true mientras anima.
+    /// Draws `text` at x. Returns true while animating.
     #[allow(clippy::too_many_arguments)]
     fn draw(&mut self, p: &Painter, rt: &ID2D1RenderTarget, base: &Matrix3x2, f: &IDWriteTextFormat, text: &str, x: f32, top: f32, bottom: f32, b: &ID2D1Brush, sh: Option<&ID2D1Brush>) -> bool {
         if self.cur.is_empty() { self.cur = text.to_string(); self.prev = text.to_string(); }
         if self.cur != text { self.prev = std::mem::replace(&mut self.cur, text.to_string()); self.at = Some(Instant::now()); }
         let roll = self.at.map(|t| ease_out(t.elapsed().as_secs_f32() / 0.42)).unwrap_or(1.0);
         if roll >= 1.0 || self.prev == text { p.text(f, text, x, b, sh); return false; }
-        // Parte común del principio: fija; el resto rueda
+        // Common prefix stays; the rest rolls
         let common = text.char_indices().zip(self.prev.chars()).take_while(|((_, a), c)| a == c).last().map(|((i, c), _)| i + c.len_utf8()).unwrap_or(0);
         let (head, new_tail) = text.split_at(common);
         let old_tail = self.prev.get(common..).unwrap_or("");
@@ -729,8 +726,8 @@ impl Roll {
         unsafe {
             if !head.is_empty() { p.text(f, head, x, b, sh); }
             rt.PushAxisAlignedClip(&rect(hx - 1.0, top - 2.0, hx + p.width(f, new_tail).max(p.width(f, old_tail)) + 2.0, bottom + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            // El salto va con el tamaño de la letra (14 DIP en la barra): con cifras grandes no se pisan
-            // (con movimiento reducido, solo el fundido cruzado en su sitio)
+            // The jump scales with font size (14 DIP on the bar) so big digits don't overlap
+            // (with reduced motion, only an in-place crossfade)
             let lift = if deskv3::reduced() { 0.0 } else { f.GetFontSize() * 1.15 };
             rt.SetTransform(&Matrix3x2 { M32: base.M32 - lift * roll, ..*base });
             popup::push_alpha(rt, 1.0 - roll);
@@ -747,18 +744,17 @@ impl Roll {
     }
 }
 
-/// Glifo de icono que se funde con el anterior cuando cambia (batería que sube, señal Wi-Fi…).
+/// Icon glyph that crossfades with the previous one on change (battery rising, Wi-Fi signal…).
 struct Morph { prev: String, cur: String, at: Instant }
 
-/// Color dominante de una carátula (BGRA premultiplicado), avivado para que luzca sobre negro.
-/// Si es casi gris, blanco.
+/// Dominant color of an album art (premultiplied BGRA), boosted to look good on black. Nearly grey → white.
 fn art_tint(px: &[u8]) -> [f32; 3] {
     let (mut r, mut g, mut b, mut wsum) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     for c in px.chunks_exact(4).step_by(3) {
         let (bb, gg, rr) = (c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0);
         let mx = rr.max(gg).max(bb);
         let mn = rr.min(gg).min(bb);
-        // Pesan más los píxeles saturados y no demasiado oscuros
+        // Saturated, not too dark pixels weigh more
         let w = (mx - mn) * mx + 0.01;
         r += rr * w; g += gg * w; b += bb * w; wsum += w;
     }
@@ -767,7 +763,7 @@ fn art_tint(px: &[u8]) -> [f32; 3] {
     let mx = r.max(g).max(b).max(0.001);
     let sat = (mx - r.min(g).min(b)) / mx;
     if sat < 0.18 { return [1.0; 3]; }
-    // Brillo al máximo y un toque de blanco para que no quede chillón
+    // Max brightness and a touch of white so it isn't garish
     let (r, g, b) = (r / mx, g / mx, b / mx);
     [0.8 * r + 0.2, 0.8 * g + 0.2, 0.8 * b + 0.2]
 }
@@ -775,9 +771,9 @@ fn art_tint(px: &[u8]) -> [f32; 3] {
 thread_local! { static GFX: RefCell<Option<Gfx>> = const { RefCell::new(None) }; }
 
 fn bar_hwnd() -> HWND { HWND(BAR_HWND.load(Ordering::Relaxed) as *mut _) }
-/// Repinta la barra (tras cambiar qué enseña o cómo).
+/// Repaints the bar (after changing what or how it shows).
 pub fn repaint_bar() { unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } }
-/// Todas las barras (una por pantalla), p. ej. al cambiar una opción que se ve en todas
+/// All bars (one per screen), e.g. after changing an option shown on all of them
 pub fn repaint_bars() { for b in todas_las_barras() { unsafe { let _ = InvalidateRect(Some(b), None, false); } } }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { r, g, b, a } }
@@ -788,22 +784,22 @@ fn trunc(s: &str, max: usize) -> String {
     if s.chars().count() <= max { s.to_string() } else { s.chars().take(max - 1).collect::<String>().trim_end().to_string() + "…" }
 }
 
-/// Letras para la interfaz: (nombre en Configuración, familia). La primera es la de siempre.
+/// UI fonts: (name in Settings, family). The first is the default.
 pub const TIPOGRAFIAS: [(&str, &str); 4] = [
     ("Del sistema", "Segoe UI Variable Display"), ("Segoe UI", "Segoe UI"), ("Bahnschrift", "Bahnschrift"), ("Cascadia", "Cascadia Mono"),
 ];
-/// Familia elegida en Configuración (`tipografia` en config.ini; vale cualquier nombre instalado), o None.
+/// Family chosen in Settings (`tipografia` in config.ini; any installed name works), or None.
 pub fn tipografia_elegida() -> Option<String> {
     static T: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     T.get_or_init(|| sys::config_value("tipografia").map(|v| v.trim().to_string()).filter(|v| !v.is_empty())).clone()
 }
-/// Familia de la interfaz: la elegida o Segoe UI Variable Display.
+/// UI family: the chosen one or Segoe UI Variable Display.
 pub fn tipografia() -> HSTRING { HSTRING::from(tipografia_elegida().as_deref().unwrap_or(TIPOGRAFIAS[0].1)) }
-/// Cuál de las de la lista está puesta (None: un nombre propio escrito en config.ini).
+/// Which one from the list is set (None: a custom name typed in config.ini).
 pub fn tipografia_idx() -> Option<usize> {
     match tipografia_elegida() { None => Some(0), Some(n) => TIPOGRAFIAS.iter().position(|t| t.1.eq_ignore_ascii_case(&n)) }
 }
-/// Cambia la letra: los formatos se crean al arrancar, así que Glassbar se reinicia.
+/// Changes the font: formats are created at startup, so Glassbar restarts.
 pub fn set_tipografia(i: usize) {
     if i == 0 { sys::remove_config_value("tipografia") } else if let Some(t) = TIPOGRAFIAS.get(i) { sys::set_config_value("tipografia", t.1) }
     profiles::relaunch();
@@ -811,7 +807,7 @@ pub fn set_tipografia(i: usize) {
 
 fn make_format(dw: &IDWriteFactory, family: PCWSTR, size: f32, weight: DWRITE_FONT_WEIGHT) -> IDWriteTextFormat {
     unsafe {
-        // La letra general de la interfaz se cambia por la elegida (los iconos y demás familias, no)
+        // The general UI font is replaced by the chosen one (icons and other families aren't)
         let elegida = (family.as_wide() == FONT.as_wide()).then(tipografia);
         let family = elegida.as_ref().map_or(family, |h| PCWSTR(h.as_ptr()));
         let f = dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("es-ES")).expect("formato");
@@ -820,29 +816,29 @@ fn make_format(dw: &IDWriteFactory, family: PCWSTR, size: f32, weight: DWRITE_FO
     }
 }
 
-// ---------------------------------------------------------------- posición (arriba o abajo)
-/// ¿La barra va abajo? (`posicion = abajo` en config.ini; se lee una vez al arrancar)
+// ---------------------------------------------------------------- position (top or bottom)
+/// Is the bar at the bottom? (`posicion = abajo` in config.ini; read once at startup)
 pub fn bar_bottom() -> bool {
     static B: OnceLock<bool> = OnceLock::new();
     *B.get_or_init(|| sys::config_value("posicion").is_some_and(|v| v.eq_ignore_ascii_case("abajo")))
 }
 
-/// Dónde se abre un panel de alto `hpx`: bajo la barra si va arriba, encima si va abajo.
+/// Where a panel of height `hpx` opens: below the bar if at the top, above if at the bottom.
 pub fn panel_y(hpx: i32, s: f32) -> i32 {
     let gap = ((BAR_H + 4.0) * s) as i32;
     let pm = pantallas::barra();
     if bar_bottom() { pm.rc.bottom - gap - hpx } else { pm.rc.top + gap }
 }
 
-/// Con la barra abajo, la barra de tareas de Windows (en ocultación automática) saldría encima al tocar
-/// el borde: se esconde mientras Glassbar está abajo y vuelve al cerrar Glassbar o al subirla.
+/// With the bar at the bottom, an auto-hidden Windows taskbar would pop over it at the edge: it's hidden
+/// while Glassbar is at the bottom and comes back when Glassbar closes or moves up.
 pub fn windows_taskbar(show: bool) {
     if let Some(h) = trayhost::explorer_tray() {
         unsafe { let _ = ShowWindow(h, if show { SW_SHOWNOACTIVATE } else { SW_HIDE }); }
     }
 }
 
-/// Cambia la posición (menú): se guarda y Glassbar se reinicia para colocarlo todo de nuevo.
+/// Changes position (menu): saved, and Glassbar restarts to lay everything out again.
 pub fn set_bar_bottom(bottom: bool) {
     if bottom == bar_bottom() { return; }
     card::close(card::Why::BarMoved);
@@ -852,7 +848,7 @@ pub fn set_bar_bottom(bottom: bool) {
 }
 
 // ---------------------------------------------------------------- AppBar
-/// Todas las peticiones del hueco de la barra van DIRECTAS al Explorador (ver `trayhost::direct`).
+/// Every reserved-space request goes DIRECTLY to Explorer (see `trayhost::direct`).
 fn appbar(msg: u32, abd: &mut APPBARDATA) -> usize {
     trayhost::direct(|| unsafe { SHAppBarMessage(msg, abd) })
 }
@@ -860,7 +856,7 @@ fn appbar(msg: u32, abd: &mut APPBARDATA) -> usize {
 fn position_appbar(hwnd: HWND) {
     unsafe {
         let h = (BAR_H * scale_of(hwnd)).round() as i32;
-        // Pantalla de prueba (MACBAR_PANTALLA_PRUEBA): sin pedir hueco a Windows
+        // Test screen (MACBAR_PANTALLA_PRUEBA): don't ask Windows for space
         let pm = pantallas::de_ventana(hwnd);
         if pm.es_prueba() {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pm.rc.left, pm.rc.top, pm.ancho(), h, SWP_NOACTIVATE);
@@ -870,12 +866,12 @@ fn position_appbar(hwnd: HWND) {
         let bottom = bar_bottom();
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: if bottom { ABE_BOTTOM } else { ABE_TOP }, ..Default::default() };
         if ocultar::activo() {
-            // Se oculta sola: sin hueco reservado, pegada a su borde con lo que lleve escondido
+            // Auto-hides: no reserved space, stuck to its edge with whatever it hides
             appbar(ABM_REMOVE, &mut abd);
             if bottom { windows_taskbar(false); }
             ocultar::colocar(hwnd, h, true);
         } else {
-            // En su pantalla (la principal, o la elegida si está conectada)
+            // On its screen (primary, or the chosen one if connected)
             abd.rc = pantallas::de_ventana(hwnd).rc;
             appbar(ABM_QUERYPOS, &mut abd);
             if bottom { abd.rc.top = abd.rc.bottom - h; } else { abd.rc.bottom = abd.rc.top + h; }
@@ -883,9 +879,8 @@ fn position_appbar(hwnd: HWND) {
             if bottom { abd.rc.top = abd.rc.bottom - h; windows_taskbar(false); }
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), abd.rc.left, abd.rc.top, abd.rc.right - abd.rc.left, h, SWP_NOACTIVATE);
         }
-        // El lienzo se recrea solo si cambió el tamaño o el DPI. Antes se rehacía siempre, y esto corre con
-        // cada WM_SETTINGCHANGE (cambiar el tema, el fondo, el área de trabajo…): la barra repintaba desde
-        // cero y volvía a subir carátula y avatar sin necesidad
+        // Recreate the canvas only if size or DPI changed: this runs on every WM_SETTINGCHANGE (theme,
+        // wallpaper, work area…) and used to repaint from scratch and re-upload art and avatar needlessly
         let s = scale_of(hwnd);
         let mut rc = RECT::default();
         let _ = GetClientRect(hwnd, &mut rc);
@@ -899,7 +894,7 @@ fn position_appbar(hwnd: HWND) {
                     ps.width == cw && ps.height == ch && (dx - 96.0 * s).abs() < 0.01
                 });
                 if !same {
-                    g.target = None; // se recrea con el tamaño y DPI nuevos
+                    g.target = None; // recreated with the new size and DPI
                     g.art = None; g.avatar = None;
                 }
             }
@@ -908,8 +903,8 @@ fn position_appbar(hwnd: HWND) {
     }
 }
 
-/// Vuelve a pedir a Windows el hueco de la barra (tras suspender, reiniciarse el Explorador o
-/// cambiar de pantalla Windows puede olvidarlo y las ventanas maximizadas la tapan).
+/// Asks Windows for the bar's space again (after sleep, an Explorer restart or a display change Windows
+/// may forget it and maximized windows cover the bar).
 fn reserve(hwnd: HWND) {
     unsafe {
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: WM_APPBAR, ..Default::default() };
@@ -920,9 +915,8 @@ fn reserve(hwnd: HWND) {
     fix_maximized(hwnd);
 }
 
-/// Ventanas maximizadas que se quedaron tapando la barra (Windows recupera el hueco pero no siempre
-/// recoloca las que ya estaban maximizadas): se encajan de nuevo en el área de trabajo, sin desmaximizar.
-/// Devuelve cuántas se arreglaron.
+/// Maximized windows left covering the bar (Windows restores the space but doesn't always move those already
+/// maximized): refits them into the work area without unmaximizing. Returns how many were fixed.
 fn fix_maximized(bar: HWND) -> usize {
     if FULLSCREEN.load(Ordering::Relaxed) || ocultar::activo() { return 0; }
     let mut fixed = 0;
@@ -931,15 +925,15 @@ fn fix_maximized(bar: HWND) -> usize {
         let wa = pm.work();
         let h_bar = (BAR_H * scale_of(bar)).round() as i32;
         let bottom = bar_bottom();
-        // El hueco aún no está: primero hay que reservarlo
+        // Space not reserved yet: reserve it first
         if if bottom { wa.bottom > pm.rc.bottom - h_bar + 1 } else { wa.top < pm.rc.top + h_bar - 1 } { return 0; }
         for h in sys::app_windows() {
             if h == bar || !IsZoomed(h).as_bool() || !IsWindowVisible(h).as_bool() { continue; }
-            // Solo las de la pantalla de la barra
+            // Only those on the bar's screen
             if MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize != pm.hm { continue; }
             let mut r = RECT::default();
             if GetWindowRect(h, &mut r).is_err() { continue; }
-            // Una maximizada sobresale por su marco (unos 8 px) a cada lado: se mide en el borde izquierdo
+            // A maximized window overhangs by its frame (~8 px) on each side: measure at the left edge
             let frame = (wa.left - r.left).clamp(0, 16);
             let want_top = wa.top - frame;
             let want_bottom = wa.bottom + frame;
@@ -952,19 +946,18 @@ fn fix_maximized(bar: HWND) -> usize {
     fixed
 }
 
-/// Vigilancia rápida (cada 2 s, muy barata): hueco perdido o ventanas maximizadas encima de la barra.
+/// Fast watch (every 2 s, very cheap): lost reserved space or maximized windows over the bar.
 fn guard(hwnd: HWND) {
-    // El estado de pantalla completa se revisa siempre: la pantalla de bloqueo al volver de suspender
-    // cuenta como pantalla completa y Windows no siempre avisa al quitarla (la barra se quedaba "oculta"
-    // y esta vigilancia se saltaba para siempre).
+    // Always recheck fullscreen: the lock screen after resume counts as fullscreen and Windows doesn't always
+    // report its removal (the bar stayed "hidden" and this watch was skipped forever).
     sync_fullscreen(hwnd);
     if FULLSCREEN.load(Ordering::Relaxed) { return; }
-    // El Explorador puede volver a mostrar su barra (al reiniciarse, al cambiar de pantalla…)
+    // Explorer may show its taskbar again (on restart, display change…)
     if bar_bottom() && trayhost::explorer_tray().is_some_and(|h| unsafe { IsWindowVisible(h).as_bool() }) { windows_taskbar(false); }
     if !reserved_ok(hwnd) { reserve(hwnd); } else { fix_maximized(hwnd); }
 }
 
-/// ¿Sigue reservado el hueco? (el área de trabajo de su pantalla debe empezar bajo la barra)
+/// Is the space still reserved? (its screen's work area must start below the bar)
 fn reserved_ok(hwnd: HWND) -> bool {
     if FULLSCREEN.load(Ordering::Relaxed) || ocultar::activo() { return true; }
     unsafe {
@@ -975,7 +968,7 @@ fn reserved_ok(hwnd: HWND) -> bool {
     }
 }
 
-// ---------------------------------------------------------------- datos de widgets
+// ---------------------------------------------------------------- widget data
 fn clock_text() -> String {
     let t = unsafe { GetLocalTime() };
     let en = i18n::en();
@@ -983,12 +976,12 @@ fn clock_text() -> String {
         Some(p) => baritems::con_patron(&p, t.wDayOfWeek as usize, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, en),
         None => {
             let mut s = clock_fmt(t.wDayOfWeek as usize, t.wDay as u32, t.wMonth as usize, t.wHour, t.wMinute, baritems::hora(), baritems::fecha(), en);
-            // Segundos detrás de los minutos (la fecha no lleva «:»)
+            // Seconds after the minutes (the date has no «:»)
             if baritems::segundos() { if let Some(i) = s.rfind(&format!(":{:02}", t.wMinute)) { s.insert_str(i + 3, &format!(":{:02}", t.wSecond)); } }
             s
         }
     };
-    // Segundo reloj: «Tokio 19:20» detrás
+    // Second clock: «Tokio 19:20» appended
     if let Some((nombre, h, m)) = baritems::zona2().and_then(|c| husos::hora_de(&c)) {
         let hm = if baritems::hora() == baritems::Hora::H12 { format!("{}:{:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, m, if h >= 12 { "PM" } else { "AM" }) } else { format!("{h}:{m:02}") };
         s += &format!("   {} {hm}", i18n::t(nombre));
@@ -996,7 +989,7 @@ fn clock_text() -> String {
     s
 }
 
-/// "Mié, 18 nov  14:05" / "Wed, Nov 18  2:05 PM" / "Mié  14:05" / "14:05", según las opciones del reloj
+/// "Mié, 18 nov  14:05" / "Wed, Nov 18  2:05 PM" / "Mié  14:05" / "14:05", per the clock options
 fn clock_fmt(wd: usize, day: u32, month: usize, h: u16, m: u16, hora: baritems::Hora, fecha: baritems::Fecha, en: bool) -> String {
     let hm = match hora {
         baritems::Hora::H24 => format!("{}:{:02}", h, m),
@@ -1014,17 +1007,17 @@ fn clock_fmt(wd: usize, day: u32, month: usize, h: u16, m: u16, hora: baritems::
     }
 }
 
-/// Milisegundos hasta el siguiente repaso lento de la barra: como mucho 10 s, pero nunca después del
-/// cambio de minuto (con un tick fijo de 10 s el reloj iba hasta 10 s por detrás del de Windows).
+/// Ms until the next slow bar pass: at most 10 s, but never past the minute change (a fixed 10 s tick left
+/// the clock up to 10 s behind Windows').
 fn next_tick_ms(sec: u16, ms: u16) -> u32 {
-    // Con segundos en el reloj, al cambiar cada segundo
+    // With seconds shown, on every second change
     if baritems::segundos() || live::GRABA.lock().unwrap().is_some() { return 1000 - ms.min(999) as u32 + 20; }
     let to_minute = (60 - sec.min(59) as u32) * 1000 - ms.min(999) as u32;
-    // Un pelín después del cambio, para leer ya el minuto nuevo
+    // Just after the change, so the new minute is read
     (to_minute + 40).min(10_000)
 }
 
-/// (porcentaje, cargando). None si el equipo no tiene batería.
+/// (percent, charging). None if the machine has no battery.
 fn battery() -> Option<(u8, bool)> {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s).ok()?; }
@@ -1034,7 +1027,7 @@ fn battery() -> Option<(u8, bool)> {
 
 fn last_fg() -> HWND { HWND(LAST_FG.load(Ordering::Relaxed) as *mut _) }
 
-/// Nombre bonito de la app de una ventana. "Escritorio" si es el fondo.
+/// Friendly app name of a window. "Escritorio" if it's the desktop.
 fn app_name_of(fg: HWND) -> Option<String> {
     if fg.0.is_null() { return None; }
     if sys::is_shell_window(fg) { return Some(i18n::t("Escritorio").into()); }
@@ -1067,10 +1060,10 @@ fn load_file_square(path: &str) -> Option<Vec<u8>> {
     }
 }
 
-// ---------------------------------------------------------------- imágenes (WIC)
+// ---------------------------------------------------------------- images (WIC)
 fn wic_square(wic: &IWICImagingFactory, src: &IWICBitmapSource) -> Option<Vec<u8>> { wic_square_n(wic, src, ART_PX) }
 
-/// Recorte cuadrado central escalado a `px` × `px` (BGRA premultiplicado).
+/// Centered square crop scaled to `px` × `px` (premultiplied BGRA).
 fn wic_square_n(wic: &IWICImagingFactory, src: &IWICBitmapSource, px: u32) -> Option<Vec<u8>> {
     unsafe {
         let (mut w, mut h) = (0u32, 0u32);
@@ -1089,7 +1082,7 @@ fn wic_square_n(wic: &IWICImagingFactory, src: &IWICBitmapSource, px: u32) -> Op
     }
 }
 
-/// Carátula a tamaño de la isla y, además, a tamaño grande para el widget de música.
+/// Album art at island size and also large for the music widget.
 fn load_art(props: &MediaProps) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
     let s = props.Thumbnail().ok()?.OpenReadAsync().ok()?.join().ok()?;
     unsafe {
@@ -1101,11 +1094,11 @@ fn load_art(props: &MediaProps) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
     }
 }
 
-/// Tamaño de la carátula grande (widget de música).
+/// Large album art size (music widget).
 const ART_BIG_PX: u32 = 256;
 static ART_BIG: Mutex<Option<(u64, Arc<Vec<u8>>)>> = Mutex::new(None);
 
-/// Posición y duración de la canción en segundos (avanzando solo mientras suena).
+/// Song position and duration in seconds (advancing only while playing).
 fn media_secs(playing: bool) -> Option<(f32, f32)> {
     let (pos, end, upd) = (*TIMELINE.lock().unwrap())?;
     if end <= 0 { return None; }
@@ -1114,21 +1107,20 @@ fn media_secs(playing: bool) -> Option<(f32, f32)> {
     Some(((p.min(end)) as f32 / 1e7, end as f32 / 1e7))
 }
 
-// ---------------------------------------------------------------- hilo multimedia
-/// Sesión de música a seguir. YouTube Music suena en el navegador, así que manda la del navegador:
-/// primero una que esté sonando, luego cualquiera del navegador y, si no hay, la sesión actual de Windows.
-/// Reproductores con sesión abierta: (app, título, ¿sonando?). Solo se llena con dos o más.
+// ---------------------------------------------------------------- media thread
+/// Players with an open session: (app, title, playing?). Only filled with two or more. YouTube Music plays in
+/// the browser, so a playing session wins, then any browser one, then Windows' current session.
 pub(crate) static FUENTES: Mutex<Vec<(String, String, bool)>> = Mutex::new(Vec::new());
-/// Reproductor elegido a mano en el menú de la isla (manda mientras siga abierto).
+/// Player picked by hand in the island menu (wins while it stays open).
 pub(crate) static FUENTE: Mutex<Option<String>> = Mutex::new(None);
 
 fn pick_session(mgr: &MediaManager) -> Option<windows::Media::Control::GlobalSystemMediaTransportControlsSession> {
     const BROWSERS: [&str; 7] = ["brave", "chrome", "msedge", "firefox", "opera", "vivaldi", "youtube"];
     let all = mgr.GetSessions().ok()?;
-    // Con varias fuentes, se apuntan (para elegir en el menú de la isla) y manda la elegida
+    // With several sources, list them (to pick in the island menu); the picked one wins
     let n = all.Size().unwrap_or(0);
     let mut lista = Vec::new();
-    // (los títulos de todas, cada 6 s: el hilo pasa cada 1,5 s)
+    // (titles of all, every 6 s: the thread runs every 1.5 s)
     static VUELTA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let toca = VUELTA.fetch_add(1, Ordering::Relaxed) % 4 == 0;
     if n > 1 && toca {
@@ -1159,9 +1151,9 @@ fn pick_session(mgr: &MediaManager) -> Option<windows::Media::Control::GlobalSys
     paused_browser.or_else(|| mgr.GetCurrentSession().ok())
 }
 
-/// Canción, carátula, posición y tiempo de la demo (modo demo y render fuera de pantalla de los widgets).
+/// Song, art, position and time for the demo (demo mode and offscreen widget renders).
 fn demo_media() {
-    // Carátula inventada: un degradado cálido con un círculo, para que se vea el color de la isla
+    // Made-up art: a warm gradient with a circle, so the island color shows
     if ART.lock().unwrap().is_none() {
         let art = |n: u32| -> Vec<u8> {
             let mut v = vec![0u8; (n * n * 4) as usize];
@@ -1203,8 +1195,8 @@ fn media_thread(rx: Receiver<Cmd>) {
                         Cmd::Toggle => s.TryTogglePlayPauseAsync().and_then(|o| o.join()),
                         Cmd::Next => s.TrySkipNextAsync().and_then(|o| o.join()),
                         Cmd::Prev => s.TrySkipPreviousAsync().and_then(|o| o.join()),
-                        // Ir a un punto de la canción (en unidades de 100 ns), si el reproductor lo admite.
-                        // Si dice que no, la tarjeta deja de ofrecer saltos en esta canción
+                        // Seek within the song (100 ns units), if the player allows it.
+                        // If it refuses, the card stops offering seeks for this song
                         Cmd::Seek(t) => {
                             let r = s.TryChangePlaybackPositionAsync(t).and_then(|o| o.join());
                             if !matches!(r, Ok(true)) && !sys::demo() {
@@ -1222,7 +1214,7 @@ fn media_thread(rx: Receiver<Cmd>) {
         }
         if std::env::var_os("MACBAR_DEMO").is_some() && std::env::var_os("MACBAR_DLTEST").is_some() { continue; }
         if std::env::var_os("MACBAR_DEMO").is_some() {
-            // Modo demo para revisar el diseño sin reproducir nada
+            // Demo mode to review the design without playing anything
             demo_media();
             unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_MEDIA, WPARAM(0), LPARAM(0)); }
             continue;
@@ -1234,7 +1226,7 @@ fn media_thread(rx: Receiver<Cmd>) {
             if title.is_empty() { return None; }
             let artist = p.Artist().ok()?.to_string();
             let album = p.AlbumTitle().map(|a| a.to_string()).unwrap_or_default();
-            // Posición de la canción (para la barra de progreso de la isla)
+            // Song position (for the island progress bar)
             if let Ok(tl) = s.GetTimelineProperties() {
                 let pos = tl.Position().map(|d| d.Duration).unwrap_or(0);
                 let end = tl.EndTime().map(|d| d.Duration).unwrap_or(0);
@@ -1258,13 +1250,13 @@ fn media_thread(rx: Receiver<Cmd>) {
                     prev_art = ART.lock().unwrap().take().map(|a| a.1);
                     *ART_BIG.lock().unwrap() = None;
                 }
-                // La carátula a veces llega después del título, y al principio Windows aún entrega la de la
-                // canción anterior: se vuelve a leer durante unos segundos y, si cambia, se sustituye
+                // Art sometimes arrives after the title, and at first Windows still hands the previous song's:
+                // reread for a few seconds and replace it if it changes
                 if art_tries < 8 {
                     art_tries += 1;
                     if let Some((b, big)) = load_art(&p) {
                         let same = ART.lock().unwrap().as_ref().is_some_and(|a| *a.1 == b);
-                        // La de la canción anterior no vale (salvo que tras varios intentos siga siendo esa)
+                        // The previous song's art doesn't count (unless it's still that after several tries)
                         let stale = art_tries < 5 && prev_art.as_ref().is_some_and(|pa| **pa == b);
                         if !same && !stale {
                             if ART.lock().unwrap().is_some() { ver += 1; }
@@ -1283,8 +1275,8 @@ fn media_thread(rx: Receiver<Cmd>) {
     }
 }
 
-// ---------------------------------------------------------------- hilo del tiempo (Open-Meteo, sin clave)
-/// %APPDATA%\glassbar\config.ini admite `ciudad = Madrid` o `lat = ...` + `lon = ...`.
+// ---------------------------------------------------------------- weather thread (Open-Meteo, no key)
+/// %APPDATA%\glassbar\config.ini accepts `ciudad = Madrid` or `lat = ...` + `lon = ...`.
 fn config_location() -> Option<(f64, f64)> {
     if sys::demo() { return Some((40.42, -3.70)); } // Madrid
     let path = sys::config_path();
@@ -1296,7 +1288,7 @@ fn config_location() -> Option<(f64, f64)> {
     geocode(&val("ciudad")?)
 }
 
-/// GET HTTPS mínimo con WinHTTP (incluido en Windows, sin dependencias).
+/// Minimal HTTPS GET with WinHTTP (built into Windows, no dependencies).
 fn http_get(url: String) -> Option<String> {
     use windows::Win32::Networking::WinHttp::*;
     let rest = url.strip_prefix("https://")?;
@@ -1350,13 +1342,13 @@ fn json_num(s: &str, key: &str) -> Option<f64> {
 }
 
 fn fetch_weather(lat: f64, lon: f64) -> Option<Weather> {
-    // El brillo automático sigue al sol de esta misma ubicación
+    // Auto brightness follows the sun at this same location
     brillo::ubicacion(lat, lon);
-    // Coordenadas redondeadas a ~1 km: suficiente para el tiempo y más privado
+    // Coordinates rounded to ~1 km: enough for weather and more private
     let body = http_get(format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max&minutely_15=precipitation&forecast_minutely_15=8&forecast_days=6&timezone=auto"))?;
-    // Previsión para el panel del tiempo (si falla, el dato actual sigue valiendo)
+    // Forecast for the weather panel (if it fails, current data still stands)
     if let Some(mut f) = weather::parse(&body) {
-        // Calidad del aire: otra API de Open-Meteo (sin clave); si falla, el resto sigue
+        // Air quality: another Open-Meteo API (no key); if it fails, the rest still works
         f.aire = http_get(format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat:.2}&longitude={lon:.2}&current=european_aqi&timezone=auto"))
             .and_then(|b| weather::parse_aire(&b));
         *weather::FORECAST.lock().unwrap() = Some(f);
@@ -1377,7 +1369,7 @@ fn weather_thread() {
             None => 5 * 60,
         };
         popup::notify(popup::Kind::Weather);
-        // Espera troceada para poder atender "Actualizar ahora" del menú
+        // Sliced wait so the menu's "Actualizar ahora" is handled
         for _ in 0..wait / 2 {
             if WEATHER_NOW.swap(false, Ordering::Relaxed) { break; }
             std::thread::sleep(Duration::from_secs(2));
@@ -1386,13 +1378,13 @@ fn weather_thread() {
 }
 
 
-// ---------------------------------------------------------------- acciones
+// ---------------------------------------------------------------- actions
 use sys::{combo, vk};
 
-/// Trae al frente el reproductor que está sonando.
+/// Brings the playing player to the front.
 fn open_player(aumid: &str) {
     let a = aumid.to_lowercase();
-    // Win32 (Spotify.exe) o UWP/PWA ("SpotifyAB.SpotifyMusic_…!Spotify", "Chrome")
+    // Win32 (Spotify.exe) or UWP/PWA ("SpotifyAB.SpotifyMusic_…!Spotify", "Chrome")
     let key = a.strip_suffix(".exe").map(str::to_string).unwrap_or_else(|| {
         a.split(['!', '_']).next().unwrap_or(&a).rsplit('.').next().unwrap_or(&a).to_string()
     });
@@ -1406,12 +1398,11 @@ fn open_player(aumid: &str) {
     if !aumid.is_empty() { sys::open(&format!("shell:AppsFolder\\{aumid}")); }
 }
 
-/// Trae la app de escritorio de Claude al frente; si no está abierta, la terminal donde corre Claude Code;
-/// y si nada, abre la app.
+/// Brings the Claude desktop app to front; if not open, the terminal running Claude Code; else opens the app.
 fn open_claude() {
     for h in sys::app_windows() {
         let exe = sys::process_path(sys::real_pid(h)).unwrap_or_default().to_lowercase();
-        // La app de escritorio es "claude.exe" con ventana; Claude Code (CLI) no tiene ventanas
+        // The desktop app is "claude.exe" with a window; Claude Code (CLI) has none
         if exe.ends_with("\\claude.exe") && !exe.contains("claude-code") {
             sys::activate(h);
             return;
@@ -1421,7 +1412,7 @@ fn open_claude() {
     sys::open("shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude");
 }
 
-/// Menú de Glassbar (el de clic derecho en la barra), donde esté el ratón: lo abre su icono en "Iconos ocultos".
+/// Glassbar menu (right click on the bar), at the mouse: its icon in "Hidden icons" opens it.
 fn glassbar_menu() {
     let hwnd = bar_hwnd();
     unsafe {
@@ -1495,29 +1486,29 @@ fn bar_action(hwnd: HWND, id: u32) {
     }
 }
 
-/// Cuentagotas: elige un color de la pantalla, lo copia en hexadecimal y lo enseña en la isla.
+/// Eyedropper: picks a screen color, copies it as hex and shows it on the island.
 pub(crate) fn pick_color() {
     std::thread::spawn(|| {
-        // Un respiro para que se cierre el buscador o el menú que lo lanzó
+        // A breather so the search or menu that launched it can close
         std::thread::sleep(Duration::from_millis(160));
         if let Some((r, g, b)) = picker::pick() {
             let c = ((r as u32) << 16) | ((g as u32) << 8) | b as u32;
             deskw::copy_text(&format!("#{c:06X}"));
-            // Después del aviso de «Copiado», para que se quede el del color
+            // After the «Copiado» notice, so the color one stays
             std::thread::sleep(Duration::from_millis(60));
             live::show(live::Hud::Color(c), 2600);
         }
     });
 }
 
-/// Hueco del iconito (chip, memoria) delante de cada cifra de la CPU.
+/// Slot for the small icon (chip, memory) before each CPU figure.
 const USO_ICONO: f32 = 19.0;
 
-/// Doble clic o clic central en un hueco de la barra.
+/// Double click or middle click on an empty bar area.
 fn gesto(g: baritems::Gesto) {
     match g {
         baritems::Gesto::Nada => {}
-        // Como el doble clic en la barra de título: maximiza o restaura la ventana activa
+        // Like double-clicking a title bar: maximize or restore the active window
         baritems::Gesto::Maximizar => unsafe {
             let fg = last_fg();
             if !fg.is_invalid() && !sys::is_shell_window(fg) { let _ = ShowWindow(fg, if IsZoomed(fg).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); }
@@ -1527,12 +1518,12 @@ fn gesto(g: baritems::Gesto) {
     }
 }
 
-/// Acciones directas (sin menú).
+/// Direct actions (no menu).
 fn run(a: Act) {
     match a {
-        // Velocidad de red y CPU: el Administrador de tareas, donde está el detalle
+        // Network speed and CPU: Task Manager, where the details are
         Act::NetUse | Act::SysUse => sys::open("taskmgr.exe"),
-        // Idioma del teclado: el siguiente, en la ventana que estaba activa (como Win+Espacio)
+        // Keyboard language: the next one, on the window that was active (like Win+Space)
         Act::Teclado => unsafe {
             let fg = last_fg();
             let _ = PostMessageW(Some(fg), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(1));
@@ -1561,7 +1552,7 @@ fn run(a: Act) {
             let _ = share::files(bar_hwnd(), &paths);
         }
         Act::HudDismiss => {
-            // Descarga: se muestra en su carpeta; captura: se abre; el resto, se cierra el aviso
+            // Download: shown in its folder; capture: opened; otherwise the notice closes
             let file = live::LAST_FILE.lock().unwrap().as_ref().map(|f| f.0.clone());
             match (live::current(), file) {
                 (Some(live::Hud::Download), Some(p)) => sys::open_args("explorer.exe", &format!("/select,\"{p}\"")),
@@ -1586,14 +1577,14 @@ fn run(a: Act) {
                     match eventos::AVISO.lock().unwrap().as_ref().and_then(|e| e.unirse.clone()) { Some(u) => sys::open(&u), None => { popup::toggle(popup::Kind::Calendar, pantallas::barra().rc.right); } }
                 }
                 (Some(live::Hud::Novedades), _) => { live::dismiss(); sys::open(&diagnostico::url_novedades()); }
-                // Recién ordenados: el clic deshace el orden
+                // Just arranged: the click undoes the arrangement
                 (Some(live::Hud::Arrange(0 | 3 | 5)), _) => { live::dismiss(); desk::arrange::undo(); unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } return; }
                 _ => {}
             }
             live::dismiss();
             unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
         }
-        // Clic en la isla de música: abre la tarjeta (o, con «tarjeta_clic = pausar», pausa como antes)
+        // Click on the music island: opens the card (or, with «tarjeta_clic = pausar», pauses as before)
         Act::Island if card::click_opens() && MEDIA.lock().unwrap().is_some() => card::open(card::Origin::Click),
         Act::OpenPlayer if card::click_opens() => card::open(card::Origin::Click),
         Act::Island | Act::Toggle => media(Cmd::Toggle),
@@ -1622,7 +1613,7 @@ fn build_menu(a: Act, c: &menus::Ctx) -> menus::Menu {
     }
 }
 
-/// Títulos de menú en orden de la barra, con su rectángulo.
+/// Menu titles in bar order, with their rect.
 fn menu_hits() -> Vec<(D2D_RECT_F, Act)> {
     GFX.with(|g| g.borrow().as_ref().map(|g| g.hits.iter().filter(|(_, a)| a.is_menu()).copied().collect()).unwrap_or_default())
 }
@@ -1632,7 +1623,7 @@ fn set_open(hwnd: HWND, a: Option<Act>) {
     unsafe { let _ = InvalidateRect(Some(hwnd), None, false); let _ = UpdateWindow(hwnd); }
 }
 
-/// Abre un menú de la barra. Si el ratón pasa a otro título, salta a ese menú (como en macOS).
+/// Opens a bar menu. If the mouse moves to another title, switches to that menu (as in macOS).
 fn open_menu(hwnd: HWND, start: Act) {
     let fg = last_fg();
     let desktop = fg.0.is_null() || sys::is_shell_window(fg);
@@ -1651,12 +1642,12 @@ fn open_menu(hwnd: HWND, start: Act) {
         let r = list[idx].0;
         let menu = build_menu(cur, &ctx);
         set_open(hwnd, Some(cur));
-        // Los menús de la mitad derecha se alinean por su borde derecho (el lado lo elige el usuario)
+        // Right-half menus align by their right edge (the user picks the side)
         let right = { let mut cr = RECT::default(); unsafe { let _ = GetClientRect(hwnd, &mut cr); } (r.left + r.right) / 2.0 > cr.right as f32 / s / 2.0 };
         let x = if right { r.right } else { r.left };
         let y = (BAR_H - 2.0) * s;
-        // El punto llega en coordenadas de pantalla: se pasa a las de la barra. Antes se daba por hecho que
-        // la barra empieza en (0, 0) y, con la barra abajo, pasar el ratón a otro título no saltaba de menú
+        // The point is in screen coordinates: convert to bar coordinates (assuming (0, 0) broke
+        // menu switching with the bar at the bottom)
         let mut wr = RECT::default();
         unsafe { let _ = GetWindowRect(hwnd, &mut wr); }
         let (ox, oy) = (wr.left, wr.top);
@@ -1679,25 +1670,25 @@ fn open_menu(hwnd: HWND, start: Act) {
     }
 }
 
-/// La barra nunca se queda con el foco: si tras el menú sigue activa, se lo devuelve a la app.
-/// (Si la acción abrió otra ventana o minimizó la app, ya no es la barra la activa y no se toca.)
+/// The bar never keeps focus: if it's still active after the menu, give it back to the app.
+/// (If the action opened another window or minimized the app, the bar isn't active and nothing is done.)
 fn give_back_focus(bar: HWND, fg: HWND) {
     unsafe {
         if GetForegroundWindow() != bar { return; }
         let usable = |h: HWND| !h.0.is_null() && IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool();
         let target = if usable(fg) { fg } else {
-            // La app ya no está (cerrada o minimizada): la siguiente ventana, como hace Windows; si no hay, el escritorio
+            // The app is gone (closed or minimized): next window, as Windows does; else the desktop
             sys::app_windows().into_iter().find(|h| *h != bar && *h != fg && usable(*h))
                 .unwrap_or_else(|| FindWindowW(w!("Progman"), None).unwrap_or_default())
         };
         if !target.0.is_null() { let _ = SetForegroundWindow(target); }
     }
-    // Una app que se está cerrando tarda un poco en desaparecer: se vuelve a comprobar en 400 ms
+    // A closing app takes a moment to disappear: check again in 400 ms
     FOCUS_TARGET.store(fg.0 as isize, Ordering::Relaxed);
     unsafe { SetTimer(Some(bar), TIMER_FOCUS, 400, None); }
 }
 
-/// Borde derecho (px de pantalla) del botón de una acción, más un margen.
+/// Right edge (screen px) of an action's button, plus a margin.
 fn anchor_right(hwnd: HWND, a: Act, extra: f32) -> i32 {
     let r = GFX.with(|g| g.borrow().as_ref().and_then(|g| g.hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r)));
     let x0 = pantallas::de_ventana(hwnd).rc.left;
@@ -1705,7 +1696,7 @@ fn anchor_right(hwnd: HWND, a: Act, extra: f32) -> i32 {
 }
 
 fn click(hwnd: HWND, a: Act) {
-    // Un panel nuevo cierra los demás
+    // A new panel closes the others
     let close_others = |keep: Act| {
         if keep != Act::Logo { ccenter::close(); }
         if keep != Act::Tray { tray::close(); }
@@ -1714,7 +1705,7 @@ fn click(hwnd: HWND, a: Act) {
     match a {
         Act::Script(n) => {
             close_others(a);
-            // Bajo su título, alineado por el lado que da al borde (como los menús de la barra)
+            // Under its title, aligned on the side facing the edge (like bar menus)
             let r = GFX.with(|g| g.borrow().as_ref().and_then(|g| g.hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r)));
             if let Some(r) = r {
                 let s = scale_of(hwnd);
@@ -1732,9 +1723,9 @@ fn click(hwnd: HWND, a: Act) {
         Act::Wifi => { close_others(a); popup::toggle(popup::Kind::Wifi, anchor_right(hwnd, a, 60.0)); }
         Act::Bluetooth => { close_others(a); popup::toggle(popup::Kind::Bluetooth, anchor_right(hwnd, a, 60.0)); }
         Act::Weather => { close_others(a); popup::toggle(popup::Kind::Weather, anchor_right(hwnd, a, 24.0)); }
-        // Clic en la isla del cronómetro: una vuelta
+        // Click on the stopwatch island: a lap
         Act::TimerOpen if live::timer_left().is_none() && relojes::crono().is_some() => relojes::crono_vuelta(),
-        // Clic en la isla del temporizador: su pestaña en la tarjeta
+        // Click on the timer island: its tab on the card
         Act::TimerOpen if card::click_opens() => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)),
         Act::Clock | Act::TimerOpen => {
             close_others(Act::Clock);
@@ -1746,12 +1737,12 @@ fn click(hwnd: HWND, a: Act) {
     unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
 }
 
-// ---------------------------------------------------------------- dibujo
-/// Destello del logotipo de Claude (trazado del SVG oficial, sin el texto). Caja ≈ 0..127 × 0..125.
+// ---------------------------------------------------------------- drawing
+/// Claude logo spark (official SVG path, without the text). Box ≈ 0..127 × 0..125.
 const CLAUDE_MARK: &str = "m54.375 118.75 1.75-7.75 2-10 1.625-8 1.5-9.875.875-3.25-.125-.25-.625.125-7.5 10.25L42.5 105.375l-9 9.5-2.125.875-3.75-1.875.375-3.5 2.125-3L42.5 91.5l7.5-9.875L54.875 76l-.125-.75h-.25l-33 21.5-5.875.75L13 95.125l.375-3.875 1.25-1.25 9.875-6.875 24.625-13.75.375-1.25-.375-.625h-1.25l-4.125-.25-14-.375-12.125-.5L5.75 65.75l-3-.625L0 61.375.25 59.5l2.5-1.625 3.625.25 7.875.625 11.875.75 8.625.5 12.75 1.375h2l.25-.875-.625-.5-.5-.5-12.375-8.25L23 42.5l-7-5.125-3.75-2.625-1.875-2.375-.75-5.25L13 23.375l4.625.375 1.125.25 4.625 3.625 9.875 7.625 13 9.625 1.875 1.5.875-.5V45.5l-.875-1.375-7-12.75-7.5-13L30.25 13l-.875-3.25q-.5-1.687-.5-3.75L32.75.75 34.875 0l5.25.75 2.125 1.875L45.5 10l5.125 11.625 8.125 15.75 2.375 4.75 1.25 4.25.5 1.375h.875V47l.625-9 1.25-10.875 1.25-14 .375-4 2-4.75 3.875-2.5 3 1.375 2.5 3.625-.375 2.25-1.375 9.625-3 15.125L72 44.125h1.125l1.25-1.375L79.5 36l8.625-10.75 3.75-4.25 4.5-4.75L99.25 14h5.375l3.875 5.875L106.75 26l-5.5 7-4.625 5.875L90 47.75l-4 7.125.375.5h.875l14.875-3.25 8.125-1.375 9.5-1.625 4.375 2 .5 2-1.75 4.25-10.25 2.5-12 2.375L82.75 66.5l-.25.125.25.375 8 .75 3.5.25h8.5l15.75 1.125 4.125 2.75 2.375 3.25-.375 2.625-6.375 3.125-8.5-2-20-4.75L83 72.5h-1v.5l5.75 5.625L98.125 88l13.125 12.125.625 3-1.625 2.5-1.75-.25-11.5-8.75-4.5-3.875-10-8.375h-.625v.875l2.25 3.375L96.375 107l.625 5.625-.875 1.75-3.25 1.125-3.375-.625-7.25-10L74.875 93.5l-6-10.125-.625.5-3.625 37.75L63 123.5l-3.75 1.5-3.125-2.375z";
 
-/// Lector mínimo de trazados SVG (M L H V Q Z, absolutos y relativos). Las curvas Q se aproximan con
-/// 6 segmentos: a 18 px no se distinguen de la curva real.
+/// Minimal SVG path reader (M L H V Q Z, absolute and relative). Q curves are approximated with 6 segments:
+/// at 18 px they're indistinguishable.
 fn svg_polys(d: &str) -> Vec<Vec<(f32, f32)>> {
     let b = d.as_bytes();
     let mut i = 0;
@@ -1778,7 +1769,7 @@ fn svg_polys(d: &str) -> Vec<Vec<(f32, f32)>> {
                 x = bx + a; y = by + c;
                 if cmd.to_ascii_uppercase() == b'M' && !cur.is_empty() { polys.push(std::mem::take(&mut cur)); }
                 cur.push((x, y));
-                // Tras un M, los pares siguientes son L
+                // After an M, following pairs are L
                 if cmd == b'M' { cmd = b'L'; } else if cmd == b'm' { cmd = b'l'; }
             }
             b'H' => { let Some(a) = num(&mut i) else { break }; x = bx + a; cur.push((x, y)); }
@@ -1817,19 +1808,18 @@ fn claude_geometry(factory: &ID2D1Factory) -> Option<ID2D1PathGeometry> {
     }
 }
 
-/// Medidas de texto cacheadas: no se recalculan en cada fotograma.
+/// Cached text metrics: not recomputed every frame.
 #[derive(Default)]
 struct Caches {
     width: std::collections::HashMap<(usize, String), f32>,
-    /// Desplazamiento de la caja de texto para que la altura de mayúscula quede centrada. Va por formato Y
-    /// escala: se ajusta a la rejilla de píxeles físicos y, tras un cambio de DPI, el de la escala vieja
-    /// dejaba la línea base a medio píxel (texto algo borroso hasta reiniciar)
+    /// Text box offset so the cap height is centered. Keyed by format AND scale: it snaps to the physical
+    /// pixel grid, and after a DPI change the old scale's left the baseline on a half pixel (blurry text)
     base: std::collections::HashMap<(usize, u32), f32>,
-    /// Caja de tinta real de un glifo: (izq, arriba, ancho, alto).
+    /// Real ink box of a glyph: (left, top, width, height).
     ink: std::collections::HashMap<(usize, String), [f32; 4]>,
-    /// Textos ya maquetados (maquetar en cada fotograma era lo que más CPU gastaba)
+    /// Already laid-out texts (layout every frame was the biggest CPU cost)
     layouts: std::collections::HashMap<(usize, String), IDWriteTextLayout>,
-    /// Pinceles de color sólido y degradados, ligados al lienzo `rt_key` (si cambia, se tiran)
+    /// Solid and gradient brushes, tied to canvas `rt_key` (dropped if it changes)
     brushes: std::collections::HashMap<u32, ID2D1Brush>,
     grads: std::collections::HashMap<(i32, i32, i32, i32, u32, u32), ID2D1Brush>,
     rt_key: RtKey,
@@ -1839,7 +1829,7 @@ struct Painter<'a> { rt: &'a ID2D1RenderTarget, dw: &'a IDWriteFactory, cache: &
 
 fn draw_eq(rt: &ID2D1RenderTarget, eq: &[f32; 5], x0: f32, cy: f32, b: &ID2D1Brush) {
     for (i, v) in eq.iter().enumerate() {
-        let bh = (3.0 + v * 13.0).round(); // altura entera: barras nítidas y simétricas
+        let bh = (3.0 + v * 13.0).round(); // integer height: crisp, symmetric bars
         let bx = x0 + i as f32 * 4.8;
         unsafe { rt.FillRoundedRectangle(&rrect(rect(bx, cy - bh / 2.0, bx + 3.0, cy + bh / 2.0), 1.5), b); }
     }
@@ -1847,33 +1837,33 @@ fn draw_eq(rt: &ID2D1RenderTarget, eq: &[f32; 5], x0: f32, cy: f32, b: &ID2D1Bru
 
 fn fkey(f: &IDWriteTextFormat) -> usize { use windows::core::Interface; f.as_raw() as usize }
 
-/// Tamaño visible común de los iconos de la barra (DIP, el lado mayor de la tinta).
+/// Common visible size of bar icons (DIP, the ink's larger side).
 const ICON_PX: f32 = 16.0;
 
-/// Escala que lleva un glifo a `ICON_PX` por su lado mayor. Los muy planos (la flecha) se miden algo
-/// más grandes para que no parezcan diminutos; se limita para no deformar nada raro.
+/// Scale bringing a glyph to `ICON_PX` by its larger side. Very flat ones (the arrow) are measured a bit
+/// bigger so they don't look tiny; clamped so odd glyphs don't distort.
 fn icon_norm(p: &Painter, f: &IDWriteTextFormat, g: &str) -> f32 {
     let [_, _, iw, ih] = p.ink(f, g);
     let (iw, ih) = (iw.max(0.1), ih.max(0.1));
     let flat = (iw / ih).max(ih / iw);
     let side = iw.max(ih) * if flat > 1.8 { 0.88 } else { 1.0 };
-    // Ajuste óptico: la lupa, la flecha y el monitor son trazos abiertos que llenan su caja y se ven
-    // más grandes que la batería o el Wi-Fi al mismo tamaño
+    // Optical tweak: magnifier, arrow and monitor are open strokes filling their box and look bigger
+    // than battery or Wi-Fi at the same size
     let optical = match g { "\u{E721}" | "\u{E70D}" | "\u{E7F4}" => 0.86, _ => 1.0 };
     (ICON_PX / side).clamp(0.7, 1.5) * optical
 }
 
-/// El texto con cada cifra cambiada por «0» (la más ancha): para medir sin que el ancho baile.
+/// The text with every digit replaced by «0» (the widest): to measure without jitter.
 fn num_mask(s: &str) -> String { s.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect() }
 
-/// Color empaquetado en 32 bits (8 por canal): clave de la caché de pinceles.
+/// Color packed in 32 bits (8 per channel): brush cache key.
 fn pack(c: &D2D1_COLOR_F) -> u32 {
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
     (q(c.r) << 24) | (q(c.g) << 16) | (q(c.b) << 8) | q(c.a)
 }
 
 impl Painter<'_> {
-    /// Las cachés de pinceles valen solo para el lienzo con el que se crearon.
+    /// Brush caches are only valid for the canvas they were created with.
     fn check_rt(&self) {
         let mut c = self.cache.borrow_mut();
         if c.rt_key.fresh(self.rt) { c.brushes.clear(); c.grads.clear(); }
@@ -1903,7 +1893,7 @@ impl Painter<'_> {
         cache.grads.insert(key, g.clone());
         g
     }
-    /// Texto maquetado una vez y reutilizado (la maquetación no depende del lienzo).
+    /// Text laid out once and reused (layout doesn't depend on the canvas).
     fn cached_layout(&self, fmt: &IDWriteTextFormat, s: &str) -> IDWriteTextLayout {
         let k = (fkey(fmt), s.to_string());
         if let Some(l) = self.cache.borrow().layouts.get(&k) { return l.clone(); }
@@ -1913,11 +1903,11 @@ impl Painter<'_> {
         c.layouts.insert(k, l.clone());
         l
     }
-    /// Degradado vertical de `top` a `bottom`.
+    /// Vertical gradient from `top` to `bottom`.
     fn vgrad(&self, top: f32, bottom: f32, c0: D2D1_COLOR_F, c1: D2D1_COLOR_F) -> ID2D1Brush {
         self.gradient(Vector2 { X: 0.0, Y: top }, Vector2 { X: 0.0, Y: bottom }, c0, c1)
     }
-    /// Degradado diagonal (avatar).
+    /// Diagonal gradient (avatar).
     fn dgrad(&self, l: f32, t: f32, r: f32, b: f32, c0: D2D1_COLOR_F, c1: D2D1_COLOR_F) -> ID2D1Brush {
         self.gradient(Vector2 { X: l, Y: t }, Vector2 { X: r, Y: b }, c0, c1)
     }
@@ -1934,7 +1924,7 @@ impl Painter<'_> {
         c.width.insert(k, m.widthIncludingTrailingWhitespace);
         m.widthIncludingTrailingWhitespace
     }
-    /// Arriba de la caja de texto para que la mitad de la altura de mayúscula caiga en el centro.
+    /// Top of the text box so half the cap height falls at the center.
     fn text_top(&self, fmt: &IDWriteTextFormat) -> f32 {
         let key = (fkey(fmt), (self.s * 1000.0).round() as u32);
         if let Some(v) = self.cache.borrow().base.get(&key) { return *v; }
@@ -1960,13 +1950,13 @@ impl Painter<'_> {
                     }
                 }
             }
-            // la línea base cae en una fila física exacta
+            // the baseline lands on an exact physical row
             ((self.h / 2.0 + cap / 2.0) * self.s).round() / self.s - baseline
         };
         self.cache.borrow_mut().base.insert(key, v);
         v
     }
-    /// Caja de tinta de un glifo, para centrar iconos y letras sueltas al píxel.
+    /// Ink box of a glyph, to center icons and single letters to the pixel.
     fn ink(&self, fmt: &IDWriteTextFormat, s: &str) -> [f32; 4] {
         let k = (fkey(fmt), s.to_string());
         if let Some(v) = self.cache.borrow().ink.get(&k) { return *v; }
@@ -1980,37 +1970,36 @@ impl Painter<'_> {
         v
     }
     fn draw_at(&self, fmt: &IDWriteTextFormat, s: &str, x: f32, y: f32, b: &ID2D1Brush, shadow: Option<&ID2D1Brush>) {
-        // Ajuste a la rejilla física: sin medios píxeles, texto más nítido
+        // Snap to the physical grid: no half pixels, crisper text
         let x = (x * self.s).round() / self.s;
-        // Misma caja que antes (4000 × 100) pero con la maquetación guardada: DrawText la rehacía cada vez
+        // Same box as before (4000 × 100) but with the cached layout: DrawText redid it every time
         let lay = self.cached_layout(fmt, s);
         unsafe {
             if let Some(sb) = shadow {
                 self.rt.DrawTextLayout(Vector2 { X: x, Y: y + 1.0 }, &lay, sb, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
-            // Sin sombra, los emojis salen en color (con sombra, la fuente de color la pintaría también)
+            // Without shadow emojis render in color (with it, the color font would paint the shadow too)
             let opt = if shadow.is_none() { D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT } else { D2D1_DRAW_TEXT_OPTIONS_NONE };
             self.rt.DrawTextLayout(Vector2 { X: x, Y: y }, &lay, b, opt);
         }
     }
-    /// Texto con su altura de mayúscula centrada en la barra: todos comparten línea base.
+    /// Text with its cap height centered on the bar: all share a baseline.
     fn text(&self, fmt: &IDWriteTextFormat, s: &str, x: f32, b: &ID2D1Brush, shadow: Option<&ID2D1Brush>) {
         self.draw_at(fmt, s, x, self.text_top(fmt), b, shadow);
     }
-    /// Glifo centrado por su tinta en una caja de ancho `w` que empieza en `x`.
+    /// Glyph centered by its ink in a box of width `w` starting at `x`.
     fn glyph(&self, fmt: &IDWriteTextFormat, g: &str, x: f32, w: f32, b: &ID2D1Brush, shadow: Option<&ID2D1Brush>) {
         let [l, t, iw, ih] = self.ink(fmt, g);
         let y = ((self.h / 2.0 - ih / 2.0 - t) * self.s).round() / self.s;
         self.draw_at(fmt, g, x + (w - iw) / 2.0 - l, y, b, shadow);
     }
-    /// Ancho de un texto con cifras que cambian (reloj, cuenta atrás, porcentajes): se mide con todas las
-    /// cifras a «0». En Segoe UI Variable el «1» es más estrecho que el resto, y medir el texto real hacía
-    /// que la isla y los iconos se movieran un píxel cada segundo (o cada minuto, con el reloj).
+    /// Width of text with changing digits (clock, countdown, percents): measured with all digits as «0».
+    /// In Segoe UI Variable «1» is narrower, and measuring the real text made things shift a pixel each tick.
     fn width_num(&self, fmt: &IDWriteTextFormat, s: &str) -> f32 { self.width(fmt, &num_mask(s)) }
     fn snap(&self, v: f32) -> f32 { (v * self.s).round() / self.s }
-    /// Píldora con bordes en píxeles físicos exactos y trazo de 1 px real.
+    /// Pill with edges on exact physical pixels and a true 1 px stroke.
     fn pill(&self, r: D2D_RECT_F, fill: &ID2D1Brush, border: Option<&ID2D1Brush>) { self.pill_r(r, fill, border, None) }
-    /// Igual, con otro radio (la isla «redondeada»).
+    /// Same, with another radius (the «rounded» island).
     fn pill_r(&self, r: D2D_RECT_F, fill: &ID2D1Brush, border: Option<&ID2D1Brush>, radio: Option<f32>) {
         let r = rect(self.snap(r.left), self.snap(r.top), self.snap(r.right), self.snap(r.bottom));
         let rad = radio.unwrap_or((r.bottom - r.top) / 2.0).min((r.bottom - r.top) / 2.0);
@@ -2023,7 +2012,7 @@ impl Painter<'_> {
             }
         }
     }
-    /// Carátula recortada en círculo (`radius` = None) o cuadrado redondeado.
+    /// Album art clipped to a circle (`radius` = None) or rounded square.
     fn art(&self, bmp: &ID2D1Bitmap, x: f32, y: f32, size: f32, radius: Option<f32>) {
         unsafe {
             let Ok(br) = self.rt.CreateBitmapBrush(bmp, None, None) else { return };
@@ -2059,21 +2048,21 @@ fn paint(hwnd: HWND) {
                 let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES {
                     hwnd,
                     pixelSize: D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 },
-                    // Conservar el contenido permite redibujar solo el ecualizador
+                    // Keeping the contents allows redrawing only the equalizer
                     presentOptions: D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS,
                 };
                 g.target = g.factory.CreateHwndRenderTarget(&props, &hp).ok();
                 if let Some(t) = &g.target {
                     t.SetDpi(96.0 * scale, 96.0 * scale);
-                    // Escala de grises: ClearType deja halos sobre fondo transparente
+                    // Grayscale: ClearType leaves halos on a transparent background
                     t.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
                 }
-                // Todo bitmap pertenece a su superficie: con una nueva, los viejos hacen fallar cada EndDraw
+                // Every bitmap belongs to its surface: with a new one, old ones fail every EndDraw
                 g.art = None; g.avatar = None; g.hud_bmp = None; g.shelf_bmps = (u64::MAX, Vec::new());
             }
             let Some(rt) = g.target.clone() else { return };
             let media = MEDIA.lock().unwrap().clone();
-            // Sube la carátula a la GPU solo cuando cambia
+            // Upload the art to the GPU only when it changes
             if let Some(m) = &media {
                 if g.art.as_ref().map(|a| a.0) != Some(m.art_ver) {
                     let mut tint = None;
@@ -2082,7 +2071,7 @@ fn paint(hwnd: HWND) {
                         let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
                         rt.CreateBitmap(D2D_SIZE_U { width: ART_PX, height: ART_PX }, Some(bytes.as_ptr() as _), ART_PX * 4, &bp).ok().map(|b| (*v, b))
                     });
-                    // Carátula nueva: entra con un "pop" y la isla toma su color
+                    // New art: pops in and the island takes its color
                     match tint { Some(t) => { if t != g.art_tint { g.art_at = Instant::now(); } g.art_tint = t; } None => g.art_tint = [1.0; 3] }
                 }
             }
@@ -2091,11 +2080,11 @@ fn paint(hwnd: HWND) {
             let h = BAR_H;
             let p = Painter { rt: &rt, dw: &g.dwrite, cache: &g.wcache, h, s: scale };
             let mut eq_rect = None;
-            // ---- Paleta (medida sobre la referencia) ----
-            // Tinta de la barra: texto blanco sobre fondos oscuros; casi negro sobre fondos claros (con
-            // un fundido al cambiar). La isla va siempre en blanco: su cápsula es negra.
+            // ---- Palette (measured against the reference) ----
+            // Bar ink: white on dark backgrounds, near-black on light ones (crossfaded). The island is
+            // always white: its capsule is black.
             let bk = BAR_INK.with(|c| {
-                // Con la barra sólida (ventana maximizada) el fondo es oscuro: tinta blanca
+                // With the solid bar (maximized window) the background is dark: white ink
                 let to = if BAR_LIGHT.load(Ordering::Relaxed) && !(MAXED.load(Ordering::Relaxed) && solid_bar()) { 1.0 } else { 0.0 };
                 let mut v = c.get();
                 let step = (g.last_frame.elapsed().as_secs_f32()).min(1.0 / 30.0);
@@ -2106,7 +2095,7 @@ fn paint(hwnd: HWND) {
             let ink_moving = bk > 0.0 && bk < 1.0;
             let ic = |a: f32| popup::ink_color(bk, a);
             let (bar_white, bar_soft, bar_dim) = (p.brush(ic(0.96)), p.brush(ic(0.86)), p.brush(ic(0.52)));
-            // Sombra bajo el texto: oscura con tinta blanca, un halo claro muy suave con tinta oscura
+            // Text shadow: dark with white ink, a very soft light halo with dark ink
             let bar_shadow = p.brush(rgba(bk, bk, bk, 0.26 * (1.0 - bk) + 0.08 * bk));
             let (isl_white, isl_soft, isl_dim, isl_shadow) = (p.brush(rgba(1.0, 1.0, 1.0, 0.96)), p.brush(rgba(1.0, 1.0, 1.0, 0.86)), p.brush(rgba(1.0, 1.0, 1.0, 0.52)), p.brush(rgba(0.0, 0.0, 0.0, 0.38)));
             let (white, soft, dim, shadow) = (bar_white.clone(), bar_soft.clone(), bar_dim.clone(), bar_shadow.clone());
@@ -2118,26 +2107,26 @@ fn paint(hwnd: HWND) {
             let py = (h - PILL_H) / 2.0;
             let pb = py + PILL_H;
             let cy = h / 2.0;
-            // Cristal: degradado vertical (arriba algo más claro) + borde con luz arriba
-            // Con tinta oscura, las píldoras son de cristal claro
+            // Glass: vertical gradient (lighter at the top) + edge lit at the top. With dark ink, pills
+            // are light glass
             let mx = |a: f32, b: f32| a + (b - a) * bk;
             let glass = p.vgrad(py, pb, rgba(mx(0.16, 0.98), mx(0.17, 0.98), mx(0.19, 0.99), mx(0.66, 0.62)), rgba(mx(0.05, 0.93), mx(0.055, 0.93), mx(0.065, 0.95), mx(0.70, 0.66)));
             let edge = p.vgrad(py, pb, ic(0.20), ic(0.06));
-            let (sy, sb) = (py + 3.0, pb - 3.0); // sub-píldoras de 24
+            let (sy, sb) = (py + 3.0, pb - 3.0); // 24-high sub-pills
             let sub_fill = p.vgrad(sy, sb, ic(0.09), ic(0.045));
             let sub_edge = p.vgrad(sy, sb, ic(0.16), ic(0.05));
-            // Borde de luz de la isla: su brillo, el del cristal elegido
+            // Island light edge: its brightness, that of the chosen glass
             let kb = cristal::actual().borde();
             let isl_edge = p.vgrad(py, pb, rgba(1.0, 1.0, 1.0, (0.14 * kb).min(1.0)), rgba(1.0, 1.0, 1.0, 0.03 * kb));
 
-            // ---- Reloj de animación: un paso por fotograma, con dt acotado (tras un rato quieta no salta)
+            // ---- Animation clock: one step per frame, with clamped dt (no jump after being idle)
             let now = Instant::now();
             let dt = crate::card::paso((now - g.last_frame).as_secs_f32().min(1.0 / 30.0));
             g.last_frame = now;
             let mut animating = ink_moving;
             let mut born = std::mem::take(&mut g.born);
             let mut seen: Vec<&'static str> = Vec::new();
-            // Elemento opcional que aparece: devuelve 0..1 (fundido y ancho)
+            // Optional item appearing: returns 0..1 (fade and width)
             let mut appear = |key: &'static str, animating: &mut bool| -> f32 {
                 seen.push(key);
                 let t0 = *born.entry(key).or_insert(now);
@@ -2145,10 +2134,10 @@ fn paint(hwnd: HWND) {
                 if k < 1.0 { *animating = true; }
                 k
             };
-            // Movimiento reducido (Windows: «Efectos de animación» apagados): nada se desplaza, encoge ni rebota;
-            // solo quedan los fundidos. Antes la barra lo ignoraba (la isla incluso se sacudía al acabar el temporizador)
+            // Reduced motion (Windows «Animation effects» off): nothing slides, shrinks or bounces; only
+            // fades remain
             let reduced = deskv3::reduced();
-            // Entrada de la barra al arrancar: baja 6 px y aparece
+            // Bar entrance at startup: drops 6 px and fades in
             let intro = if reduced { 1.0 } else { ease_out(g.t0.elapsed().as_secs_f32() / 0.45) };
             if intro < 1.0 { animating = true; }
             let base = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: -(1.0 - intro) * 6.0 };
@@ -2156,7 +2145,7 @@ fn paint(hwnd: HWND) {
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             rt.SetTransform(&base);
-            // La barra de una pantalla donde no se trabaja, atenuada (como macOS)
+            // The bar on a screen not being used, dimmed (as in macOS)
             {
                 let to = if hwnd != bar_hwnd() && !pantallas::otras().is_empty() { pantallas::ATENUAR[pantallas::atenuar()].1 } else { 1.0 };
                 let d = to - g.dim_k;
@@ -2164,12 +2153,12 @@ fn paint(hwnd: HWND) {
             }
             popup::push_alpha(&rt, intro * g.dim_k);
 
-            // Sombra suave de arriba abajo para que el texto se lea sobre cualquier fondo
+            // Soft top-to-bottom shadow so text reads on any background
             let vk = baritems::VELOS[baritems::velo()].1;
             if vk > 0.0 {
                 let a = ((0.30 * (1.0 - bk) + 0.22 * bk) * vk).min(0.85);
-                // Teñido del acento: el tono del acento llevado hacia la tinta de fondo (oscuro o claro), para que
-                // siga leyéndose el texto
+                // Accent tint: the accent hue pulled towards the background ink (dark or light) so text
+                // stays readable
                 let (r, g2, b) = if baritems::velo_color() == 1 {
                     let c = profiles::accent(1.0);
                     let m = |v: f32| v * 0.55 + bk * 0.45;
@@ -2178,8 +2167,8 @@ fn paint(hwnd: HWND) {
                 let veil = p.vgrad(0.0, h, rgba(r, g2, b, a), rgba(r, g2, b, 0.0));
                 rt.FillRectangle(&rect(-1.0, -8.0, w + 1.0, h), &veil);
             }
-            // Con una ventana maximizada, la barra se vuelve sólida y se une a ella (como macOS con apps a pantalla
-            // completa); vuelve a ser transparente sobre el escritorio
+            // With a maximized window the bar turns solid and joins it (like macOS with fullscreen apps);
+            // transparent again over the desktop
             {
                 let to = if MAXED.load(Ordering::Relaxed) && solid_bar() && hwnd == bar_hwnd() { 1.0 } else { 0.0 };
                 let d = to - g.solid_k;
@@ -2192,14 +2181,14 @@ fn paint(hwnd: HWND) {
                 }
             }
 
-            // ============ IZQUIERDA: estilo menú de macOS (sin píldora, texto sobre la barra) ============
-            // Logo de Windows suelto, en el lugar de la manzana
+            // ============ LEFT: macOS menu style (no pill, text on the bar) ============
+            // Loose Windows logo, where the apple would be
             let mut x = 14.0;
             let (sq, gap) = (6.3_f32, 1.4_f32);
             let logo_w = sq * 2.0 + gap;
             let l0 = p.snap(x + 6.0);
             let t0 = p.snap(cy - logo_w / 2.0);
-            // Cada borde en un píxel físico exacto: los cuatro cuadrados iguales y nítidos
+            // Each edge on an exact physical pixel: four equal, crisp squares
             for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
                 let l = p.snap(l0 + dx * (sq + gap));
                 let t = p.snap(t0 + dy * (sq + gap));
@@ -2209,16 +2198,16 @@ fn paint(hwnd: HWND) {
             }
             hits.push((rect(x - 2.0, sy, x + logo_w + 14.0, sb), Act::Logo));
             x += logo_w + 26.0;
-            // Lo que va a la izquierda (el nombre de la app, por defecto) empieza aquí: se pinta con la derecha
+            // What goes on the left (the app name by default) starts here: painted with the right side
             let left_x0 = x;
             let (white, soft, dim, shadow) = (isl_white.clone(), isl_soft.clone(), isl_dim.clone(), isl_shadow.clone());
             let sh = Some(&shadow);
-            // ============ ISLA CENTRAL REACTIVA: música, temporizador y avisos (volumen, brillo, cargador) ============
+            // ============ REACTIVE CENTRAL ISLAND: music, timer and notices (volume, brightness, charger) ============
             let ytm_red = p.brush(rgba(1.0, 0.0, 0.2, 1.0));
             let orange = p.brush(rgba(1.0, 0.62, 0.22, 1.0));
             let green = p.brush(rgba(0.30, 0.85, 0.45, 1.0));
             let red = p.brush(rgba(1.0, 0.36, 0.33, 1.0));
-            // Logo de YouTube Music: círculo rojo, anillo blanco y triángulo de reproducir
+            // YouTube Music logo: red circle, white ring and play triangle
             let yt_logo = |cx: f32, cyy: f32, r: f32| {
                 let e = D2D1_ELLIPSE { point: Vector2 { X: cx, Y: cyy }, radiusX: r, radiusY: r };
                 rt.FillEllipse(&e, &ytm_red);
@@ -2235,7 +2224,7 @@ fn paint(hwnd: HWND) {
                 }
             };
             let hud = live::current();
-            // Miniatura de la última captura (se sube a la GPU una vez)
+            // Thumbnail of the last capture (uploaded to the GPU once)
             if hud == Some(live::Hud::Shot) {
                 let lf = live::LAST_FILE.lock().unwrap().clone();
                 if let Some((_, Some(px), v)) = lf {
@@ -2247,31 +2236,31 @@ fn paint(hwnd: HWND) {
             }
             if let Some(hh) = hud { g.last_hud = Some(hh); }
             let timer = live::timer_left();
-            // El cronómetro ocupa el sitio del temporizador cuando no hay ninguno
+            // The stopwatch takes the timer's place when there's none
             let crono = if timer.is_none() { relojes::crono() } else { None };
             let call = live::CALL.lock().unwrap().clone();
             let dl = live::DL.lock().unwrap().clone();
             let act = actividad::actual();
-            // El temporizador (y la llamada) repintan cada segundo mientras corren
+            // The timer (and the call) repaint every second while running
             if (timer.is_some() || crono.is_some() || call.is_some()) != g.count_on {
                 g.count_on = timer.is_some() || crono.is_some() || call.is_some();
                 if g.count_on { SetTimer(Some(hwnd), TIMER_COUNT, 1000, None); } else { let _ = KillTimer(Some(hwnd), TIMER_COUNT); }
             }
-            // Repintado justo cuando caduca el aviso
+            // Repaint right when the notice expires
             if let Some(until) = (*live::HUD.lock().unwrap()).map(|x| x.1) {
                 let ms = until.saturating_duration_since(now).as_millis() as u32 + 30;
                 SetTimer(Some(hwnd), TIMER_HUD, ms, None);
             }
             let mode = match (hud, &media, timer) {
                 (Some(hh), _, _) => Mode::Hud(hh),
-                // Una llamada manda sobre la música y el temporizador (como en el iPhone)
+                // A call overrides music and the timer (as on the iPhone)
                 _ if call.is_some() => Mode::Call,
-                // Una actividad (`glassbar activity`) la ha pedido alguien a propósito: va antes que la música
+                // An activity (`glassbar activity`) was requested on purpose: it goes before music
                 _ if act.is_some() => Mode::Act,
                 (None, Some(_), _) => Mode::Media,
                 (None, None, Some(_)) => Mode::Timer,
                 (None, None, None) if crono.is_some() => Mode::Timer,
-                // Descarga en curso: cuando no hay música ni temporizador (al empezar se avisa siempre)
+                // Download in progress: when there's no music or timer (always announced at start)
                 (None, None, None) if dl.is_some() => Mode::Dl,
                 (None, None, None) if !live::SHELF.lock().unwrap().is_empty() => Mode::Shelf,
                 _ => Mode::Idle,
@@ -2280,7 +2269,7 @@ fn paint(hwnd: HWND) {
             g.isl_mode = mode;
             let mode_k = ease_out(g.isl_mode_at.elapsed().as_secs_f32() / 0.24);
             if mode_k >= 1.0 { g.isl_prev = None; } else { animating = true; }
-            // Barra del aviso: se desliza hasta el valor nuevo
+            // Notice bar: slides to the new value
             let hud_target = match hud.or(g.last_hud) {
                 Some(live::Hud::Volume(v, m)) => if m { 0.0 } else { v },
                 Some(live::Hud::Bright(b)) => b,
@@ -2289,21 +2278,20 @@ fn paint(hwnd: HWND) {
                 _ => 0.0,
             };
             if (g.hud_val - hud_target).abs() > 0.002 { g.hud_val += (hud_target - g.hud_val) * (1.0 - (-dt / 0.07).exp()); animating = true; } else { g.hud_val = hud_target; }
-            // El color de la isla se funde suavemente hacia el de la carátula
+            // The island color fades smoothly towards the art's
             {
                 let k = 1.0 - (-dt / 0.35).exp();
                 let mut moving = false;
                 for i in 0..3 { let d = g.art_tint[i] - g.tint_now[i]; if d.abs() > 0.004 { g.tint_now[i] += d * k; moving = true; } else { g.tint_now[i] = g.art_tint[i]; } }
                 if moving { animating = true; }
             }
-            // Pop de la carátula nueva y "hinchado" de la barra de volumen al cambiar
-            // Reproducir/pausa: el botón da un pequeño "pop" al cambiar de estado
+            // Pop of new art and volume bar "swell" on change; play/pause button pops on state change
             let playing_now = media.as_ref().is_some_and(|m| m.playing);
             if g.play_state.0 != playing_now { g.play_state = (playing_now, now); }
             let play_pop = { let e = g.play_state.1.elapsed().as_secs_f32(); if e < 0.35 && !reduced { animating = true; 0.6 + 0.4 * ease_back(e / 0.35) } else { 1.0 } };
             let art_pop = { let e = g.art_at.elapsed().as_secs_f32(); if e < 0.45 && !reduced { animating = true; 0.72 + 0.28 * ease_back(e / 0.45) } else { 1.0 } };
             let bump = live::VOL_BUMP.lock().unwrap().map(|t| t.elapsed().as_secs_f32()).filter(|e| *e < 0.4 && !reduced).map(|e| { animating = true; 1.0 - ease_out(e / 0.4) }).unwrap_or(0.0);
-            // Puntos de escritorios: la píldora activa se desliza a su sitio
+            // Desktop dots: the active pill slides into place
             if let Some(live::Hud::Desk(i, _)) = hud {
                 let tx = (i as f32 - 1.0) * 12.0;
                 if g.desk_x < -0.5 { g.desk_x = (live::DESK_FROM.load(Ordering::Relaxed).max(1) as f32 - 1.0) * 12.0; }
@@ -2311,27 +2299,26 @@ fn paint(hwnd: HWND) {
                 if d.abs() > 0.2 && !reduced { g.desk_x += d * (1.0 - (-dt / 0.06).exp()); animating = true; } else { g.desk_x = tx; }
             } else if g.isl_prev.is_none() { g.desk_x = -1.0; }
 
-            // Sitio de la isla: lo que deja libre el centro entre el nombre de la app y el primer icono de la
-            // derecha (medidos en el fotograma anterior), con un margen y los puntos de cámara/micro. En
-            // pantallas estrechas o con escala (1280 DIP de ancho a 150 %) la isla desplegada con una canción
-            // larga se metía por debajo de los iconos de la derecha
+            // Island slot: the free center between the app name and the first right icon (measured last
+            // frame), with margin and camera/mic dots. On narrow or scaled screens the expanded island
+            // used to slide under the right icons
             let room = {
                 let dots = [live::CAM.load(Ordering::Relaxed), live::MIC.load(Ordering::Relaxed), live::enfoque().is_some()].iter().filter(|x| **x).count() as f32 * 10.0
                     + if live::GRABA.lock().unwrap().is_some() { 46.0 } else { 0.0 };
                 let sides: Vec<(f32, f32)> = g.hits.iter().filter(|(_, a)| a.on_bar()).map(|(r, _)| (r.left, r.right)).collect();
                 island_room(w, &sides, 12.0 + dots)
             };
-            // Anchos (compacta, desplegada) de cada modo
+            // Widths (compact, expanded) of each mode
             let count = timer.map(|(l, _)| live::mmss(l)).or(crono.map(|(s, _)| live::mmss(s))).unwrap_or_default();
             let count_w = if count.is_empty() { 0.0 } else { p.width_num(&g.f.title, &count) };
             let ctrl_w = 3.0 * 26.0;
             let (title, artist) = media.as_ref().map(|m| (trunc(&m.title, 34), trunc(&m.artist, 22))).unwrap_or_default();
-            // Con la letra sincronizada encendida, la línea que suena ocupa el sitio del artista
+            // With synced lyrics on, the current line takes the artist's place
             let artist = media.as_ref().and_then(|m| {
                 let (pos, dur) = media_secs(m.playing)?;
                 letras::linea(&m.title, &m.artist, pos, dur).map(|l| trunc(&l, 40))
             }).unwrap_or(artist);
-            // Si no cabe, título y artista se recortan con «…» al ancho que queda (el artista cede antes)
+            // If it doesn't fit, title and artist are cut with «…» to the remaining width (artist yields first)
             let (title, artist) = {
                 let fixed = 4.0 + 22.0 + 10.0 + 12.0 + ctrl_w + 4.0;
                 let tw = p.width(&g.f.title, &title);
@@ -2354,7 +2341,7 @@ fn paint(hwnd: HWND) {
             let pomo_dots = if pomo != 0 { 4.0 * 7.0 + 6.0 } else { 0.0 };
             let timer_full = timer_compact + p.width(&g.f.small, timer_lbl) + 8.0 + pomo_dots + 30.0;
             const HUD_W: f32 = 250.0;
-            // Bandeja de archivos: iconos subidos a la GPU solo cuando cambia
+            // File shelf: icons uploaded to the GPU only on change
             let shelf_n = live::SHELF.lock().unwrap().len();
             let sv = live::SHELF_VER.load(Ordering::Relaxed);
             if g.shelf_bmps.0 != sv {
@@ -2365,23 +2352,23 @@ fn paint(hwnd: HWND) {
             let shelf_cnt = shelf_n.to_string();
             let shelf_compact = 12.0 + 16.0 + 8.0 + p.width(&g.f.title, &shelf_cnt) + 14.0;
             let shelf_full = 12.0 + 16.0 + 10.0 + shelf_n as f32 * 30.0 + 6.0 + 26.0 + 4.0 + 26.0 + 8.0;
-            // Llamada: icono verde y el tiempo; al pasar el ratón, la app y el botón del micro
+            // Call: green icon and time; on hover, the app and the mic button
             let call_txt = call.as_ref().map(|c| live::mmss(c.2.elapsed().as_secs() as u32)).unwrap_or_default();
             let call_name = call.as_ref().map(|c| trunc(&c.0, 24)).unwrap_or_default();
             let call_compact = 12.0 + 16.0 + 10.0 + p.width_num(&g.f.title, &call_txt) + 14.0;
             let call_full = call_compact + p.width(&g.f.small, &call_name) + 10.0 + 26.0 + 6.0;
-            // Descarga: flecha y lo bajado; al pasar el ratón, el nombre, la velocidad y una barra que se mueve
+            // Download: arrow and amount; on hover, name, speed and a moving bar
             let dl_amt = dl.as_ref().map(|d| live::human_bytes(d.1 as f64)).unwrap_or_default();
             let dl_info = dl.as_ref().map(|d| format!("{} · {}/s", trunc(&d.0, 26), live::human_bytes(d.2 as f64))).unwrap_or_default();
             let dl_compact = 12.0 + 16.0 + 10.0 + p.width_num(&g.f.title, &dl_amt) + 14.0;
             let dl_full = (dl_compact + p.width_num(&g.f.small, &dl_info) + 16.0).max(dl_compact + 120.0);
-            // Actividad: el porcentaje (o el título si no se sabe); al pasar el ratón, el título y su barra
+            // Activity: the percent (or title if unknown); on hover, title and its bar
             let act_amt = act.as_ref().map(|a| a.1.map(|p| format!("{}%", (p * 100.0).round() as u32)).unwrap_or_else(|| trunc(&a.0, 18))).unwrap_or_default();
             let act_info = act.as_ref().filter(|a| a.1.is_some()).map(|a| trunc(&a.0, 30)).unwrap_or_default();
             let act_compact = 12.0 + 16.0 + 10.0 + p.width_num(&g.f.title, &act_amt) + 14.0;
             let act_full = (act_compact + p.width(&g.f.small, &act_info) + 16.0).max(act_compact + 120.0);
             let hud_dots = |h: live::Hud| match h { live::Hud::Desk(_, t) => 14.0 + t as f32 * 12.0, live::Hud::Face(_) => 14.0 + 2.0 * 12.0, live::Hud::Mem(_) | live::Hud::Cpu(_) => 26.0, _ => 0.0 };
-            // Partes del aviso con el texto recortado con «…» si no cabe en el sitio de la isla
+            // Notice parts with text cut with «…» if it doesn't fit the island slot
             let hud_fit = |h: live::Hud| -> (&'static str, String, bool) {
                 let (gl, l, bar) = hud_parts(h);
                 let fixed = if bar { 38.0 + 16.0 + 84.0 + 10.0 + p.width(&g.f.title, "100%") + 14.0 } else { 38.0 + 18.0 + hud_dots(h) };
@@ -2391,17 +2378,17 @@ fn paint(hwnd: HWND) {
             let mode_size = |m: Mode| -> (f32, f32) {
                 let (c, f) = match m { Mode::Idle => (0.0, 0.0), Mode::Shelf => (shelf_compact, shelf_full), Mode::Call => (call_compact, call_full), Mode::Dl => (dl_compact, dl_full), Mode::Act => (act_compact, act_full), Mode::Media => (media_compact, media_full), Mode::Timer => (timer_compact, timer_full), Mode::Hud(h) => {
                     let (_, l, bar) = hud_fit(h);
-                    // Con barra: texto + hueco + barra (84) + hueco + porcentaje, para que nunca se pisen
+                    // With bar: text + gap + bar (84) + gap + percent, so they never overlap
                     let w = if bar { (38.0 + p.width(&g.f.title, &l) + 16.0 + 84.0 + 10.0 + p.width(&g.f.title, "100%") + 14.0).max(HUD_W) } else { (38.0 + p.width(&g.f.title, &l) + 18.0 + hud_dots(h)).max(170.0) }; (w, w) } };
-                // Nunca más ancha que su sitio (lo que aún no quepa queda recortado por la propia isla)
+                // Never wider than its slot (whatever doesn't fit is clipped by the island)
                 (c.min(room), f.min(room).max(c.min(room)))
             };
             let (compact_w, full_w) = mode_size(mode);
-            // El destello de carga necesita fotogramas mientras se ve
+            // The charging flash needs frames while visible
             if matches!(hud, Some(live::Hud::Power(_, true) | live::Hud::LowBat(_) | live::Hud::Mic(true) | live::Hud::Mem(_) | live::Hud::Net(false))) { animating = true; }
-            // Pulsar la isla la hunde un pelín (respuesta táctil)
+            // Pressing the island sinks it slightly (tactile feedback)
             let pressed_k = if g.pressed.is_some_and(|a| a.in_island()) && g.isl_hover { 0.965 } else { 1.0 };
-            // Desplegada y sonando: se repinta cada segundo para que avance el progreso
+            // Expanded and playing: repaint every second so progress advances
             if mode == Mode::Media && (g.isl_hover || g.expand_until.is_some_and(|t| now < t)) && media.as_ref().is_some_and(|m| m.playing) {
                 SetTimer(Some(hwnd), TIMER_PROG, 1000, None);
             }
@@ -2412,28 +2399,28 @@ fn paint(hwnd: HWND) {
                 Mode::Idle => false,
             };
             g.isl_target = if expanded { full_w } else { compact_w };
-            // Muelle suave: rápido al principio y frenando al llegar, como en macOS
-            // Muelle con un pelín de rebote al llegar (como la Dynamic Island)
+            // Soft spring: fast at first, braking on arrival, as in macOS; and one with a hint of overshoot
+            // (like the Dynamic Island)
             let d = g.isl_target - g.isl_w;
-            // Con movimiento reducido, el ancho nuevo al momento (el contenido cambia con su fundido)
+            // With reduced motion, the new width at once (contents change with their fade)
             if reduced || (d.abs() < 0.3 && g.isl_v.abs() < 6.0) { g.isl_w = g.isl_target; g.isl_v = 0.0; } else {
                 let (k, c) = (380.0_f32, 2.0 * 380.0_f32.sqrt() * 0.68);
                 g.isl_v += (k * d - c * g.isl_v) * dt;
                 g.isl_w += g.isl_v * dt;
                 animating = true;
             }
-            // Sin música ni avisos la isla desaparece: se encoge hasta 0 y se desvanece
+            // Without music or notices the island disappears: shrinks to 0 and fades
             let iw = g.isl_w.max(0.0);
             let pill_a = (iw / 26.0).clamp(0.0, 1.0);
-            // Fin del temporizador: la isla se sacude como una alarma (cada 1,6 s mientras se ve)
+            // Timer end: the island shakes like an alarm (every 1.6 s while visible)
             let shake = if hud == Some(live::Hud::TimerDone) && !reduced {
                 animating = true;
                 let ph = g.isl_mode_at.elapsed().as_secs_f32() % 1.6;
                 if ph < 0.55 { (ph * 42.0).sin() * 7.0 * (1.0 - ph / 0.55) } else { 0.0 }
             } else { 0.0 };
-            // Deslizar para cambiar de canción: la isla da un empujón hacia ese lado y vuelve
+            // Swipe to change song: the island nudges that way and comes back
             let nudge = { let e = g.nudge.1.elapsed().as_secs_f32(); if e < 0.4 && !reduced { animating = true; g.nudge.0 * 9.0 * (e / 0.4 * std::f32::consts::PI).sin() * (1.0 - e / 0.4) } else { 0.0 } };
-            // Sitio: en el centro (como el notch), o pegada a lo de la izquierda o a lo de la derecha
+            // Placement: centered (like the notch), or attached to the left or right items
             let ix = match baritems::isla_sitio() {
                 0 => ((w - iw) / 2.0).round(),
                 lado => {
@@ -2447,21 +2434,21 @@ fn paint(hwnd: HWND) {
             } + shake + nudge;
             let ir = rect(ix, py, ix + iw, pb);
             g.isl_rect = ir;
-            // 0 = compacta, 1 = desplegada del todo (según el ancho real de ahora)
+            // 0 = compact, 1 = fully expanded (by the current actual width)
             let open_t = |m: Mode| { let (c, f) = mode_size(m); if f > c + 1.0 { ((iw - c) / (f - c)).clamp(0.0, 1.0) } else { 0.0 } };
-            // La tarjeta copia la isla tal cual está: le apunta cuánto está desplegada
+            // The card mirrors the island as-is: tell it how expanded it is
             card::ISL_OPEN.store(match mode { Mode::Media | Mode::Timer => open_t(mode), _ => 0.0 }.to_bits(), Ordering::Relaxed);
             card::ISL_MODE.store(match mode { Mode::Idle => 0, Mode::Media => 1, Mode::Timer => 2, Mode::Shelf => 3, Mode::Hud(_) => 4, Mode::Call => 5, Mode::Dl | Mode::Act => 6 }, Ordering::Relaxed);
-            // Con la tarjeta abierta, la isla la pinta ella (aquí solo se sigue midiendo)
+            // With the card open, it paints the island (here we only keep measuring)
             let card_owns = card::owns_island();
-            // Mientras cambia de ancho se estira un poco a lo alto (como la Dynamic Island al transformarse)
+            // While resizing it stretches a bit vertically (like the Dynamic Island morphing)
             let sq = if reduced { 0.0 } else { (g.isl_v.abs() / 2200.0).min(1.0) * 2.5 };
             let ir_draw = rect(ir.left, ir.top - sq, ir.right, ir.bottom + sq);
             if pill_a > 0.01 && !card_owns {
                 popup::push_alpha(&rt, pill_a);
                 let forma = (baritems::isla_forma() == 1).then_some(9.0_f32);
                 let borde = baritems::isla_borde();
-                // Sonando: el borde de la isla brilla con el color de la carátula
+                // Playing: the island edge glows with the art's color
                 if !borde { p.pill_r(ir_draw, &black, None, forma); }
                 else if mode == Mode::Media && media.as_ref().is_some_and(|m| m.playing) {
                     let tn = g.tint_now;
@@ -2473,7 +2460,7 @@ fn paint(hwnd: HWND) {
                     Mode::Timer if timer.is_some_and(|(l, _)| l <= 10) && live::POMO.load(Ordering::Relaxed) == 0 => Some((1.0, 0.36, 0.33)),
                     _ => None,
                 } {
-                    // Alertas: el borde respira con el color del aviso
+                    // Alerts: the edge breathes with the notice's color
                     animating = true;
                     let beat = 0.5 + 0.5 * (g.t0.elapsed().as_secs_f32() * 3.2).sin();
                     let eb = p.vgrad(py, pb, rgba(col.0, col.1, col.2, 0.30 + 0.40 * beat), rgba(col.0, col.1, col.2, 0.10 + 0.15 * beat));
@@ -2483,29 +2470,29 @@ fn paint(hwnd: HWND) {
             }
             rt.PushAxisAlignedClip(&rect(ix + 1.0, py, ix + iw - 1.0, pb), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             let animating_cell = std::cell::Cell::new(false);
-            // (el logotipo de Codex del aviso de la isla, creado antes: dentro de la isla solo se lee)
+            // (the Codex logo for the island notice, created earlier: inside the island it's only read)
             if !g.logos.contains_key(&asistentes::Ia::Codex) { let l = asistentes::logo(&g.factory, asistentes::Ia::Codex); g.logos.insert(asistentes::Ia::Codex, l); }
             let draw_mode = |m: Mode, a: f32, live: bool, hits: &mut Vec<(D2D_RECT_F, Act)>, eq_rect: &mut Option<D2D_RECT_F>| {
                 if a <= 0.01 { return; }
                 popup::push_alpha(&rt, a);
-                // Como en la Dynamic Island: el contenido nuevo crece desde el centro con un rebote suave,
-                // el que se va se encoge un poco mientras se desvanece
+                // As in the Dynamic Island: new content grows from the center with a soft bounce, the
+                // outgoing shrinks a bit while fading
                 let sc = (if reduced { 1.0 } else if live { 0.86 + 0.14 * ease_back(mode_k) } else { 1.0 - 0.10 * (1.0 - a) }) * pressed_k;
                 let icx = ix + iw / 2.0;
                 let cmat = Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: icx * (1.0 - sc) + base.M31, M32: cy * (1.0 - sc) + base.M32 };
                 rt.SetTransform(&cmat);
                 match m {
-                    // Sin nada que enseñar: la isla no está
+                    // Nothing to show: no island
                     Mode::Idle => {}
                     Mode::Media => if let Some(mi) = &media {
                         let t = open_t(Mode::Media);
                         let ax = ix + 4.0;
                         match &g.art {
-                            // Carátula redonda (como un disco), que entra con su "pop" al cambiar de canción
+                            // Round art (like a record), popping in on song change
                             Some((_, bmp)) => { let s = 22.0 * art_pop; p.art(bmp, ax + (22.0 - s) / 2.0, cy - s / 2.0, s, None) }
                             None => yt_logo(ax + 11.0, cy, 10.0),
                         }
-                        // En compacta: ecualizador (o la cuenta atrás si hay temporizador); se desvanece al abrirse
+                        // Compact: equalizer (or the countdown if a timer runs); fades as it opens
                         if t < 0.5 {
                             let fade = 1.0 - t * 2.0;
                             if timer.is_some() || crono.is_some() {
@@ -2513,14 +2500,14 @@ fn paint(hwnd: HWND) {
                                 p.text(&g.f.title, &count, ix + iw - 13.0 - count_w, &ob, None);
                             } else {
                                 let bx0 = ix + iw - 13.0 - 22.0;
-                                // Ecualizador del color de la carátula (como la Dynamic Island)
+                                // Equalizer in the art's color (like the Dynamic Island)
                                 let tn = g.tint_now;
                                 let wb = p.brush(rgba(tn[0], tn[1], tn[2], 0.96 * fade));
                                 draw_eq(&rt, &g.eq, bx0, cy, &wb);
                                 if t == 0.0 && live && a >= 1.0 { *eq_rect = Some(rect(bx0 - 1.0, sy, bx0 + 24.0, sb)); }
                             }
                         }
-                        // Desplegada: título, artista y controles (atenuados si la app no los permite)
+                        // Expanded: title, artist and controls (dimmed if the app doesn't allow them)
                         if t > 0.35 {
                             let k = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
                             let wa = p.brush(rgba(1.0, 1.0, 1.0, 0.96 * k));
@@ -2530,7 +2517,7 @@ fn paint(hwnd: HWND) {
                             p.text(&g.f.title, &title, tx, &wa, None);
                             let tw = p.width(&g.f.title, &title);
                             if !artist.is_empty() { p.text(&g.f.small, &artist, tx + tw + 8.0, &da, None); }
-                            // Progreso de la canción: una línea finísima bajo el título
+                            // Song progress: a hairline under the title
                             if let Some(fr) = media_progress(mi.playing) {
                                 let (l, r) = (tx, ix + iw - 4.0 - ctrl_w - 12.0);
                                 if r > l + 20.0 {
@@ -2550,23 +2537,23 @@ fn paint(hwnd: HWND) {
                                 if t > 0.9 && live && en { hits.push((rect(bx + 1.0, sy + 1.0, bx + 25.0, sb - 1.0), act)); }
                                 bx += 26.0;
                             }
-                            // Carátula y título: traen el reproductor al frente
+                            // Art and title: bring the player to front
                             if t > 0.9 && live { hits.push((rect(ix, py, ix + iw - 4.0 - ctrl_w, pb), Act::OpenPlayer)); }
                         }
-                        // En compacta, un clic pausa o reanuda
+                        // Compact: a click pauses or resumes
                         if live { hits.push((ir, Act::Island)); }
                     },
                     Mode::Timer => {
                         let t = open_t(Mode::Timer);
-                        // Anillo de progreso (como el temporizador de la Dynamic Island): se vacía según pasa el tiempo
+                        // Progress ring (like the Dynamic Island timer): empties as time passes
                         let (rcx, rr) = (ix + 20.0, 7.5);
-                        // Descanso en verde; los últimos 10 s de un temporizador normal, en rojo
+                        // Break in green; the last 10 s of a normal timer in red
                         let last10 = pomo == 0 && timer.is_some_and(|(l, _)| l <= 10);
                         let tc = if pomo == 2 { (0.30, 0.85, 0.45) } else if last10 { (1.0, 0.36, 0.33) } else { (1.0, 0.62, 0.22) };
                         let orange = p.brush(rgba(tc.0, tc.1, tc.2, 1.0));
                         let ring_bg = p.brush(rgba(tc.0, tc.1, tc.2, 0.25));
                         rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: rcx, Y: cy }, radiusX: rr, radiusY: rr }, &ring_bg, 2.2, None);
-                        // El cronómetro da una vuelta al anillo por minuto
+                        // The stopwatch goes around the ring once per minute
                         let ring = timer.map(|(l, t)| l as f32 / t.max(1) as f32).or(crono.map(|(s, _)| 1.0 - (s % 60) as f32 / 60.0));
                         if let Some(fr) = ring {
                             let fr = fr.clamp(0.0, 1.0);
@@ -2586,14 +2573,14 @@ fn paint(hwnd: HWND) {
                                 }
                             }
                         }
-                        // Los segundos ruedan hacia arriba al cambiar, como en el temporizador del iPhone
+                        // Seconds roll up on change, like the iPhone timer
                         if g.timer_roll.borrow_mut().draw(&p, &rt, &cmat, &g.f.title, &count, ix + iw - 14.0 - count_w, sy, sb, &orange, None) { animating_cell.set(true); }
                         if t > 0.3 {
                             let k = ((t - 0.3) / 0.7).clamp(0.0, 1.0);
                             let da = p.brush(rgba(1.0, 1.0, 1.0, 0.6 * k));
                             let lx = ix + 12.0 + 16.0 + 10.0;
                             p.text(&g.f.small, timer_lbl, lx, &da, None);
-                            // Pomodoro: cuatro puntos, uno por bloque de concentración de la tanda
+                            // Pomodoro: four dots, one per focus block in the set
                             if pomo != 0 {
                                 let done = live::POMO_DONE.load(Ordering::Relaxed) % 4;
                                 let x0 = lx + p.width(&g.f.small, timer_lbl) + 10.0;
@@ -2615,9 +2602,8 @@ fn paint(hwnd: HWND) {
                     Mode::Dl => {
                         let t = open_t(Mode::Dl);
                         let acc = profiles::accent(1.0);
-                        // La flecha baja y vuelve, como en el icono de descargas de macOS. Solo desplegada (con
-                        // fotogramas seguidos): en compacta la isla se repinta una vez por segundo y la flecha
-                        // daba saltos sueltos; con movimiento reducido, quieta
+                        // The arrow drops and returns, like macOS's downloads icon. Only expanded (continuous frames):
+                        // compact repaints once a second and the arrow jumped; still with reduced motion
                         let moving_dl = live && t > 0.3 && !reduced;
                         if moving_dl { animating_cell.set(true); }
                         let bob = if moving_dl { (g.t0.elapsed().as_secs_f32() * 3.0).sin() * 1.5 } else { 0.0 };
@@ -2630,7 +2616,7 @@ fn paint(hwnd: HWND) {
                         if t > 0.3 {
                             let k = ((t - 0.3) / 0.7).clamp(0.0, 1.0);
                             p.text(&g.f.small, &dl_info, x_o + aw + 10.0, &p.brush(rgba(1.0, 1.0, 1.0, 0.6 * k)), None);
-                            // Barra sin final conocido: un tramo de luz que la recorre una y otra vez
+                            // Bar with unknown end: a streak of light sweeping it again and again
                             let (bl, br, yb) = (x_o, ix + iw - 12.0, pb - 5.0);
                             rt.FillRoundedRectangle(&rrect(rect(bl, yb - 1.0, br, yb + 1.0), 1.0), &p.brush(rgba(1.0, 1.0, 1.0, 0.14 * k)));
                             let ph = (g.t0.elapsed().as_secs_f32() * 0.7).fract();
@@ -2658,7 +2644,7 @@ fn paint(hwnd: HWND) {
                             match prog {
                                 Some(pr) => rt.FillRoundedRectangle(&rrect(rect(bl, yb - 1.0, bl + (br - bl) * pr, yb + 1.0), 1.0), &p.brush(rgba(acc.r, acc.g, acc.b, k))),
                                 None => {
-                                    // Sin final conocido: un tramo de luz que la recorre (quieto con movimiento reducido)
+                                    // Unknown end: a streak of light sweeping it (still with reduced motion)
                                     if live && !reduced { animating_cell.set(true); }
                                     let ph = if reduced { 0.36 } else { (g.t0.elapsed().as_secs_f32() * 0.7).fract() };
                                     let seg = (br - bl) * 0.28;
@@ -2673,18 +2659,18 @@ fn paint(hwnd: HWND) {
                     Mode::Call => {
                         let t = open_t(Mode::Call);
                         let muted = live::mic_muted().unwrap_or(false);
-                        // Icono del teléfono quieto: antes «latía» con el reloj pero la isla de la llamada solo se
-                        // repinta una vez por segundo, así que su opacidad saltaba a valores sueltos (parpadeo)
+                        // Phone icon is static: it used to pulse with the clock, but the call island repaints only
+                        // once a second so its opacity jumped (flicker)
                         p.glyph(&g.f.icon_s, "\u{E717}", ix + 12.0, 16.0, &green, None);
                         let cw = p.width_num(&g.f.title, &call_txt);
-                        // Compacta: el tiempo a la derecha; desplegada, se desliza junto al icono y deja sitio a la app
+                        // Compact: time on the right; expanded, it slides next to the icon and leaves room for the app
                         let (x_c, x_o) = (ix + iw - 14.0 - cw, ix + 12.0 + 16.0 + 10.0);
                         p.text(&g.f.title, &call_txt, x_c + (x_o - x_c) * t, &green, None);
                         if t > 0.3 {
                             let k = ((t - 0.3) / 0.7).clamp(0.0, 1.0);
                             let da = p.brush(rgba(1.0, 1.0, 1.0, 0.7 * k));
                             p.text(&g.f.small, &call_name, ix + 12.0 + 16.0 + 10.0 + cw + 10.0, &da, None);
-                            // Micro: silenciar o activar (en rojo si está silenciado)
+                            // Mic: mute or unmute (red when muted)
                             let mx = ix + iw - 6.0 - 26.0;
                             let mb = if muted { p.brush(rgba(1.0, 0.36, 0.33, k)) } else { p.brush(rgba(1.0, 1.0, 1.0, 0.96 * k)) };
                             p.glyph(&g.f.icon_s, if muted { "\u{F781}" } else { "\u{E720}" }, mx, 26.0, &mb, None);
@@ -2693,7 +2679,7 @@ fn paint(hwnd: HWND) {
                         if live { hits.push((ir, Act::CallOpen)); }
                     }
                     Mode::Shelf => {
-                        // Compacta: icono y número; al pasar el ratón, los archivos (clic = abrir) y una X para vaciar
+                        // Compact: icon and count; on hover, the files (click = open) and an X to clear
                         let t = open_t(Mode::Shelf);
                         p.glyph(&g.f.icon_s, "\u{E8B7}", ix + 12.0, 16.0, &white, None);
                         if t < 0.5 {
@@ -2712,7 +2698,7 @@ fn paint(hwnd: HWND) {
                                 if t > 0.9 && live { hits.push((rect(x0, sy + 1.0, x0 + 28.0, sb - 1.0), Act::ShelfOpen(i as u8))); }
                             }
                             let xx = ix + iw - 8.0 - 26.0;
-                            // Compartir (al móvil con Enlace Móvil, Uso compartido cercano…) y vaciar
+                            // Share (to phone via Phone Link, Nearby Share…) and clear
                             let xs = xx - 4.0 - 26.0;
                             p.glyph(&g.f.icon_s, "\u{E72D}", xs, 26.0, &white, None);
                             if t > 0.9 && live { hits.push((rect(xs + 1.0, sy + 1.0, xs + 25.0, sb - 1.0), Act::ShelfShare)); }
@@ -2720,7 +2706,7 @@ fn paint(hwnd: HWND) {
                             if t > 0.9 && live { hits.push((rect(xx + 1.0, sy + 1.0, xx + 25.0, sb - 1.0), Act::ShelfClear)); }
                             rt.PopLayer();
                         }
-                        // El resto de la isla de la bandeja abre su pestaña en la tarjeta
+                        // The rest of the shelf island opens its tab on the card
                         if live && card::click_opens() { hits.push((ir, Act::ShelfCard)); }
                     }
                     Mode::Hud(hh) => {
@@ -2737,23 +2723,23 @@ fn paint(hwnd: HWND) {
                             live::Hud::Mem(_) | live::Hud::Cpu(_) => (&orange, &orange),
                             _ => (&white, &white),
                         };
-                        // El icono entra con un "pop" (crece con un pequeño rebote)
+                        // The icon pops in (grows with a small bounce)
                         let pop = if live && !reduced { 0.55 + 0.45 * ease_back(mode_k) } else { 1.0 };
                         let (icx, icy) = (ix + 21.0, cy);
                         rt.SetTransform(&Matrix3x2 { M11: pop, M12: 0.0, M21: 0.0, M22: pop, M31: icx * (1.0 - pop) + base.M31, M32: icy * (1.0 - pop) + base.M32 });
-                        // Captura: su miniatura en lugar del icono
+                        // Capture: its thumbnail instead of the icon
                         let shot_bmp = if matches!(hh, live::Hud::Shot) { g.hud_bmp.as_ref().map(|b| b.1.clone()) } else { None };
                         if let Some(bmp) = shot_bmp {
                             rt.SetTransform(&cmat);
                             p.art(&bmp, ix + 8.0, cy - 11.0, 22.0, Some(5.0));
                         } else if let live::Hud::Color(c) = hh {
-                            // Cuentagotas: una gota del color elegido con un aro fino
+                            // Eyedropper: a drop of the picked color with a thin ring
                             let (r, gg, b) = (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0);
                             let e = D2D1_ELLIPSE { point: Vector2 { X: icx, Y: icy }, radiusX: 8.0, radiusY: 8.0 };
                             rt.FillEllipse(&e, &p.brush(rgba(r, gg, b, 1.0)));
                             rt.DrawEllipse(&e, &p.brush(rgba(1.0, 1.0, 1.0, 0.35)), 1.2, None);
                         } else if matches!(hh, live::Hud::Copied) {
-                            // Copiado: un círculo verde y una marca que se dibuja de un trazo
+                            // Copied: a green circle and a check drawn in one stroke
                             let e = D2D1_ELLIPSE { point: Vector2 { X: icx, Y: icy }, radiusX: 8.5, radiusY: 8.5 };
                             rt.FillEllipse(&e, &green);
                             let k = if live { ((g.isl_mode_at.elapsed().as_secs_f32() - 0.08) / 0.30).clamp(0.0, 1.0) } else { 1.0 };
@@ -2782,7 +2768,7 @@ fn paint(hwnd: HWND) {
                                 rt.FillGeometry(geo, &white, None);
                             }
                         } else {
-                            // Avisos de alerta: el icono late suavemente
+                            // Alert notices: the icon pulses softly
                             let alert = matches!(hh, live::Hud::LowBat(_) | live::Hud::Mic(true) | live::Hud::Mem(_) | live::Hud::Cpu(_) | live::Hud::Net(false) | live::Hud::TimerDone);
                             if alert {
                                 let beat = 0.55 + 0.45 * (g.t0.elapsed().as_secs_f32() * 5.5).cos().abs();
@@ -2792,10 +2778,10 @@ fn paint(hwnd: HWND) {
                             } else { p.glyph(&g.f.icon_s, gl, ix + 12.0, 18.0, icon_b, None); }
                         }
                         rt.SetTransform(&cmat);
-                        // El texto entra deslizándose un poco desde la izquierda
+                        // The text slides in slightly from the left
                         let slide = if live && !reduced { (1.0 - mode_k) * -6.0 } else { 0.0 };
                         p.text(&g.f.title, &lbl, ix + 38.0 + slide, &white, None);
-                        // Memoria: anillo radial pequeño que se llena hasta el % de uso (hud_val ya viene animado)
+                        // Memory: small radial ring filling to the usage % (hud_val is already animated)
                         if matches!(hh, live::Hud::Mem(_) | live::Hud::Cpu(_)) {
                             let (rcx, rr, sw) = (ix + iw - 14.0 - 8.0, 7.0, 2.4);
                             let ring_bg = p.brush(rgba(1.0, 0.62, 0.22, 0.25));
@@ -2817,19 +2803,19 @@ fn paint(hwnd: HWND) {
                             }
                         }
                         if has_bar {
-                            // El número acompaña a la barra mientras se desliza (cuenta en vez de saltar)
+                            // The number follows the bar as it slides (counts instead of jumping)
                             let pct = format!("{}%", (g.hud_val.clamp(0.0, 1.0) * 100.0).round() as i32);
                             let pw = p.width(&g.f.title, "100%");
                             let tr = ix + iw - 14.0;
                             p.text(&g.f.title, &pct, tr - p.width(&g.f.title, &pct), &white, None);
                             let (bl, br) = (tr - pw - 10.0 - 84.0, tr - pw - 10.0);
                             let track = p.brush(rgba(1.0, 1.0, 1.0, 0.18));
-                            // Al cambiar el volumen la barra engorda un instante, como el HUD de macOS
+                            // On volume change the bar swells briefly, like the macOS HUD
                             let bh = 2.5 + if matches!(hh, live::Hud::Volume(..)) { 1.6 * bump } else { 0.0 };
                             rt.FillRoundedRectangle(&rrect(rect(bl, cy - bh, br, cy + bh), bh), &track);
                             let fx = bl + (br - bl) * g.hud_val.clamp(0.0, 1.0);
                             if fx > bl + 0.5 { rt.FillRoundedRectangle(&rrect(rect(bl, cy - bh, fx.max(bl + bh * 2.0), cy + bh), bh), fill_b); }
-                            // Cargando: un destello recorre la barra, como la animación de carga del iPhone
+                            // Charging: a flash runs along the bar, like the iPhone charging animation
                             if matches!(hh, live::Hud::Power(_, true)) && fx > bl + 8.0 {
                                 let ph = (g.t0.elapsed().as_secs_f32() * 0.9).fract();
                                 let sx = bl - 18.0 + (fx - bl + 36.0) * ph;
@@ -2839,7 +2825,7 @@ fn paint(hwnd: HWND) {
                                 rt.PopAxisAlignedClip();
                             }
                         }
-                        // Caras del escritorio: dos puntos y la píldora se desliza a la nueva
+                        // Desktop faces: two dots and the pill slides to the new one
                         if let live::Hud::Face(icons) = hh {
                             let x0 = ix + iw - 16.0 - 2.0 * 12.0 + 6.0;
                             let faint = p.brush(rgba(1.0, 1.0, 1.0, 0.28));
@@ -2849,7 +2835,7 @@ fn paint(hwnd: HWND) {
                             let ax = x0 + from + (to - from) * k;
                             rt.FillRoundedRectangle(&rrect(rect(ax - 6.0, cy - 3.0, ax + 6.0, cy + 3.0), 3.0), &white);
                         }
-                        // Escritorios: un punto por escritorio y una píldora que se desliza hasta el actual
+                        // Desktops: one dot per desktop and a pill sliding to the current one
                         if let live::Hud::Desk(_, t) = hh {
                             let x0 = ix + iw - 16.0 - t as f32 * 12.0 + 6.0;
                             let faint = p.brush(rgba(1.0, 1.0, 1.0, 0.28));
@@ -2866,16 +2852,16 @@ fn paint(hwnd: HWND) {
                 rt.SetTransform(&base);
                 rt.PopLayer();
             };
-            // El contenido anterior se desvanece mientras entra el nuevo
+            // Previous content fades out while the new one comes in
             if !card_owns {
                 if let Some(pm) = g.isl_prev { draw_mode(pm, 1.0 - mode_k, false, &mut hits, &mut eq_rect); }
                 draw_mode(mode, mode_k, true, &mut hits, &mut eq_rect);
             }
             if animating_cell.get() { animating = true; }
-            // Sin nada en la isla y con Vistazo activado: su hueco en el centro de la barra lo abre
+            // Empty island with Vistazo on: its slot in the bar center opens it
             if mode == Mode::Idle && !card_owns && card::glance_on() { hits.push((rect(w / 2.0 - 70.0, py, w / 2.0 + 70.0, pb), Act::Glance)); }
             rt.PopAxisAlignedClip();
-            // Puntos de privacidad (como en macOS), junto a la isla: verde = cámara, naranja = micrófono
+            // Privacy dots (as in macOS) beside the island: green = camera, orange = microphone
             let mut dx = ir.right + 9.0;
             for (on, key, br) in [(live::CAM.load(Ordering::Relaxed), "cam", &green), (live::MIC.load(Ordering::Relaxed), "mic", &orange)] {
                 if !on { continue; }
@@ -2884,7 +2870,7 @@ fn paint(hwnd: HWND) {
                 rt.FillEllipse(&e, br);
                 dx += 10.0;
             }
-            // Pantalla grabándose: punto rojo y el tiempo que lleva
+            // Screen recording: red dot and elapsed time
             if let Some(desde) = *live::GRABA.lock().unwrap() {
                 let k = appear("graba", &mut animating);
                 let e = D2D1_ELLIPSE { point: Vector2 { X: dx, Y: cy }, radiusX: 3.4 * k, radiusY: 3.4 * k };
@@ -2892,7 +2878,7 @@ fn paint(hwnd: HWND) {
                 p.text(&g.f.small, &live::mmss(desde.elapsed().as_secs() as u32), dx + 7.0, &p.brush(rgba(1.0, 1.0, 1.0, 0.75 * k)), None);
                 dx += 46.0;
             }
-            // Enfoque: una lunita lila junto a la isla mientras dura
+            // Focus: a small lilac moon beside the island while it lasts
             if live::enfoque().is_some() {
                 let k = appear("enfoque", &mut animating);
                 popup::push_alpha(&rt, k);
@@ -2903,9 +2889,9 @@ fn paint(hwnd: HWND) {
 
             let (white, soft, dim, shadow) = (bar_white.clone(), bar_soft.clone(), bar_dim.clone(), bar_shadow.clone());
             let sh = Some(&shadow);
-            // ============ LADOS: lo que se puso a cada lado y en qué orden (Configuración → Barra de menús) ============
-            // Cada elemento tiene su ancho y un margen; entre dos vecinos queda el mayor de sus márgenes
-            // (así, en el orden de siempre, todo cae donde caía antes).
+            // ============ SIDES: what was put on each side and in what order (Settings → Menu bar) ============
+            // Each item has a width and a margin; between neighbours the larger margin applies (so the default
+            // order lands where it always did).
             use baritems::Item as It;
             #[derive(Clone, Copy, PartialEq)]
             enum Slot { It(It), Caffeine }
@@ -2922,30 +2908,29 @@ fn paint(hwnd: HWND) {
             let bat_ch = bat.is_some_and(|b| b.1);
             let net = *live::NET.lock().unwrap();
             let (net_g, net_ok) = live::net_glyph(&net);
-            // Bluetooth: None si no hay radio o se ocultó; atenuado con la radio apagada
+            // Bluetooth: None if there's no radio or it's hidden; dimmed with the radio off
             let bt = bluetooth::bar();
             let bt_conn = bt.is_some_and(|b| b.1);
             let tray_open = tray::is_open();
             let wthr = *WEATHER.lock().unwrap();
-            // Uso semanal de Claude, en texto pegado a la derecha de su icono (p. ej. "36%")
-            // El porcentaje "cuenta" hasta el valor nuevo en vez de saltar
+            // Claude weekly usage as text right of its icon (e.g. "36%"); the percent counts up instead of jumping
             if let Some((pct, _)) = g.usage {
                 let d = pct - g.usage_disp;
                 if d.abs() < 0.5 { g.usage_disp = pct; } else { g.usage_disp += d * (1.0 - (-dt / 0.22).exp()); animating = true; }
             }
             let usage_txt = g.usage.map(|_| format!("{}%", g.usage_disp.round() as i32));
-            // Los asistentes de IA solo se ven mientras están abiertos
+            // AI assistants show only while they're open
             let ia_of = |i: It| match i { It::Claude => Some(asistentes::Ia::Claude), It::Codex => Some(asistentes::Ia::Codex), It::Gemini => Some(asistentes::Ia::Gemini), It::OpenCode => Some(asistentes::Ia::OpenCode), _ => None };
             let ia_txt = |ia: asistentes::Ia| -> Option<String> { if ia == asistentes::Ia::Claude { usage_txt.clone().filter(|_| asistentes::opciones().claude_uso) } else { asistentes::texto(ia) } };
-            // Scripts de la barra: sus títulos (vacío si no hay)
+            // Bar scripts: their titles (empty if none)
             let stit = scripts::titulos();
-            // Velocidad de red y CPU (None si ninguno de los dos está en la barra)
+            // Network speed and CPU (None if neither is on the bar)
             let uso_txt = baritems::uso().map(baritems::textos);
-            // Idioma del teclado y escritorio virtual (solo si hay más de uno de cada)
+            // Keyboard language and virtual desktop (only if there's more than one of each)
             let (tecl_txt, esc_n) = if lay.shown(It::Teclado) || lay.shown(It::Escritorios) { live::barra_contexto() } else { (None, None) };
             let esc_txt = esc_n.map(|(i, _)| i.to_string());
-            // Energía, luz nocturna y VPN (solo si alguno está en la barra)
-            // «Ahora suena» en texto (para quien no quiera la isla) y la batería de lo Bluetooth
+            // Power, night light and VPN (only if one is on the bar); «Now playing» as text (for those who
+            // don't want the island) and Bluetooth battery
             let suena = if lay.shown(It::Suena) { MEDIA.lock().unwrap().as_ref().map(|m| {
                 let t = if m.artist.is_empty() { m.title.clone() } else { format!("{} · {}", m.title, m.artist) };
                 if t.chars().count() > 28 { t.chars().take(27).collect::<String>().trim_end().to_string() + "…" } else { t }
@@ -2955,13 +2940,13 @@ fn paint(hwnd: HWND) {
             let rap = if lay.shown(It::Energia) || lay.shown(It::Luz) || lay.shown(It::Vpn) { rapidos::estado() } else { rapidos::Estado::default() };
             let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => uso_txt.is_some(), It::Teclado => tecl_txt.is_some(), It::Escritorios => esc_txt.is_some(), It::Energia => rap.energia.is_some(), It::Luz => rap.luz.is_some(), It::Vpn => !rap.vpns.is_empty(), It::Suena => suena.is_some(), It::Ci => ci_run.is_some(), _ => ia_of(i).is_none_or(asistentes::abierto) };
             let app = g.app_name.clone();
-            // Título de la ventana activa, en gris detrás del nombre (opcional)
+            // Active window title, in grey after the name (optional)
             let titulo = if baritems::titulo() { titulo_activo(&app) } else { None };
             let tit_w = titulo.as_deref().map_or(0.0, |t| p.width(&g.f.mid, t) + 12.0);
             let clock = clock_text();
             let user = g.user.clone();
             let temp = wthr.map(|wt| format!("{}°C", wt.temp.round() as i32)).unwrap_or_default();
-            // (elemento, ancho, margen, aparición 0..1)
+            // (item, width, margin, appearance 0..1)
             let mut measure = |s: Slot, animating: &mut bool| -> (Slot, f32, f32, f32) {
                 match s {
                     Slot::Caffeine => (s, 34.0, 0.0, 1.0),
@@ -2969,10 +2954,10 @@ fn paint(hwnd: HWND) {
                         It::App => (s, p.width(&g.f.app, &app) + tit_w, 18.0, 1.0),
                         It::Scripts => (s, stit.iter().filter(|t| !t.is_empty()).map(|t| p.width(&g.f.bold, t) + 20.0).sum::<f32>() - 4.0, 4.0, 1.0),
                         It::Clock => (s, p.width_num(&g.f.bold, &clock), 26.0, 1.0),
-                        // Ancho del texto redondeado a saltos de 12: lo de al lado no baila con cada medida
+                        // Text width rounded to steps of 12 so neighbours don't jitter with each measure
                         It::Teclado => (s, p.width(&g.f.bold, tecl_txt.as_deref().unwrap_or("")) + 16.0, 4.0, 1.0),
                         It::Escritorios => (s, 30.0, 4.0, 1.0),
-                        // Separador: una rayita fina; espacio: un hueco del ancho de un icono
+                        // Separator: a thin line; space: an icon-wide gap
                         It::Sep1 | It::Sep2 => (s, 1.0, 6.0, 1.0),
                         It::Hueco => (s, 22.0, 0.0, 1.0),
                         It::Suena => (s, p.width(&g.f.mid, suena.as_deref().unwrap_or("")) + 26.0, 6.0, 1.0),
@@ -2987,7 +2972,7 @@ fn paint(hwnd: HWND) {
                             let chip_w = 9.0 + 14.0 + 5.0 + p.width_num(&g.f.bold, &temp) + 10.0;
                             (s, chip_w * k, 8.0 * k, k)
                         }
-                        // Entra abriendo su hueco con un fundido; el texto (uso, tokens), igual
+                        // Fades in opening its slot; the text (usage, tokens) too
                         It::Claude | It::Codex | It::Gemini | It::OpenCode => {
                             let ia = ia_of(i).unwrap_or(asistentes::Ia::Claude);
                             let ki = appear(ia_claves(ia).0, animating);
@@ -3009,11 +2994,11 @@ fn paint(hwnd: HWND) {
                 }
             };
             let left: Vec<_> = lay.left.iter().copied().filter(|i| avail(*i)).map(|i| measure(Slot::It(i), &mut animating)).collect();
-            // La taza de la cafeína (encendida) va en la punta de la derecha que da al centro
+            // The caffeine cup (when on) goes at the right side's tip facing the center
             let right: Vec<_> = live::caffeine_on().then_some(Slot::Caffeine).into_iter()
                 .chain(lay.right.iter().copied().filter(|i| avail(*i)).map(Slot::It))
                 .map(|s| measure(s, &mut animating)).collect();
-            // Si no queda hueco para la isla (como poco 170 + márgenes), se apartan la velocidad de red y luego la CPU
+            // If there's no room for the island (at least 170 + margins), drop network speed, then CPU
             let mut left = left;
             let mut right = right;
             let ocupa = |v: &Vec<(Slot, f32, f32, f32)>| v.iter().map(|e| e.1 + e.2).sum::<f32>();
@@ -3021,7 +3006,7 @@ fn paint(hwnd: HWND) {
                 if left_x0 + ocupa(&left) > w / 2.0 - 100.0 { left.retain(|e| e.0 != Slot::It(quita)); }
                 if w - 11.0 - ocupa(&right) < w / 2.0 + 100.0 { right.retain(|e| e.0 != Slot::It(quita)); }
             }
-            // Borde izquierdo de cada uno: la izquierda crece hacia la derecha desde el logo; la derecha, al revés desde el borde
+            // Left edge of each: the left side grows rightwards from the logo; the right side, leftwards from the edge
             let mut placed: Vec<((Slot, f32, f32, f32), f32)> = Vec::new();
             let (mut cur, mut pm) = (left_x0, None::<f32>);
             for e in &left {
@@ -3041,8 +3026,8 @@ fn paint(hwnd: HWND) {
                     Slot::Caffeine => Act::Caffeine,
                     Slot::It(i) => match i {
                         It::App => {
-                            // Nombre de la app activa en negrita: abre su menú (ocultar, salir…).
-                            // Al cambiar de app, el nombre viejo se desvanece y el nuevo entra desde un poco más abajo.
+                            // Active app name in bold: opens its menu (hide, quit…). On app change the old name
+                            // fades and the new one comes in from slightly below.
                             let k = ease_out(g.app_at.elapsed().as_secs_f32() / 0.22);
                             if k < 1.0 {
                                 animating = true;
@@ -3067,14 +3052,14 @@ fn paint(hwnd: HWND) {
                             continue;
                         }
                         It::Clock => {
-                            // Al cambiar el minuto, los caracteres que cambian ruedan: el viejo sube y se va, el nuevo entra desde abajo
+                            // On minute change the changing characters roll: old goes up and out, new comes from below
                             if g.clock_roll.draw(&p, &rt, &base, &g.f.bold, &clock, lx, sy, sb, &white, sh) { animating = true; }
                             hits.push((rect(lx - 8.0, sy, lx + iw + 8.0, sb), Act::Clock));
                             continue;
                         }
                         It::User => {
                             p.text(&g.f.mid, &user, lx + 28.0, &white, sh);
-                            // Foto de la cuenta de Windows; si no hay, círculo con inicial
+                            // Windows account photo; if none, a circle with the initial
                             if g.avatar.is_none() {
                                 if let Some(px) = &g.avatar_px {
                                     let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
@@ -3101,8 +3086,8 @@ fn paint(hwnd: HWND) {
                             continue;
                         }
                         It::Weather => {
-                            // Entra con un fundido y su hueco se abre poco a poco (sin saltos del resto); se destapa
-                            // desde el lado que da al borde de la pantalla
+                            // Fades in and its slot opens gradually (no jumps for the rest); revealed from the
+                            // side facing the screen edge
                             let Some(wt) = wthr else { continue };
                             let chip_w = if k > 0.0 { iw / k } else { 0.0 };
                             let on_right = lx > w / 2.0;
@@ -3118,7 +3103,7 @@ fn paint(hwnd: HWND) {
                             continue;
                         }
                         It::Scripts => {
-                            // Uno detrás de otro, cada uno con su resaltado y su menú
+                            // One after another, each with its highlight and menu
                             let mut x = lx;
                             for (n, t) in stit.iter().enumerate() {
                                 if t.is_empty() { continue; }
@@ -3149,7 +3134,7 @@ fn paint(hwnd: HWND) {
                             continue;
                         }
                         It::Escritorios => {
-                            // El número del escritorio en un recuadro redondeado, como una tecla
+                            // Desktop number in a rounded box, like a key
                             let Some(t) = &esc_txt else { continue };
                             let (bx, bw, bh) = (lx + 6.0, 18.0, 16.0);
                             let rr = D2D1_ROUNDED_RECT { rect: rect(bx, cy - bh / 2.0, bx + bw, cy + bh / 2.0), radiusX: 4.0, radiusY: 4.0 };
@@ -3161,13 +3146,13 @@ fn paint(hwnd: HWND) {
                         }
                         It::Net | It::Sys => {
                             let Some((red, cifras)) = &uso_txt else { continue };
-                            // Pegado al lado que da al borde de la pantalla, como el reloj
+                            // Stuck to the side facing the screen edge, like the clock
                             let tw = if i == It::Net { p.width_num(&g.f.bold, red) } else { cifras.iter().map(|t| p.width_num(&g.f.bold, t) + USO_ICONO).sum::<f32>() + 10.0 };
                             let mut tx = if lx > w / 2.0 { lx + iw - 6.0 - tw } else { lx + 6.0 };
                             if i == It::Net {
                                 p.text(&g.f.bold, red, tx, &white, sh);
                             } else {
-                                // Chip para el procesador y módulo de memoria para la RAM, cada uno con su cifra
+                                // Chip for the CPU and a memory module for RAM, each with its figure
                                 for (gl, t) in ["\u{E950}", "\u{EEA0}"].iter().zip(cifras) {
                                     p.glyph(&g.f.icon_s, gl, tx - 1.0, 16.0, &white, sh);
                                     tx += USO_ICONO;
@@ -3194,23 +3179,23 @@ fn paint(hwnd: HWND) {
                         It::OpenCode => Act::OpenCode,
                     },
                 };
-                // Iconos de estado (ranuras de 34). Los inactivos (sin conexión, Claude cerrado) van atenuados.
+                // Status icons (34-wide slots). Inactive ones (offline, Claude closed) are dimmed.
                 let (gl, on): (String, bool) = match act {
                     Act::Desktop => ("\u{E7F4}".into(), true),
                     Act::Bluetooth => ("\u{E702}".into(), bt.is_some_and(|b| b.0)),
                     Act::Wifi => (net_g.into(), net_ok),
                     Act::Battery => (bat_glyph.clone().unwrap_or_default(), true),
-                    // Flecha hacia abajo (el panel se abre hacia abajo); gira 180° al desplegarse
+                    // Down arrow (the panel opens downwards); rotates 180° when open
                     Act::Tray => ("\u{E70D}".into(), true),
                     Act::Search => ("\u{E721}".into(), true),
                     Act::Caffeine => ("\u{EC32}".into(), true),
-                    // Hoja (eficiencia), rayo (rendimiento) o el medidor (equilibrado)
+                    // Leaf (efficiency), bolt (performance) or gauge (balanced)
                     Act::Energia => (match rap.energia { Some(0) => "\u{EC0A}", Some(2) => "\u{E945}", _ => "\u{EC4A}" }.into(), true),
-                    // Luna; atenuada si está apagada
+                    // Moon; dimmed when off
                     Act::Luz => ("\u{E708}".into(), rap.luz == Some(true)),
-                    // Escudo; atenuado sin ninguna conectada
+                    // Shield; dimmed when none is connected
                     Act::Vpn => ("\u{EA18}".into(), rap.vpns.iter().any(|v| v.1)),
-                    // En marcha (flechas), bien (visto) o mal (aspa)
+                    // Running (arrows), success (check) or failure (cross)
                     Act::Ci => (match &ci_run { Some(r) if r.en_marcha() => "\u{E895}", Some(r) if r.bien() => "\u{E73E}", _ => "\u{E711}" }.into(), true),
                     _ => (String::new(), true),
                 };
@@ -3218,7 +3203,7 @@ fn paint(hwnd: HWND) {
                 let rx = lx;
                 let mut hit_r = rx + 30.0;
                 if let Some(ia) = act.ia() {
-                    // Todo el asistente entra con un fundido (k); su texto, con el suyo
+                    // The whole assistant fades in (k); its text with its own
                     popup::push_alpha(&rt, k);
                     if let Some(t) = ia_txt(ia) {
                         let kt = appear(ia_claves(ia).1, &mut animating);
@@ -3246,10 +3231,10 @@ fn paint(hwnd: HWND) {
                         rt.SetTransform(&base);
                         rt.PopLayer();
                     } else {
-                    // Logotipo oficial de Claude (trazado del SVG), a 17 DIP
+                    // Official Claude logo (SVG path), at 17 DIP
                     if g.claude_geo.is_none() { g.claude_geo = claude_geometry(&g.factory); }
                     if let Some(geo) = &g.claude_geo {
-                        // Relleno y con picos: a 15,5 DIP pesa a la vista lo mismo que los glifos de 16
+                        // Filled and spiky: at 15.5 DIP it weighs the same as the 16 DIP glyphs
                         let size = ICON_PX - 0.5;
                         let k = size / 125.0;
                         let (cx, cyy) = (rx + 17.0, cy);
@@ -3265,7 +3250,7 @@ fn paint(hwnd: HWND) {
                     rt.PopLayer();
                     }
                 } else if act == Act::Battery && bat_mode == baritems::Bat::Number {
-                    // Solo el porcentaje (con un rayito delante si se está cargando)
+                    // Just the percent (with a small bolt before it while charging)
                     let t = bat_txt.clone().unwrap_or_default();
                     let mut tx = rx + 8.0;
                     if bat_ch { p.glyph(&g.f.icon_s, "\u{E945}", tx - 1.0, 14.0, ib, sh); tx += 13.0; }
@@ -3277,28 +3262,28 @@ fn paint(hwnd: HWND) {
                         hit_r = rx + iw + 3.0;
                     }
                     if act == Act::Battery && bat_mode == baritems::Bat::Both {
-                        // El porcentaje pegado a la derecha del icono, como el uso de Claude
+                        // The percent right of the icon, like Claude usage
                         let t = bat_txt.clone().unwrap_or_default();
                         p.text(&g.f.bold, &t, rx + 31.0, ib, sh);
                         hit_r = rx + iw + 3.0;
                     }
-                    // Pulsado: el icono se encoge un poco, como un botón físico
+                    // Pressed: the icon shrinks a bit, like a physical button
                     let mut sc = if g.pressed == Some(act) && g.hover == Some(act) { 0.86 } else { 1.0 };
-                    // Mismo tamaño visible para todos: cada glifo de Segoe Fluent tiene su propia caja
-                    // (la flecha es pequeña, la batería ancha…), así que se escala por su tinta real
+                    // Same visible size for all: each Segoe Fluent glyph has its own box (arrow small, battery
+                    // wide…), so scale by real ink
                     sc *= icon_norm(&p, &g.f.icon, &gl);
-                    // El glifo de Bluetooth es alto y estrecho: algo más pequeño para que pese como los demás
+                    // The Bluetooth glyph is tall and narrow: slightly smaller so it weighs like the rest
                     if act == Act::Bluetooth { sc *= 0.84; }
-                    // La taza de la cafeína entra creciendo con un pequeño rebote
+                    // The caffeine cup grows in with a small bounce
                     if act == Act::Caffeine && !reduced { let k = appear("caffeine", &mut animating); sc *= 0.4 + 0.6 * ease_back(k); }
-                    // Si el icono cambia (batería que sube, señal Wi-Fi, sin conexión…), el viejo se funde
-                    // y el nuevo entra con un pequeño "pop"
+                    // If the icon changes (battery rising, Wi-Fi signal, offline…), the old one fades and the new
+                    // one pops in
                     let mo = g.morph.entry(act).or_insert_with(|| Morph { prev: gl.clone(), cur: gl.clone(), at: now - Duration::from_secs(5) });
                     if mo.cur != gl { mo.prev = std::mem::replace(&mut mo.cur, gl.clone()); mo.at = now; }
                     let mk = (mo.at.elapsed().as_secs_f32() / 0.32).min(1.0);
                     let fading = if mk < 1.0 && mo.prev != mo.cur { animating = true; if !reduced { sc *= 0.78 + 0.22 * ease_back(mk); } Some((mo.prev.clone(), mk)) } else { None };
                     let (pcx, pcy) = (rx + 17.0, cy);
-                    // La flecha de iconos ocultos gira con suavidad al abrir y cerrar su panel
+                    // The hidden-icons arrow rotates smoothly as its panel opens and closes
                     let ang = if act == Act::Tray {
                         let target = if tray_open { std::f32::consts::PI } else { 0.0 };
                         let d = target - g.tray_rot;
@@ -3320,12 +3305,12 @@ fn paint(hwnd: HWND) {
                         None => p.glyph(&g.f.icon, &gl, rx, 34.0, ib, sh),
                     }
                     rt.SetTransform(&base);
-                    // Un icono oculto pidió atención (aviso nuevo): punto azul junto a la flecha
+                    // A hidden icon wants attention (new notice): blue dot by the arrow
                     if act == Act::Tray && !tray_open && trayhost::needs_attention() {
                         let e = D2D1_ELLIPSE { point: Vector2 { X: pcx + 7.5, Y: pcy - 7.0 }, radiusX: 3.0, radiusY: 3.0 };
                         rt.FillEllipse(&e, &p.brush(crate::profiles::accent(1.0)));
                     }
-                    // Bluetooth con algún dispositivo conectado: un puntito discreto debajo, del color del icono
+                    // Bluetooth with a device connected: a discreet dot below, in the icon's color
                     if act == Act::Bluetooth && bt_conn {
                         let e = D2D1_ELLIPSE { point: Vector2 { X: pcx + 5.5, Y: pcy + 6.5 }, radiusX: 1.7, radiusY: 1.7 };
                         rt.FillEllipse(&e, ib);
@@ -3336,7 +3321,7 @@ fn paint(hwnd: HWND) {
             let _ = &sep;
             let _ = &hover_b;
 
-            // ---- Resaltados animados: ratón encima, pulsado y abierto (menú o panel)
+            // ---- Animated highlights: hover, pressed and open (menu or panel)
             let cc_open = ccenter::is_open();
             let panel = popup::open_kind();
             let is_active = |a: Act| g.open == Some(a) || match a {
@@ -3348,15 +3333,14 @@ fn paint(hwnd: HWND) {
                 Act::Bluetooth => panel == Some(popup::Kind::Bluetooth),
                 _ => false,
             };
-            // El brillo de "ratón encima" es UNA píldora que se desliza de un botón a otro (muelle suave)
-            // en vez de apagarse en uno y encenderse en el siguiente
+            // The hover glow is ONE pill sliding between buttons (soft spring) instead of fading out on one
+            // and in on the next
             let hover_r = g.hover.filter(|a| !a.in_island()).and_then(|a| hits.iter().find(|(_, x)| *x == a).map(|(r, _)| *r));
             {
                 let (gr, ga) = g.glide;
                 let ta = if hover_r.is_some() { 0.13 } else { 0.0 };
                 let tr = hover_r.unwrap_or(gr);
-                // Si no se veía, aparece directamente en su sitio
-                // (con movimiento reducido no se desliza: aparece directamente en el botón nuevo)
+                // If it wasn't visible, it appears in place (with reduced motion it never slides)
                 let mut nr = if ga < 0.01 || reduced || (tr.left - gr.left).abs() > 260.0 { tr } else { gr };
                 let k = 1.0 - (-dt / 0.055).exp();
                 let mut moved = false;
@@ -3379,7 +3363,7 @@ fn paint(hwnd: HWND) {
                 let hov = g.hover == Some(*a);
                 let target = if g.pressed == Some(*a) && hov { 0.13 } else if is_active(*a) { if hov { 0.07 } else { 0.20 } } else { 0.0 };
                 let cur = hl.entry(*a).or_insert(0.0);
-                // Se enciende rápido y se apaga algo más despacio, como en macOS
+                // Turns on fast and off a bit slower, as in macOS
                 let tau = if target > *cur { 0.04 } else { 0.11 };
                 if (*cur - target).abs() < 0.004 { *cur = target; } else { *cur += (target - *cur) * (1.0 - (-dt / tau).exp()); animating = true; }
                 if *cur > 0.004 {
@@ -3394,20 +3378,19 @@ fn paint(hwnd: HWND) {
 
             rt.PopLayer();
             rt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
-            // Lo que ya no se dibuja vuelve a entrar con fundido si reaparece
+            // What's no longer drawn fades in again if it reappears
             born.retain(|k, _| seen.contains(k));
             g.born = born;
             g.hits = hits;
-            // El repintado rápido del ecualizador rellena su caja de negro opaco y sin transformar: solo vale
-            // con la isla quieta y entera. Durante la entrada de la barra (fundido) o el empujón al deslizar,
-            // pintaba un cuadro negro que asomaba o se descolocaba un fotograma
-            // (sigue «a la vista»: sin caja, el temporizador pide el pintado completo)
+            // The fast equalizer repaint fills its box with opaque black, untransformed: only valid with the
+            // island still and whole. During the bar entrance or swipe nudge it showed a stray black box
+            // (still «visible»: with no box, the timer asks for a full paint)
             g.eq_visible = eq_rect.is_some();
             if intro < 1.0 || pill_a < 1.0 || nudge != 0.0 || shake != 0.0 || pressed_k != 1.0 { eq_rect = None; }
             g.eq_rect = eq_rect;
             if animating { SetTimer(Some(hwnd), TIMER_FX, 15, None); }
-            // Si el fotograma no llega (dispositivo perdido, vuelta de suspensión), se repite enseguida con un
-            // lienzo nuevo: antes la barra se quedaba vacía o con lo viejo hasta el siguiente aviso
+            // If the frame fails (device lost, resume), retry at once with a new canvas: the bar used to stay
+            // empty or stale until the next event
             if let Err(e) = rt.EndDraw(None, None) { log_draw_fail("barra", &e); g.target = None; g.art = None; g.avatar = None; SetTimer(Some(hwnd), TIMER_FX, 15, None); }
         });
         eco(hwnd);
@@ -3415,7 +3398,7 @@ fn paint(hwnd: HWND) {
     }
 }
 
-/// Avanza el ecualizador con el pico real del dispositivo de audio.
+/// Advances the equalizer with the audio device's real peak.
 fn step_eq() {
     GFX.with(|g| {
         let mut g = g.borrow_mut();
@@ -3444,7 +3427,7 @@ fn step_eq() {
     });
 }
 
-/// Redibuja solo las barras del ecualizador. Devuelve false si hace falta un repintado completo.
+/// Redraws only the equalizer bars. Returns false if a full repaint is needed.
 fn paint_eq() -> bool {
     GFX.with(|g| {
         let mut g = g.borrow_mut();
@@ -3453,8 +3436,8 @@ fn paint_eq() -> bool {
         let (Some(rt), Some(r)) = (g.target.clone(), g.eq_rect) else { return false };
         unsafe {
             let black: ID2D1Brush = rt.CreateSolidColorBrush(&rgba(0.0, 0.0, 0.0, 1.0), None).unwrap().into();
-            // Mismo color que en el pintado completo (el de la carátula): antes este repintado rápido lo
-            // dibujaba blanco y el ecualizador parpadeaba entre los dos colores
+            // Same color as the full paint (the art's): this fast repaint used to draw it white and the
+            // equalizer flickered between both colors
             let tn = g.tint_now;
             let bars: ID2D1Brush = rt.CreateSolidColorBrush(&rgba(tn[0], tn[1], tn[2], 0.96), None).unwrap().into();
             rt.BeginDraw();
@@ -3468,13 +3451,13 @@ fn paint_eq() -> bool {
     })
 }
 
-/// Foto de la cuenta ya cargada por la barra (la usa también el centro de control).
+/// Account photo already loaded by the bar (also used by the control center).
 fn avatar_pixels() -> Option<Vec<u8>> { GFX.with(|g| g.borrow().as_ref().and_then(|g| g.avatar_px.clone())) }
 
-/// Si cambias la foto en Configuración > Cuentas, la barra la recoge sola.
+/// If you change the photo in Settings > Accounts, the bar picks it up.
 fn refresh_avatar() {
     let path = sys::account_picture(64);
-    // Ruta + fecha de modificación: UserImage.jpg mantiene el nombre aunque cambies la foto
+    // Path + modified time: UserImage.jpg keeps its name when the photo changes
     let key = path.as_ref().map(|p| {
         let t = std::fs::metadata(p).and_then(|m| m.modified()).ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
@@ -3491,7 +3474,7 @@ fn refresh_avatar() {
     });
 }
 
-/// Título de la ventana activa (limpio), leído como mucho dos veces por segundo.
+/// Active window title (cleaned), read at most twice per second.
 fn titulo_activo(app: &str) -> Option<String> {
     static C: Mutex<Option<(Instant, isize, Option<String>)>> = Mutex::new(None);
     let fg = LAST_FG.load(Ordering::Relaxed);
@@ -3509,38 +3492,36 @@ fn titulo_activo(app: &str) -> Option<String> {
 fn refresh_foreground() {
     check_maxed(bar_hwnd());
     let fg = unsafe { GetForegroundWindow() };
-    // La propia barra (al abrir un menú) no cuenta como app activa
-    // Ninguna ventana de la propia barra (menús, centro de control) cuenta como app activa
+    // No window of the bar itself (menus, control center) counts as the active app
     if fg.0.is_null() || sys::window_pid(fg) == std::process::id() { return; }
     LAST_FG.store(fg.0 as isize, Ordering::Relaxed);
     altarrastre::redondear(fg);
     GFX.with(|g| {
         if let Some(g) = g.borrow_mut().as_mut() {
             if let Some(n) = app_name_of(fg) {
-                // Cambio de app: el nombre viejo se queda para el fundido cruzado
+                // App change: keep the old name for the crossfade
                 if n != g.app_name { g.app_prev = std::mem::replace(&mut g.app_name, n); g.app_at = Instant::now(); }
             }
         }
     });
 }
 
-/// ¿La ventana activa ocupa todo su monitor (vídeo, juego, F11)? El escritorio no cuenta.
+/// Does the active window cover its whole monitor (video, game, F11)? The desktop doesn't count.
 fn real_fullscreen() -> bool { pantalla_completa_en(barra_principal()) }
 
-/// ¿Hay una app a pantalla completa en la pantalla de la barra ar?
+/// Is a fullscreen app on bar `ar`'s screen?
 fn pantalla_completa_en(bar: HWND) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.0.is_null() || fg == barra_principal() || es_otra_barra(fg) || sys::is_shell_window(fg) { return false; }
-        // Una ventana MAXIMIZADA normal (con barra de título) nunca es pantalla completa, aunque tape
-        // todo el monitor: pasa justo cuando Windows olvida el hueco de la barra (p. ej. al suspender),
-        // y tomarla por pantalla completa escondería la barra para siempre.
+        // A normal MAXIMIZED window (with title bar) is never fullscreen even if it covers the monitor: it
+        // happens right when Windows forgets the bar's space (e.g. on sleep) and would hide the bar forever.
         let style = GetWindowLongW(fg, GWL_STYLE) as u32;
         if IsZoomed(fg).as_bool() && style & WS_CAPTION.0 == WS_CAPTION.0 { return false; }
         let mut r = RECT::default();
         if GetWindowRect(fg, &mut r).is_err() { return false; }
         let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-        // Un vídeo a pantalla completa en OTRA pantalla no esconde la barra
+        // A fullscreen video on ANOTHER screen doesn't hide the bar
         if mon != MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST) { return false; }
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !GetMonitorInfoW(mon, &mut mi).as_bool() { return false; }
@@ -3549,32 +3530,32 @@ fn pantalla_completa_en(bar: HWND) -> bool {
     }
 }
 
-/// Oculta la barra solo con una app de verdad a pantalla completa; la muestra en cuanto deja de haberla.
+/// Hides the bar only for a real fullscreen app; shows it again as soon as there's none.
 fn sync_fullscreen(hwnd: HWND) {
     let full = real_fullscreen();
     if FULLSCREEN.swap(full, Ordering::Relaxed) == full { return; }
     unsafe {
         if full {
-            // Fuera del todo: oculta y sin ser "siempre encima", no tapa ni recibe clics
+            // Fully out: hidden and not topmost, it neither covers nor receives clicks
             let _ = KillTimer(Some(hwnd), TIMER_KEEP);
             let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW);
         } else {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            // Repintada ya: lo que quedó en su superficie es de cuando se escondió (la hora, la app y la isla
-            // de hace minutos) y se llegaba a ver un instante al volver
+            // Repainted now: its surface holds what it showed when hidden (minutes-old clock, app and island)
+            // and that flashed briefly on return
             let _ = InvalidateRect(Some(hwnd), None, false);
             let _ = UpdateWindow(hwnd);
-            // Al salir de pantalla completa (juegos que cambian la resolución…) el hueco puede haberse perdido
+            // Leaving fullscreen (games changing resolution…) may have lost the reserved space
             if !reserved_ok(hwnd) { reserve(hwnd); }
         }
     }
 }
 
-/// Win+D y "mostrar escritorio" esconden las ventanas siempre-encima: la volvemos a mostrar.
+/// Win+D and "show desktop" hide topmost windows: show it again.
 fn keep_visible() {
-    // Con una app a pantalla completa la barra se queda oculta: nunca competir por estar encima
+    // With a fullscreen app the bar stays hidden: never fight for topmost
     if FULLSCREEN.load(Ordering::Relaxed) { return; }
-    // "Mostrar escritorio" también esconde los widgets: vuelven a su sitio sobre el fondo
+    // "Show desktop" also hides the widgets: they go back over the wallpaper
     desk::restack();
     dock::keep_visible();
     mantener_otras();
@@ -3608,7 +3589,7 @@ fn hit_at(lp: LPARAM, hwnd: HWND) -> Option<Act> {
 }
 
 unsafe extern "system" fn win_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, _: i32, _: u32, _: u32) {
-    // Cambio de escritorio de seguridad (bloquear/desbloquear, UAC): al volver, se pide el hueco otra vez
+    // Secure desktop switch (lock/unlock, UAC): on return, request the space again
     if event == EVENT_SYSTEM_DESKTOPSWITCH {
         unsafe { SetTimer(Some(barra_principal()), TIMER_RESERVE, 1200, None); }
         return;
@@ -3617,7 +3598,7 @@ unsafe extern "system" fn win_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id
     if event == EVENT_SYSTEM_FOREGROUND { sync_fullscreen(barra_principal()); guardia_otras(); seguir_foco(hwnd); }
     if event == EVENT_SYSTEM_FOREGROUND && sys::is_shell_window(hwnd) {
         keep_visible();
-        // Windows esconde las ventanas en varias fases: reafirmamos durante ~1 s
+        // Windows hides windows in several phases: reassert for ~1 s
         KEEP_LEFT.store(8, Ordering::Relaxed);
         unsafe { SetTimer(Some(barra_principal()), TIMER_KEEP, 120, None); }
     }
@@ -3638,7 +3619,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_TIMER => {
-                // Un fotograma más de animación (el pintado vuelve a pedirlo mientras algo se mueva)
+                // One more animation frame (painting asks again while something moves)
                 if wp.0 == TIMER_ECO { let _ = KillTimer(Some(hwnd), TIMER_ECO); eco_atrasado(); return LRESULT(0); }
                 if wp.0 == TIMER_COLLAPSE || wp.0 == TIMER_FX || wp.0 == TIMER_HUD || wp.0 == TIMER_PROG {
                     let _ = KillTimer(Some(hwnd), wp.0);
@@ -3673,7 +3654,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 }
                 if wp.0 == TIMER_ANIM {
                     step_eq();
-                    // Sin ecualizador a la vista (isla desplegada, aviso, temporizador): no hace falta repintar
+                    // No equalizer visible (expanded island, notice, timer): no repaint needed
                     if !GFX.with(|g| g.borrow().as_ref().is_some_and(|g| g.eq_visible)) { return LRESULT(0); }
                     if paint_eq() { return LRESULT(0); }
                 } else {
@@ -3681,7 +3662,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     refresh_foreground(); refresh_avatar(); sync_fullscreen(hwnd);
                     if !reserved_ok(hwnd) { reserve(hwnd); }
                     live::enfoque_tick();
-                    // Batería baja: aviso en la isla al bajar del 20 %, 10 % y 5 % (sin cargador)
+                    // Low battery: island notice when dropping below 20 %, 10 % and 5 % (unplugged)
                     if let Some((pct, ac)) = battery() {
                         let warn = GFX.with(|g| g.borrow_mut().as_mut().and_then(|g| {
                             if ac { g.low_warned = 100; return None; }
@@ -3690,7 +3671,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                             Some(pct)
                         }));
                         if let Some(p) = warn { live::show(live::Hud::LowBat(p), 4500); }
-                        // Llena con el cargador puesto: se avisa una vez (vuelve a avisar tras desenchufar)
+                    // Full while plugged in: notify once (again after unplugging)
                         let full = GFX.with(|g| g.borrow_mut().as_mut().is_some_and(|g| {
                             if !ac { g.full_warned = false; return false; }
                             if pct >= 100 && !g.full_warned { g.full_warned = true; return true; }
@@ -3698,13 +3679,13 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                         }));
                         if full { live::show(live::Hud::Full, 3000); }
                     }
-                    // Ahorro de batería que se enciende o se apaga
+                    // Battery saver turning on or off
                     let saver = { let mut s = SYSTEM_POWER_STATUS::default(); unsafe { GetSystemPowerStatus(&mut s).is_ok() }.then_some(s.SystemStatusFlag == 1) };
                     if let Some(on) = saver {
                         let ch = GFX.with(|g| g.borrow_mut().as_mut().map(|g| { let c = g.saver.is_some_and(|l| l != on); g.saver = Some(on); c }).unwrap_or(false));
                         if ch { live::show(live::Hud::Saver(on), 2400); }
                     }
-                    // Disco del sistema casi lleno: una vez por sesión (con la barra de cuánto)
+                    // System disk almost full: once per session (with a usage bar)
                     let d = ccenter::disk_used();
                     let disk = GFX.with(|g| g.borrow_mut().as_mut().is_some_and(|g| { if d >= 95.0 && !g.disk_warned { g.disk_warned = true; true } else { false } }));
                     if disk { live::show(live::Hud::Disk(d.round() as u8), 4000); }
@@ -3716,7 +3697,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             WM_FACETEST => {
                 match wp.0 { 7 => settings::open(), 20 => click(hwnd, Act::Bluetooth), 23 => click(hwnd, Act::Wifi), 24 => click(hwnd, Act::Logo), 21 | 22 => bluetooth::test_hud(wp.0 == 21),
-                    // Prueba de varias pantallas: activa la barra de prueba (30) o la principal (31)
+                    // Multi-screen test: activates the test bar (30) or the primary one (31)
                     30 => if let Some(o) = pantallas::otras().first() { activar(HWND(o.0 as *mut _), true) },
                     31 => activar(barra_principal(), true),
                     32 => if let Some(o) = pantallas::otras().first() { let oh = HWND(o.0 as *mut _); activar(oh, true); con_gfx(oh, || click(oh, Act::Clock)); },
@@ -3734,7 +3715,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_MEDIA => {
                 card::media_changed();
                 let playing = MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
-                // Canción nueva: la isla se despliega 3,5 s para enseñarla y vuelve a encogerse
+                // New song: the island expands for 3.5 s to show it and shrinks back
                 let key = MEDIA.lock().unwrap().as_ref().map(|m| format!("{}\u{1}{}", m.title, m.artist)).unwrap_or_default();
                 let fresh = GFX.with(|g| g.borrow_mut().as_mut().map(|g| {
                     let f = !key.is_empty() && g.track_key != key;
@@ -3743,7 +3724,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     f
                 }).unwrap_or(false));
                 if fresh { SetTimer(Some(hwnd), TIMER_COLLAPSE, 3600, None); }
-                // La animación solo corre mientras suena algo (10 fps: suave y casi sin gasto)
+                // Animation only runs while something plays (10 fps: smooth and nearly free)
                 if playing { SetTimer(Some(hwnd), TIMER_ANIM, 100, None); } else {
                     let _ = KillTimer(Some(hwnd), TIMER_ANIM);
                     GFX.with(|g| if let Some(g) = g.borrow_mut().as_mut() { g.eq = [0.0; 5]; });
@@ -3752,7 +3733,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DROPFILES => {
-                // Archivos soltados sobre la barra: a la bandeja del notch
+                // Files dropped on the bar: to the notch shelf
                 let hd = HDROP(wp.0 as _);
                 let n = DragQueryFileW(hd, u32::MAX, None);
                 let mut paths = Vec::new();
@@ -3766,9 +3747,8 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {
-                // Rueda sobre la zona central (el notch): volumen; sobre el escritorio virtual, pasa de uno a
-                // otro; en el resto, lo elegido en Configuración → Barra de menús → Gestos
-                // (WM_MOUSEWHEEL trae la posición en pantalla, no en la ventana)
+                // Wheel over the center (the notch): volume; over the virtual desktop, switches; elsewhere, what's
+                // set in Settings → Menu bar → Gestures (WM_MOUSEWHEEL has screen, not window, coordinates)
                 let mut pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
                 let _ = ScreenToClient(hwnd, &mut pt);
                 let lpc = LPARAM(((pt.y as u16 as isize) << 16) | pt.x as u16 as isize);
@@ -3776,7 +3756,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 let w = pantallas::de_ventana(hwnd).ancho() as f32 / scale_of(hwnd);
                 let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
                 let pasos = if d > 0 { 1 } else { -1 } * (d.abs() / 120).max(1);
-                // Escritorios: un salto por gesto (los touchpads mandan muchos pasitos)
+                // Desktops: one switch per gesture (touchpads send many small steps)
                 let salto = |dir: i32| {
                     static ULT: Mutex<Option<Instant>> = Mutex::new(None);
                     let mut u = ULT.lock().unwrap();
@@ -3804,7 +3784,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 let act = GFX.with(|g| g.borrow_mut().as_mut().and_then(|g| {
                     let r = g.isl_rect;
                     if m.is_none() || x < r.left - 24.0 || x > r.right + 24.0 { return None; }
-                    // Un gesto = un salto: se suma el desplazamiento y hay 600 ms de espera entre saltos
+                    // One gesture = one switch: accumulate the delta, with 600 ms between switches
                     if g.swipe.1.elapsed() > Duration::from_millis(300) { g.swipe.0 = 0; }
                     g.swipe.0 += d;
                     g.swipe.1 = Instant::now();
@@ -3823,7 +3803,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             0x031D /* WM_CLIPBOARDUPDATE */ => { live::clipboard_changed(hwnd); LRESULT(0) }
             WM_DEVICECHANGE => {
-                // Memoria USB conectada o quitada (solo unidades de disco locales, no CD ni red)
+                // USB drive plugged or removed (local disk drives only, not CD or network)
                 if (wp.0 == 0x8000 || wp.0 == 0x8004) && lp.0 != 0 {
                     let p = lp.0 as *const u8;
                     let kind = *(p.add(4) as *const u32);
@@ -3840,11 +3820,11 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             live::WM_VDESK => { desk::virtual_desktop_changed(); LRESULT(0) }
             WM_WEATHER | live::WM_HUD | live::WM_NET => {
-                // Lo que merece recordarse, al historial de la tarjeta (aquí: show() puede llamarse con cerrojos tomados)
+                // What's worth remembering goes to the card history (here: show() may be called with locks held)
                 if msg == live::WM_HUD { if let Some(h) = live::current().filter(|h| live::en_historial(*h)) { let (gl, txt, _) = hud_parts(h); live::anotar(gl, txt); if live::sonido_on() { live::sonar(); } } }
                 card::media_changed(); let _ = InvalidateRect(Some(hwnd), None, false); LRESULT(0) }
             WM_POWERBROADCAST if wp.0 == 0x12 /* PBT_APMRESUMEAUTOMATIC */ || wp.0 == 7 /* PBT_APMRESUMESUSPEND */ => {
-                // Al volver de suspensión Windows rehace las pantallas: la barra vuelve a mostrarse y pide el hueco otra vez (ahora y en 2 s)
+                // After resume Windows rebuilds displays: the bar shows again and re-requests space (now and in 2 s)
                 FULLSCREEN.store(false, Ordering::Relaxed);
                 let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 reserve(hwnd);
@@ -3853,7 +3833,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             m if m == RegisterWindowMessageW(w!("TaskbarCreated")) => { reserve(hwnd); LRESULT(0) }
             WM_POWERBROADCAST => {
-                // Cargador conectado o desconectado: la isla lo enseña un momento
+                // Charger plugged or unplugged: the island shows it briefly
                 if wp.0 == PBT_APMPOWERSTATUSCHANGE as usize {
                     if let Some((pct, ac)) = battery() {
                         let changed = GFX.with(|g| g.borrow_mut().as_mut().map(|g| { let c = g.last_ac.is_some_and(|l| l != ac); g.last_ac = Some(ac); c }).unwrap_or(false));
@@ -3866,7 +3846,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             WM_USAGE => {
                 let u = current_usage();
-                // Al cruzar el 50, 75 o 90 % del uso semanal, la isla lo avisa
+                // Crossing 50, 75 or 90 % of weekly usage, the island notifies
                 let crossed = GFX.with(|g| g.borrow_mut().as_mut().and_then(|g| {
                     let old = g.usage.map(|x| x.0).unwrap_or(0.0);
                     g.usage = u;
@@ -3887,7 +3867,7 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     let c = g.isl_hover != o; g.isl_hover = o; c
                 }).unwrap_or(false));
                 if over { let _ = InvalidateRect(Some(hwnd), None, false); }
-                // Abrir al pasar el ratón: 450 ms quieto encima de la isla (cada movimiento reinicia la espera)
+                // Open on hover: 450 ms still over the island (each move restarts the wait)
                 if hwnd == bar_hwnd() && card::hover_opens() && GFX.with(|g| g.borrow().as_ref().is_some_and(|g| g.isl_hover && g.isl_w > 20.0)) && !card::is_open() {
                     SetTimer(Some(hwnd), TIMER_CARD_HOVER, 450, None);
                 }
@@ -3903,9 +3883,9 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
-                // Estado pulsado al instante; menús y paneles se abren al pulsar (como en macOS), el resto al soltar
+                // Pressed state at once; menus and panels open on press (as in macOS), the rest on release
                 let a = hit_at(lp, hwnd);
-                // Doble clic en un hueco vacío: lo elegido en Gestos (la barra no pide CS_DBLCLKS: se cuenta a mano)
+                // Double click on an empty area: what's set in Gestures (the bar has no CS_DBLCLKS: counted by hand)
                 if a.is_none() {
                     static ULT: Mutex<Option<(Instant, isize)>> = Mutex::new(None);
                     let mut u = ULT.lock().unwrap();
@@ -3921,21 +3901,21 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             WM_LBUTTONUP => {
                 let pressed = GFX.with(|g| g.borrow_mut().as_mut().and_then(|g| g.pressed.take()));
-                // Solo cuenta si se suelta sobre el mismo botón que se pulsó
+                // Only counts if released over the same button that was pressed
                 if let Some(a) = hit_at(lp, hwnd).filter(|a| !a.on_press() && Some(*a) == pressed) { click(hwnd, a); }
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
             }
             WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 if msg == WM_SETTINGCHANGE && wp.0 == 0x14 /* SPI_SETDESKWALLPAPER */ { profiles::fondo_cambiado(); }
-                // Pantallas conectadas o desconectadas: la barra vuelve a la suya (o a la principal)
+                // Displays connected or disconnected: the bar returns to its own (or the primary)
                 pantallas::invalidar();
                 if msg == WM_DISPLAYCHANGE { otras_barras(); }
                 let otra = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize != pantallas::de_ventana(hwnd).hm;
                 if msg == WM_DISPLAYCHANGE { dock::revisar_pantalla(); }
                 if otra { reserve(hwnd); } else if reserved_ok(hwnd) { position_appbar(hwnd); fix_maximized(hwnd); } else { reserve(hwnd); }
-                // Pantallas y DPI tardan en asentarse: se repite cuando Windows ha terminado de recolocarlo todo
-                // (no con WM_SETTINGCHANGE: reservar el hueco lo emite y entraríamos en bucle)
+                // Displays and DPI take time to settle: repeat once Windows is done (not on WM_SETTINGCHANGE:
+                // reserving the space emits it and we'd loop)
                 if msg != WM_SETTINGCHANGE { SetTimer(Some(hwnd), TIMER_RESERVE, 1500, None); }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
@@ -3945,13 +3925,13 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_APPBAR => {
-                // App a pantalla completa (vídeo, juegos): la barra se esconde detrás
-                // Windows también lo avisa cuando solo queda el escritorio: no nos fiamos y lo comprobamos
+                // Fullscreen app (video, games): the bar hides behind. Windows also reports it when only the
+                // desktop is left: don't trust it, check
                 if wp.0 as u32 == ABN_FULLSCREENAPP { sync_fullscreen(hwnd); }
                 LRESULT(0)
             }
             WM_MBUTTONUP => {
-                // Clic central sobre la isla: pausa o reanuda (el clic normal abre la tarjeta)
+                // Middle click on the island: pause or resume (normal click opens the card)
                 let s = scale_of(hwnd);
                 let (mx, my) = ((lp.0 & 0xFFFF) as i16 as f32 / s, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 / s);
                 let in_isl = GFX.with(|g| g.borrow().as_ref().is_some_and(|g| { let r = g.isl_rect; mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom }));
@@ -3960,11 +3940,11 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
-                // Menú de la propia barra: inicio con Windows, configuración, salir
+                // The bar's own menu: start with Windows, settings, quit
                 let mut pt = POINT::default();
                 let _ = GetCursorPos(&mut pt);
                 let none: Box<dyn Fn(POINT) -> Option<usize>> = Box::new(|_| None);
-                // Sobre la isla: controles de música; en el resto: menú de la barra
+                // Over the island: music controls; elsewhere: the bar menu
                 let in_isl = { let s = scale_of(hwnd); let (mx, my) = ((lp.0 & 0xFFFF) as i16 as f32 / s, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 / s); GFX.with(|g| g.borrow().as_ref().is_some_and(|g| { let r = g.isl_rect; mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom })) };
                 let island = MEDIA.lock().unwrap().clone().filter(|_| in_isl);
                 let menu = match &island {
@@ -3992,13 +3972,13 @@ unsafe fn wndproc_barra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
     }
 }
 
-/// Modo línea de estado de Claude Code: lee el JSON de stdin, guarda el uso semanal
-/// para la barra e imprime "Semana N %". Sin ventana, sin mutex: termina al momento.
+/// Claude Code status line mode: reads JSON from stdin, stores weekly usage for the bar and prints
+/// "Semana N %". No window, no mutex: exits at once.
 fn statusline_mode() {
     use std::io::{Read, Write};
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
-    // Solo el bloque seven_day dentro de rate_limits (no confundir con context_window)
+    // Only the seven_day block inside rate_limits (not to be confused with context_window)
     let week = input.find("\"rate_limits\"").and_then(|i| {
         let rl = &input[i..];
         let s = &rl[rl.find("\"seven_day\"")?..];
@@ -4008,7 +3988,7 @@ fn statusline_mode() {
     if let Some((pct, resets)) = week {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let _ = std::fs::create_dir_all(sys::config_dir());
-        // Escritura atómica: la barra nunca lee un archivo a medias
+        // Atomic write: the bar never reads a half-written file
         let tmp = sys::config_dir() + "\\claude_usage.tmp";
         if std::fs::write(&tmp, format!("{pct}\n{resets}\n{now}\n")).is_ok() {
             let _ = std::fs::rename(&tmp, usage_path());
@@ -4019,11 +3999,11 @@ fn statusline_mode() {
 
 fn usage_path() -> String { sys::config_dir() + "\\claude_usage.txt" }
 
-/// Último uso semanal leído de la barra inferior de Claude Desktop, con su hora de lectura.
+/// Last weekly usage read from Claude Desktop's bottom bar, with the read time.
 static USAGE_UIA: Mutex<Option<(f32, Instant)>> = Mutex::new(None);
 const WM_USAGE: u32 = WM_USER + 4;
 
-/// Ventana principal de la app de escritorio de Claude (no las de Claude Code, que no tienen ventana).
+/// Main window of the Claude desktop app (not Claude Code's, which has none).
 fn claude_window() -> Option<HWND> {
     sys::app_windows().into_iter().find(|h| {
         let exe = sys::process_path(sys::real_pid(*h)).unwrap_or_default().to_lowercase();
@@ -4031,8 +4011,8 @@ fn claude_window() -> Option<HWND> {
     })
 }
 
-/// Busca en el árbol de accesibilidad de Claude Desktop el texto "Semana N % · …" de su barra inferior.
-/// Solo acepta un elemento corto que EMPIECE así, para no confundirlo con texto de una conversación.
+/// Searches Claude Desktop's accessibility tree for its bottom bar's "Semana N % · …" text. Only accepts a
+/// short element STARTING like that, so conversation text isn't mistaken for it.
 fn uia_weekly(uia: &IUIAutomation, h: HWND) -> Option<f32> {
     unsafe {
         let root = uia.ElementFromHandle(h).ok()?;
@@ -4053,14 +4033,14 @@ fn uia_weekly(uia: &IUIAutomation, h: HWND) -> Option<f32> {
     }
 }
 
-/// Hilo que lee el uso semanal de Claude Desktop una vez por minuto (solo si la app está abierta).
+/// Thread reading Claude Desktop weekly usage once a minute (only while the app is open).
 fn usage_thread() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else { return };
         loop {
             let mut wait = 60;
-            // Sin el % de Claude a la vista no se lee nada (recorrer su árbol de accesibilidad cuesta)
+            // Without Claude's % on the bar nothing is read (walking its accessibility tree is costly)
             if !baritems::layout().shown(baritems::Item::Claude) || !asistentes::opciones().claude_uso {
                 std::thread::sleep(Duration::from_secs(15));
                 continue;
@@ -4071,7 +4051,7 @@ fn usage_thread() {
             }
             if let Some(h) = win {
                 let mut v = uia_weekly(&uia, h);
-                // La primera consulta despierta la accesibilidad de Electron: se reintenta enseguida
+                // The first query wakes Electron's accessibility: retry right away
                 if v.is_none() { std::thread::sleep(Duration::from_secs(3)); v = uia_weekly(&uia, h); }
                 if let Some(pct) = v {
                     *USAGE_UIA.lock().unwrap() = Some((pct, Instant::now()));
@@ -4083,14 +4063,14 @@ fn usage_thread() {
     }
 }
 
-/// Uso semanal a mostrar: el de Claude Desktop si es reciente (< 10 min); si no, el de la línea de estado.
+/// Weekly usage to show: Claude Desktop's if recent (< 10 min); otherwise the status line's.
 fn current_usage() -> Option<(f32, u64)> {
     let uia = USAGE_UIA.lock().unwrap().filter(|(_, t)| t.elapsed() < Duration::from_secs(600));
     match uia { Some((p, _)) => Some((p, 0)), None => read_usage() }
 }
 
-/// Uso semanal guardado por la línea de estado: (porcentaje, reinicio en segundos Unix).
-/// None si no hay dato o si la semana ya se reinició (el dato viejo ya no vale).
+/// Weekly usage saved by the status line: (percent, reset as Unix seconds). None if missing or the week
+/// already reset (stale data).
 fn read_usage() -> Option<(f32, u64)> {
     let txt = std::fs::read_to_string(usage_path()).ok()?;
     let mut l = txt.lines();
@@ -4101,7 +4081,7 @@ fn read_usage() -> Option<(f32, u64)> {
     Some((pct, resets as u64))
 }
 
-/// ¿Ya falló 3 veces en el último minuto? (mira las horas de las últimas líneas de crash.log)
+/// Failed 3 times in the last minute already? (checks the times of the last crash.log lines)
 fn restart_storm() -> bool {
     let Ok(txt) = std::fs::read_to_string(sys::config_dir() + "\\crash.log") else { return false };
     let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
@@ -4115,11 +4095,11 @@ fn restart_storm() -> bool {
     }).count() >= 3
 }
 
-/// Qué enseñar al arrancar según dónde está este exe y lo que haya instalado (ver `instalar::decidir`).
-/// Devuelve si hay que seguir arrancando la barra aquí. `forzar`: `--instalar` (el botón de Configuración).
+/// What to show at startup given where this exe is and what's installed (see `instalar::decidir`). Returns
+/// whether to keep starting the bar here. `forzar`: `--instalar` (the Settings button).
 fn bienvenida_al_arrancar(forzar: bool) -> bool {
     use instalar::Pantalla as P;
-    // Portátil: se queda donde está, sin ofrecer instalarse
+    // Portable: stays where it is, without offering to install
     if sys::portatil().is_some() && !forzar { return true; }
     let v = match instalar::decidir(&instalar::entrada(forzar)) {
         P::Nada => return true,
@@ -4133,7 +4113,7 @@ fn bienvenida_al_arrancar(forzar: bool) -> bool {
         P::Actualizar { de } => bienvenida::Vista::Actualizar { de },
         P::MasVieja { instalada } => bienvenida::Vista::MasVieja { instalada },
     };
-    // Una sola ventana a la vez (dos dobles clics seguidos)
+    // One window at a time (two quick double clicks)
     let _candado = unsafe {
         let m = CreateMutexW(None, true, w!("glassbar-bienvenida"));
         if GetLastError() == ERROR_ALREADY_EXISTS { return false; }
@@ -4143,14 +4123,14 @@ fn bienvenida_al_arrancar(forzar: bool) -> bool {
 }
 
 fn main() {
-    // `glassbar activity --title … --progress …`: se lo dice al Glassbar abierto y sale
+    // `glassbar activity --title … --progress …`: tells the running Glassbar and exits
     { let args: Vec<String> = std::env::args().collect(); if actividad::es_orden(&args) { std::process::exit(actividad::cli(&args)); } }
     if std::env::args().any(|a| a == "--statusline") { statusline_mode(); return; }
-    // Prueba del cuentagotas: `glassbar --picker` lo abre y escribe el color elegido (nada si se cancela)
-    // Enlace «Instalar» de la galería de temas (glassbar://tema?…): pregunta, lo pone y reabre la barra
+    // Eyedropper test: `glassbar --picker` opens it and prints the picked color (nothing if cancelled).
+    // Theme gallery «Instalar» link (glassbar://tema?…): asks, applies it and reopens the bar
     { let a: Vec<String> = std::env::args().collect(); if let Some(i) = a.iter().position(|x| x == "--enlace") { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } std::process::exit(profiles::instalar_enlace(a.get(i + 1).map(String::as_str).unwrap_or(""))); } }
     if std::env::args().any(|a| a == "--picker") { if let Some((r, g, b)) = picker::pick() { println!("#{r:02X}{g:02X}{b:02X}"); } return; }
-    // Prueba de la nota: `glassbar --nota` la abre con un bucle de mensajes mínimo (sale al cerrarla)
+    // Note test: `glassbar --nota` opens it with a minimal message loop (exits when closed)
     if std::env::args().any(|a| a == "--nota") {
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -4160,38 +4140,37 @@ fn main() {
         }
         return;
     }
-    // Render fuera de pantalla de cada widget × diseño × tamaño a PNG (sin ventanas; ver desk/shot.rs).
-    // Antes del aviso de fallos (no relanza nada) y del candado de instancia única: corre aparte del Glassbar que esté abierto
-    // (sale con TerminateProcess: con `exit`, algo al descargar las DLL dejaba 2170 como código de salida)
+    // Offscreen render of each widget × design × size to PNG (no windows; see desk/shot.rs). Runs before the
+    // crash relaunch and the single-instance lock (exits via TerminateProcess: `exit` left code 2170)
     if let Ok(dir) = std::env::var("MACBAR_WIDGETSHOT") {
         let code = desk::shot::run(&dir);
         unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
         std::process::exit(code);
     }
-    // Lo mismo para el Dock (ver dock/shot.rs)
+    // Same for the Dock (see dock/shot.rs)
     if let Ok(dir) = std::env::var("MACBAR_DOCKSHOT") { std::process::exit(dock::shot::run(&dir)); }
-    // Y para el Launchpad (ver launchpad.rs)
+    // And for the Launchpad (see launchpad.rs)
     if let Ok(dir) = std::env::var("MACBAR_LAUNCHPADSHOT") { std::process::exit(launchpad::shot(&dir)); }
-    // Y el efecto al minimizar hacia el Dock, fotograma a fotograma con una ventana de demostración (ver dock/genio.rs)
+    // And the minimize-to-Dock effect, frame by frame with a demo window (see dock/genio.rs)
     if let Ok(dir) = std::env::var("MACBAR_GENIESHOT") { std::process::exit(dock::genio::shot::run(&dir)); }
-    // Y para el Alt+Tab propio, con ventanas de mentira (ver dock/alttab.rs): no instala ningún gancho
+    // And for the own Alt+Tab, with fake windows (see dock/alttab.rs): installs no hook
     if let Ok(dir) = std::env::var("MACBAR_ALTTABSHOT") { std::process::exit(dock::alttab::shot(&dir)); }
-    // Y para los paneles de la barra y el centro de control (ver panelshot.rs)
+    // And for the bar panels and the control center (see panelshot.rs)
     if let Ok(dir) = std::env::var("MACBAR_PANELSHOT") { std::process::exit(panelshot::run(&dir)); }
-    // Render fuera de pantalla de los menús propios (oscuro y claro, 1x y 1,5x) y su hoja de contactos
+    // Offscreen render of the own menus (dark and light, 1x and 1.5x) and their contact sheet
     if let Ok(dir) = std::env::var("MACBAR_MENUSHOT") {
         let code = popmenu::shot::run(&dir);
         unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
         std::process::exit(code);
     }
-    // Diagnóstico de solo lectura del Bluetooth: qué radio y qué dispositivos ve Windows (no cambia nada)
+    // Read-only Bluetooth diagnostics: which radio and devices Windows sees (changes nothing)
     if let Ok(path) = std::env::var("MACBAR_BTLIST") { std::process::exit(bluetooth::dump(&path)); }
-    // ---- instalación por usuario (ver instalar.rs y bienvenida.rs), antes de todo lo de la barra
+    // ---- per-user install (see instalar.rs and bienvenida.rs), before anything bar-related
     if std::env::args().any(|a| a == "--comprobar-instalacion") { instalar::comprobar_instalacion(); return; }
-    // Modo de prueba de la instalación: también los ajustes van dentro de su carpeta (antes de leer nada)
+    // Install test mode: settings live inside its folder too (before reading anything)
     if let Some(r) = instalar::raiz_prueba() { unsafe { std::env::set_var("APPDATA", r.join("AppData")); } }
-    // Render fuera de pantalla de la ventana de la instalación (oscuro y claro, 1x y 1,5x) y su hoja de contactos
-    // Render fuera de pantalla de la captura anotada sobre una imagen de muestra (ver anotar/shot.rs)
+    // Offscreen renders of the installer window and of the annotated capture over a sample image
+    // (see bienvenida.rs and anotar/shot.rs)
     if let Ok(dir) = std::env::var("MACBAR_ANNOTATESHOT") {
         let code = anotar::shot::run(&dir);
         unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code as u32); }
@@ -4212,13 +4191,13 @@ fn main() {
         }
         if arg("--instalar") && arg("--silencioso") { std::process::exit(instalar::instalar_silencioso()); }
         if arg("--instancia-prueba") && instalar::raiz_prueba().is_some() { instalar::instancia_prueba(); return; }
-        // Fuera de su sitio: bienvenida, mover, actualizar… (no tras un fallo o un reinicio, ni en las
-        // instancias de prueba de MACBAR_INSTANCIA)
+        // Out of place: welcome, move, update… (not after a crash or restart, nor in MACBAR_INSTANCIA
+        // test instances)
         let relanzada = arg("--tras-fallo") || arg("--reinicio");
         let aparte = std::env::var("MACBAR_INSTANCIA").is_ok_and(|s| !s.is_empty());
         if !relanzada && !aparte && !bienvenida_al_arrancar(arg("--instalar")) { return; }
     }
-    // Si algo falla (panic), queda escrito dónde, antes de que el proceso se cierre
+    // If something panics, record where before the process ends
     std::panic::set_hook(Box::new(|info| {
         let loc = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
@@ -4226,13 +4205,13 @@ fn main() {
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
         let line = format!("{}-{:02}-{:02} {:02}:{:02}:{:02} hilo {hilo}: {msg} ({loc})\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
         let _ = std::fs::create_dir_all(sys::config_dir());
-        // Si cae con la barra abajo, la de Windows no puede quedarse escondida
+        // If it dies with the bar at the bottom, Windows' taskbar can't stay hidden
         if bar_bottom() { windows_taskbar(true); }
-        // Ni si el Dock la había ocultado
+        // Nor if the Dock had hidden it
         dock::on_crash();
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(sys::config_dir() + "\\crash.log") { let _ = f.write_all(line.as_bytes()); }
-        // Y se vuelve a abrir sola (salvo que ya haya fallado 3 veces en el último minuto: así no entra en bucle)
+        // And it reopens itself (unless it already failed 3 times in the last minute: avoids a loop)
         if !restart_storm() {
             if let Ok(exe) = std::env::current_exe() {
                 use std::os::windows::process::CommandExt;
@@ -4240,7 +4219,7 @@ fn main() {
             }
         }
     }));
-    // Prueba del relanzado: MACBAR_FALLO_PRUEBA=1 provoca un fallo a los 3 s (solo esa vez)
+    // Relaunch test: MACBAR_FALLO_PRUEBA=1 forces a crash after 3 s (only that time)
     if std::env::var_os("MACBAR_FALLO_PRUEBA").is_some() && !std::env::args().any(|a| a == "--tras-fallo") {
         std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(3)); panic!("fallo de prueba"); });
     }
@@ -4252,13 +4231,13 @@ fn main() {
     if let Ok(t) = std::env::var("MACBAR_AVISOSTEST") { avisos_win::prueba_lectura(&t); return; }
     if let Some(pid) = std::env::var("MACBAR_SALIDATEST").ok().and_then(|v| v.parse().ok()) { audioout::prueba_salida(pid); return; }
     unsafe {
-        // Una sola instancia (MACBAR_INSTANCIA=nombre: otra aparte, para medir una copia en un escritorio
-        // de Win32 propio sin chocar con la que está abierta)
+        // Single instance (MACBAR_INSTANCIA=name: a separate one, to measure a copy on its own Win32
+        // desktop without clashing with the open one)
         let instancia = std::env::var("MACBAR_INSTANCIA").ok().filter(|s| !s.is_empty());
         let mutex_of = |base: &str| HSTRING::from(match &instancia { Some(s) => format!("{base}-{s}"), None => base.to_string() });
         let relaunched = std::env::args().any(|a| a == "--tras-fallo" || a == "--reinicio");
-        // Toma un candado con nombre. Si ya lo tiene otro proceso y esta es una relanzada (tras un fallo o
-        // un reinicio), la instancia anterior aún está cerrándose: se espera hasta 10 s a que lo suelte.
+        // Named lock. If another process holds it and this is a relaunch (after a crash or restart), the
+        // previous instance is still closing: wait up to 10 s for it to release.
         let take = |name: &HSTRING| -> Option<windows::core::Result<HANDLE>> {
             let mut m = CreateMutexW(None, true, name);
             if GetLastError() != ERROR_ALREADY_EXISTS { return Some(m); }
@@ -4273,9 +4252,8 @@ fn main() {
             None
         };
         let Some(_mutex) = take(&mutex_of("glassbar-single-instance")) else { return };
-        // El candado que usaba la app cuando se llamaba macbar. Glassbar también lo toma (y lo guarda
-        // mientras vive): así un macbar viejo que se abra después ve «ya hay una abierta» y se cierra solo,
-        // y si el que está abierto es un macbar viejo, Glassbar no arranca una segunda barra encima.
+        // The lock from when the app was called macbar. Glassbar holds it too, so an old macbar opened later
+        // sees «already open» and quits, and an old running macbar keeps Glassbar from starting a second bar.
         let Some(_mutex_legacy) = take(&mutex_of("macbar-single-instance")) else {
             if !relaunched {
                 let txt = HSTRING::from(i18n::t("Hay abierta una versión anterior de esta app (macbar). Ciérrala desde su menú (Salir de macbar) y vuelve a abrir Glassbar."));
@@ -4283,13 +4261,13 @@ fn main() {
             }
             return;
         };
-        // Datos y arranque de cuando la app se llamaba macbar: se copian una vez a %APPDATA%\glassbar
-        // (antes de leer nada de la configuración) y la entrada vieja de inicio pasa a la nueva
+        // Data and startup entry from the macbar days: copied once to %APPDATA%\glassbar (before reading any
+        // config) and the old startup entry moves to the new one
         sys::migrate_legacy_data_now();
         sys::migrate_legacy_autostart();
-        // Restos de una actualización (el exe viejo apartado)
+        // Leftovers from an update (the old exe set aside)
         instalar::limpiar_restos();
-        // Buscar actualizaciones (solo la copia instalada; una vez al día como mucho)
+        // Check for updates (installed copy only; at most once a day)
         actualizar::empezar();
         diagnostico::novedades_al_arrancar();
         eventos::empezar();
@@ -4298,7 +4276,7 @@ fn main() {
         automatizar::empezar();
         relojes::empezar();
         if ci::repo().is_some() { ci::empezar(); }
-        // Demostración: unos avisos de antes en el historial de la tarjeta
+        // Demo: some earlier notices in the card history
         if sys::demo() {
             *live::HISTORIAL.lock().unwrap() = vec![
                 ("9:12".into(), "\u{E702}", "AirPods Pro · 80 %".into()),
@@ -4306,14 +4284,14 @@ fn main() {
                 ("13:05".into(), "\u{E722}", i18n::t("Captura guardada").into()),
             ];
         }
-        // Pruebas: «crono» lo arranca; «pasta» pone un temporizador con nombre y otro en espera
+        // Tests: «crono» starts it; «pasta» sets a named timer and another one queued
         match std::env::var("MACBAR_RELOJTEST").as_deref() {
             Ok("crono") => relojes::crono_empezar(),
             Ok("pasta") => { relojes::temporizador("Pasta", 600); relojes::temporizador("Horno", 1500); }
             _ => {}
         }
         if !sys::demo() { instalar::asegurar_protocolo(); }
-        // Si cae por otra causa (no un panic), Windows la vuelve a abrir (tras llevar abierta al menos un minuto)
+        // If it dies some other way (not a panic), Windows reopens it (after running at least a minute)
         let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--tras-fallo"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
 
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -4337,7 +4315,7 @@ fn main() {
 
 
         menus::enable_dark_menus();
-        // Si Glassbar se cerró con el panel de Windows transparente, se deja como estaba
+        // If Glassbar closed with the Windows taskbar transparent, restore it
         tray::repair();
         let fg = GetForegroundWindow();
         if !fg.0.is_null() && fg != hwnd { LAST_FG.store(fg.0 as isize, Ordering::Relaxed); }
@@ -4346,21 +4324,21 @@ fn main() {
         let mut abd = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: WM_APPBAR, ..Default::default() };
         appbar(ABM_NEW, &mut abd);
         position_appbar(hwnd);
-        // Soltar archivos en la barra (bandeja del notch) y avisos al copiar
+        // Drop files on the bar (notch shelf) and copy notices
         DragAcceptFiles(hwnd, true);
-        // Arrastrar con OLE: además de soltar, avisa al entrar (la tarjeta se abre en la bandeja)
+        // OLE drag: besides drop, notifies on enter (the card opens on the shelf)
         dnd::register(hwnd, false);
-        // Doble escritorio: cara guardada, atajo Win+Alt+W y doble clic en el escritorio
+        // Double desktop: saved face, Win+Alt+W shortcut and desktop double click
         faces::start(hwnd);
         atajos::registrar();
-        // Alt+Tab propio: solo si está encendido (apagado de serie; apagado no hay gancho de teclado)
+        // Own Alt+Tab: only if enabled (off by default; off means no keyboard hook)
         dock::alttab::start();
-        // Agitar el ratón mientras se arrastran archivos: aparece una cesta junto al cursor
+        // Shaking the mouse while dragging files: a basket appears by the cursor
         basket::start();
         let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
-        // Eventos del sistema (sin polling): ventana activa y cambios de título
+        // System events (no polling): active window and title changes
         let _h1 = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
         let _h2 = SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
         let _h3 = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
@@ -4369,27 +4347,27 @@ fn main() {
         std::thread::spawn(move || media_thread(rx));
         std::thread::spawn(weather_thread);
         std::thread::spawn(usage_thread);
-        // Qué asistentes de IA están abiertos (Claude, Codex, Gemini, OpenCode) y sus datos
+        // Which AI assistants are open (Claude, Codex, Gemini, OpenCode) and their data
         asistentes::empezar();
-        // Iconos de bandeja reales, avisos de la isla y estado de la red
+        // Real tray icons, island notices and network status
         trayhost::start();
         live::start();
-        // Brillo automático según el sol (duerme si está apagado)
+        // Auto brightness following the sun (sleeps when off)
         brillo::start();
-        // Radio y dispositivos Bluetooth (icono de la barra, su panel y avisos al conectar)
+        // Bluetooth radio and devices (bar icon, its panel and connect notices)
         bluetooth::start();
-        // Paneles creados de antemano (ocultos): se abren sin esperar
+        // Panels created ahead of time (hidden): they open without waiting
         popup::prewarm();
         ccenter::prewarm();
         tray::prewarm();
-        // Widgets del escritorio (si están activados)
+        // Desktop widgets (if enabled)
         desk::start();
-        // Dock (si está encendido; antes arregla la barra de Windows si un cierre anterior la dejó oculta)
+        // Dock (if on; first repairs the Windows taskbar if a previous exit left it hidden)
         dock::start();
-        // Una barra en cada pantalla (como macOS)
+        // One bar per screen (as in macOS)
         otras_barras();
         if std::env::var("MACBAR_PANTALLA_PRUEBA").is_ok_and(|v| v == "secuencia") {
-            // Alterna la barra activa: la de prueba a los 4 s, la principal a los 8 s, la de prueba a los 12 s
+            // Alternate the active bar: test bar at 4 s, primary at 8 s, test at 12 s
             std::thread::spawn(|| for (ms, w) in [(4000u64, 30usize), (4000, 31), (4000, 30), (3000, 32), (4000, 33)] { std::thread::sleep(Duration::from_millis(ms)); unsafe { let _ = PostMessageW(Some(barra_principal()), WM_FACETEST, WPARAM(w), LPARAM(0)); } });
         }
         bar_ink_thread();
@@ -4403,31 +4381,31 @@ fn main() {
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(16000)); live::show(live::Hud::Power(80, true), 3000); });
         }
         if std::env::var_os("MACBAR_SETTINGSTEST").is_some() {
-            // Prueba visual de la configuración: se abre a los 2 s
+            // Settings visual test: opens after 2 s
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(2000)); unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_FACETEST, WPARAM(7), LPARAM(0)); } });
         }
         if std::env::var_os("MACBAR_FACETEST").is_some() {
-            // Prueba visual del doble escritorio: a iconos a los 4 s y de vuelta a los 9 s
+            // Double desktop visual test: to icons at 4 s and back at 9 s
             std::thread::spawn(|| {
                 for (ms, w) in [(4000u64, 1usize), (5000, 0)] { std::thread::sleep(Duration::from_millis(ms)); unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_FACETEST, WPARAM(w), LPARAM(0)); } }
             });
         }
-        // Prueba visual del Bluetooth sin ratón: MACBAR_BTTEST=panel abre su panel; aviso_on / aviso_off enseñan
-        // el aviso de la isla con los AirPods del modo demostración; wifi abre el del Wi-Fi (para compararlos)
+        // Mouse-free Bluetooth visual test: MACBAR_BTTEST=panel opens its panel; aviso_on / aviso_off show the
+        // island notice with the demo AirPods; wifi opens the Wi-Fi one (to compare)
         if let Ok(v) = std::env::var("MACBAR_BTTEST") {
             let w = match v.as_str() { "aviso_on" => 21usize, "aviso_off" => 22, "wifi" => 23, _ => 20 };
             std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(3000)); unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_FACETEST, WPARAM(w), LPARAM(0)); } });
         }
-        // Prueba visual del centro de control sin ratón (MACBAR_CCTEST=1): se abre a los 3 s
+        // Mouse-free control center visual test (MACBAR_CCTEST=1): opens after 3 s
         if std::env::var_os("MACBAR_CCTEST").is_some() {
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(3000)); unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_FACETEST, WPARAM(24), LPARAM(0)); } });
         }
         if std::env::var_os("MACBAR_BASKETTEST").is_some() {
             std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(2500)); basket::test_show(1100, 500); });
         }
-        // Prueba visual de la tarjeta: MACBAR_CARDTEST=1 la abre a los 3 s y la cierra a los 7 s
+        // Card visual test: MACBAR_CARDTEST=1 opens it at 3 s and closes it at 7 s
         if std::env::var("MACBAR_CARDTEST").is_ok_and(|v| v == "6") {
-            // Variante de la llamada y de la salida de audio
+            // Call and audio output variant
             std::thread::spawn(|| {
                 let post = |w: usize, l: isize| unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(w), LPARAM(l)); };
                 *live::CALL.lock().unwrap() = Some(("Microsoft Teams".into(), "ms-teams.exe".into(), Instant::now() - Duration::from_secs(754)));
@@ -4441,7 +4419,7 @@ fn main() {
                 *live::CALL.lock().unwrap() = None;
             });
         } else         if std::env::var("MACBAR_CARDTEST").is_ok_and(|v| v == "5") {
-            // Variante para medir el consumo: abierta y quieta 20 s
+            // Variant to measure consumption: open and idle for 20 s
             std::thread::spawn(|| {
                 std::thread::sleep(Duration::from_millis(3000));
                 unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(1), LPARAM(0)); }
@@ -4449,7 +4427,7 @@ fn main() {
                 unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(0), LPARAM(0)); }
             });
         } else         if std::env::var("MACBAR_CARDTEST").is_ok_and(|v| v == "4") {
-            // Variante del Vistazo y de un aviso dentro de la tarjeta
+            // Vistazo variant and a notice inside the card
             std::thread::spawn(|| {
                 let post = |w: usize, l: isize| unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(w), LPARAM(l)); };
                 std::thread::sleep(Duration::from_millis(3000));
@@ -4468,7 +4446,7 @@ fn main() {
                 post(0, 0);
             });
         } else         if std::env::var("MACBAR_CARDTEST").is_ok_and(|v| v == "3") {
-            // Variante de la bandeja: 6 archivos, su pestaña, archivos arrastrados encima y 2 más
+            // Shelf variant: 6 files, its tab, files dragged over it and 2 more
             std::thread::spawn(|| {
                 let post = |w: usize, l: isize| unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(w), LPARAM(l)); };
                 unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
@@ -4487,7 +4465,7 @@ fn main() {
                 post(0, 0);
             });
         } else         if std::env::var("MACBAR_CARDTEST").is_ok_and(|v| v == "2") {
-            // Variante del temporizador: uno de 13 s, su pestaña, cambio de pestañas y fin
+            // Timer variant: a 13 s one, its tab, tab switching and the end
             std::thread::spawn(|| {
                 let post = |w: usize, l: isize| unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(w), LPARAM(l)); };
                 std::thread::sleep(Duration::from_millis(1500));
@@ -4504,7 +4482,7 @@ fn main() {
                 post(0, 0);
             });
         } else if let Some(n) = std::env::var("MACBAR_CARDTEST").ok().and_then(|v| v.strip_prefix("tab").and_then(|n| n.parse::<usize>().ok())) {
-            // «tab8»: abre la tarjeta con ese mensaje de prueba (8 = De un vistazo, 9 = llamada…) y la deja abierta
+            // «tab8»: opens the card on that test message (8 = Vistazo, 9 = call…) and leaves it open
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(3));
                 unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(n), LPARAM(0)); }
@@ -4521,7 +4499,7 @@ fn main() {
                 unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_CARDTEST, WPARAM(0), LPARAM(0)); }
             });
         }
-        // Prueba visual de los avisos de la isla: MACBAR_HUDTEST=1 los enseña uno tras otro (3 s cada uno)
+        // Island notices visual test: MACBAR_HUDTEST=1 shows them one after another (3 s each)
         if std::env::var_os("MACBAR_HUDTEST").is_some() {
             std::thread::spawn(|| {
                 *live::PHONE_NOTE.lock().unwrap() = ("WhatsApp".into(), "Mamá: ¿vienes a cenar?".into());
@@ -4542,7 +4520,7 @@ fn main() {
                 live::caffeine_set(false, None);
             });
         }
-        // Reloj, batería e idioma: un timer lento
+        // Clock, battery and language: a slow timer
         { let t = GetLocalTime(); SetTimer(Some(hwnd), TIMER_TICK, next_tick_ms(t.wSecond, t.wMilliseconds), None); }
         SetTimer(Some(hwnd), TIMER_GUARD, 2_000, None);
         ocultar::arrancar(hwnd);
@@ -4560,7 +4538,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reloj_en_24_y_12_horas_y_sin_fecha() {
+    fn clock_24h_12h_and_no_date() {
         use baritems::{Fecha, Hora};
         assert_eq!(clock_fmt(3, 18, 11, 14, 5, Hora::H24, Fecha::Nada, false), "14:05");
         assert_eq!(clock_fmt(3, 18, 11, 14, 5, Hora::H12, Fecha::Nada, false), "2:05 p. m.");
@@ -4571,47 +4549,47 @@ mod tests {
     }
 
     #[test]
-    fn tick_al_cambio_de_minuto() {
-        // A mitad de minuto, el tope de 10 s
+    fn tick_at_minute_change() {
+        // Mid-minute: the 10 s cap
         assert_eq!(next_tick_ms(20, 0), 10_000);
-        // A 3,5 s del cambio: justo después del cambio, no 10 s más tarde
+        // 3.5 s before the change: right after it, not 10 s later
         assert_eq!(next_tick_ms(56, 500), 3_540);
-        // En el último instante del minuto, casi al momento
+        // At the very end of the minute, almost at once
         assert_eq!(next_tick_ms(59, 999), 41);
-        // Segundo intercalar (60) o valores raros: nunca se pasa del tope
+        // Leap second (60) or odd values: never past the cap
         assert!(next_tick_ms(60, 0) <= 10_000);
     }
 
     #[test]
-    fn sitio_de_la_isla() {
-        // Sin nada a los lados: todo el ancho
+    fn island_room_fits() {
+        // Nothing on the sides: full width
         assert_eq!(island_room(1000.0, &[], 12.0), 1000.0);
-        // Nombre de la app hasta 300 e iconos desde 640: manda el lado más cercano al centro (640 - 500 - 12)
+        // App name up to 300 and icons from 640: the side nearest the center wins (640 - 500 - 12)
         assert_eq!(island_room(1000.0, &[(14.0, 40.0), (37.0, 300.0), (640.0, 980.0)], 12.0), 256.0);
-        // Pantalla muy estrecha: nunca menos de 170
+        // Very narrow screen: never below 170
         assert_eq!(island_room(600.0, &[(10.0, 290.0), (310.0, 590.0)], 12.0), 170.0);
     }
 
     #[test]
-    fn reparto_titulo_artista() {
-        // Caben los dos: sin recortar
+    fn title_artist_split() {
+        // Both fit: no cutting
         assert_eq!(text_budget(400.0, 200.0, 100.0), (200.0, 100.0));
-        // Sin artista: el título hasta donde quepa
+        // No artist: the title as far as it fits
         assert_eq!(text_budget(150.0, 200.0, 0.0), (150.0, 0.0));
-        // Los dos largos: el artista se queda con el 40 % y el título con el resto
+        // Both long: the artist gets 40 % and the title the rest
         let (t, a) = text_budget(300.0, 400.0, 300.0);
         assert_eq!(a, 120.0);
         assert_eq!(t, 300.0 - 8.0 - 120.0);
-        // Título corto: el artista aprovecha lo que sobra
+        // Short title: the artist uses the leftover
         assert_eq!(text_budget(300.0, 80.0, 400.0), (80.0, 212.0));
-        // Sitio mínimo: el artista se quita antes que dejarlo en un «…» suelto
+        // Minimum room: the artist is dropped rather than left as a lone «…»
         assert_eq!(text_budget(90.0, 200.0, 100.0), (90.0, 0.0));
-        // Nunca anchos negativos
+        // Never negative widths
         assert_eq!(text_budget(-20.0, 50.0, 30.0), (0.0, 0.0));
     }
 }
 
-/// Pinta las piezas de un logotipo de asistente (con la transformación ya puesta).
+/// Paints an assistant logo's pieces (with the transform already set).
 fn draw_logo(rt: &ID2D1RenderTarget, piezas: &[asistentes::Pieza], b: &ID2D1Brush) {
     for pz in piezas {
         if pz.alfa < 1.0 { popup::push_alpha(rt, pz.alfa); }
@@ -4625,7 +4603,7 @@ fn draw_logo(rt: &ID2D1RenderTarget, piezas: &[asistentes::Pieza], b: &ID2D1Brus
     }
 }
 
-/// Crea una ventana de barra (transparente, siempre encima y sin activarse). La coloca `position_appbar`.
+/// Creates a bar window (transparent, topmost, non-activating). `position_appbar` places it.
 unsafe fn crear_ventana_barra(hinst: HINSTANCE, class: PCWSTR, r: RECT) -> HWND {
     unsafe {
         let hwnd = CreateWindowExW(
@@ -4634,12 +4612,12 @@ unsafe fn crear_ventana_barra(hinst: HINSTANCE, class: PCWSTR, r: RECT) -> HWND 
             r.left, r.top, r.right - r.left, BAR_H as i32,
             None, None, Some(hinst), None,
         ).unwrap_or_default();
-        // Ventana totalmente transparente: solo se ven las píldoras que dibujamos
+        // Fully transparent window: only the pills we draw are visible
         let margins = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
-        let corner: i32 = 1; // sin esquinas redondeadas
+        let corner: i32 = 1; // no rounded corners
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
         let no_border: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &no_border as *const _ as _, 4);
@@ -4647,24 +4625,24 @@ unsafe fn crear_ventana_barra(hinst: HINSTANCE, class: PCWSTR, r: RECT) -> HWND 
     }
 }
 
-/// Estado gráfico de una barra: fábricas, fuentes y todo lo que recuerda entre fotogramas.
+/// A bar's graphics state: factories, fonts and everything kept between frames.
 unsafe fn nuevo_gfx() -> Gfx {
     unsafe {
         let factory: ID2D1Factory = popup::factory().unwrap();
         let round_cap = factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() }, None).ok();
         let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
         let f = Fonts {
-            // Tamaños medidos en la referencia (1 px = 1 DIP)
-            app: make_format(&dwrite, FONT, 13.5, DWRITE_FONT_WEIGHT_BOLD),      // nombre de la app (como en macOS)
-            small: make_format(&dwrite, FONT, 11.5, DWRITE_FONT_WEIGHT_NORMAL),  // artista
-            mid: make_format(&dwrite, FONT, 12.5, DWRITE_FONT_WEIGHT_MEDIUM),     // usuario
-            bold: make_format(&dwrite, FONT, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD), // app, fecha, idioma, temperatura
-            title: make_format(&dwrite, FONT, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),// título de la canción
+            // Sizes measured on the reference (1 px = 1 DIP)
+            app: make_format(&dwrite, FONT, 13.5, DWRITE_FONT_WEIGHT_BOLD),      // app name (as in macOS)
+            small: make_format(&dwrite, FONT, 11.5, DWRITE_FONT_WEIGHT_NORMAL),  // artist
+            mid: make_format(&dwrite, FONT, 12.5, DWRITE_FONT_WEIGHT_MEDIUM),     // user
+            bold: make_format(&dwrite, FONT, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD), // app, date, language, temperature
+            title: make_format(&dwrite, FONT, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),// song title
             icon: make_format(&dwrite, ICONS, 14.5, DWRITE_FONT_WEIGHT_NORMAL),
             icon_s: make_format(&dwrite, ICONS, 12.5, DWRITE_FONT_WEIGHT_NORMAL),
         };
         let user = if sys::demo() { "alex".into() } else { std::env::var("USERNAME").unwrap_or_default().to_lowercase() };
-        // Foto de la cuenta de Windows (a 2x para que se vea nítida en pantallas con escala)
+        // Windows account photo (at 2x so it's crisp on scaled screens)
         let avatar_path = sys::account_picture(64);
         let avatar_px = avatar_path.as_deref().and_then(load_file_square);
         let fg = GetForegroundWindow();
@@ -4684,19 +4662,13 @@ unsafe fn nuevo_gfx() -> Gfx {
     }
 }
 
-// ---------------------------------------------------------------- una barra en cada pantalla
-// (como macOS: cada pantalla con su barra; la ACTIVA es la de la pantalla donde se trabaja —la de la
-// ventana con el foco, o la última en la que se hizo clic— y las demás se ven atenuadas)
-//
-// Todas comparten el mismo pintado y la misma lógica: cada una guarda su estado gráfico (`Gfx`) y, al
-// atender un mensaje de una barra, su estado se pone en `GFX` y luego vuelve a su sitio (`con_gfx`). En
-// reposo, `GFX` tiene el de la barra activa (`bar_hwnd()`), que es la que reciben los avisos.
-//
-// Una barra que se repinta por un cambio de datos avisa a las demás (`eco`), como mucho cada 60 ms; las
-// animaciones propias (fundidos, el ratón encima) no se propagan: cada barra anima lo suyo.
+// ---------------------------------------------------------------- one bar per screen
+// The ACTIVE bar is on the screen being worked on (focused window or last click); the others are dimmed.
+// All share painting and logic: each keeps its `Gfx`, swapped into `GFX` while handling its messages
+// (`con_gfx`). Data-driven repaints echo to the others (`eco`, at most every 60 ms); animations don't.
 
 const TIMER_ECO: usize = 15;
-/// La barra principal (la de su pantalla elegida; la que recibe los avisos de Windows).
+/// The main bar (on its chosen screen; the one receiving Windows notifications).
 static BAR_MAIN: AtomicIsize = AtomicIsize::new(0);
 fn barra_principal() -> HWND { HWND(BAR_MAIN.load(Ordering::Relaxed) as *mut _) }
 fn es_otra_barra(h: HWND) -> bool { pantallas::otras().iter().any(|o| o.0 == h.0 as isize) }
@@ -4705,19 +4677,19 @@ fn todas_las_barras() -> Vec<HWND> {
 }
 
 thread_local! {
-    /// Estado gráfico de las barras que no están en `GFX`
+    /// Graphics state of the bars not in `GFX`
     static GFX_GUARDADOS: RefCell<HashMap<isize, Gfx>> = RefCell::new(HashMap::new());
-    /// Barra cuyo estado está ahora en `GFX`
+    /// Bar whose state is currently in `GFX`
     static EN_GFX: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    /// Barras cuyo próximo pintado no se propaga (lo pidió un eco o una animación propia)
+    /// Bars whose next paint isn't propagated (requested by an echo or own animation)
     static SIN_ECO: RefCell<std::collections::HashSet<isize>> = RefCell::new(std::collections::HashSet::new());
     static ULTIMO_ECO: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
-    /// Cuántos con_gfx hay abiertos (uno dentro de otro, p. ej. con un menú abierto)
+    /// How many con_gfx are open (nested, e.g. with a menu open)
     static PROF: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// Pone el estado de `entra` en `GFX` y guarda el que había (de `sale`). Los datos que llegan por
-/// avisos (app activa, uso, ecualizador) pasan del uno al otro: así todas las barras los tienen.
+/// Puts `entra`'s state in `GFX` and saves the previous one (`sale`'s). Notification data (active app, usage,
+/// equalizer) carries over between them so every bar has it.
 fn cambiar_gfx(entra: isize, sale: isize) -> bool {
     GFX.with(|g| GFX_GUARDADOS.with(|o| {
         let (Ok(mut g), Ok(mut o)) = (g.try_borrow_mut(), o.try_borrow_mut()) else { return false };
@@ -4734,8 +4706,8 @@ fn cambiar_gfx(entra: isize, sale: isize) -> bool {
     }))
 }
 
-/// Ejecuta `f` con el estado gráfico de la barra `hwnd` en `GFX`.
-/// Al terminar, vuelve el que había; o, si era el último, el de la barra activa (pudo cambiar mientras).
+/// Runs `f` with bar `hwnd`'s graphics state in `GFX`. Afterwards restores the previous one; or, if it was
+/// the last, the active bar's (it may have changed meanwhile).
 fn con_gfx<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
     let (h, cur) = (hwnd.0 as isize, EN_GFX.get());
     if h != cur && cur != 0 { cambiar_gfx(h, cur); }
@@ -4748,11 +4720,11 @@ fn con_gfx<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// Hace activa la barra `hwnd`. `clic`: el usuario la tocó (lo abierto en la otra pantalla se cierra).
+/// Makes bar `hwnd` active. `clic`: the user touched it (what's open on the other screen closes).
 fn activar(hwnd: HWND, clic: bool) {
     let (h, act) = (hwnd.0 as isize, bar_hwnd().0 as isize);
     if h == act || h == 0 { return; }
-    // En reposo, su estado pasa ya a GFX; dentro de un con_gfx, lo hace él al terminar
+    // When idle its state moves to GFX now; inside a con_gfx, that does it on exit
     if PROF.get() == 0 && (EN_GFX.get() != act || !cambiar_gfx(h, act)) { return; }
     BAR_HWND.store(h, Ordering::Relaxed);
     if clic {
@@ -4764,11 +4736,11 @@ fn activar(hwnd: HWND, clic: bool) {
     for b in todas_las_barras() { unsafe { let _ = InvalidateRect(Some(b), None, false); } }
 }
 
-/// Cambió la ventana activa: la barra activa pasa a la de su pantalla.
+/// The active window changed: the active bar becomes the one on its screen.
 fn seguir_foco(fg: HWND) {
     if pantallas::otras().is_empty() || fg.0.is_null() || sys::window_pid(fg) == std::process::id() { return; }
     unsafe {
-        // El escritorio ocupa todas: cuenta la pantalla del ratón
+        // The desktop spans all screens: use the mouse's screen
         let hm = if sys::is_shell_window(fg) {
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
@@ -4778,7 +4750,7 @@ fn seguir_foco(fg: HWND) {
     }
 }
 
-/// Tras pintar una barra por un cambio de datos, las demás se repintan (como mucho cada 60 ms).
+/// After a data-driven repaint of one bar, the others repaint (at most every 60 ms).
 fn eco(hwnd: HWND) {
     let h = hwnd.0 as isize;
     if SIN_ECO.with(|s| s.borrow_mut().remove(&h)) { return; }
@@ -4796,7 +4768,7 @@ fn eco(hwnd: HWND) {
     }
 }
 
-/// Repinta todas sin que se propague (el eco atrasado).
+/// Repaints all without propagating (the deferred echo).
 fn eco_atrasado() {
     ULTIMO_ECO.set(Some(Instant::now()));
     for b in todas_las_barras() {
@@ -4809,7 +4781,7 @@ fn sin_eco(hwnd: HWND) {
     if !pantallas::otras().is_empty() { SIN_ECO.with(|s| s.borrow_mut().insert(hwnd.0 as isize)); }
 }
 
-/// Crea o quita barras para que haya una en cada pantalla (o solo la principal, si así se eligió).
+/// Creates or removes bars so there's one per screen (or only the main one, if so chosen).
 pub fn otras_barras() {
     let principal = pantallas::principal();
     let quiero: Vec<pantallas::Pantalla> = if pantallas::en_todas() {
@@ -4849,19 +4821,19 @@ fn crear_otra(p: &pantallas::Pantalla) {
 }
 
 fn destruir_otra(h: HWND) {
-    // Si era la activa, la principal vuelve a serlo (su estado, a GFX)
+    // If it was the active one, the main bar becomes active again (its state to GFX)
     if bar_hwnd() == h { BAR_HWND.store(barra_principal().0 as isize, Ordering::Relaxed); }
     if EN_GFX.get() == h.0 as isize { cambiar_gfx(barra_principal().0 as isize, h.0 as isize); }
     pantallas::olvidar(h.0 as isize);
     ocultar::olvidar(h);
     GFX_GUARDADOS.with(|o| o.borrow_mut().remove(&(h.0 as isize)));
     unsafe { let _ = DestroyWindow(h); }
-    // La que queda deja de estar atenuada
+    // The remaining one is no longer dimmed
     for b in todas_las_barras() { unsafe { let _ = InvalidateRect(Some(b), None, false); } }
 }
 
-/// Las barras de las demás pantallas: se esconden con una app a pantalla completa en SU pantalla y
-/// recuperan su hueco si Windows lo olvida.
+/// Bars on the other screens: hide for a fullscreen app on THEIR screen and reclaim their space if
+/// Windows forgets it.
 fn guardia_otra(hwnd: HWND) {
     let full = pantalla_completa_en(hwnd);
     unsafe {
@@ -4881,7 +4853,7 @@ fn guardia_otras() {
     for (h, _) in pantallas::otras() { guardia_otra(HWND(h as *mut _)); }
 }
 
-/// Las demás barras, también siempre encima (tras «Mostrar escritorio»).
+/// The other bars, also topmost (after «Show desktop»).
 fn mantener_otras() {
     for (h, _) in pantallas::otras() {
         let h = HWND(h as *mut _);
@@ -4889,7 +4861,7 @@ fn mantener_otras() {
     }
 }
 
-/// Mensajes de cualquier barra: con su estado gráfico, y un clic la hace activa.
+/// Messages of any bar: with its graphics state, and a click makes it active.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP) { activar(hwnd, true); }
     let r = con_gfx(hwnd, || unsafe { wndproc_barra(hwnd, msg, wp, lp) });
@@ -4897,8 +4869,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     r
 }
 
-/// Las barras de las demás pantallas: lo suyo (hueco, pantalla completa) aquí; el pintado, el ratón y los
-/// avisos, como la principal.
+/// Bars on the other screens: their own concerns (space, fullscreen) here; painting, mouse and
+/// notifications, like the main bar.
 unsafe extern "system" fn wndproc_otra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -4921,7 +4893,7 @@ unsafe extern "system" fn wndproc_otra(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             WM_PAINT | WM_ERASEBKGND | WM_TIMER | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP
             | WM_RBUTTONUP | WM_MBUTTONUP | WM_MOUSEWHEEL => wndproc(hwnd, msg, wp, lp),
-            // Avisos para la barra activa (cuando lo es esta)
+            // Notifications for the active bar (when this one is)
             m if m >= WM_USER => wndproc(hwnd, msg, wp, lp),
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }

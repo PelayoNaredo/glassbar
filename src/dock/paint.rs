@@ -1,48 +1,42 @@
-//! Pintado del Dock (el mismo en pantalla y en el render fuera de pantalla): placa de cristal que dobla
-//! el fondo real con el tinte de Liquid Glass (poco: humo con el tema oscuro, lechoso con el claro) y un
-//! canto especular fino, vivo arriba y en las curvas; iconos reales; un punto gris neutro de 4 pt bajo
-//! las apps abiertas; avisos en el círculo rojo de macOS; separadores de un píxel; y el nombre en una
-//! cápsula al pasar el ratón. Al arrastrar archivos encima, el icono de destino se resalta con un
-//! hueco de cristal detrás y la cápsula dice qué pasará al soltar. La placa (`plate`) es la misma que
-//! usa la tarjeta de la vista previa de las ventanas.
+//! Dock painting (shared by screen and offscreen render): Liquid Glass slab, icons, open-app dots,
+//! badges, separators and the name tooltip. `plate` is also used by the window preview card.
 
 use super::*;
 use super::model::Metrics;
 use super::glass::Glass;
 use windows::core::Interface;
 
-/// Estado del punto bajo un icono.
+/// State of the dot under an icon.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Dot { None, Open, Front, Launching }
 
-/// Un icono ya colocado (DIP de la ventana).
+/// A laid-out icon (window DIPs).
 #[derive(Clone)]
 pub(super) struct Tile {
-    /// Centro en x y borde de abajo del icono
+    /// Center x and bottom edge of the icon
     pub cx: f32,
     pub bottom: f32,
     pub size: f32,
     pub icon: Option<ID2D1Bitmap>,
-    /// Inicial del nombre (si no hay icono)
+    /// Name initial (when there is no icon)
     pub letter: char,
-    /// Cuánto se ve el punto (se enciende y se apaga fundiéndose)
+    /// Dot visibility (fades in and out)
     pub dot_a: f32,
-    /// Centro del punto (no se mueve con la ampliación ni al saltar)
+    /// Dot center (doesn't move with magnification or bounce)
     pub dot_x: f32,
     pub badge: u32,
-    /// Tamaño del aviso (0..1, con un pelín de rebote al salir)
+    /// Badge scale (0..1, with a slight overshoot on appear)
     pub badge_k: f32,
     pub alpha: f32,
-    /// Pulsado (0..1): se oscurece un poco
+    /// Pressed (0..1): darkens a little
     pub press: f32,
-    /// El que se está arrastrando (va encima de todo)
+    /// Being dragged (drawn on top)
     pub lifted: bool,
-    /// Destino de los archivos que se arrastran (0..1: el resalte entra y sale suave)
+    /// Drop target for dragged files (0..1, eased in and out)
     pub target: f32,
 }
 
-/// La cápsula del nombre: el nombre que entra (y el que se va, con lo que va de uno a otro), su centro
-/// en x, su borde de abajo y su opacidad.
+/// Name tooltip: incoming name (and the outgoing one, with crossfade progress), center x, bottom, opacity.
 #[derive(Clone)]
 pub(super) struct TipView { pub now: String, pub was: Option<String>, pub mix: f32, pub cx: f32, pub bottom: f32, pub alpha: f32 }
 
@@ -50,30 +44,30 @@ pub(super) struct TipView { pub now: String, pub was: Option<String>, pub mix: f
 pub(super) struct Scene {
     pub m: Metrics,
     pub slab: D2D_RECT_F,
-    /// x de cada separador
+    /// x of each separator
     pub seps: Vec<(f32, f32)>,
     pub tiles: Vec<Tile>,
-    /// Nombre al pasar el ratón
+    /// Name on hover
     pub tip: Option<TipView>,
-    /// Tema claro de Windows (velo y tinta claros)
+    /// Windows light theme (light veil and ink)
     pub light: bool,
-    /// Hay una ventana detrás: cristal opaco (no se finge el fondo)
+    /// A window is behind: opaque glass (don't fake the background)
     pub covered: bool,
-    /// Opacidad de todo (al aparecer y esconderse)
+    /// Overall opacity (show/hide)
     pub alpha: f32,
-    /// Nada se amplía ni se mueve: los iconos de tamaño justo caen en píxeles enteros (más nítidos). En
-    /// pantalla ya vienen ajustados al píxel desde el Dock (poco a poco, al pararse); esto es para las capturas
+    /// Nothing magnifies or moves: exact-size icons land on whole pixels (sharper). On screen the Dock
+    /// already snaps them when idle; this is for screenshots
     pub crisp: bool,
-    /// Estilo transparente (0 cristal, 1 sin placa: los iconos sobre el escritorio con una sombra leve;
-    /// entre medias, el fundido de uno a otro)
+    /// Transparent style (0 glass, 1 no slab: icons on the desktop with a faint shadow; in between, a
+    /// crossfade)
     pub clear: f32,
-    /// Borde de abajo de la pantalla (DIP del lienzo): de ahí sube la sombra del estilo transparente
+    /// Bottom of the screen (canvas DIPs): the transparent style's shadow rises from there
     pub floor: f32,
-    /// Giro al lienzo: todo lo de arriba viene colocado como si el Dock estuviera abajo
+    /// Canvas rotation: everything above is laid out as if the Dock were at the bottom
     pub view: super::model::View,
 }
 
-/// Recursos de pintado de una ventana del Dock (o del render fuera de pantalla).
+/// Paint resources for a Dock window (or the offscreen render).
 pub(super) struct Res {
     pub glass: Glass,
     pub cache: RefCell<Caches>,
@@ -81,7 +75,7 @@ pub(super) struct Res {
     tip: IDWriteTextFormat,
     badge: IDWriteTextFormat,
     letter: IDWriteTextFormat,
-    /// Degradados del canto (lienzo, cuál, pincel)
+    /// Edge gradients (canvas, which, brush)
     stops: RefCell<Vec<(usize, u8, ID2D1LinearGradientBrush)>>,
 }
 
@@ -97,8 +91,8 @@ impl Res {
         }
     }
 
-    /// Degradado blanco de varias paradas (posición, opacidad) de `a` a `b`. Se crea una vez por lienzo
-    /// y luego solo se mueven sus extremos (la placa cambia de ancho a cada fotograma al ampliar).
+    /// Multi-stop white gradient (position, opacity) from `a` to `b`. Created once per canvas, then only
+    /// its endpoints move (the slab width changes every frame while magnifying).
     fn stops(&self, rt: &ID2D1RenderTarget, id: u8, stops: &[(f32, f32)], a: Vector2, b: Vector2) -> Option<ID2D1Brush> {
         let key = rt.as_raw() as usize;
         let mut v = self.stops.borrow_mut();
@@ -119,23 +113,22 @@ impl Res {
     }
 }
 
-/// Tinta: blanca con el tema oscuro, casi negra con el claro (como los paneles).
+/// Ink: white on dark theme, near black on light (like the panels).
 fn ink(light: bool, a: f32) -> D2D1_COLOR_F { popup::ink_color(if light { 1.0 } else { 0.0 }, a) }
 
-/// Placa de Liquid Glass (la del Dock y la de la tarjeta de la vista previa): sombra corta por fuera,
-/// el fondo doblado en el canto (`glass`, si se puede), el tinte del tema (casi opaco si detrás hay una
-/// ventana: no se finge el fondo), luz por dentro arriba, el canto especular de 1 px y su labio.
+/// Liquid Glass slab (Dock and preview card): short outer shadow, refracted background (`glass`), theme
+/// tint (near opaque when a window is behind), inner top light, 1 px specular edge and its lip.
 pub(super) fn plate(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, rad: f32, light: bool, covered: bool, glass: Option<&ID2D1Brush>) {
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
     let rr = rrect(r, rad);
     let px = 1.0 / s;
-    // El cristal elegido: sombra, tinte y borde de luz (de serie, todo ×1)
+    // Chosen glass style: shadow, tint and light edge (all ×1 by default)
     let cr = crate::cristal::actual();
-    let (k_sombra, k_tinte, k_borde) = (cr.sombra(), cr.tinte(), cr.borde());
+    let (k_shadow, k_tint, k_edge) = (cr.sombra(), cr.tinte(), cr.borde());
     unsafe {
-        // Sombra: muy suave y corta, algo más marcada abajo (anillos por fuera de la placa: nunca oscurece
-        // el cristal por dentro)
-        let sh = (if light { 0.45 } else { 1.0 }) * k_sombra;
+        // Shadow: very soft and short, a bit stronger below (rings outside the slab so the glass is never
+        // darkened from inside)
+        let sh = (if light { 0.45 } else { 1.0 }) * k_shadow;
         for i in (0..7).filter(|_| sh > 0.0) {
             let g = 0.8 + i as f32 * 1.9;
             let a = 0.045 * (1.0 - i as f32 / 7.0).powf(1.6) * sh;
@@ -143,38 +136,36 @@ pub(super) fn plate(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, ra
             let q = rect(r.left - g, r.top - g + dy, r.right + g, r.bottom + g + dy);
             rt.DrawRoundedRectangle(&rrect(q, rad + g), &p.brush(rgba(0.0, 0.0, 0.0, a)), 1.9, None);
         }
-        // El cristal: lo de detrás doblado en el canto
+        // Glass: what's behind, refracted at the edge
         if let Some(b) = glass { rt.FillRoundedRectangle(&rr, b); }
-        // Tinte de Liquid Glass: poco (Tahoe tiñe menos con el tema que los Dock de antes): un velo humo
-        // con el oscuro y uno lechoso con el claro, limpio, que deja ver el fondo; casi opaco si detrás hay
-        // una ventana (no se finge el fondo)
+        // Liquid Glass tint: light (Tahoe tints less than older Docks): smoky on dark, milky on light;
+        // near opaque when a window is behind
         let veil = match (light, covered) {
-            (false, false) => rgba(0.08, 0.08, 0.09, (0.30 * k_tinte).min(0.9)),
-            (true, false) => rgba(1.0, 1.0, 1.0, (0.40 * k_tinte).min(0.9)),
+            (false, false) => rgba(0.08, 0.08, 0.09, (0.30 * k_tint).min(0.9)),
+            (true, false) => rgba(1.0, 1.0, 1.0, (0.40 * k_tint).min(0.9)),
             (false, true) => rgba(0.13, 0.13, 0.14, 0.88),
             (true, true) => rgba(0.97, 0.97, 0.98, 0.90),
         };
         rt.FillRoundedRectangle(&rr, &p.brush(veil));
-        // Luz de dentro: el vidrio más claro arriba (la luz le llega desde arriba)
+        // Inner light: glass brighter at the top (lit from above)
         let lh = (r.bottom - r.top).min(110.0) * 0.6;
         rt.FillRoundedRectangle(&rr, &p.vgrad(r.top, r.top + lh, rgba(1.0, 1.0, 1.0, if light { 0.16 } else { 0.05 }), rgba(1.0, 1.0, 1.0, 0.0)));
-        // En el tema claro, un hilo gris muy tenue por fuera para que la placa no se pierda sobre fondos
-        // claros (sin el filo oscuro de dentro: era lo que la dejaba gris turbia)
+        // Light theme: a faint grey hairline outside so the slab doesn't vanish on light backgrounds (an
+        // inner dark edge made it look murky)
         if light {
             rt.DrawRoundedRectangle(&rrect(rect(r.left - px / 2.0, r.top - px / 2.0, r.right + px / 2.0, r.bottom + px / 2.0), rad + px / 2.0), &p.brush(rgba(0.0, 0.0, 0.0, 0.07)), px, None);
         }
-        // Canto especular: un filo de luz de 1 px, vivo en el borde de arriba y en las curvas de los lados
-        // (donde el vidrio se dobla y refleja más), casi apagado en el borde de abajo
-        // (sin borde de luz, nada de esto)
-        if k_borde <= 0.0 { return; }
+        // Specular edge: 1 px of light, bright along the top and side curves (where the glass bends),
+        // almost off at the bottom
+        if k_edge <= 0.0 { return; }
         let edge_r = rrect(rect(r.left + px / 2.0, r.top + px / 2.0, r.right - px / 2.0, r.bottom - px / 2.0), rad - px / 2.0);
         let (top_stops, cap_stops): (&[(f32, f32)], &[(f32, f32)]) = if light {
             (&[(0.0, 0.95), (0.4, 0.55), (1.0, 0.40)], &[(0.0, 0.55), (0.10, 0.0), (0.90, 0.0), (1.0, 0.40)])
         } else {
             (&[(0.0, 0.42), (0.35, 0.12), (1.0, 0.06)], &[(0.0, 0.38), (0.10, 0.0), (0.90, 0.0), (1.0, 0.26)])
         };
-        // Con su brillo (cada brillo, su degradado guardado aparte)
-        let scaled = |v: &[(f32, f32)]| -> Vec<(f32, f32)> { v.iter().map(|&(p, a)| (p, (a * k_borde).min(1.0))).collect() };
+        // Scale by edge brightness (each brightness gets its own cached gradient)
+        let scaled = |v: &[(f32, f32)]| -> Vec<(f32, f32)> { v.iter().map(|&(p, a)| (p, (a * k_edge).min(1.0))).collect() };
         let (top_stops, cap_stops) = (scaled(top_stops), scaled(cap_stops));
         let (top_stops, cap_stops) = (&top_stops[..], &cap_stops[..]);
         let id = (if light { 2 } else { 0 }) + 4 * cr.v[2] as u8;
@@ -184,14 +175,14 @@ pub(super) fn plate(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, ra
         let w0 = Vector2 { X: r.left, Y: 0.0 };
         let w1 = Vector2 { X: r.left + (r.right - r.left).max(1.0), Y: 0.0 };
         if let Some(b) = res.stops(rt, id + 1, cap_stops, w0, w1) { rt.DrawRoundedRectangle(&edge_r, &b, px, None); }
-        // Un labio de luz justo por dentro del filo de arriba (el grosor del vidrio)
+        // Light lip just inside the top edge (the glass thickness)
         let lip = rrect(rect(r.left + 1.5 * px, r.top + 1.5 * px, r.right - 1.5 * px, r.bottom - 1.5 * px), (rad - 1.5 * px).max(0.0));
-        rt.DrawRoundedRectangle(&lip, &p.vgrad(r.top, r.top + rad, rgba(1.0, 1.0, 1.0, ((if light { 0.30 } else { 0.08 }) * k_borde).min(1.0)), rgba(1.0, 1.0, 1.0, 0.0)), px, None);
+        rt.DrawRoundedRectangle(&lip, &p.vgrad(r.top, r.top + rad, rgba(1.0, 1.0, 1.0, ((if light { 0.30 } else { 0.08 }) * k_edge).min(1.0)), rgba(1.0, 1.0, 1.0, 0.0)), px, None);
     }
 }
 
-/// Hueco de cristal detrás de un icono (destino al soltar archivos, miniatura bajo el ratón): un velo de
-/// tinta suave con el mismo canto de luz de 1 px que la placa, más vivo arriba.
+/// Glass well behind an icon (file drop target, thumbnail under the mouse): soft ink veil with the same
+/// 1 px light edge as the slab, brighter at the top.
 pub(super) fn well(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, rad: f32, light: bool, k: f32) {
     if k < 0.01 { return; }
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
@@ -204,19 +195,18 @@ pub(super) fn well(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, rad
     }
 }
 
-/// Color de la sombra del estilo transparente, con la intensidad de la de la barra de arriba (su velo:
-/// 0,30 de negro bajo tinta blanca, con el tema oscuro; 0,22 de blanco bajo tinta oscura, con el claro).
+/// Transparent-style shadow color, matching the top bar's veil (0.30 black under white ink on dark,
+/// 0.22 white under dark ink on light).
 pub(super) fn veil_color(light: bool, a: f32) -> D2D1_COLOR_F { if light { rgba(1.0, 1.0, 1.0, 0.22 * a) } else { rgba(0.0, 0.0, 0.0, 0.30 * a) } }
 
-/// Sombra leve sin bordes (la del estilo transparente): el rectángulo redondeado `r` difuminado `spread`
-/// DIP hacia fuera, apilando capas muy tenues. Con `top` (0..1), la parte de arriba se apaga hasta esa
-/// fracción, como el velo de la barra, que es más fuerte junto al borde de la pantalla.
+/// Faint borderless shadow (transparent style): rounded rect `r` blurred `spread` DIP outward by stacking
+/// faint layers. With `top` (0..1), the top part fades to that fraction, like the bar's veil.
 pub(super) fn soft(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, rad: f32, spread: f32, light: bool, k: f32, top: Option<f32>) {
     if k < 0.004 { return; }
     let p = Painter { rt, dw: &res.dw, cache: &res.cache, h: 100.0, s };
     const N: usize = 8;
     let full = veil_color(light, k);
-    // (cada capa lleva su parte: juntas, en el centro, dan la intensidad de la barra)
+        // (each layer carries its share: stacked at the center they give the bar's intensity)
     let a = 1.0 - (1.0 - full.a).powf(1.0 / N as f32);
     let c = D2D1_COLOR_F { a, ..full };
     unsafe {
@@ -232,12 +222,12 @@ pub(super) fn soft(rt: &ID2D1RenderTarget, res: &Res, s: f32, r: D2D_RECT_F, rad
     }
 }
 
-/// Pinta la escena en `rt` (lienzo de `w` × `h` DIP a escala `s`), con `wall` como lo que hay detrás.
+/// Paints the scene into `rt` (a `w` × `h` DIP canvas at scale `s`), with `wall` as the background.
 pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wall: Option<&(ID2D1Bitmap, u64)>, w: f32, h: f32) {
     let v = sc.view;
     let vr = |r: D2D_RECT_F| { let q = v.rect([r.left, r.top, r.right, r.bottom]); rect(q[0], q[1], q[2], q[3]) };
     let vp = |x: f32, y: f32| { let (a, b) = v.pt(x, y); Vector2 { X: a, Y: b } };
-    // Radio de la placa: el de sus medidas por el del cristal (más redondo, nunca más que media placa)
+    // Slab radius: metric radius times the glass style's (rounder, never above half the slab)
     let rad = {
         let (q, f) = (vr(sc.slab), crate::cristal::actual().radio());
         if f > 1.0 { (sc.m.radius * f).min((q.right - q.left).min(q.bottom - q.top) / 2.0).max(sc.m.radius) } else { sc.m.radius * f }
@@ -248,58 +238,56 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
     let slab = sc.slab;
     let px = 1.0 / s;
     let clear = sc.clear.clamp(0.0, 1.0);
-    // Halo de lo pequeño (puntos, separadores) en el estilo transparente: el color de la sombra, para que
-    // se lea sobre fondos claros, oscuros o muy cargados
+    // Halo for small things (dots, separators) in transparent style: the shadow color, so they read on
+    // light, dark or busy backgrounds
     let halo = |a: f32| { let c = veil_color(sc.light, 1.0); D2D1_COLOR_F { a: (c.a * 1.6).min(0.5) * a * clear, ..c } };
     unsafe {
         popup::push_alpha(rt, sc.alpha);
-        // Transparente: sin placa ni sombra de fondo, los iconos sobre el escritorio; cristal: la placa.
-        // Entre los dos, fundido.
+        // Transparent: no slab, icons on the desktop; glass: the slab. Crossfade in between.
         if clear < 0.999 {
             popup::push_alpha(rt, 1.0 - clear);
             plate(rt, res, s, vr(slab), rad, sc.light, sc.covered, glass.as_ref());
             rt.PopLayer();
         }
-        // Separadores: una línea vertical de 1 px real, gris neutro, algo más corta que los iconos
+        // Separators: a real 1 px vertical line, neutral grey, a bit shorter than the icons
         for &(x, a) in &sc.seps {
-            // (en pantalla ya viene en su píxel cuando está quieto; en marcha, sin redondear: no tiembla)
+            // (on screen it's already pixel-aligned when idle; while moving, unrounded so it doesn't jitter)
             let x = if sc.crisp { p.snap(x) + px / 2.0 } else { x };
             let inset = sc.m.pad_y + sc.m.icon * 0.10;
             let (a0, a1) = (vp(x, slab.top + inset), vp(x, slab.bottom - inset));
             if clear > 0.001 { rt.DrawLine(a0, a1, &p.brush(halo(a)), 3.0 * px, None); }
             rt.DrawLine(a0, a1, &p.brush(ink(sc.light, (0.26 + 0.12 * clear) * a)), px, None);
         }
-        // Iconos (el que se arrastra, al final: por encima)
+        // Icons (the dragged one last, on top)
         let order: Vec<&Tile> = sc.tiles.iter().filter(|t| !t.lifted).chain(sc.tiles.iter().filter(|t| t.lifted)).collect();
         for t in order {
             if t.alpha < 0.01 || t.size < 1.0 { continue; }
-            // (al pulsarlo no cambia de tamaño: en macOS solo se oscurece)
+            // (pressing doesn't resize: macOS only darkens it)
             let sz = t.size;
-            // Quieto y a su tamaño, el icono cae en píxeles enteros (su imagen se pide justo a ese tamaño:
-            // se copia tal cual, sin emborronar). Mientras se mueve no se redondea: saltaría de píxel en píxel.
+            // Idle at exact size, the icon lands on whole pixels (its bitmap is requested at that size, so
+            // it's copied 1:1). Not rounded while moving: it would jump pixel by pixel.
             let (l0, b0) = if sc.crisp && (sz - sc.m.icon).abs() < 0.01 { (p.snap(t.cx - sz / 2.0), p.snap(t.bottom)) } else { (t.cx - sz / 2.0, t.bottom) };
-            // (a un lado, el cuadrado del icono se lleva a su sitio sin girarlo)
+            // (on a side edge, the icon square is moved into place without rotating it)
             let r = vr(rect(l0, b0 - sz, l0 + sz, b0));
             if t.lifted {
-                // Levantado: una sombra corta debajo
+                // Lifted: a short shadow underneath
                 rt.FillRoundedRectangle(&rrect(rect(r.left + sz * 0.12, r.bottom - sz * 0.06, r.right - sz * 0.12, r.bottom + sz * 0.05), sz * 0.08), &p.brush(rgba(0.0, 0.0, 0.0, 0.18)));
             }
-            // Destino de los archivos que se arrastran: un hueco de cristal detrás (esquinas concéntricas
-            // con las del icono) y el icono un pelín más claro
+            // File drop target: a glass well behind (corners concentric with the icon's)
             if t.target > 0.01 {
                 let g = sz * 0.10;
                 let wr = rect(r.left - g, r.top - g, r.right + g, r.bottom + g);
-                // (sin placa detrás, un poco de sombra para que el hueco se vea sobre cualquier fondo)
+                // (with no slab behind, some shadow so the well reads on any background)
                 if clear > 0.001 { soft(rt, res, s, wr, sz * 0.225 + g, 8.0, sc.light, clear * t.target * t.alpha, None); }
                 well(rt, res, s, wr, sz * 0.225 + g, sc.light, t.target * t.alpha * (1.0 + 0.5 * clear));
             }
-            // Transparente: una sombra de contacto muy leve bajo el icono (lo separa del fondo)
+            // Transparent: a very faint contact shadow under the icon
             if clear > 0.001 && !t.lifted {
                 soft(rt, res, s, rect(r.left + sz * 0.16, r.bottom - sz * 0.10, r.right - sz * 0.16, r.bottom - sz * 0.02), sz * 0.06, sz * 0.10, sc.light, 0.7 * clear * t.alpha, None);
             }
             match (&t.icon, &dc) {
-                // Del tamaño justo: tal cual. Más grande que el sitio (ampliación): reducción multimuestra, que
-                // no se pasa en los bordes (el cúbico dejaba un filo claro alrededor de los iconos con alfa)
+                // Exact size: as is. Larger than the slot (magnifying): multi-sample downscale, which doesn't
+                // overshoot at edges (cubic left a light fringe around icons with alpha)
                 (Some(b), Some(dc)) => {
                     let bp = b.GetPixelSize().width as f32;
                     let mode = if bp > sz * s + 0.5 { D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR } else { D2D1_INTERPOLATION_MODE_LINEAR };
@@ -307,7 +295,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                 }
                 (Some(b), None) => rt.DrawBitmap(b, Some(&r), t.alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None),
                 (None, _) => {
-                    // Sin icono: una baldosa neutra con la inicial
+                    // No icon: neutral tile with the initial
                     let q = rect(r.left + sz * 0.08, r.top + sz * 0.08, r.right - sz * 0.08, r.bottom - sz * 0.08);
                     rt.FillRoundedRectangle(&rrect(q, sz * 0.2), &p.brush(ink(sc.light, 0.16 * t.alpha)));
                     let l = t.letter.to_uppercase().to_string();
@@ -320,7 +308,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                     rt.SetTransform(&m0);
                 }
             }
-            // Pulsado: se oscurece el propio icono (no la caja), como al hacer clic en el Dock de macOS
+            // Pressed: darken the icon itself (not its box), like clicking in the macOS Dock
             if t.press > 0.01 {
                 if let Some(b) = &t.icon {
                     rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
@@ -328,10 +316,10 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                     rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 }
             }
-            // Aviso: el círculo rojo de macOS (rojo del sistema, número blanco), arriba a la derecha y algo
-            // por fuera del icono; crece con él al ampliar
+            // Badge: the macOS red circle (system red, white number), top right slightly outside the icon;
+            // scales with magnification
             if t.badge > 0 && !t.lifted && t.badge_k > 0.01 {
-                // (sale creciendo desde su centro, con un pelín de rebote, y se va encogiéndose)
+                // (grows from its center with a slight overshoot, shrinks on leave)
                 let bk = t.badge_k.max(0.0);
                 let m_b = cur_transform(rt);
                 let bh0 = (sz * 0.40).max(14.0);
@@ -355,9 +343,8 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                 rt.PopLayer();
                 rt.SetTransform(&m_b);
             }
-            // Punto de app abierta: 4 pt, gris neutro como en macOS (igual en todas las apps abiertas, también la
-            // activa: macOS no la distingue y el acento de Glassbar se queda para los detalles mínimos de la barra).
-            // No crece con la ampliación ni salta con el icono: se queda en el suelo de la placa
+            // Open-app dot: 4 pt neutral grey like macOS (same for the active app). Stays on the slab floor:
+            // doesn't scale or bounce with the icon
             if t.dot_a > 0.004 && !t.lifted {
                 let dr = (sc.m.icon / 48.0 * 2.0).clamp(1.6, 2.6);
                 let dy = slab.bottom - sc.m.pad_y * 0.42;
@@ -367,22 +354,22 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                 rt.FillEllipse(&D2D1_ELLIPSE { point: c, radiusX: dr, radiusY: dr }, &p.brush(ink(sc.light, (0.62 + 0.2 * clear) * a)));
             }
         }
-        // Nombre de la app al pasar el ratón: la cápsula de macOS, encima del icono
+        // App name on hover: the macOS capsule above the icon
         if let Some(tv) = &sc.tip {
             let a = &tv.alpha;
             if *a > 0.01 {
-                // El ancho va del nombre que se va al que entra a la vez que se funden
+                // Width interpolates from the outgoing to the incoming name while they crossfade
                 let tw_now = p.width(&res.tip, &tv.now);
                 let mixk = model::smooth(tv.mix);
                 let tw = match &tv.was { Some(w0) => { let tw0 = p.width(&res.tip, w0); tw0 + (tw_now - tw0) * mixk } None => tw_now };
                 let (th, padx) = (26.0, 13.0);
                 let bw = tw + padx * 2.0;
-                // Quieta, en píxeles enteros (texto nítido); moviéndose, sin redondear (iría a saltos)
+                // Idle: whole pixels (sharp text); moving: unrounded (it would jump)
                 let still = *a >= 1.0 && tv.was.is_none();
-                // (sube un poco al aparecer; a un lado, se acerca desde fuera)
+                // (rises a little on appear; on a side edge, slides in from outside)
                 let lift = tv.bottom + (1.0 - a) * 4.0;
                 let r = if v.edge.vertical() {
-                    // Al costado del icono, centrada en su altura, sin salirse del lienzo
+                    // Beside the icon, vertically centered, kept inside the canvas
                     let (ax, ay) = v.pt(tv.cx, lift);
                     let x0 = if v.edge == super::model::Edge::Left { ax } else { ax - bw };
                     let y0 = (ay - th / 2.0).clamp(4.0, (h - th - 4.0).max(4.0));
@@ -402,7 +389,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                 let cxm = (r.left + r.right) / 2.0;
                 match &tv.was {
                     Some(w0) => {
-                        // Los dos nombres centrados en la cápsula: el de antes se va y el nuevo entra
+                        // Both names centered in the capsule: the old one fades out, the new one in
                         let tw0 = p.width(&res.tip, w0);
                         p.draw_at(&res.tip, w0, cxm - tw0 / 2.0, ty, &p.brush(D2D1_COLOR_F { a: fg.a * (1.0 - mixk), ..fg }), None);
                         p.draw_at(&res.tip, &tv.now, cxm - tw_now / 2.0, ty, &p.brush(D2D1_COLOR_F { a: fg.a * mixk, ..fg }), None);
