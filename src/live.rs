@@ -4,6 +4,7 @@
 use super::*;
 use windows::core::BSTR;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::IMMDevice;
 use windows::Win32::System::Wmi::*;
 
 pub const WM_HUD: u32 = WM_USER + 5;
@@ -463,67 +464,117 @@ fn endpoint() -> Option<IAudioEndpointVolume> {
     }
 }
 
-/// (id, name) of the default audio output.
-fn default_device() -> Option<(String, String)> {
+/// (id, name) of the default device for `flow`/`role`.
+fn default_device(en: &IMMDeviceEnumerator, flow: windows::Win32::Media::Audio::EDataFlow, role: windows::Win32::Media::Audio::ERole) -> Option<(String, String, IMMDevice)> {
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     unsafe {
-        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        let dev = en.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let dev = en.GetDefaultAudioEndpoint(flow, role).ok()?;
         let id = dev.GetId().ok()?;
         let ids = id.to_string().unwrap_or_default();
         CoTaskMemFree(Some(id.0 as _));
         let name = dev.OpenPropertyStore(STGM_READ).ok().and_then(|st| st.GetValue(&PKEY_Device_FriendlyName).ok())
             .map(|v| v.to_string()).unwrap_or_default();
-        Some((ids, name))
+        Some((ids, name, dev))
     }
 }
 
-fn capture_endpoint() -> Option<IAudioEndpointVolume> {
-    unsafe {
-        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        en.GetDefaultAudioEndpoint(windows::Win32::Media::Audio::eCapture, windows::Win32::Media::Audio::eCommunications).ok()?.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
-    }
+/// Audio events for `volume_thread`: 0 = volume or mute changed, 1 = devices changed.
+#[windows::core::implement(windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback)]
+struct VolumeEvents(Sender<u8>);
+impl windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback_Impl for VolumeEvents_Impl {
+    fn OnNotify(&self, _: *mut windows::Win32::Media::Audio::AUDIO_VOLUME_NOTIFICATION_DATA) -> windows::core::Result<()> { let _ = self.0.send(0); Ok(()) }
 }
 
-/// Polls volume 5 times a second (a read costs microseconds); checks the output device every second.
+#[windows::core::implement(windows::Win32::Media::Audio::IMMNotificationClient)]
+struct DeviceEvents(Sender<u8>);
+impl windows::Win32::Media::Audio::IMMNotificationClient_Impl for DeviceEvents_Impl {
+    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: windows::Win32::Media::Audio::DEVICE_STATE) -> windows::core::Result<()> { let _ = self.0.send(1); Ok(()) }
+    fn OnDeviceAdded(&self, _: &PCWSTR) -> windows::core::Result<()> { let _ = self.0.send(1); Ok(()) }
+    fn OnDeviceRemoved(&self, _: &PCWSTR) -> windows::core::Result<()> { let _ = self.0.send(1); Ok(()) }
+    fn OnDefaultDeviceChanged(&self, _: windows::Win32::Media::Audio::EDataFlow, _: windows::Win32::Media::Audio::ERole, _: &PCWSTR) -> windows::core::Result<()> { let _ = self.0.send(1); Ok(()) }
+    fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &windows::Win32::Foundation::PROPERTYKEY) -> windows::core::Result<()> { Ok(()) }
+}
+
+/// An endpoint's volume control with our change callback registered (unregistered on drop).
+struct Watched { id: String, vol: IAudioEndpointVolume, cb: windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback }
+impl Watched {
+    fn new(id: String, dev: &IMMDevice, cb: &windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback) -> Option<Self> {
+        let vol = unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()? };
+        unsafe { vol.RegisterControlChangeNotify(cb).ok()? };
+        Some(Watched { id, vol, cb: cb.clone() })
+    }
+}
+impl Drop for Watched { fn drop(&mut self) { unsafe { let _ = self.vol.UnregisterControlChangeNotify(&self.cb); } } }
+
+/// Volume, mute, mic mute and output device, all from Windows audio notifications. A check every
+/// 30 s covers a restarted audio service (which drops the callbacks).
 fn volume_thread() {
+    use windows::Win32::Media::Audio::{eCapture, eCommunications, IMMNotificationClient};
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback;
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-    let mut ep = None;
+    let (tx, rx) = channel::<u8>();
+    let cb: IAudioEndpointVolumeCallback = VolumeEvents(tx.clone()).into();
+    let client: IMMNotificationClient = DeviceEvents(tx).into();
+    let mut en: Option<IMMDeviceEnumerator> = None;
+    let (mut out, mut mic): (Option<Watched>, Option<Watched>) = (None, None);
     let mut last: Option<(f32, bool)> = None;
-    let mut mic_ep: Option<IAudioEndpointVolume> = None;
     let mut mic_last: Option<bool> = None;
     let mut dev_id: Option<String> = None;
-    let mut n = 0u32;
+    let mut devices = true;
     loop {
-        std::thread::sleep(Duration::from_millis(200));
-        n += 1;
-        if n % 5 == 0 {
-            if let Some((id, name)) = default_device() {
-                if dev_id.as_ref().is_some_and(|d| *d != id) {
-                    // New output: its different level is not a volume change
-                    ep = endpoint(); last = None;
-                    *AUDIO_NAME.lock().unwrap() = name;
-                    show(Hud::Audio, 2600);
+        if en.is_none() {
+            en = unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL).ok() };
+            if let Some(e) = &en { unsafe { let _ = e.RegisterEndpointNotificationCallback(&client); } }
+            (out, mic, devices) = (None, None, true);
+        }
+        if devices && let Some(e) = &en {
+            match default_device(e, eRender, eConsole) {
+                Some((id, name, dev)) => {
+                    if out.as_ref().is_none_or(|w| w.id != id) {
+                        out = Watched::new(id.clone(), &dev, &cb);
+                        if dev_id.as_ref().is_some_and(|d| *d != id) {
+                            // New output: its different level is not a volume change
+                            last = None;
+                            *AUDIO_NAME.lock().unwrap() = name;
+                            show(Hud::Audio, 2600);
+                        }
+                        dev_id = Some(id);
+                    }
                 }
-                dev_id = Some(id);
+                None => out = None,
             }
-            // Mic mute state; the endpoint is refreshed every 5 s since the default mic can change
-            if n % 25 == 0 { mic_ep = None; }
-            if mic_ep.is_none() { mic_ep = capture_endpoint(); mic_last = None; }
-            if let Some(m) = &mic_ep {
-                match unsafe { m.GetMute() } {
-                    Ok(b) => { let b = b.as_bool(); if mic_last.is_some_and(|l| l != b) { show(Hud::Mic(b), 1800); } mic_last = Some(b); }
-                    Err(_) => mic_ep = None,
-                }
+            match default_device(e, eCapture, eCommunications) {
+                Some((id, _, dev)) => if mic.as_ref().is_none_or(|w| w.id != id) { mic = Watched::new(id, &dev, &cb); mic_last = None; },
+                None => mic = None,
             }
         }
-        if ep.is_none() { ep = endpoint(); }
-        let Some(v) = &ep else { continue };
-        let cur = unsafe { (v.GetMasterVolumeLevelScalar().unwrap_or(0.0), v.GetMute().map(|b| b.as_bool()).unwrap_or(false)) };
-        if let Some(l) = last {
-            if (l.0 - cur.0).abs() > 0.004 || l.1 != cur.1 { *VOL_BUMP.lock().unwrap() = Some(Instant::now()); show(Hud::Volume(cur.0, cur.1), 1600); }
+        if let Some(w) = &out {
+            let cur = unsafe { (w.vol.GetMasterVolumeLevelScalar().unwrap_or(0.0), w.vol.GetMute().map(|b| b.as_bool()).unwrap_or(false)) };
+            if let Some(l) = last {
+                if (l.0 - cur.0).abs() > 0.004 || l.1 != cur.1 { *VOL_BUMP.lock().unwrap() = Some(Instant::now()); show(Hud::Volume(cur.0, cur.1), 1600); }
+            }
+            last = Some(cur);
         }
-        last = Some(cur);
+        if let Some(w) = &mic {
+            match unsafe { w.vol.GetMute() } {
+                Ok(b) => { let b = b.as_bool(); if mic_last.is_some_and(|l| l != b) { show(Hud::Mic(b), 1800); } mic_last = Some(b); }
+                Err(_) => mic = None,
+            }
+        }
+        match rx.recv_timeout(Duration::from_secs(30)) {
+            Ok(k) => devices = k == 1,
+            Err(RecvTimeoutError::Timeout) => {
+                // Audio service gone: start over with a new enumerator
+                if en.as_ref().is_some_and(|e| unsafe { e.GetDefaultAudioEndpoint(eRender, eConsole) }.is_err()) && out.is_some() {
+                    if let Some(e) = en.take() { unsafe { let _ = e.UnregisterEndpointNotificationCallback(&client); } }
+                }
+                devices = true;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        // Coalesce a burst (dragging the slider sends dozens)
+        std::thread::sleep(Duration::from_millis(30));
+        while let Ok(k) = rx.try_recv() { devices |= k == 1; }
     }
 }
 
