@@ -1,21 +1,21 @@
-//! Espectro de lo que suena en el PC (captura en bucle de la salida por defecto con WASAPI y una FFT
-//! pequeña). Solo trabaja mientras alguien lo mira (`want`); el resto del tiempo el hilo duerme.
+//! Spectrum of what the PC is playing (WASAPI loopback of the default output plus a small FFT).
+//! Only runs while something is watching (`want`); otherwise the thread sleeps.
 
 use super::*;
 use std::sync::atomic::AtomicBool;
 use windows::Win32::Media::Audio::*;
 
-/// Bandas del espectro (de graves a agudos, en escala logarítmica).
+/// Spectrum bands, bass to treble on a log scale.
 pub const BANDS: usize = 36;
 const N: usize = 1024;
 
-/// Niveles 0..1 de cada banda, ya suavizados.
+/// Smoothed 0..1 level of each band.
 pub static LEVELS: Mutex<[f32; BANDS]> = Mutex::new([0.0; BANDS]);
 static WANTED: AtomicBool = AtomicBool::new(false);
 static LAST_WANT: Mutex<Option<Instant>> = Mutex::new(None);
 static STARTED: std::sync::Once = std::sync::Once::new();
 
-/// El widget lo pide mientras se ve (si deja de pedirlo 2 s, la captura se para).
+/// Called by the widget while visible; capture stops 2 s after the last call.
 pub fn want() {
     WANTED.store(true, Ordering::Relaxed);
     *LAST_WANT.lock().unwrap() = Some(Instant::now());
@@ -28,7 +28,7 @@ fn wanted() -> bool {
     fresh
 }
 
-/// FFT radix-2 en el sitio (re, im de longitud potencia de 2).
+/// In-place radix-2 FFT (`re`/`im` length must be a power of 2).
 pub fn fft(re: &mut [f32], im: &mut [f32]) {
     let n = re.len();
     let mut j = 0;
@@ -58,7 +58,7 @@ pub fn fft(re: &mut [f32], im: &mut [f32]) {
     }
 }
 
-/// Bandas logarítmicas (40 Hz … 16 kHz) a partir de las magnitudes de la FFT, en 0..1.
+/// Log bands (40 Hz to 16 kHz) from FFT magnitudes, in 0..1.
 pub fn bands(mag: &[f32], rate: f32) -> [f32; BANDS] {
     let mut out = [0.0f32; BANDS];
     let bin_hz = rate / (2.0 * mag.len() as f32);
@@ -69,7 +69,7 @@ pub fn bands(mag: &[f32], rate: f32) -> [f32; BANDS] {
         let (i0, i1) = (((f0 / bin_hz) as usize).max(1), ((f1 / bin_hz) as usize).max(1));
         let i1 = i1.max(i0 + 1).min(mag.len());
         let m = mag[i0.min(mag.len() - 1)..i1].iter().cloned().fold(0.0f32, f32::max);
-        // A decibelios: -60 dB = 0, 0 dB = 1; los agudos se realzan un poco (si no, apenas se ven)
+        // To dB: -60 dB = 0, 0 dB = 1; treble gets a small boost or it barely shows
         let db = 20.0 * (m + 1e-9).log10() + 6.0 * (b as f32 / BANDS as f32);
         *o = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
     }
@@ -84,7 +84,7 @@ fn worker() {
             std::thread::sleep(Duration::from_millis(400));
             continue;
         }
-        // Modo demo: un espectro inventado que se mueve como música (para capturas sin sonar nada)
+        // Demo mode: a fake music-like spectrum for screenshots with nothing playing
         if sys::demo() {
             let t = Instant::now();
             while wanted() {
@@ -100,7 +100,7 @@ fn worker() {
             }
             continue;
         }
-        // Si algo falla (cambio de salida, dispositivo quitado), se vuelve a abrir en un momento
+        // On failure (output changed, device removed) reopen shortly
         let _ = capture();
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -133,7 +133,7 @@ fn capture() -> Option<()> {
                 cap.GetBuffer(&mut data, &mut frames, &mut flags, None, None).ok()?;
                 let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0;
                 for f in 0..frames as usize {
-                    // Mezcla a mono (formato de mezcla: float de 32 bits casi siempre)
+                    // Downmix to mono (the mix format is almost always 32-bit float)
                     let mut v = 0.0f32;
                     if !silent && bits == 32 {
                         let p = data as *const f32;
@@ -154,7 +154,7 @@ fn capture() -> Option<()> {
             fft(&mut re, &mut im);
             let mag: Vec<f32> = (0..N / 2).map(|i| (re[i] * re[i] + im[i] * im[i]).sqrt() * 2.0 / N as f32 * 2.0).collect();
             let b = bands(&mag, rate);
-            // Sube rápido y cae despacio (como un vúmetro)
+            // Fast attack, slow decay (like a VU meter)
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             for i in 0..BANDS {
@@ -173,8 +173,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fft_de_un_tono() {
-        // Un seno de 1 kHz a 48 kHz cae en su banda y apenas en las demás
+    fn fft_single_tone() {
+        // A 1 kHz sine at 48 kHz lands in its band and barely in the others
         let rate = 48000.0;
         let (mut re, mut im) = ((0..N).map(|i| (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / rate).sin()).collect::<Vec<_>>(), vec![0.0; N]);
         fft(&mut re, &mut im);
@@ -184,9 +184,9 @@ mod tests {
         assert!((hz - 1000.0).abs() < 60.0, "pico en {hz} Hz");
         let b = bands(&mag, rate);
         let top = b.iter().enumerate().fold((0, 0.0f32), |a, (i, v)| if *v > a.1 { (i, *v) } else { a }).0;
-        // 1 kHz está hacia la mitad de 40 Hz … 16 kHz (escala logarítmica)
+        // 1 kHz sits near the middle of 40 Hz..16 kHz on a log scale
         assert!((14..=22).contains(&top), "banda {top}");
-        // Silencio: todo a cero
+        // Silence: all zero
         assert!(bands(&vec![0.0; N / 2], rate).iter().all(|v| *v == 0.0));
     }
 }

@@ -1,29 +1,24 @@
-//! Render fuera de pantalla de los menús propios, para revisarlos sin ratón ni ventanas:
-//! `MACBAR_MENUSHOT=<carpeta>` (con `MACBAR_DEMO=1`) pinta los menús de muestra (sistema, app, menú de la
-//! barra con su submenú abierto, Dock de una app con ventanas y marca, widget y bandeja de la isla), cada
-//! uno con una fila bajo el ratón, en tema oscuro y claro, a escala 1x y 1,5x, sobre su trozo real de
-//! fondo de pantalla desenfocado (el vidrio que pone Windows detrás), y guarda
-//! `<carpeta>\<menú>_<tema>_<escala>.png` y la hoja de contactos `<carpeta>\hoja_menus.png`.
-//!
-//! No crea ventanas ni toca la configuración: es un proceso aparte del Glassbar que esté abierto.
+//! Offscreen render of our menus for review: `MACBAR_MENUSHOT=<dir>` (with `MACBAR_DEMO=1`) draws sample menus,
+//! dark/light at 1x/1.5x over the blurred wallpaper, into `<dir>\<menu>_<theme>_<scale>.png` plus `hoja_menus.png`.
+//! Separate process: creates no windows and does not touch the config.
 
 use super::*;
 use crate::desk::shot::{bitmap, device, primary_monitor, read_back, save_png};
 use windows::core::Interface;
 
-/// Fondo de pantalla alrededor del menú (DIP), para ver su borde y su sombra.
+/// Wallpaper margin around the menu (DIP), to show its border and shadow.
 const M: f32 = 26.0;
-/// Radio de las esquinas de la ventana (Windows 11) y desenfoque del vidrio (desviación típica, DIP).
+/// Window corner radius (Windows 11) and glass blur standard deviation, in DIP.
 const RADIUS: f32 = 8.0;
 const BLUR: f32 = 16.0;
-/// Alto máximo de la hoja de contactos (px).
+/// Max contact sheet height (px).
 const SHEET_MAX_H: f32 = 5000.0;
 
-/// Un menú de muestra: sus filas, la fila bajo el ratón y, si se abre un submenú, la fila que lo abre y
-/// la que se resalta dentro.
+/// A sample menu: its rows, the hovered row and, if a submenu is open, the row that opens it and the
+/// one highlighted inside.
 struct Case { name: &'static str, rows: Vec<Row>, sel: Option<String>, sub: Option<(String, Option<String>)> }
 
-/// Texto de una fila tal como sale en el menú (sin atajo ni marca).
+/// Row text as shown in the menu (no shortcut or check mark).
 fn lbl(s: &str) -> String { parse(s).0 }
 
 fn find(rows: &[Row], label: &str) -> Option<usize> { rows.iter().position(|r| r.text() == label) }
@@ -39,7 +34,7 @@ fn cases() -> Vec<Case> {
     let profiles = bar.iter().find_map(|r| match r { Row::Sub { kids, .. } => Some(kids.clone()), _ => None }).unwrap_or_default();
     let inner = normalize(profiles).iter().find(|r| r.selectable()).map(|r| r.text().to_string());
     v.push(Case { name: "barra_submenu", rows: bar, sel: None, sub: Some((lbl(t("Perfiles de widgets")), inner)) });
-    // El Dock con una app de tres ventanas (la activa, marcada)
+    // Dock menu of an app with three windows (the active one checked)
     let wins = ["Bandeja de entrada — Correo", "Glassbar · Notas de la versión", "Descargas"];
     let mut items: Vec<(String, bool, bool, Option<()>)> = vec![("Firefox".into(), false, false, None), (String::new(), false, false, None)];
     for (i, w) in wins.iter().enumerate() { items.push((w.to_string(), i == 1, true, Some(()))); }
@@ -49,16 +44,16 @@ fn cases() -> Vec<Case> {
     items.push((String::new(), false, false, None));
     items.push((tf("Cerrar {} ventanas", &[&wins.len()]), false, true, Some(())));
     v.push(Case { name: "dock", rows: crate::dock::menu_rows(&items), sel: Some(wins[0].into()), sub: None });
-    // Un widget (el del tiempo), con su tamaño, su fijación y sus diseños
+    // A widget (weather) with its size, pin and layouts
     let sizes: Vec<String> = vec![format!("      {}", t("Pequeño")), format!("✓  {}", t("Mediano")), format!("      {}", t("Grande"))];
     let profs: Vec<String> = vec![String::new(), t("Guardar disposición actual como perfil…").into()];
-    let quitar = tf("Quitar «{}»", &[&t("Tiempo")]);
+    let remove = tf("Quitar «{}»", &[&t("Tiempo")]);
     let d1 = format!("✓  {}", tf("Diseño «{}»", &[&t("Clásico")]));
     let d2 = format!("      {}", tf("Diseño «{}»", &[&t("Mínimo")]));
     let add = tf("Añadir «{}»", &[&t("Bolsa")]);
     let pin = format!("✓  {}", t("Fijar en su sitio"));
     let tree: Vec<(&str, &[String])> = vec![
-        (quitar.as_str(), &[]), (t("Sin fondo (flotantes)"), &[]), ("", &[]), (t("Tamaño"), &sizes[..]), (t("Ordenar widgets"), &[]),
+        (remove.as_str(), &[]), (t("Sin fondo (flotantes)"), &[]), ("", &[]), (t("Tamaño"), &sizes[..]), (t("Ordenar widgets"), &[]),
         (pin.as_str(), &[]), (t("Perfiles de widgets"), &profs[..]), ("", &[]), (d1.as_str(), &[]), (d2.as_str(), &[]), ("", &[]), (add.as_str(), &[]),
     ];
     v.push(Case { name: "widget", rows: crate::desk::tree_rows(&tree), sel: Some(lbl(t("Ordenar widgets"))), sub: None });
@@ -66,7 +61,7 @@ fn cases() -> Vec<Case> {
     v
 }
 
-/// Una captura: nombre, tema, escala y sus píxeles.
+/// One capture: label (name, theme, scale) and its pixels.
 pub(crate) struct Shot { pub label: String, pub w: u32, pub h: u32, pub px: Vec<u8> }
 
 pub fn run(dir: &str) -> i32 {
@@ -84,28 +79,28 @@ pub fn run(dir: &str) -> i32 {
         for light in [false, true] {
             popup::set_shot_light(Some(light));
             for s in [1.0f32, 1.5] {
-                let tema = if light { "claro" } else { "oscuro" };
-                let esc = if s == 1.0 { "1x" } else { "1.5x" };
-                let file = format!("{dir}\\{}_{tema}_{esc}.png", case.name);
+                let theme = if light { "claro" } else { "oscuro" };
+                let scale_tag = if s == 1.0 { "1x" } else { "1.5x" };
+                let file = format!("{dir}\\{}_{theme}_{scale_tag}.png", case.name);
                 let shot = render(&dc, &rt, &res, &case, light, s, mon);
                 let ok = shot.as_ref().is_some_and(|(w, h, px)| save_png(&file, *w, *h, px).is_some());
                 done.push(format!("{file} {}", if ok { "ok" } else { "FALLO" }));
-                if let Some((w, h, px)) = shot { shots.push(Shot { label: format!("{} · {tema} · {esc}", case.name), w, h, px }); }
+                if let Some((w, h, px)) = shot { shots.push(Shot { label: format!("{} · {theme} · {scale_tag}", case.name), w, h, px }); }
             }
         }
     }
     popup::set_shot_light(None);
-    let hoja = format!("{dir}\\hoja_menus.png");
-    let ok = sheet(&dc, &rt, &res.dw, &shots, 4, &hoja).is_some();
-    done.push(format!("{hoja} {}", if ok { "ok" } else { "FALLO" }));
+    let sheet_path = format!("{dir}\\hoja_menus.png");
+    let ok = sheet(&dc, &rt, &res.dw, &shots, 4, &sheet_path).is_some();
+    done.push(format!("{sheet_path} {}", if ok { "ok" } else { "FALLO" }));
     log(&done.join("\n"));
     0
 }
 
-/// Un nivel colocado en el lienzo (DIP): sitio, filas, medidas, fila resaltada y fila con submenú abierto.
+/// One menu level placed on the canvas (DIP): position, rows, metrics, highlighted row and open-submenu row.
 struct Win { at: (f32, f32), rows: Vec<Row>, m: Metrics, sel: Option<usize>, open_row: Option<usize> }
 
-/// Pinta un menú de muestra (y su submenú) encima del fondo de pantalla y devuelve sus píxeles.
+/// Draws a sample menu (and its submenu) over the wallpaper and returns its pixels.
 fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Case, light: bool, s: f32, mon: fondo::R) -> Option<(u32, u32, Vec<u8>)> {
     let rows = normalize(case.rows.clone());
     let m = res.measure(&rows);
@@ -123,7 +118,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
     let cw = wins.iter().map(|w| w.at.0 + w.m.w).fold(0.0, f32::max) + M;
     let ch = wins.iter().map(|w| w.at.1 + w.m.h).fold(0.0, f32::max) + M;
     let (wpx, hpx) = ((cw * s).round() as u32, (ch * s).round() as u32);
-    // Bajo la barra, hacia la izquierda del monitor (donde salen los menús de la barra)
+    // Below the bar, toward the left of the monitor (where bar menus open)
     let x = mon.0 + (300.0 * s) as i32;
     let y = mon.1 + ((40.0 - M) * s) as i32;
     fondo::set_shot_window(Some(((x, y, wpx as i32, hpx as i32), mon)));
@@ -131,7 +126,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
         let target = bitmap(dc, wpx, hpx, 96.0 * s, D2D1_BITMAP_OPTIONS_TARGET)?;
         dc.SetTarget(&target);
         dc.SetDpi(96.0 * s, 96.0 * s);
-        // Cada nivel se pinta aparte (con su origen y su transparencia) y se pega encima de su vidrio
+        // Each level is drawn separately (own origin and transparency) and pasted over its glass
         let mut layers = Vec::new();
         for w in &wins {
             let layer = rt.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: w.m.w, height: w.m.h }), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE).ok()?;
@@ -153,7 +148,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
         let fac: ID2D1Factory = rt.GetFactory().ok()?;
         for (w, bmp) in wins.iter().zip(&layers) {
             let r = rect(w.at.0, w.at.1, w.at.0 + w.m.w, w.at.1 + w.m.h);
-            // Sombra de ventana emergente: difusa y algo más abajo que arriba
+            // Popup shadow: soft, offset slightly downward
             for i in 0..12 {
                 let g = 1.0 + i as f32 * 1.0;
                 let a = 0.055 * (1.0 - i as f32 / 12.0);
@@ -161,7 +156,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
                 let sb = rt.CreateSolidColorBrush(&rgba(0.0, 0.0, 0.0, a), None).ok()?;
                 rt.FillRoundedRectangle(&rrect(q, RADIUS + g), &sb);
             }
-            // Vidrio: lo de detrás desenfocado, recortado a la forma de la ventana
+            // Glass: the blurred backdrop, clipped to the window shape
             let geo = fac.CreateRoundedRectangleGeometry(&rrect(r, RADIUS)).ok()?;
             let lp = D2D1_LAYER_PARAMETERS {
                 contentBounds: rect(-1e6, -1e6, 1e6, 1e6),
@@ -181,7 +176,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
                 let img = blur.GetOutput().ok()?;
                 dc.DrawImage(&img, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
             }
-            // Velo del desenfoque de Windows (`popup::set_glass`, en AABBGGRR)
+            // Tint of the Windows blur (`popup::set_glass`, AABBGGRR)
             let veil = if light { rgba(0xF4 as f32 / 255.0, 0xF4 as f32 / 255.0, 0xF4 as f32 / 255.0, 0x30 as f32 / 255.0) } else { rgba(0x28 as f32 / 255.0, 0x28 as f32 / 255.0, 0x28 as f32 / 255.0, 0x10 as f32 / 255.0) };
             let vb = rt.CreateSolidColorBrush(&veil, None).ok()?;
             rt.FillRectangle(&r, &vb);
@@ -197,8 +192,8 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
     out
 }
 
-/// Hoja de contactos: `per_row` capturas por fila (un menú por fila: oscuro y claro, a 1x y 1,5x), con su
-/// rótulo encima y a tamaño real (reducida si pasaría de `SHEET_MAX_H`).
+/// Contact sheet: `per_row` captures per row, each labelled and at real size (scaled down if taller
+/// than `SHEET_MAX_H`).
 pub(crate) fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, shots: &[Shot], per_row: usize, path: &str) -> Option<()> {
     const GAP: f32 = 24.0;
     const LBL: f32 = 28.0;

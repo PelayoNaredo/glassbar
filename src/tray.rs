@@ -1,15 +1,11 @@
-//! Iconos ocultos de la bandeja en un panel propio.
-//!
-//! Windows no da otra vía, así que se leen del panel de desbordamiento de Windows con UI Automation.
-//! Sus iconos solo existen mientras ese panel está abierto: se abre un instante VUELTO TRANSPARENTE,
-//! se lee o se pulsa el icono, y se deja exactamente como estaba (también al arrancar, por si
-//! Glassbar se cerró a mitad).
+//! Hidden tray icons in our own panel. Without our tray host they are read via UI Automation from the Windows
+//! overflow panel, which is briefly opened TRANSPARENT and always restored (also at startup, after a crash).
 
 use super::*;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel as tr_channel, Sender as TrSender};
 
-/// Iconos pequeños, del tamaño de los de la barra, sin nombre: hasta 8 por fila
+/// Small unlabeled icons, bar-sized: up to 8 per row
 const COLS: usize = 8;
 const CELL_W: f32 = 34.0;
 const CELL_H: f32 = 34.0;
@@ -19,17 +15,17 @@ const ICON: f32 = 17.0;
 fn cols(n: usize) -> usize { n.clamp(1, COLS) }
 const WM_TRAY_READY: u32 = WM_USER + 30;
 
-/// Icono tal como lo ve la barra: nombre (tooltip) y su dibujo (bitmap del ejecutable o glifo del sistema).
+/// An icon as the bar sees it: name (tooltip) and its art (exe bitmap or system glyph).
 #[derive(Clone)]
 struct Item { name: String, short: String, icon: Option<Arc<Vec<u8>>>, glyph: Option<&'static str>, host: Option<trayhost::TrayIcon>, own: bool }
 
-/// El icono de la propia Glassbar va siempre el primero: abre la Configuración (clic derecho: su menú).
+/// Glassbar's own icon always comes first: opens Settings (right click: its menu).
 fn with_own(mut v: Vec<Item>) -> Vec<Item> {
     v.insert(0, Item { name: "Glassbar".into(), short: "Glassbar".into(), icon: None, glyph: Some("\u{E713}"), host: None, own: true });
     v
 }
 
-/// Iconos ocultos desde el receptor propio: instantáneo, con su dibujo y su clic reales.
+/// Hidden icons from our own tray host: instant, with their real art and click.
 fn host_items() -> Option<Vec<Item>> {
     if !trayhost::active() { return None; }
     let v = trayhost::hidden_icons();
@@ -65,12 +61,12 @@ struct Tr {
 }
 thread_local! { static TR: RefCell<Option<Tr>> = const { RefCell::new(None) }; }
 
-// ---------------------------------------------------------------- panel de Windows (desbordamiento)
+// Windows overflow panel
 fn overflow_window() -> Option<HWND> {
     unsafe { FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None).ok().filter(|h| !h.0.is_null()) }
 }
 
-/// Deja el panel de Windows opaco y sin el estilo que le pusimos. Se llama también al arrancar.
+/// Makes the Windows panel opaque again and removes our style. Also called at startup.
 pub fn repair() {
     unsafe {
         let Some(h) = overflow_window() else { return };
@@ -104,7 +100,7 @@ fn read_elements(uia: &IUIAutomation) -> Vec<(String, IUIAutomationElement)> {
     }
 }
 
-/// Abre el panel de Windows transparente y espera a que sus iconos existan. Devuelve los elementos.
+/// Opens the Windows panel transparently and waits for its icons to exist. Returns the elements.
 fn open_invisible(uia: &IUIAutomation) -> Option<Vec<(String, IUIAutomationElement)>> {
     unsafe {
         let h = overflow_window()?;
@@ -114,7 +110,7 @@ fn open_invisible(uia: &IUIAutomation) -> Option<Vec<(String, IUIAutomationEleme
         sys::combo(&[VK_LWIN, sys::vk(b'B')]);
         std::thread::sleep(Duration::from_millis(180));
         sys::combo(&[VK_RETURN]);
-        // Los iconos aparecen en unas décimas: se espera lo justo
+        // Icons show up within a few tenths of a second: wait just enough
         let t = Instant::now();
         loop {
             std::thread::sleep(Duration::from_millis(60));
@@ -125,7 +121,7 @@ fn open_invisible(uia: &IUIAutomation) -> Option<Vec<(String, IUIAutomationEleme
     }
 }
 
-/// Espera a que el panel de Windows se cierre (o lo cierra) y lo deja opaco otra vez.
+/// Waits for the Windows panel to close (or closes it) and makes it opaque again.
 fn close_invisible(max: Duration) {
     unsafe {
         let t = Instant::now();
@@ -139,8 +135,8 @@ fn close_invisible(max: Duration) {
     repair();
 }
 
-// ---------------------------------------------------------------- de nombre a dibujo
-/// Nombres que no coinciden con el ejecutable (p. ej. la app sale en español y el proceso en inglés).
+// From name to art
+/// Names that do not match the executable (e.g. app name localized, process name in English).
 const ALIASES: [(&str, &str); 4] = [("enlace móvil", "phoneexperiencehost"), ("phone link", "phoneexperiencehost"), ("onedrive", "onedrive"), ("wallpaper engine", "wallpaper64")];
 
 fn system_glyph(name: &str) -> Option<&'static str> {
@@ -178,7 +174,7 @@ fn file_description(path: &str) -> String {
     }
 }
 
-/// Procesos en marcha: (nombre del ejecutable sin .exe, descripción, ruta). Se calcula una vez por carga.
+/// Running processes: (exe name without .exe, description, path). Computed once per load.
 fn processes() -> Vec<(String, String, String)> {
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     let mut out = Vec::new();
@@ -203,7 +199,7 @@ fn processes() -> Vec<(String, String, String)> {
     out
 }
 
-/// Ejecutable más probable de un icono de bandeja por su nombre.
+/// Most likely executable for a tray icon, by its name.
 fn exe_for(name: &str, procs: &[(String, String, String)]) -> Option<String> {
     let key = name.split(" - ").next().unwrap_or(name).trim().to_lowercase();
     if key.is_empty() { return None; }
@@ -216,7 +212,7 @@ fn exe_for(name: &str, procs: &[(String, String, String)]) -> Option<String> {
     }).map(|(_, _, p)| p.clone())
 }
 
-/// Icono del ejecutable a 64 px, en BGRA premultiplicado (formato de Direct2D).
+/// Exe icon at 64 px, premultiplied BGRA (Direct2D format).
 fn exe_icon(path: &str) -> Option<Vec<u8>> {
     unsafe {
         let mut icons = [HICON::default(); 1];
@@ -238,7 +234,7 @@ fn short_name(name: &str) -> String {
     if s.is_empty() { i18n::t("Sin nombre").into() } else { s.to_string() }
 }
 
-// ---------------------------------------------------------------- hilo de trabajo
+// Worker thread
 fn worker(rx: std::sync::mpsc::Receiver<TJob>) {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let Ok(uia) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return };
@@ -265,13 +261,13 @@ fn worker(rx: std::sync::mpsc::Receiver<TJob>) {
             }
             TJob::Click(idx, right) => {
                 let Some(els) = open_invisible(&uia) else { close_invisible(Duration::from_millis(800)); continue };
-                // Se busca por posición y se confirma por nombre (los iconos pueden haber cambiado)
+                // Look up by name, falling back to position (icons may have changed)
                 let want = ITEMS.lock().unwrap().get(idx).map(|i| i.name.clone()).unwrap_or_default();
-                let el = els.iter().find(|(n, _)| *n == want).or_else(|| els.get(idx.saturating_sub(1))) /* el 0 es el de Glassbar */.map(|(_, e)| e.clone());
+                let el = els.iter().find(|(n, _)| *n == want).or_else(|| els.get(idx.saturating_sub(1))) /* 0 is Glassbar's own */.map(|(_, e)| e.clone());
                 if let Some(el) = el {
                     unsafe {
                         if right {
-                            // Clic derecho real sobre el icono (Windows no ofrece otra forma de abrir su menú)
+                            // Real right click on the icon (Windows offers no other way to open its menu)
                             if let Ok(r) = el.CurrentBoundingRectangle() {
                                 let _ = SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2);
                                 std::thread::sleep(Duration::from_millis(40));
@@ -284,7 +280,7 @@ fn worker(rx: std::sync::mpsc::Receiver<TJob>) {
                     }
                 }
                 drop(els);
-                // El menú de la app puede tardar en cerrarse: se espera hasta 20 s; un clic normal, 3 s
+                // The app menu may take a while to close: wait up to 20 s; a normal click, 3 s
                 close_invisible(Duration::from_secs(if right { 20 } else { 3 }));
             }
         }
@@ -293,8 +289,8 @@ fn worker(rx: std::sync::mpsc::Receiver<TJob>) {
 
 fn tjob(j: TJob) { if let Some(tx) = TJOBS.get() { let _ = tx.send(j); } }
 
-// ---------------------------------------------------------------- ventana del panel
-/// Abre o cierra el panel. `anchor_right` es el borde derecho del botón ^ en píxeles de pantalla.
+// Panel window
+/// Opens or closes the panel. `anchor_right` is the right edge of the ^ button in screen pixels.
 pub fn toggle(anchor_right: i32) {
     let visible = is_open();
     if visible { hide(); return; }
@@ -302,13 +298,13 @@ pub fn toggle(anchor_right: i32) {
     if just { return; }
     if TR.with(|t| t.borrow().is_none()) { create(); }
     TR.with(|t| if let Some(t) = t.borrow_mut().as_mut() { t.anchor_right = anchor_right; t.return_to = last_fg(); });
-    // Con el receptor propio los iconos ya están aquí: se abre al instante
+    // With our own tray host the icons are already here: open instantly
     if let Some(items) = host_items() {
         *ITEMS.lock().unwrap() = with_own(items);
         show_now();
         return;
     }
-    // Si no, se leen del panel de Windows (invisible) y luego se muestra el nuestro
+    // Otherwise read them from the (invisible) Windows panel, then show ours
     tjob(TJob::Load);
 }
 
@@ -319,7 +315,7 @@ pub fn is_open() -> bool { TR.with(|t| t.borrow().as_ref().is_some_and(|t| popup
 
 fn hide() { hide_ex(true); }
 
-/// Oculta el panel. `restore`: devolver el foco a la app de antes (no si un icono va a abrir algo).
+/// Hides the panel. `restore`: return focus to the previous app (not when an icon is about to open something).
 fn hide_ex(restore: bool) {
     let hw = TR.with(|t| t.borrow_mut().as_mut().map(|t| { t.hidden_at = Some(Instant::now()); (t.hwnd, t.return_to) }));
     let Some((hwnd, ret)) = hw else { return };
@@ -347,7 +343,7 @@ fn create() {
             anchor_right: 0, return_to: HWND::default(), hidden_at: None,
         };
         TR.with(|c| *c.borrow_mut() = Some(t));
-        // El canal existe ANTES de lanzar el hilo: así el primer trabajo nunca se pierde
+        // Create the channel BEFORE spawning the thread so the first job is never lost
         let (tx, rx) = tr_channel::<TJob>();
         let _ = TJOBS.set(tx);
         std::thread::spawn(move || worker(rx));
@@ -419,9 +415,9 @@ fn paint(hwnd: HWND) {
                 let _ = (&tile, &t.f_lbl);
             }
             let nc = cols(items.len());
-            // Al abrir, los iconos aparecen en cascada con un pequeño rebote (uno tras otro)
+            // On open, icons pop in one after another with a small bounce
             let cm = popup::content_matrix(hwnd, w);
-            // (con movimiento reducido, sin la cascada: los iconos ya están en su sitio)
+            // (reduced motion: no stagger, icons already in place)
             let opened = popup::reveal_elapsed(hwnd).filter(|_| !crate::deskv3::reduced());
             for (i, it) in items.iter().enumerate() {
                 let (col, row) = ((i % nc) as f32, (i / nc) as f32);
@@ -443,7 +439,7 @@ fn paint(hwnd: HWND) {
             }
             rt.PopLayer();
             rt.SetTransform(&popup::IDENTITY);
-            // Fotograma perdido: se repite con un lienzo nuevo (si no, quedaba lo viejo a la vista)
+            // Lost frame: retry with a new target (otherwise stale content stayed visible)
             if rt.EndDraw(None, None).is_err() { t.target = None; t.bmps.clear(); let _ = InvalidateRect(Some(hwnd), None, false); }
         });
         let _ = EndPaint(hwnd, &ps);
@@ -483,7 +479,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_LBUTTONUP | WM_RBUTTONUP => {
                 if let Some(i) = item_at(hwnd, lp) {
                     let right = msg == WM_RBUTTONUP;
-                    // El icono de Glassbar: clic abre la Configuración; clic derecho, su menú de siempre
+                    // Glassbar icon: click opens Settings; right click, its usual menu
                     if ITEMS.lock().unwrap().get(i).is_some_and(|it| it.own) {
                         hide_ex(false);
                         if right { crate::glassbar_menu(); } else { crate::settings::open(); }
@@ -491,17 +487,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     }
                     let host = ITEMS.lock().unwrap().get(i).and_then(|it| it.host.clone());
                     match host {
-                        // Icono del receptor propio: el clic va directo a la app, como desde la barra de tareas
-                        // Los iconos del propio Explorador (Bluetooth…) no atienden avisos de fuera: van por su panel
+                        // Our tray host: the click goes straight to the app, as from the taskbar.
+                        // Explorer's own icons (Bluetooth...) ignore outside callbacks: use its panel
                         Some(h) if h.cbmsg != 0 && !h.exe.to_lowercase().ends_with("\\explorer.exe") => {
                             let mut pt = POINT::default();
                             let _ = GetCursorPos(&mut pt);
-                            // El permiso para ponerse delante se da mientras somos la ventana activa
+                            // Foreground permission can be granted while we are the active window
                             let _ = AllowSetForegroundWindow(h.pid);
                             hide_ex(false);
                             trayhost::click(&h, right, pt.x, pt.y);
                         }
-                        // Sin mensaje de aviso conocido (o sin receptor): se pulsa en el panel de Windows
+                        // No known callback message (or no tray host): click it in the Windows panel
                         _ => { hide(); tjob(TJob::Click(i, right)); }
                     }
                 }
