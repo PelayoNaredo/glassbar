@@ -1,42 +1,23 @@
-//! Efecto al minimizar hacia el icono del Dock, como en macOS: «Escala» (la ventana se encoge y viaja
-//! hasta su icono) o «Genio» (se estrecha por abajo en curva hacia el icono y se cuela en él).
-//!
-//! La ventana es de otra app: no se puede animar. Lo que se anima es su imagen. Al empezar a minimizarse
-//! (gancho `EVENT_SYSTEM_MINIMIZESTART`, solo puesto con el efecto elegido) se registra su miniatura de
-//! DWM (`DwmRegisterThumbnail`: la compone el propio Windows, no se copia nada por la CPU, y sigue dando
-//! la imagen de antes aunque ya esté minimizada) en una capa transparente, sin foco, que deja pasar el
-//! ratón y va encima de todo. «Escala» es una miniatura cuyo destino se encoge; «Genio» son `STRIPS`
-//! miniaturas de la misma ventana, cada una con su franja de la imagen (`rcSource`) en su sitio de la
-//! malla deformada (`rcDestination`). Al acabar se sueltan las miniaturas y se esconde la capa: sin
-//! animación, cero coste (ni temporizadores ni fotogramas; el gancho solo despierta al minimizar).
-//!
-//! Va al latido del Dock (`frames`), con su paso de tiempo (ya estirado por la velocidad de las
-//! animaciones, `card::paso`); con «Sin animaciones» o «Reducir movimiento» no se hace nada.
-//!
-//! La animación de minimizar de Windows NO se toca: quitarla para una sola ventana de otra app no se
-//! puede (los atributos de DWM de una ventana solo los cambia su proceso) y quitarla para todas
-//! (`SPI_SETANIMATION`) sería cambiar un ajuste del sistema. Si está puesta, las dos se ven a la vez.
-//!
-//! La geometría (franjas de origen y destino para un progreso dado) es pura y tiene pruebas.
-//! `MACBAR_GENIESHOT=<carpeta>` (ver `shot`) pinta fotogramas con una ventana de demostración.
+//! macOS-style minimize-to-Dock effects ("Scale" and "Genie"), animated with DWM thumbnails of the
+//! window (one per strip for Genie) on a click-through overlay layer.
+
+// Windows' own minimize animation is left alone: DWM attributes of another process's window can't be
+// changed, and SPI_SETANIMATION is a system-wide setting.
 
 use super::*;
 use model::{Edge, MinFx};
 use std::cell::Cell;
 
-/// Duración (s, a velocidad normal) de cada efecto.
+/// Duration in seconds at normal speed.
 const DUR_SCALE: f32 = 0.32;
 const DUR_GENIE: f32 = 0.38;
-/// Franjas de la malla del genio (una miniatura de DWM por franja) para una ventana corriente.
 #[cfg(test)]
 const STRIPS: usize = 36;
 
-/// Franjas del genio para una ventana de `extent` píxeles en la dirección del Dock: unas 8 px cada una
-/// al empezar (con menos se ven escalones en la curva), entre 24 y 80 miniaturas.
+/// About 8 px per strip (fewer shows steps in the curve), clamped to 24..80 thumbnails.
 pub(super) fn strip_count(extent: f32) -> usize { ((extent / 8.0).round().max(0.0) as usize).clamp(24, 80) }
 
-/// Una franja: qué trozo de la imagen (0..1, izquierda, arriba, derecha, abajo) va a qué rectángulo de
-/// la pantalla (píxeles, en coma flotante).
+/// Maps a slice of the image (`src`, 0..1 LTRB) to a screen rect (`dst`, float pixels).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Strip { pub src: [f32; 4], pub dst: [f32; 4] }
 
@@ -47,32 +28,30 @@ fn ease_in_out(x: f32) -> f32 { let x = clamp01(x); if x < 0.5 { 4.0 * x * x * x
 
 pub(super) fn duration(fx: MinFx) -> f32 { if fx == MinFx::Genie { DUR_GENIE } else { DUR_SCALE } }
 
-/// Opacidad de la imagen: entera casi todo el camino y se funde con el icono al final.
+/// Fully opaque most of the way, fades into the icon at the end.
 pub(super) fn alpha(t: f32) -> f32 { 1.0 - smooth((t - 0.72) / 0.28) }
 
-// Todo se calcula como si el Dock estuviera abajo: u a lo largo del Dock y v hacia él. A un lado se gira
-// (derecha: u = y, v = x; izquierda: u = y, v = -x).
+// Everything is computed as if the Dock were at the bottom: u along the Dock, v towards it
+// (right: u = y, v = x; left: u = y, v = -x).
 fn to_axis(e: Edge, r: [f32; 4]) -> [f32; 4] {
     match e { Edge::Bottom => r, Edge::Right => [r[1], r[0], r[3], r[2]], Edge::Left => [r[1], -r[2], r[3], -r[0]] }
 }
 fn from_axis(e: Edge, a: [f32; 4]) -> [f32; 4] {
     match e { Edge::Bottom => a, Edge::Right => [a[1], a[0], a[3], a[2]], Edge::Left => [-a[3], a[0], -a[1], a[2]] }
 }
-/// Trozo de la imagen (0..1) entre `s0` y `s1` a lo largo de v (0: el lado lejos del Dock).
+/// Image slice between `s0` and `s1` along v (0 = side farthest from the Dock).
 fn src_of(e: Edge, s0: f32, s1: f32) -> [f32; 4] {
     match e { Edge::Bottom => [0.0, s0, 1.0, s1], Edge::Right => [s0, 0.0, s1, 1.0], Edge::Left => [1.0 - s1, 0.0, 1.0 - s0, 1.0] }
 }
 
-/// Las franjas del fotograma `t` (0..1) de la ventana `win` yendo al icono `icon` (pantalla, píxeles).
-/// Escala: una sola. Genio: `n`; si el icono no queda más allá del borde de arriba de la ventana (una
-/// ventana encima del Dock escondido, por ejemplo), cae en la escala.
+/// Strips for frame `t` (0..1). Scale yields one; Genie yields `n`, falling back to Scale when the icon
+/// isn't past the window's top edge (e.g. a window over a hidden Dock).
 pub(super) fn strips(fx: MinFx, edge: Edge, win: [f32; 4], icon: [f32; 4], t: f32, n: usize) -> Vec<Strip> {
     let t = clamp01(t);
     let (w, ic) = (to_axis(edge, win), to_axis(edge, icon));
     if fx == MinFx::Genie && n > 0 && ic[1] > w[1] + 1.0 {
-        // 1) Los lados se curvan hacia el icono (de la parte de arriba de la ventana al borde de arriba del
-        //    icono: más allá, ya del ancho del icono); 2) el borde de abajo baja al icono enseguida y el de
-        //    arriba lo sigue después, con la imagen repartida a lo largo de la curva.
+        // Sides curve towards the icon; the bottom edge reaches it early and the top edge follows,
+        // with the image spread along the curve.
         let a = smooth(t / 0.45);
         let vb = lerp(w[3], ic[3], ease_in_out(t / 0.6));
         let vt = lerp(w[1], ic[1], ease_in_out((t - 0.2) / 0.8));
@@ -90,9 +69,8 @@ pub(super) fn strips(fx: MinFx, edge: Edge, win: [f32; 4], icon: [f32; 4], t: f3
     vec![Strip { src: [0.0, 0.0, 1.0, 1.0], dst: from_axis(edge, d) }]
 }
 
-/// Una franja en píxeles enteros: destino relativo a `origin` (la esquina de la capa) y origen en los
-/// píxeles de la imagen (`size`). Los bordes se redondean igual en las dos franjas que los comparten:
-/// sin rendijas ni solapes entre ellas. None si no ocupa nada.
+/// Integer (dst relative to `origin`, src in image pixels). Shared edges round identically, so
+/// neighbours never gap or overlap. None if empty.
 pub(super) fn to_px(s: &Strip, origin: (i32, i32), size: (i32, i32)) -> Option<(RECT, RECT)> {
     let r = |v: f32| v.round() as i32;
     let d = RECT { left: r(s.dst[0]) - origin.0, top: r(s.dst[1]) - origin.1, right: r(s.dst[2]) - origin.0, bottom: r(s.dst[3]) - origin.1 };
@@ -101,11 +79,8 @@ pub(super) fn to_px(s: &Strip, origin: (i32, i32), size: (i32, i32)) -> Option<(
     (d.right > d.left && d.bottom > d.top && src.right > src.left && src.bottom > src.top).then_some((d, src))
 }
 
-/// Dónde estaba la ventana antes de minimizarse (pantalla, píxeles). `normal`: su `rcNormalPosition`
-/// (en coordenadas del área de trabajo), `mon` y `work`: el monitor y su área de trabajo, `max`: se
-/// minimizó maximizada, `size`: el tamaño de su imagen de DWM. Maximizada ocupa el área de trabajo más
-/// sus bordes invisibles; si el tamaño no cuadra con `normal` (encajada a media pantalla, por ejemplo), se
-/// centra en ella con el tamaño de la imagen, dentro del monitor.
+/// Screen rect before minimizing. `normal` is in work-area coordinates. If `size` doesn't match it
+/// (e.g. snapped), the image is centred on it, kept inside the monitor.
 pub(super) fn restored_rect(normal: RECT, mon: RECT, work: RECT, max: bool, size: (i32, i32)) -> RECT {
     if max {
         let bx = ((size.0 - (work.right - work.left)) / 2).clamp(0, 32);
@@ -122,7 +97,6 @@ pub(super) fn restored_rect(normal: RECT, mon: RECT, work: RECT, max: bool, size
     RECT { left, top, right: left + size.0, bottom: top + size.1 }
 }
 
-// ---------------------------------------------------------------- en pantalla
 struct Run { src: isize, thumbs: Vec<isize>, size: (i32, i32), origin: (i32, i32), win: [f32; 4], icon: [f32; 4], edge: Edge, fx: MinFx, t: f32 }
 
 thread_local! {
@@ -131,7 +105,6 @@ thread_local! {
     static RUN: RefCell<Option<Run>> = const { RefCell::new(None) };
 }
 
-/// Pone o quita el gancho de «empieza a minimizarse» (solo con el efecto elegido y el Dock abierto).
 pub(super) fn sync_hook(on: bool) {
     let cur = HOOK.with(|h| h.get());
     unsafe {
@@ -146,7 +119,6 @@ pub(super) fn sync_hook(on: bool) {
     }
 }
 
-/// Al cerrar el Dock: fuera el gancho, la animación y la capa.
 pub(super) fn stop() {
     sync_hook(false);
     finish();
@@ -159,7 +131,7 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_
     super::minimizing(hwnd.0 as isize);
 }
 
-/// La capa donde se ven las miniaturas (se crea la primera vez y se guarda escondida).
+/// Created on first use and kept hidden between runs.
 fn layer(owner: HWND) -> Option<HWND> {
     let l = LAYER.with(|c| c.get());
     if l != 0 && unsafe { IsWindow(Some(HWND(l as _))).as_bool() } { return Some(HWND(l as _)); }
@@ -168,8 +140,7 @@ fn layer(owner: HWND) -> Option<HWND> {
         let class = w!("GlassbarDockGenie");
         let wc = WNDCLASSW { lpfnWndProc: Some(layer_proc), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
         RegisterClassW(&wc);
-        // Transparente a los clics (capa + WS_EX_TRANSPARENT), sin superficie propia (solo las miniaturas)
-        // y propiedad del Dock, así va encima de él
+        // Click-through, no surface of its own, owned by the Dock so it stays above it
         let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT,
             class, w!("Glassbar genie"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(hinst.into()), None).ok()?;
         let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
@@ -189,7 +160,6 @@ unsafe extern "system" fn layer_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-/// Empieza la animación de la ventana `src` hacia el icono `icon` (pantalla, píxeles).
 pub(super) fn start(src: isize, icon: RECT, edge: Edge, fx: MinFx, owner: HWND) {
     if fx == MinFx::None || crate::deskv3::reduced() { return; }
     finish();
@@ -203,7 +173,7 @@ pub(super) fn start(src: isize, icon: RECT, edge: Edge, fx: MinFx, owner: HWND) 
         let Ok(first) = DwmRegisterThumbnail(l, s) else { return };
         let _ = DwmUpdateThumbnailProperties(first, &hide);
         let mut thumbs = vec![first];
-        // Windows no da su imagen (solo la barra de título de la minimizada): sin efecto
+        // Windows may only give the minimized title bar; too small means no effect
         let size = DwmQueryThumbnailSourceSize(first).ok().map(|z| (z.cx, z.cy)).unwrap_or((0, 0));
         let extent = if edge == Edge::Bottom { size.1 } else { size.0 } as f32;
         let n = if fx == MinFx::Genie { strip_count(extent) } else { 1 };
@@ -221,14 +191,14 @@ pub(super) fn start(src: isize, icon: RECT, edge: Edge, fx: MinFx, owner: HWND) 
         let _ = GetMonitorInfoW(hm, &mut mi);
         let max = wp.flags.0 & WPF_RESTORETOMAXIMIZED.0 != 0;
         let r = restored_rect(wp.rcNormalPosition, mi.rcMonitor, mi.rcWork, max, size);
-        // La capa cubre la ventana y el icono (dentro del escritorio virtual)
+        // Layer covers window and icon, clipped to the virtual desktop
         let (vx, vy, vw, vh) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
         let bx = RECT { left: (r.left.min(icon.left) - 2).max(vx), top: (r.top.min(icon.top) - 2).max(vy), right: (r.right.max(icon.right) + 2).min(vx + vw), bottom: (r.bottom.max(icon.bottom) + 2).min(vy + vh) };
         if bx.right <= bx.left || bx.bottom <= bx.top { for id in thumbs { let _ = DwmUnregisterThumbnail(id); } return; }
         let f = |r: RECT| [r.left as f32, r.top as f32, r.right as f32, r.bottom as f32];
         let run = Run { src, thumbs, size, origin: (bx.left, bx.top), win: f(r), icon: f(icon), edge, fx, t: 0.0 };
         let _ = SetWindowPos(l, Some(HWND_TOPMOST), bx.left, bx.top, bx.right - bx.left, bx.bottom - bx.top, SWP_NOACTIVATE);
-        // (el primer fotograma, colocado antes de enseñar la capa: no sale nada en 0,0)
+        // Place the first frame before showing the layer so nothing flashes at 0,0
         apply(&run);
         RUN.with(|c| *c.borrow_mut() = Some(run));
         let _ = SetWindowPos(l, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -236,7 +206,6 @@ pub(super) fn start(src: isize, icon: RECT, edge: Edge, fx: MinFx, owner: HWND) 
     frames::wake(owner);
 }
 
-/// Coloca las miniaturas en el fotograma de `run.t`.
 fn apply(run: &Run) {
     let st = strips(run.fx, run.edge, run.win, run.icon, run.t, run.thumbs.len());
     let op = (alpha(run.t) * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -254,7 +223,7 @@ fn apply(run: &Run) {
     }
 }
 
-/// Un fotograma (con el paso de tiempo del Dock). true mientras siga.
+/// Advances one frame; true while still running.
 pub(super) fn frame(dt: f32) -> bool {
     let going = RUN.with(|c| {
         let mut g = c.borrow_mut();
@@ -272,7 +241,6 @@ pub(super) fn frame(dt: f32) -> bool {
     }
 }
 
-/// Acaba la animación: fuera las miniaturas y la capa escondida.
 fn finish() {
     let Some(run) = RUN.with(|c| c.borrow_mut().take()) else { return };
     unsafe {
@@ -282,10 +250,8 @@ fn finish() {
     }
 }
 
-// ---------------------------------------------------------------- capturas
-/// `MACBAR_GENIESHOT=<carpeta>`: pinta fuera de pantalla (sin ventanas ni ganchos) la animación con una
-/// ventana de demostración dibujada aquí, en t = 0, 0,25, 0,5, 0,75 y 1, con las mismas franjas que en
-/// pantalla (y redondeadas igual): `<efecto>_<borde>_t<NN>.png` y una hoja con todas (`hoja_genio.png`).
+/// `MACBAR_GENIESHOT=<dir>`: renders the animation offscreen with a demo window at several `t`,
+/// using the same strips and rounding as on screen, plus a contact sheet.
 pub(crate) mod shot {
     use super::*;
     use crate::desk::shot::{bitmap, device, read_back, save_png};
@@ -294,12 +260,12 @@ pub(crate) mod shot {
     const W: f32 = 960.0;
     const H: f32 = 600.0;
     const TS: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
-    /// Escala de cada fotograma en la hoja
+    /// Scale of each frame on the sheet
     const K: f32 = 0.34;
 
     fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\genieshot.txt"), format!("{s}\n")); }
 
-    /// La escena de cada borde: ventana y el icono de destino (con el resto del Dock alrededor).
+    /// (window, target icon, Dock slab) for each edge.
     fn scene(e: Edge) -> ([f32; 4], [f32; 4], [f32; 4]) {
         let icon = 48.0;
         match e {
@@ -323,8 +289,7 @@ pub(crate) mod shot {
 
     fn brush(rt: &ID2D1RenderTarget, c: D2D1_COLOR_F) -> Option<ID2D1SolidColorBrush> { unsafe { rt.CreateSolidColorBrush(&c, None).ok() } }
 
-    /// La ventana de demostración (480 × 340): barra de título, barra lateral, una cuadrícula y bloques de
-    /// colores, para que se vea bien cómo se deforma.
+    /// 480×340 demo window with a grid and colour blocks so the deformation is easy to see.
     fn demo_window(dc: &ID2D1DeviceContext) -> Option<ID2D1Bitmap1> {
         let (w, h) = (480u32, 340u32);
         let bmp = bitmap(dc, w, h, 96.0, D2D1_BITMAP_OPTIONS_TARGET)?;
@@ -346,7 +311,6 @@ pub(crate) mod shot {
             rt.FillRectangle(&rect(0.0, 32.0, 110.0, fh), &brush(&rt, rgba(0.92, 0.93, 0.95, 1.0))?);
             let acc = brush(&rt, rgba(0.16, 0.47, 0.96, 1.0))?;
             for i in 0..7 { rt.FillRoundedRectangle(&rrect(rect(12.0, 48.0 + i as f32 * 30.0, if i == 1 { 98.0 } else { 80.0 }, 62.0 + i as f32 * 30.0), 3.0), if i == 1 { &acc } else { &dot }); }
-            // Cuadrícula (se ve cómo se curvan las líneas)
             let line = brush(&rt, rgba(0.70, 0.72, 0.78, 1.0))?;
             let mut x = 130.0;
             while x < fw - 10.0 { rt.DrawLine(Vector2 { X: x, Y: 48.0 }, Vector2 { X: x, Y: fh - 14.0 }, &line, 1.0, None); x += 28.0; }
@@ -363,8 +327,6 @@ pub(crate) mod shot {
         }
     }
 
-    /// Un fotograma: fondo, Dock con el icono de destino resaltado, el contorno de dónde estaba la ventana
-    /// y la ventana (por franjas) en el instante `t`.
     fn draw(rt: &ID2D1RenderTarget, win_bmp: &ID2D1Bitmap1, fx: MinFx, e: Edge, t: f32) -> Option<()> {
         let (win, icon, slab) = scene(e);
         unsafe {
@@ -372,7 +334,7 @@ pub(crate) mod shot {
             rt.FillRectangle(&rect(0.0, 0.0, W, H), &bg0);
             let bg1 = brush(rt, rgba(0.36, 0.20, 0.46, 0.55))?;
             rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: W * 0.75, Y: H * 0.2 }, radiusX: 420.0, radiusY: 300.0 }, &bg1);
-            // El Dock: placa de cristal con iconos de colores y el de destino en naranja
+            // Target icon in orange
             rt.FillRoundedRectangle(&rrect(rect(slab[0], slab[1], slab[2], slab[3]), 18.0), &brush(rt, rgba(1.0, 1.0, 1.0, 0.16))?);
             rt.DrawRoundedRectangle(&rrect(rect(slab[0] + 0.5, slab[1] + 0.5, slab[2] - 0.5, slab[3] - 0.5), 17.5), &brush(rt, rgba(1.0, 1.0, 1.0, 0.30))?, 1.0, None);
             let along = if e == Edge::Bottom { slab[2] - slab[0] } else { slab[3] - slab[1] };
@@ -385,7 +347,7 @@ pub(crate) mod shot {
                 rt.FillRoundedRectangle(&rrect(r, 11.0), &grey);
             }
             rt.FillRoundedRectangle(&rrect(rect(icon[0], icon[1], icon[2], icon[3]), 11.0), &brush(rt, rgba(1.0, 0.58, 0.16, 1.0))?);
-            // Dónde estaba la ventana (para comparar)
+            // Original window outline, for comparison
             rt.DrawRectangle(&rect(win[0] + 0.5, win[1] + 0.5, win[2] - 0.5, win[3] - 0.5), &brush(rt, rgba(1.0, 1.0, 1.0, 0.28))?, 1.0, None);
             let size = { let s = win_bmp.GetPixelSize(); (s.width as i32, s.height as i32) };
             let a = alpha(t);
@@ -429,7 +391,7 @@ pub(crate) mod shot {
                 cells.push(px);
             }
         }
-        // La hoja: una fila por efecto y borde, con los cinco instantes
+        // Sheet: one row per (effect, edge)
         unsafe {
             dc.SetTarget(&sheet);
             rt.BeginDraw();
@@ -464,25 +426,23 @@ mod tests {
     fn inside(r: [f32; 4], o: [f32; 4], e: f32) -> bool { r[0] >= o[0] - e && r[1] >= o[1] - e && r[2] <= o[2] + e && r[3] <= o[3] + e }
     fn area(v: &[Strip]) -> f32 { v.iter().map(|s| (s.dst[2] - s.dst[0]) * (s.dst[3] - s.dst[1])).sum() }
 
-    /// El icono de cada borde, más allá de la ventana en la dirección del Dock.
+    /// Icon past the window in the Dock's direction.
     fn icon_for(e: Edge) -> [f32; 4] {
         match e { Edge::Bottom => ICON, Edge::Left => [10.0, 300.0, 58.0, 348.0], Edge::Right => [1500.0, 300.0, 1548.0, 348.0] }
     }
 
     #[test]
-    fn genio_empieza_en_la_ventana_y_acaba_en_el_icono() {
+    fn genie_starts_at_window_and_ends_in_icon() {
         for e in Edge::ALL {
             let ic = icon_for(e);
             let v0 = strips(MinFx::Genie, e, WIN, ic, 0.0, STRIPS);
             assert_eq!(v0.len(), STRIPS);
-            // Al principio, la ventana entera y en su sitio (cada franja con todo el ancho)
+            // At t=0 the whole window, in place
             let bb = v0.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, s| [a[0].min(s.dst[0]), a[1].min(s.dst[1]), a[2].max(s.dst[2]), a[3].max(s.dst[3])]);
             for k in 0..4 { assert!(near(bb[k], WIN[k], EPS), "{e:?} {bb:?}"); }
             assert!(near(area(&v0), (WIN[2] - WIN[0]) * (WIN[3] - WIN[1]), 1.0));
-            // Al final, todo dentro del icono
             for s in strips(MinFx::Genie, e, WIN, ic, 1.0, STRIPS) { assert!(inside(s.dst, ic, 0.01), "{e:?} {:?}", s.dst); }
-            // Por el camino, dentro de lo que abarcan la ventana y el icono; al principio se estira un poco
-            // (el borde de abajo baja mientras se estrecha) y desde la mitad no deja de encoger
+            // Stays inside the window+icon hull; may stretch early on, shrinks monotonically after t=0.5
             let hull = [WIN[0].min(ic[0]), WIN[1].min(ic[1]), WIN[2].max(ic[2]), WIN[3].max(ic[3])];
             let a0 = area(&v0);
             let mut last = f32::MAX;
@@ -499,11 +459,11 @@ mod tests {
     }
 
     #[test]
-    fn franjas_seguidas_y_toda_la_imagen() {
+    fn strips_are_contiguous_and_cover_image() {
         for e in Edge::ALL {
             for t in [0.1, 0.25, 0.5, 0.75, 0.9] {
                 let v = strips(MinFx::Genie, e, WIN, icon_for(e), t, STRIPS);
-                // Una tras otra sin huecos (en el sentido hacia el Dock) y el origen repartido de 0 a 1
+                // No gaps towards the Dock, and the source spans 0..1
                 for k in 1..v.len() {
                     let (a, b) = (to_axis(e, v[k - 1].dst), to_axis(e, v[k].dst));
                     assert!(near(a[3], b[1], EPS), "{e:?} t={t} k={k}");
@@ -511,7 +471,7 @@ mod tests {
                 let along = |s: &Strip| match e { Edge::Bottom => (s.src[1], s.src[3]), Edge::Right => (s.src[0], s.src[2]), Edge::Left => (1.0 - s.src[2], 1.0 - s.src[0]) };
                 assert!(near(along(&v[0]).0, 0.0, EPS) && near(along(v.last().unwrap()).1, 1.0, EPS));
                 for k in 1..v.len() { assert!(near(along(&v[k - 1]).1, along(&v[k]).0, EPS)); }
-                // La franja lejos del Dock es la del lado de la imagen lejos de él
+                // The strip farthest from the Dock shows the image side farthest from it
                 match e {
                     Edge::Bottom => assert!(near(v[0].src[1], 0.0, EPS)),
                     Edge::Right => assert!(near(v[0].src[0], 0.0, EPS)),
@@ -522,15 +482,15 @@ mod tests {
     }
 
     #[test]
-    fn genio_se_estrecha_hacia_el_icono() {
-        // A medio camino: la parte de abajo más estrecha que la de arriba y desplazada hacia el icono
+    fn genie_narrows_towards_icon() {
+        // Midway: bottom narrower than top and shifted towards the icon
         let v = strips(MinFx::Genie, Edge::Bottom, WIN, ICON, 0.4, STRIPS);
         let (top, bot) = (v[0].dst, v.last().unwrap().dst);
         assert!(bot[2] - bot[0] < (top[2] - top[0]) * 0.6, "{top:?} {bot:?}");
         assert!((bot[0] + bot[2]) / 2.0 > (top[0] + top[2]) / 2.0);
-        // Los anchos no crecen de arriba abajo
+        // Widths never grow top to bottom
         for k in 1..v.len() { assert!(v[k].dst[2] - v[k].dst[0] <= v[k - 1].dst[2] - v[k - 1].dst[0] + EPS); }
-        // Con el Dock a la izquierda, la columna más cercana al Dock (la última) es la más estrecha (alto)
+        // Dock on the left: the column nearest the Dock (last) is the shortest
         let l = strips(MinFx::Genie, Edge::Left, WIN, icon_for(Edge::Left), 0.4, STRIPS);
         let (far, close) = (l[0].dst, l.last().unwrap().dst);
         assert!(close[3] - close[1] < far[3] - far[1]);
@@ -538,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn escala_va_en_linea_recta() {
+    fn scale_moves_in_straight_line() {
         let v0 = strips(MinFx::Scale, Edge::Bottom, WIN, ICON, 0.0, STRIPS);
         assert_eq!(v0.len(), 1);
         assert_eq!(v0[0].dst, WIN);
@@ -548,25 +508,24 @@ mod tests {
         for k in 0..4 { assert!(near(m[k], (WIN[k] + ICON[k]) / 2.0, EPS)); }
         let mut last = f32::MAX;
         for i in 0..=10 { let a = area(&strips(MinFx::Scale, Edge::Right, WIN, icon_for(Edge::Right), i as f32 / 10.0, 1)); assert!(a <= last + EPS); last = a; }
-        // Genio con el icono por encima de la ventana (encima del Dock escondido): cae en la escala
+        // Genie with the icon above the window falls back to Scale
         let up = [400.0, 50.0, 448.0, 98.0];
         assert_eq!(strips(MinFx::Genie, Edge::Bottom, WIN, up, 0.3, STRIPS).len(), 1);
     }
 
     #[test]
-    fn opacidad_y_duracion() {
+    fn opacity_and_duration() {
         assert!(near(alpha(0.0), 1.0, EPS) && near(alpha(0.7), 1.0, EPS) && near(alpha(1.0), 0.0, EPS));
         let mut last = 1.0;
         for i in 0..=50 { let a = alpha(i as f32 / 50.0); assert!(a <= last + EPS); last = a; }
         for fx in [MinFx::Scale, MinFx::Genie] { let d = duration(fx); assert!((0.3..=0.4).contains(&d)); }
-        // Franjas de unos 8 px, sin pasarse de miniaturas
         assert_eq!(strip_count(340.0), 43);
         assert_eq!(strip_count(60.0), 24);
         assert_eq!(strip_count(2160.0), 80);
     }
 
     #[test]
-    fn pixeles_enteros_sin_rendijas() {
+    fn integer_pixels_without_gaps() {
         let v = strips(MinFx::Genie, Edge::Bottom, WIN, ICON, 0.5, STRIPS);
         let px: Vec<(RECT, RECT)> = v.iter().filter_map(|s| to_px(s, (100, 50), (600, 400))).collect();
         assert!(!px.is_empty());
@@ -574,27 +533,27 @@ mod tests {
             assert_eq!(px[k - 1].0.bottom, px[k].0.top);
             assert_eq!(px[k - 1].1.bottom, px[k].1.top);
         }
-        // Relativo a la capa y en los píxeles de la imagen
+        // dst relative to the layer, src in image pixels
         let s = Strip { src: [0.0, 0.0, 1.0, 0.5], dst: [110.4, 60.6, 300.5, 80.4] };
         let (d, sr) = to_px(&s, (100, 50), (600, 400)).unwrap();
         assert_eq!((d.left, d.top, d.right, d.bottom), (10, 11, 201, 30));
         assert_eq!((sr.left, sr.top, sr.right, sr.bottom), (0, 0, 600, 200));
-        // Una franja que no ocupa nada no se pinta
+        // Empty strips are skipped
         assert!(to_px(&Strip { src: [0.0, 0.0, 1.0, 0.1], dst: [10.0, 10.2, 50.0, 10.4] }, (0, 0), (600, 400)).is_none());
     }
 
     #[test]
-    fn donde_estaba_la_ventana() {
+    fn restored_window_rect() {
         let mon = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
-        // La barra de Glassbar arriba (32 px): las coordenadas del área de trabajo empiezan debajo
+        // 32 px bar on top: work-area coordinates start below it
         let work = RECT { left: 0, top: 32, right: 1920, bottom: 1000 };
         let normal = RECT { left: 100, top: 50, right: 900, bottom: 650 };
         let r = restored_rect(normal, mon, work, false, (800, 600));
         assert_eq!((r.left, r.top, r.right, r.bottom), (100, 82, 900, 682));
-        // Maximizada: el área de trabajo con los bordes invisibles que asoman fuera
+        // Maximized: work area plus the invisible borders sticking out
         let r = restored_rect(normal, mon, work, true, (1936, 984));
         assert_eq!((r.left, r.top, r.right, r.bottom), (-8, 24, 1928, 1008));
-        // Encajada (la imagen no mide lo de `normal`): centrada en ella, con el tamaño de la imagen, en el monitor
+        // Snapped (size differs from `normal`): centred, image-sized, inside the monitor
         let r = restored_rect(normal, mon, work, false, (960, 1000));
         assert_eq!((r.right - r.left, r.bottom - r.top), (960, 1000));
         assert!(r.left >= mon.left && r.top >= mon.top && r.right <= mon.right && r.bottom <= mon.bottom);

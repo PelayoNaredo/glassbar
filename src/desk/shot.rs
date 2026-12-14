@@ -1,64 +1,26 @@
-//! Render fuera de pantalla de los widgets, para revisar cada combinación sin ventanas ni pantalla
-//! (funciona con la sesión bloqueada). `MACBAR_WIDGETSHOT=<carpeta>` (con `MACBAR_DEMO=1`) pinta cada
-//! widget × diseño × tamaño admitido sobre el trozo real de fondo de pantalla que tendría detrás, deja
-//! correr las animaciones de entrada y guarda `<carpeta>\<widget>_<diseño>_<tamaño>.png`, una hoja por
-//! widget (`hoja_<widget>.png`) y un resumen con un tamaño de cada diseño (`resumen.png`). Sale al acabar.
-//!
-//! Pasadas (variables opcionales):
-//! - `MACBAR_WIDGETSHOT_TINTA=oscura`: tinta oscura (la de los fondos claros; va sobre un fondo claro
-//!   liso salvo con `MACBAR_WIDGETSHOT_FONDO=real`; `=claro` pone ese fondo también con tinta clara).
-//! - `MACBAR_WIDGETSHOT_IDIOMA=en`: en inglés.
-//! - `MACBAR_WIDGETSHOT_ESTILO=tarjeta`: estilo tarjeta en vez de flotante.
-//! - `MACBAR_WIDGETSHOT_VACIO=1`: estados vacíos (nada sonando, sin fechas, sin proyectos, sin
-//!   previsión, sin red en Bolsa y Noticias).
-//! - `MACBAR_WIDGETSHOT_SOLO=tiempo,musica`: solo esos widgets.
-//! - `MACBAR_WIDGETSHOT_SIN_FOTOS=1`: Noticias sin fotos (solo los iconos de los medios, como con Google
-//!   Noticias); `MACBAR_WIDGETSHOT_CRUZ=0.6`: Bolsa con el ratón sobre la gráfica grande, a ese punto
-//!   del ancho (la cruz con el precio y la hora); `MACBAR_WIDGETSHOT_BOLSA=AAPL`: ese valor en la gráfica
-//!   grande (en la demo, AAPL está en preapertura y BTC-USD es cripto, a 24 h).
-//! - `MACBAR_REDUCED=1`: «Reducir movimiento».
-//! - `MACBAR_WIDGETSHOT_REJILLA=<etiqueta>`: en vez de cada widget, escritorios enteros a 100/125/150/175 %
-//!   con guías que miden en píxeles los huecos entre widgets y los márgenes: «Ordenar widgets» con lo
-//!   justo (`ordenar_…`) y con toda la pantalla (`ordenar_toda_…`), y una muestra de tamaños soltados
-//!   con el imán en la rejilla (`muestra_…`); `<nombre>_<etiqueta>_<escala>.png` y las medidas en
-//!   `rejilla_<etiqueta>.txt`. Estilo tarjeta salvo `MACBAR_WIDGETSHOT_ESTILO=flotante`.
-//!
-//! - `MACBAR_WIDGETSHOT_PILA=tiempo,calendario,musica`: una pila de widgets (ver `pila.rs`) del tamaño
-//!   `MACBAR_WIDGETSHOT_PILA_TAM` (Grande si no se dice): `pila_<n>.png` con cada uno delante y sus puntos,
-//!   `pila_cambio.png` a mitad del deslizamiento del primero al segundo, y la hoja `hoja_pila.png`.
-//!
-//! - `MACBAR_WIDGETSHOT_ESCRITORIO=1`: un escritorio limpio para la web: Sistema y Proyectos, Música y
-//!   Tiempo, Móvil, Calendario y Almacenamiento en su sitio sobre el fondo de pantalla real de un monitor
-//!   de 2600×1320 a 150 %, sin guías ni rótulos y con la franja de la barra (30 DIP) libre arriba (la
-//!   barra no se pinta). Guarda `escritorio.png` (a tamaño real) y `escritorio_1600.png` (1600×812).
-//!   Flotante salvo `MACBAR_WIDGETSHOT_ESTILO=tarjeta`; con `MACBAR_WIDGETSHOT_IDIOMA=en`, en inglés.
-//!   La hora va fija a las 9:41 (`desk::local_now`) y, como en todas las capturas, Proyectos no enseña su pista
-//!   («Clic derecho: más opciones»).
-//!
-//! Nunca escribe widgets.ini (ni lo lee: cada widget sale con lo de por defecto), no crea ventanas y es
-//! un proceso aparte del Glassbar que esté abierto (se atiende antes del candado de instancia única).
+//! Offscreen widget renderer (`MACBAR_WIDGETSHOT=<dir>`): every widget × variant × size as PNG, no windows,
+//! never touches widgets.ini. Optional `MACBAR_WIDGETSHOT_*` variables pick other passes (grid, stack, desktop).
 
 use super::*;
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
 
-/// Escala del monitor con la que se pinta (150 %, la del monitor de referencia).
+/// Monitor scale used for rendering (150 %, the reference monitor).
 const DPI_SCALE: f32 = 1.5;
-/// Segundos de animación que se dejan correr antes de guardar (las entradas acaban antes de 1,5 s).
+/// Seconds of animation run before saving (entry animations finish before 1.5 s).
 const T_END: f32 = 2.4;
 const DT: f32 = 1.0 / 30.0;
 
-/// Una captura ya hecha: widget, diseño, tamaño, medidas y píxeles BGRA premultiplicados (opacos).
+/// A finished capture: widget, variant, size, dimensions and opaque premultiplied BGRA pixels.
 struct Shot { k: Kind, v: usize, s: Sz, w: u32, h: u32, px: Vec<u8> }
 
 fn slug(s: &str) -> String {
     s.to_lowercase().chars().map(|c| match c { 'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ñ' => 'n', c => c }).filter(|c| c.is_ascii_alphanumeric()).collect()
 }
 
-/// Nombre del fichero de una combinación (sin carpeta).
 fn file_name(k: Kind, v: usize, s: Sz) -> String { format!("{}_{}_{}.png", k.key(), slug(variants(k)[v]), s.key()) }
 
-/// Ejecuta el render y devuelve el código de salida del proceso.
+/// Runs the renderer and returns the process exit code.
 pub fn run(dir: &str) -> i32 {
     SHOT.store(true, Ordering::Relaxed);
     let _ = std::fs::create_dir_all(dir);
@@ -70,14 +32,14 @@ pub fn run(dir: &str) -> i32 {
     FLOAT.store(fl as i8, Ordering::Relaxed);
     let ink = if env("MACBAR_WIDGETSHOT_TINTA") == "oscura" { 1.0 } else { 0.0 };
     INK_MODE.store(if ink > 0.5 { 1 } else { 2 }, Ordering::Relaxed);
-    // La tinta oscura es la de los fondos claros: con ella, fondo claro liso (o MACBAR_WIDGETSHOT_FONDO=real)
+    // Dark ink is meant for light wallpapers: use a plain light background unless FONDO=real
     let plain = match env("MACBAR_WIDGETSHOT_FONDO").as_str() { "real" => false, "claro" => true, _ => ink > 0.5 };
     if plain { fondo::set_shot_plain(Some([222, 226, 232])); }
     let solo: Vec<String> = env("MACBAR_WIDGETSHOT_SOLO").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    // Tamaños y diseños solo en memoria (nunca desde ni hacia widgets.ini)
+    // Sizes and variants in memory only (never from or to widgets.ini)
     *SZ.lock().unwrap() = Some(HashMap::new());
     *VARIANT.lock().unwrap() = Some(HashMap::new());
-    // El escritorio limpio va a las 9:41 (antes de `seed`: la previsión por horas empieza en la hora de ahora)
+    // Clean desktop is pinned to 9:41; must precede `seed` (hourly forecast starts at the current hour)
     set_shot_941(std::env::var_os("MACBAR_WIDGETSHOT_ESCRITORIO").is_some());
     seed();
 
@@ -88,11 +50,11 @@ pub fn run(dir: &str) -> i32 {
     let px_s = DPI_SCALE * ZOOM;
     let mon = primary_monitor();
     let kinds: Vec<Kind> = ALL.iter().copied().filter(|k| solo.is_empty() || solo.iter().any(|s| s == k.key())).collect();
-    if let Ok(tag) = std::env::var("MACBAR_WIDGETSHOT_REJILLA") { return rejilla(&dc, &rt, &dw, &f, &d, dir, &tag, ink); }
-    if std::env::var_os("MACBAR_WIDGETSHOT_ESCRITORIO").is_some() { return escritorio(&dc, &rt, &dw, &f, &d, dir, fl, ink); }
+    if let Ok(tag) = std::env::var("MACBAR_WIDGETSHOT_REJILLA") { return grid_shots(&dc, &rt, &dw, &f, &d, dir, &tag, ink); }
+    if std::env::var_os("MACBAR_WIDGETSHOT_ESCRITORIO").is_some() { return desktop_shot(&dc, &rt, &dw, &f, &d, dir, fl, ink); }
     if std::env::var_os("MACBAR_WIDGETSHOT_GALERIA").is_some() {
-        // Para la galería de widgets: uno por widget (su primer diseño, a su tamaño de siempre) como <clave>.png
-        // y «listo» al acabar (lo espera la galería)
+        // Widget gallery: one <key>.png per widget (first variant, default size), then a «listo» marker
+        // file that the gallery waits for
         for k in &kinds { let s = nearest(legacy_size(*k, 0), sizes(*k, 0)); let _ = render(&dc, &rt, &dw, &f, &d, *k, 0, s, px_s, mon, fl, ink, 0.2, None); }
         std::thread::sleep(Duration::from_millis(2500));
         for k in &kinds {
@@ -102,10 +64,9 @@ pub fn run(dir: &str) -> i32 {
         let _ = std::fs::write(format!("{dir}\\listo"), "");
         return 0;
     }
-    if let Ok(spec) = std::env::var("MACBAR_WIDGETSHOT_PILA") { return pila(&dc, &rt, &dw, &f, &d, dir, &spec, px_s, mon, fl, ink); }
+    if let Ok(spec) = std::env::var("MACBAR_WIDGETSHOT_PILA") { return stack_shots(&dc, &rt, &dw, &f, &d, dir, &spec, px_s, mon, fl, ink); }
 
-    // Primera vuelta: cada widget se crea y se pinta una vez, así arrancan sus datos (fotos, móvil, bolsa,
-    // noticias, cola…) y les da tiempo a llegar antes de las capturas de verdad
+    // Warm-up pass: paint each widget once so its data loaders start before the real captures
     for k in &kinds {
         if let Some((v, s)) = (0..variants(*k).len()).find_map(|v| sizes(*k, v).first().map(|s| (v, *s))) {
             let _ = render(&dc, &rt, &dw, &f, &d, *k, v, s, px_s, mon, fl, ink, 0.2, None);
@@ -128,7 +89,7 @@ pub fn run(dir: &str) -> i32 {
             }
         }
     }
-    // Hojas: una por widget (cada diseño en una fila) y el resumen
+    // One sheet per widget (a row per variant) plus the summary
     for k in &kinds {
         let mine: Vec<&Shot> = shots.iter().filter(|s| s.k == *k).collect();
         sheet(&dc, &rt, &dw, &mine, 1.0, &format!("{dir}\\hoja_{}.png", k.key()));
@@ -141,12 +102,12 @@ pub fn run(dir: &str) -> i32 {
 
 fn log(dir: &str, s: &str) { let _ = std::fs::write(format!("{dir}\\widgetshot.txt"), format!("{s}\n")); }
 
-/// Datos de la demo que en Glassbar llegan por otros hilos de la barra (canción y previsión del tiempo).
+/// Demo data that the bar normally fills from other threads (song and weather forecast).
 fn seed() {
     deskdata::start();
     crate::demo_media();
     if shot_empty() {
-        // Nada sonando y sin previsión (la temperatura de ahora sí, como cuando la previsión falla)
+        // Nothing playing and no forecast (current temperature kept, as when the forecast fails)
         *crate::MEDIA.lock().unwrap() = None;
         *crate::TIMELINE.lock().unwrap() = None;
         deskdata::QUEUE.lock().unwrap().clear();
@@ -154,7 +115,7 @@ fn seed() {
     }
     let now = local_now();
     let h0 = now.wHour as u32;
-    // A las 9:41 (escritorio limpio) es de día: sol en vez de luna en el tiempo de ahora
+    // At 9:41 (clean desktop) it is daytime: sun instead of moon
     if now.wHour == 9 && now.wMinute == 41 { if let Some(w) = crate::WEATHER.lock().unwrap().as_mut() { w.is_day = true; } }
     let hours: Vec<(u32, f32, i32, bool)> = (0..25).map(|i| {
         let h = (h0 + i) % 24;
@@ -168,8 +129,8 @@ fn seed() {
     *weather::FORECAST.lock().unwrap() = Some(weather::Forecast { hours, days, rain, sun: Some(("08:12".into(), "17:53".into())), uv: Some(2.0), aire: Some(24.0), lluvia15: Vec::new(), at: Instant::now() });
 }
 
-/// Direct3D (por hardware o, si no hay, WARP por CPU) y un contexto de Direct2D sobre él: el mismo
-/// camino que en pantalla, así funcionan los efectos de los cristales (DisplacementMap).
+/// Direct3D (hardware, or WARP as fallback) with a Direct2D context: same path as on screen, so
+/// glass effects (DisplacementMap) work.
 pub(crate) fn device() -> Option<(ID2D1DeviceContext, ID2D1Device)> {
     unsafe {
         let mut d3d: Option<ID3D11Device> = None;
@@ -185,7 +146,7 @@ pub(crate) fn device() -> Option<(ID2D1DeviceContext, ID2D1Device)> {
     }
 }
 
-/// Monitor principal (píxeles): ahí «está» el widget, arriba a la derecha como los de por defecto.
+/// Primary monitor in pixels; the widget is placed top-right like the defaults.
 pub(crate) fn primary_monitor() -> fondo::R {
     unsafe {
         let hm = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
@@ -204,7 +165,7 @@ pub(crate) fn bitmap(dc: &ID2D1DeviceContext, w: u32, h: u32, dpi: f32, opts: D2
     unsafe { dc.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &props).ok() }
 }
 
-/// Píxeles del lienzo (copiados a una imagen legible por la CPU).
+/// Canvas pixels, copied through a CPU-readable bitmap.
 pub(crate) fn read_back(dc: &ID2D1DeviceContext, src: &ID2D1Bitmap1, w: u32, h: u32) -> Option<Vec<u8>> {
     unsafe {
         let cpu = bitmap(dc, w, h, 96.0, D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)?;
@@ -220,20 +181,20 @@ pub(crate) fn read_back(dc: &ID2D1DeviceContext, src: &ID2D1Bitmap1, w: u32, h: 
     }
 }
 
-/// Pinta una combinación dejando correr `t_end` segundos de animación y devuelve sus píxeles.
+/// Paints one combination after running `t_end` seconds of animation and returns its pixels.
 #[allow(clippy::too_many_arguments)]
 fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, k: Kind, v: usize, s: Sz, px_s: f32, mon: fondo::R, fl: bool, ink: f32, t_end: f32, at: Option<RECT>) -> Option<Shot> {
-    // Las fotos llegan de una en una (el montón de polaroids se llena con los segundos): más rato
+    // Photos arrive one at a time (the polaroid pile fills over seconds): give it longer
     let t_end = if k == Kind::Photos && t_end > 1.0 { t_end.max(9.0) } else { t_end };
     VARIANT.lock().unwrap().as_mut()?.insert(k.key(), v);
     SZ.lock().unwrap().as_mut()?.insert(k.key(), s);
-    // Medidas de la rejilla a esta escala (las mismas que tendría su ventana)
+    // Grid metrics at this scale (same as its window would have)
     set_px_scale(k, px_s);
     let mut w = deskw::new(k);
     RESPONSIVE[k as usize].store(w.layouts(), Ordering::Relaxed);
     let (dims, ldims) = (size(k), layout_size(k));
     let (pw, ph) = match at { Some(r) => ((r.right - r.left) as u32, (r.bottom - r.top) as u32), None => ((dims.0 * px_s).round() as u32, (dims.1 * px_s).round() as u32) };
-    // La ventana imaginaria: la que se pide o, si no, arriba a la derecha del monitor, con el margen de los de por defecto
+    // Virtual window: the requested rect, or top-right of the monitor with the default margin
     let m = (28.0 * px_s) as i32;
     let win = match at { Some(r) => (r.left, r.top, pw as i32, ph as i32), None => ((mon.0 + mon.2 - m - pw as i32).max(mon.0), mon.1 + m + (40.0 * px_s) as i32, pw as i32, ph as i32) };
     fondo::set_shot_window(Some((win, mon)));
@@ -250,7 +211,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
         let (mut t, mut next_tick) = (0.0f32, 0.0f32);
         loop {
             if t >= next_tick { w.tick(); next_tick += 1.0; }
-            // Capa fija (como en pantalla: se pinta aparte y se pega)
+            // Static layer, painted separately and blitted as on screen
             if let Some(l) = &layer {
                 let brt: &ID2D1RenderTarget = l;
                 brt.BeginDraw();
@@ -266,7 +227,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
             rt.BeginDraw();
             rt.SetTransform(&popup::IDENTITY);
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
-            // Lo de detrás: el fondo de pantalla real bajo ese sitio
+            // Real wallpaper under that spot
             if let Some((b, _)) = fondo::under(&ui) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, dims.0, dims.1)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
             if !fl { draw_card(&ui, [0.0, 0.0, dims.0, dims.1], ink); }
             rt.SetTransform(&fit_m);
@@ -281,7 +242,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
             if rt.EndDraw(None, None).is_err() { fondo::set_shot_window(None); return None; }
             if t >= t_end { break; }
             t += DT;
-            // Lo que se anima con el reloj de verdad (textos que ruedan, cargas en otros hilos) también avanza
+            // Let wall-clock driven things (scrolling text, background loads) advance too
             let want = Duration::from_secs_f32(t * 0.5);
             if let Some(rest) = want.checked_sub(started.elapsed()) { std::thread::sleep(rest); }
         }
@@ -292,7 +253,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
     }
 }
 
-/// Guarda BGRA opaco como PNG.
+/// Saves opaque BGRA as PNG.
 pub(crate) fn save_png(path: &str, w: u32, h: u32, px: &[u8]) -> Option<()> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -315,19 +276,18 @@ pub(crate) fn save_png(path: &str, w: u32, h: u32, px: &[u8]) -> Option<()> {
     }
 }
 
-/// Hoja de contactos: cada diseño en una fila (que salta de línea si no cabe), con su rótulo encima,
-/// a la escala `k` de las capturas.
+/// Contact sheet at scale `k`: one labelled row per variant, wrapping when too wide.
 fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, shots: &[&Shot], k: f32, path: &str) {
     if shots.is_empty() { return; }
     const MAX_W: f32 = 2400.0;
     const GAP: f32 = 24.0;
     const LBL: f32 = 30.0;
-    // Colocación: (índice, x, y) y medidas totales
+    // Placement: (index, x, y) and total size
     let mut place = Vec::new();
     let (mut x, mut y, mut row_h, mut total_w) = (GAP, GAP, 0.0f32, 0.0f32);
     let mut prev: Option<(Kind, usize)> = None;
     for (i, sh) in shots.iter().enumerate() {
-        // (el hueco nunca más estrecho que su rótulo)
+        // Slot never narrower than its label
         let (w, h) = ((sh.w as f32 * k).max(360.0), sh.h as f32 * k);
         let new_row = prev.is_some_and(|p| p != (sh.k, sh.v)) && k >= 1.0;
         if (new_row || x + w > MAX_W) && x > GAP { x = GAP; y += row_h + GAP; row_h = 0.0; }
@@ -361,19 +321,18 @@ fn sheet(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, s
     }
 }
 
-// ---------------------------------------------------------------- pila (`MACBAR_WIDGETSHOT_PILA`)
-/// Una pila de widgets: cada uno delante (con sus puntos) y a mitad del cambio del primero al segundo.
+/// `MACBAR_WIDGETSHOT_PILA`: a widget stack with each one in front, plus mid-slide from first to second.
 #[allow(clippy::too_many_arguments)]
-fn pila(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, spec: &str, px_s: f32, mon: fondo::R, fl: bool, ink: f32) -> i32 {
+fn stack_shots(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, spec: &str, px_s: f32, mon: fondo::R, fl: bool, ink: f32) -> i32 {
     let s = std::env::var("MACBAR_WIDGETSHOT_PILA_TAM").ok().and_then(|v| Sz::from_key(&v)).unwrap_or(Sz::Grande);
-    // Los que admiten ese tamaño (con su primer diseño que lo admita), sin repetir
+    // Widgets supporting that size (first compatible variant), no duplicates
     let (mut kinds, mut vs) = (Vec::new(), Vec::new());
     for key in spec.split(',') {
         let Some(k) = ALL.iter().copied().find(|k| k.key() == key.trim()) else { continue };
         if let Some(v) = compatible_variants(k, s).first() { if !kinds.contains(&k) { kinds.push(k); vs.push(*v); } }
     }
     if kinds.len() < 2 { log(dir, "MACBAR_WIDGETSHOT_PILA: hacen falta dos widgets que admitan ese tamaño"); return 2; }
-    // Como en la pasada normal: cada uno se pinta una vez y se espera a sus datos
+    // Warm-up, as in the normal pass
     for (k, v) in kinds.iter().zip(&vs) { let _ = render(dc, rt, dw, f, d, *k, *v, s, px_s, mon, fl, ink, 0.2, None); }
     std::thread::sleep(Duration::from_millis(3000));
     let (mut shots, mut fails) = (Vec::new(), Vec::new());
@@ -389,8 +348,8 @@ fn pila(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f:
     if fails.is_empty() { 0 } else { 1 }
 }
 
-/// Pinta la pila `kinds` (todos del tamaño `s`, con los diseños `vs`) con `front` delante y sus puntos; con
-/// `change = Some((to, k))`, quieta a mitad del deslizamiento hacia `to` (`k` de 0 a 1), como en pantalla.
+/// Paints stack `kinds` (size `s`, variants `vs`) with `front` on top and its dots; with
+/// `change = Some((to, k))`, frozen mid-slide towards `to` (`k` in 0..1).
 #[allow(clippy::too_many_arguments)]
 fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, kinds: &[Kind], vs: &[usize], s: Sz, front: usize, change: Option<(usize, f32)>, px_s: f32, mon: fondo::R, fl: bool, ink: f32) -> Option<Shot> {
     for (k, v) in kinds.iter().zip(vs) {
@@ -404,7 +363,7 @@ fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFac
     let win = ((mon.0 + mon.2 - m - pw as i32).max(mon.0), mon.1 + m + (40.0 * px_s) as i32, pw as i32, ph as i32);
     fondo::set_shot_window(Some((win, mon)));
     let target = bitmap(dc, pw, ph, 96.0 * px_s, D2D1_BITMAP_OPTIONS_TARGET)?;
-    // Los que se ven: (índice, desplazamiento vertical, opacidad)
+    // Visible ones: (index, vertical offset, opacity)
     let draw: Vec<(usize, f32, f32)> = match change {
         Some((to, k)) => {
             let dir = if to > front { 1.0 } else { -1.0 };
@@ -489,28 +448,26 @@ fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFac
     }
 }
 
-// ---------------------------------------------------------------- rejilla (`MACBAR_WIDGETSHOT_REJILLA`)
-/// Escalas y monitor (píxeles) de cada pasada: los típicos de cada escala.
-const REJILLA_ESCALAS: [(u32, i32, i32); 4] = [(100, 1920, 1080), (125, 2560, 1440), (150, 2880, 1800), (175, 3840, 2160)];
+// `MACBAR_WIDGETSHOT_REJILLA` grid pass.
+/// Scale and typical monitor size (pixels) for each pass.
+const GRID_SCALES: [(u32, i32, i32); 4] = [(100, 1920, 1080), (125, 2560, 1440), (150, 2880, 1800), (175, 3840, 2160)];
 
-/// Los que se ordenan: los que salen puestos en una instalación nueva y tres pequeños.
-const ORDENAR: [Kind; 10] = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone, Kind::Clocks, Kind::Countdown, Kind::Todo];
+/// Widgets to arrange: the fresh-install defaults plus three small ones.
+const ARRANGE_KINDS: [Kind; 10] = [Kind::Calendar, Kind::Weather, Kind::Music, Kind::System, Kind::Storage, Kind::Projects, Kind::Phone, Kind::Clocks, Kind::Countdown, Kind::Todo];
 
-/// Muestra soltada a mano con el imán (widget, tamaño, columna, fila): un Grande junto a dos Pequeños
-/// apilados y un Alto, una Banda debajo que debe medir lo mismo que los tres juntos, un Mediano con dos
-/// Pequeños y otra Banda.
-const MUESTRA: [(Kind, Sz, u32, u32); 9] = [
+/// Hand-dropped sample with the magnet (widget, size, column, row); the Banda under the first row
+/// must be as wide as the Grande + Pequeño + Alto above it.
+const SAMPLE: [(Kind, Sz, u32, u32); 9] = [
     (Kind::Calendar, Sz::Grande, 0, 0), (Kind::Clocks, Sz::Pequeno, 2, 0), (Kind::Countdown, Sz::Pequeno, 2, 1),
     (Kind::Todo, Sz::Alto, 3, 0), (Kind::Music, Sz::Banda, 0, 2), (Kind::Weather, Sz::Mediano, 0, 3),
     (Kind::System, Sz::Pequeno, 2, 3), (Kind::Storage, Sz::Pequeno, 3, 3), (Kind::Stocks, Sz::Banda, 0, 4),
 ];
 
-/// Un hueco medido entre dos widgets vecinos: (horizontal, píxeles, x0, y0, x1, y1 de la guía).
-type Hueco = (bool, i32, i32, i32, i32, i32);
+/// A measured gap between neighbours: (horizontal, pixels, guide x0, y0, x1, y1).
+type Gap = (bool, i32, i32, i32, i32, i32);
 
-/// Huecos entre vecinos: a la derecha y debajo de cada widget, el más cercano que se solapa con él en el
-/// otro eje (si queda a menos de `max` píxeles; más lejos ya no es un hueco entre widgets).
-fn huecos(rs: &[RECT], max: i32) -> Vec<Hueco> {
+/// Gaps to the nearest overlapping neighbour right of and below each widget, up to `max` pixels.
+fn gaps(rs: &[RECT], max: i32) -> Vec<Gap> {
     let mut out = Vec::new();
     for a in rs {
         let right = rs.iter().filter(|b| b.left >= a.right && b.top < a.bottom && a.top < b.bottom).min_by_key(|b| b.left - a.right);
@@ -527,8 +484,8 @@ fn huecos(rs: &[RECT], max: i32) -> Vec<Hueco> {
     out
 }
 
-/// Valores distintos de una lista con cuántas veces sale cada uno («17 px ×6, 13 px ×2»).
-fn recuento(v: &[i32]) -> String {
+/// Distinct values with their counts («17 px ×6, 13 px ×2»).
+fn tally(v: &[i32]) -> String {
     let mut u: Vec<i32> = v.to_vec();
     u.sort();
     u.dedup();
@@ -536,9 +493,8 @@ fn recuento(v: &[i32]) -> String {
     u.iter().map(|x| format!("{x} px ×{}", v.iter().filter(|y| *y == x).count())).collect::<Vec<_>>().join(", ")
 }
 
-/// Bordes desalineados: pares de widgets cuyos bordes (izquierdo con izquierdo, derecho con derecho,
-/// arriba con arriba, abajo con abajo) quedan a 1-6 px, es decir, que deberían coincidir y no coinciden.
-fn desalineados(rs: &[RECT]) -> usize {
+/// Pairs of matching edges (left/left, right/right, …) 1-6 px apart: they should line up but don't.
+fn misaligned(rs: &[RECT]) -> usize {
     let mut n = 0;
     for (i, a) in rs.iter().enumerate() {
         for b in &rs[i + 1..] {
@@ -549,69 +505,69 @@ fn desalineados(rs: &[RECT]) -> usize {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn rejilla(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, tag: &str, ink: f32) -> i32 {
+fn grid_shots(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, tag: &str, ink: f32) -> i32 {
     let fl = std::env::var("MACBAR_WIDGETSHOT_ESTILO").is_ok_and(|v| v.eq_ignore_ascii_case("flotante"));
     FLOAT.store(fl as i8, Ordering::Relaxed);
     fondo::set_shot_plain(Some([44, 50, 60]));
     let tag = if tag.trim().is_empty() { "x".to_string() } else { slug(tag) };
     let mut txt = String::new();
-    for (pct, mw, mh) in REJILLA_ESCALAS {
+    for (pct, mw, mh) in GRID_SCALES {
         let dpi = pct as f32 / 100.0;
         let s = dpi * ZOOM;
         let mon: fondo::R = (0, 0, mw, mh);
-        // La barra arriba (reservada) y la de tareas abajo
+        // Bar reserved at the top, taskbar at the bottom
         let wa = RECT { left: 0, top: (30.0 * dpi).round() as i32, right: mw, bottom: mh - (48.0 * dpi).round() as i32 };
         txt += &format!("== {pct} % (monitor {mw}×{mh}, área de trabajo x {}..{}, y {}..{})\n", wa.left, wa.right, wa.top, wa.bottom);
-        // 1) «Ordenar widgets» (anclaje arriba a la izquierda) con lo justo y con toda la pantalla
+        // 1) Arrange widgets (top-left anchor), fit zone and full screen
         *SZ.lock().unwrap() = Some(HashMap::new());
         let mons = [arrange::Mon { bounds: RECT { left: 0, top: 0, right: mw, bottom: mh }, work: wa, s }];
-        let items: Vec<arrange::It> = ORDENAR.iter().enumerate().map(|(i, k)| {
+        let items: Vec<arrange::It> = ARRANGE_KINDS.iter().enumerate().map(|(i, k)| {
             let (w, h) = win_px(sz(*k), s);
             let (x, y) = (wa.left + 40 + i as i32 * 37, wa.top + 40 + i as i32 * 23);
             arrange::It { r: RECT { left: x, top: y, right: x + w, bottom: y + h }, sz: sz(*k), pin: false }
         }).collect();
         for (name, zone) in [("ordenar", arrange::Zone::Fit), ("ordenar_toda", arrange::Zone::Full)] {
             let (to, _, _) = arrange::plan(&mons, &items, arrange::Opts { anchor: arrange::Anchor::TopLeft, zone }, 0);
-            let shots: Vec<(RECT, Shot)> = ORDENAR.iter().zip(&to).filter_map(|(k, r)| render(dc, rt, dw, f, d, *k, 0, sz(*k), s, mon, fl, ink, T_END, Some(*r)).map(|sh| (*r, sh))).collect();
-            let st = lienzo(dc, rt, dw, &shots, wa, (mw, mh), dpi, &format!("{tag} · {} · {pct} %", if zone == arrange::Zone::Fit { "Ordenar (lo justo)" } else { "Ordenar (toda la pantalla)" }), &format!("{dir}\\{name}_{tag}_{pct}.png"), None, if zone == arrange::Zone::Fit { (60.0 * dpi) as i32 } else { (400.0 * dpi) as i32 });
+            let shots: Vec<(RECT, Shot)> = ARRANGE_KINDS.iter().zip(&to).filter_map(|(k, r)| render(dc, rt, dw, f, d, *k, 0, sz(*k), s, mon, fl, ink, T_END, Some(*r)).map(|sh| (*r, sh))).collect();
+            let st = compose_grid(dc, rt, dw, &shots, wa, (mw, mh), dpi, &format!("{tag} · {} · {pct} %", if zone == arrange::Zone::Fit { "Ordenar (lo justo)" } else { "Ordenar (toda la pantalla)" }), &format!("{dir}\\{name}_{tag}_{pct}.png"), None, if zone == arrange::Zone::Fit { (60.0 * dpi) as i32 } else { (400.0 * dpi) as i32 });
             txt += &format!("{name}:\n{st}");
         }
-        // 2) Muestra soltada a mano con el imán: cada widget se suelta a unos 7 DIP de su celda
-        for (k, z, _, _) in MUESTRA { SZ.lock().unwrap().as_mut().unwrap().insert(k.key(), z); }
+        // 2) Hand-dropped sample with the magnet: each widget dropped ~7 DIP off its cell
+        for (k, z, _, _) in SAMPLE { SZ.lock().unwrap().as_mut().unwrap().insert(k.key(), z); }
         let p = (CELL + CELL_GAP) * s;
         let m = (28.0 * s).round();
         let mut rs: Vec<RECT> = Vec::new();
-        for (_, z, c, r) in MUESTRA {
+        for (_, z, c, r) in SAMPLE {
             let (w, h) = win_px(z, s);
             let (x, y) = ((wa.left as f32 + m + c as f32 * p + 7.0 * s) as i32, (wa.top as f32 + m + r as f32 * p + 7.0 * s) as i32);
             let (at, _) = drop_in(wa, s, RECT { left: x, top: y, right: x + w, bottom: y + h }, &rs, true);
             rs.push(at);
         }
-        let shots: Vec<(RECT, Shot)> = MUESTRA.iter().zip(&rs).filter_map(|((k, z, _, _), r)| render(dc, rt, dw, f, d, *k, 0, *z, s, mon, fl, ink, T_END, Some(*r)).map(|sh| (*r, sh))).collect();
+        let shots: Vec<(RECT, Shot)> = SAMPLE.iter().zip(&rs).filter_map(|((k, z, _, _), r)| render(dc, rt, dw, f, d, *k, 0, *z, s, mon, fl, ink, T_END, Some(*r)).map(|sh| (*r, sh))).collect();
         let right = rs.iter().map(|r| r.right).max().unwrap_or(0);
         let bottom = rs.iter().map(|r| r.bottom).max().unwrap_or(0);
         let pad = (40.0 * dpi) as i32;
         let crop = RECT { left: 0, top: 0, right: (right.max((780.0 * dpi) as i32) + pad).min(mw), bottom: (bottom + pad + (110.0 * dpi) as i32).min(mh) };
-        let st = lienzo(dc, rt, dw, &shots, wa, (mw, mh), dpi, &format!("{tag} · soltados con el imán · {pct} %"), &format!("{dir}\\muestra_{tag}_{pct}.png"), Some(crop), (60.0 * dpi) as i32);
-        // Alineación: la Banda contra Grande + Pequeño + Alto, y la base de los Pequeños apilados contra el Grande
-        let (g, p2, alto, banda) = (rs[0], rs[2], rs[3], rs[4]);
+        let st = compose_grid(dc, rt, dw, &shots, wa, (mw, mh), dpi, &format!("{tag} · soltados con el imán · {pct} %"), &format!("{dir}\\muestra_{tag}_{pct}.png"), Some(crop), (60.0 * dpi) as i32);
+        // Alignment: Banda vs Grande + Pequeño + Alto, and stacked Pequeño bottom vs Grande bottom
+        let (g, p2, tall, band) = (rs[0], rs[2], rs[3], rs[4]);
         txt += &format!("muestra (soltados con el imán):\n{st}  ancho de la Banda = {} px; del Grande al Alto = {} px (diferencia {})\n  base del Grande = {}, base del 2.º Pequeño = {} (diferencia {}); base del Alto = {}\n\n",
-            banda.right - banda.left, alto.right - g.left, (banda.right - banda.left) - (alto.right - g.left), g.bottom, p2.bottom, p2.bottom - g.bottom, alto.bottom);
+            band.right - band.left, tall.right - g.left, (band.right - band.left) - (tall.right - g.left), g.bottom, p2.bottom, p2.bottom - g.bottom, tall.bottom);
     }
     let _ = std::fs::write(format!("{dir}\\rejilla_{tag}.txt"), txt);
     0
 }
 
-/// Compone las capturas en su sitio del monitor y dibuja las guías: contorno de cada widget, cada hueco
-/// entre vecinos con su medida y los márgenes hasta el área de trabajo. Devuelve el resumen de medidas.
+/// Places the captures on the monitor and draws guides (outlines, gaps, work-area margins).
+/// Returns the measurement summary.
 #[allow(clippy::too_many_arguments)]
-fn lienzo(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, shots: &[(RECT, Shot)], wa: RECT, (mw, mh): (i32, i32), dpi: f32, title: &str, path: &str, crop: Option<RECT>, max: i32) -> String {
+fn compose_grid(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, shots: &[(RECT, Shot)], wa: RECT, (mw, mh): (i32, i32), dpi: f32, title: &str, path: &str, crop: Option<RECT>, max: i32) -> String {
     let rs: Vec<RECT> = shots.iter().map(|s| s.0).collect();
-    let hs = huecos(&rs, max);
+    let hs = gaps(&rs, max);
     let (l, r, t, b) = (rs.iter().map(|r| r.left).min().unwrap_or(0), rs.iter().map(|r| r.right).max().unwrap_or(0), rs.iter().map(|r| r.top).min().unwrap_or(0), rs.iter().map(|r| r.bottom).max().unwrap_or(0));
     let hx: Vec<i32> = hs.iter().filter(|h| h.0).map(|h| h.1).collect();
     let hy: Vec<i32> = hs.iter().filter(|h| !h.0).map(|h| h.1).collect();
-    let summary = format!("  huecos horizontales: {}\n  huecos verticales: {}\n  bordes casi alineados (a 1-6 px): {}\n  márgenes: izquierda {} · derecha {} · arriba (bajo la barra) {} · abajo {}\n", recuento(&hx), recuento(&hy), desalineados(&rs), l - wa.left, wa.right - r, t - wa.top, wa.bottom - b);
+    let summary = format!("  huecos horizontales: {}\n  huecos verticales: {}\n  bordes casi alineados (a 1-6 px): {}\n  márgenes: izquierda {} · derecha {} · arriba (bajo la barra) {} · abajo {}\n", tally(&hx), tally(&hy), misaligned(&rs), l - wa.left, wa.right - r, t - wa.top, wa.bottom - b);
     let Some(target) = bitmap(dc, mw as u32, mh as u32, 96.0, D2D1_BITMAP_OPTIONS_TARGET) else { return summary };
     let fmt = make_format(dw, FONT, (13.0 * dpi).round(), DWRITE_FONT_WEIGHT_SEMI_BOLD);
     let big = make_format(dw, FONT, (15.0 * dpi).round(), DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -623,7 +579,7 @@ fn lienzo(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
         rt.Clear(Some(&rgba(44.0 / 255.0, 50.0 / 255.0, 60.0 / 255.0, 1.0)));
         let br = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None).ok();
         let (Some(dark), Some(edge), Some(mag), Some(yel), Some(white)) = (br(rgba(0.0, 0.0, 0.0, 0.55)), br(rgba(0.30, 0.85, 1.0, 0.95)), br(rgba(1.0, 0.25, 0.65, 1.0)), br(rgba(1.0, 0.85, 0.2, 1.0)), br(rgba(1.0, 1.0, 1.0, 1.0))) else { return summary };
-        // Barra y barra de tareas (fuera del área de trabajo)
+        // Bar and taskbar (outside the work area)
         rt.FillRectangle(&rect(0.0, 0.0, mw as f32, wa.top as f32), &dark);
         rt.FillRectangle(&rect(0.0, wa.bottom as f32, mw as f32, mh as f32), &dark);
         for (r, sh) in shots {
@@ -631,7 +587,7 @@ fn lienzo(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
             let Ok(bm) = rt.CreateBitmap(D2D_SIZE_U { width: sh.w, height: sh.h }, Some(sh.px.as_ptr() as _), sh.w * 4, &props) else { continue };
             rt.DrawBitmap(&bm, Some(&rect(r.left as f32, r.top as f32, (r.left + sh.w as i32) as f32, (r.top + sh.h as i32) as f32)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
         }
-        // Contorno exacto (el píxel de dentro de cada borde)
+        // Exact outline (the inner pixel of each edge)
         for r in &rs { rt.DrawRectangle(&rect(r.left as f32 + 0.5, r.top as f32 + 0.5, r.right as f32 - 0.5, r.bottom as f32 - 0.5), &edge, 1.0, None); }
         let label = |x: f32, y: f32, s: &str, c: &ID2D1SolidColorBrush| {
             let w: Vec<u16> = s.encode_utf16().collect();
@@ -654,7 +610,7 @@ fn lienzo(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
                 label(x0 + 26.0 * dpi, (y0 + y1) / 2.0, &g.to_string(), &mag);
             }
         }
-        // Márgenes hasta el área de trabajo (desde el widget más a la izquierda, derecha, arriba y abajo)
+        // Margins from the outermost widgets to the work area
         let my = ((t + b) / 2) as f32;
         let mx = ((l + r) / 2) as f32;
         for (x0, y0, x1, y1, v) in [(wa.left as f32, my, l as f32, my, l - wa.left), (r as f32, my, wa.right as f32, my, wa.right - r), (mx, wa.top as f32, mx, t as f32, t - wa.top), (mx, b as f32, mx, wa.bottom as f32, wa.bottom - b)] {
@@ -662,7 +618,7 @@ fn lienzo(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
             rt.DrawLine(pt(x0, y0), pt(x1, y1), &yel, 1.0, None);
             label((x0 + x1) / 2.0, (y0 + y1) / 2.0, &format!("{v}"), &yel);
         }
-        // Rótulo con el resumen, abajo a la izquierda
+        // Summary label, bottom-left
         let lines = format!("{title}\n{}", summary.replace("  ", ""));
         let w: Vec<u16> = lines.encode_utf16().collect();
         let (bx, by) = match crop { Some(c) => (c.left as f32 + 8.0 * dpi, c.bottom as f32 - 112.0 * dpi), None => (wa.left as f32 + 16.0 * dpi, wa.bottom as f32 - 122.0 * dpi) };
@@ -685,14 +641,12 @@ fn lienzo(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, 
     summary
 }
 
-// ---------------------------------------------------------------- escritorio (`MACBAR_WIDGETSHOT_ESCRITORIO`)
-/// Monitor (píxeles) del escritorio limpio: a 150 % y con la proporción de la captura de la web (1600:812).
-const ESC_MON: (i32, i32) = (2600, 1320);
-/// Tamaño final, reducido, del escritorio limpio.
-const ESC_OUT: (u32, u32) = (1600, 812);
-/// Reparto (widget, tamaño, columna, fila): Sistema y Proyectos a la izquierda, Música y Tiempo en el
-/// centro, Móvil y, a la derecha, Calendario y Almacenamiento.
-const ESCRITORIO: [(Kind, Sz, i32, i32); 7] = [
+/// `MACBAR_WIDGETSHOT_ESCRITORIO` clean desktop: monitor pixels at 150 %, matching the website ratio (1600:812).
+const DESK_MON: (i32, i32) = (2600, 1320);
+/// Final downscaled size.
+const DESK_OUT: (u32, u32) = (1600, 812);
+/// Layout (widget, size, column, row).
+const DESK_LAYOUT: [(Kind, Sz, i32, i32); 7] = [
     (Kind::System, Sz::Grande, 0, 0), (Kind::Projects, Sz::Grande, 0, 2),
     (Kind::Music, Sz::Extragrande, 2, 0), (Kind::Weather, Sz::Extragrande, 2, 2),
     (Kind::Phone, Sz::Columna, 6, 0),
@@ -700,35 +654,35 @@ const ESCRITORIO: [(Kind, Sz, i32, i32); 7] = [
 ];
 
 #[allow(clippy::too_many_arguments)]
-fn escritorio(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, fl: bool, ink: f32) -> i32 {
-    let (mw, mh) = ESC_MON;
+fn desktop_shot(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFactory, f: &popup::Fonts, d: &DFonts, dir: &str, fl: bool, ink: f32) -> i32 {
+    let (mw, mh) = DESK_MON;
     let mon: fondo::R = (0, 0, mw, mh);
     let s = DPI_SCALE * ZOOM;
     let bar = (30.0 * DPI_SCALE).round() as i32;
-    // La rejilla (10 columnas × 4 filas) centrada bajo la franja de la barra
+    // 10×4 grid centred below the bar strip
     let pitch = grid::pitch_px(s);
     let (gw, gh) = (grid::span_px(10, s), grid::span_px(4, s));
     let (ox, oy) = ((mw - gw) / 2, bar + (mh - bar - gh) / 2);
     let mut rs = Vec::new();
-    for (k, z, c, r) in ESCRITORIO {
+    for (k, z, c, r) in DESK_LAYOUT {
         SZ.lock().unwrap().as_mut().unwrap().insert(k.key(), z);
         let (w, h) = win_px(z, s);
         let (x, y) = (ox + c * pitch, oy + r * pitch);
         rs.push(RECT { left: x, top: y, right: x + w, bottom: y + h });
     }
-    // Una primera vuelta para que arranquen sus datos (fotos y notificaciones del móvil, carátula, cola…)
-    for ((k, z, _, _), r) in ESCRITORIO.iter().zip(&rs) { let _ = render(dc, rt, dw, f, d, *k, 0, *z, s, mon, fl, ink, 0.2, Some(*r)); }
+    // Warm-up pass so their data starts loading
+    for ((k, z, _, _), r) in DESK_LAYOUT.iter().zip(&rs) { let _ = render(dc, rt, dw, f, d, *k, 0, *z, s, mon, fl, ink, 0.2, Some(*r)); }
     std::thread::sleep(Duration::from_millis(3000));
-    let shots: Vec<(RECT, Shot)> = ESCRITORIO.iter().zip(&rs).filter_map(|((k, z, _, _), r)| render(dc, rt, dw, f, d, *k, 0, *z, s, mon, fl, ink, T_END, Some(*r)).map(|sh| (*r, sh))).collect();
-    if shots.len() != ESCRITORIO.len() { log(dir, &format!("solo {} de {} widgets", shots.len(), ESCRITORIO.len())); }
-    let (Some(full), Some(small)) = (bitmap(dc, mw as u32, mh as u32, 96.0, D2D1_BITMAP_OPTIONS_TARGET), bitmap(dc, ESC_OUT.0, ESC_OUT.1, 96.0, D2D1_BITMAP_OPTIONS_TARGET)) else { log(dir, "sin lienzo"); return 2 };
+    let shots: Vec<(RECT, Shot)> = DESK_LAYOUT.iter().zip(&rs).filter_map(|((k, z, _, _), r)| render(dc, rt, dw, f, d, *k, 0, *z, s, mon, fl, ink, T_END, Some(*r)).map(|sh| (*r, sh))).collect();
+    if shots.len() != DESK_LAYOUT.len() { log(dir, &format!("solo {} de {} widgets", shots.len(), DESK_LAYOUT.len())); }
+    let (Some(full), Some(small)) = (bitmap(dc, mw as u32, mh as u32, 96.0, D2D1_BITMAP_OPTIONS_TARGET), bitmap(dc, DESK_OUT.0, DESK_OUT.1, 96.0, D2D1_BITMAP_OPTIONS_TARGET)) else { log(dir, "sin lienzo"); return 2 };
     unsafe {
         dc.SetTarget(&full);
         dc.SetDpi(96.0, 96.0);
         rt.BeginDraw();
         rt.SetTransform(&popup::IDENTITY);
         rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
-        // El fondo de pantalla entero (el mismo recorte que cada widget lleva debajo, así no se notan costuras)
+        // Whole wallpaper, same crop each widget has underneath, so no seams show
         fondo::set_shot_window(Some(((0, 0, mw, mh), mon)));
         if let Some((b, _)) = fondo::under_rt(rt, 1.0, None) { rt.DrawBitmap(&b, Some(&rect(0.0, 0.0, mw as f32, mh as f32)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None); }
         fondo::set_shot_window(None);
@@ -738,21 +692,21 @@ fn escritorio(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFacto
             rt.DrawBitmap(&bm, Some(&rect(r.left as f32, r.top as f32, (r.left + sh.w as i32) as f32, (r.top + sh.h as i32) as f32)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
         }
         if rt.EndDraw(None, None).is_err() { log(dir, "EndDraw del escritorio"); return 2; }
-        // Reducido a 1600×812 de una vez (cúbico de calidad)
+        // Downscale to 1600×812 in one go (high-quality cubic)
         dc.SetTarget(&small);
         rt.BeginDraw();
         rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
-        let k = ESC_OUT.0 as f32 / mw as f32;
-        let ky = ESC_OUT.1 as f32 / mh as f32;
+        let k = DESK_OUT.0 as f32 / mw as f32;
+        let ky = DESK_OUT.1 as f32 / mh as f32;
         rt.SetTransform(&windows_numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: ky, M31: 0.0, M32: 0.0 });
         dc.DrawImage(&full, None, None, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_COMPOSITE_MODE_SOURCE_OVER);
         rt.SetTransform(&popup::IDENTITY);
         if rt.EndDraw(None, None).is_err() { log(dir, "EndDraw del reducido"); return 2; }
         dc.SetTarget(None);
         let a = read_back(dc, &full, mw as u32, mh as u32).and_then(|px| save_png(&format!("{dir}\\escritorio.png"), mw as u32, mh as u32, &px));
-        let b = read_back(dc, &small, ESC_OUT.0, ESC_OUT.1).and_then(|px| save_png(&format!("{dir}\\escritorio_1600.png"), ESC_OUT.0, ESC_OUT.1, &px));
-        let rects: Vec<String> = ESCRITORIO.iter().zip(&rs).map(|((k, z, _, _), r)| format!("{} {} {},{} {}×{}", k.key(), z.key(), r.left, r.top, r.right - r.left, r.bottom - r.top)).collect();
+        let b = read_back(dc, &small, DESK_OUT.0, DESK_OUT.1).and_then(|px| save_png(&format!("{dir}\\escritorio_1600.png"), DESK_OUT.0, DESK_OUT.1, &px));
+        let rects: Vec<String> = DESK_LAYOUT.iter().zip(&rs).map(|((k, z, _, _), r)| format!("{} {} {},{} {}×{}", k.key(), z.key(), r.left, r.top, r.right - r.left, r.bottom - r.top)).collect();
         log(dir, &format!("escritorio {mw}×{mh} a 150 %: {}\n{}", if a.is_some() && b.is_some() { "ok" } else { "FALLO al guardar" }, rects.join("\n")));
-        if a.is_some() && b.is_some() && shots.len() == ESCRITORIO.len() { 0 } else { 1 }
+        if a.is_some() && b.is_some() && shots.len() == DESK_LAYOUT.len() { 0 } else { 1 }
     }
 }

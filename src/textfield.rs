@@ -1,57 +1,38 @@
-//! Campo de texto de una línea dibujado con Direct2D, para los paneles de Glassbar (hoy, la ventana de
-//! Configuración). Caja redondeada sutil, caret del color de acento que parpadea, selección, deshacer y
-//! portapapeles, como un campo de Windows pero con el aspecto de Glassbar.
-//!
-//! # Uso
-//!
-//! El panel guarda un `TextField` por campo y le pasa lo que le llega (ver `popup::Content`):
-//!
-//! ```ignore
-//! let mut f = TextField::new("Buscar…", 80);          // texto de ayuda (en español: se traduce) y tope
-//! f.paint(ui, rect, ui.f.lbl.clone(), ID_CAMPO);        // en paint: pinta y apunta su zona
-//! f.mouse_down(x, y, shift)                             // en mouse(Down): true si cayó dentro (lo enfoca)
-//! f.mouse_move(x) / f.mouse_up()                        // para seleccionar arrastrando
-//! f.key(vk)   -> Option<Ev>                             // en key(): None = esa tecla no es suya
-//! f.chr(c)    -> Ev                                     // en chr(): caracteres escritos (también del IME)
-//! f.wake_ms() / f.caret_point()                         // para Content::wake_ms y Content::caret
-//! ```
-//!
-//! `Ev::Changed` dice que cambió el texto; `Ev::Submit` (Intro) y `Ev::Cancel` (Esc) los decide el panel.
-//! Teclas: flechas (Ctrl = por palabras, Mayús = seleccionar), Inicio/Fin, Retroceso/Supr (Ctrl = palabra),
-//! Ctrl+A/C/X/V, Ctrl+Z/Ctrl+Y (o Ctrl+Mayús+Z). Doble clic selecciona la palabra y triple clic, todo.
+//! Single-line Direct2D text field for Glassbar panels: accent caret, selection, undo and clipboard.
+//! The panel owns one per field and forwards paint/mouse/key/chr to it (see `popup::Content`).
 
 use super::*;
 use popup::Ui;
 
-/// Lo que pasó tras una tecla o un carácter.
+/// Result of a key or character.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ev {
-    /// Nada que hacer (pero se repinta).
+    /// Nothing to do (still repaints).
     None,
-    /// Solo se movió el caret o la selección.
+    /// Only the caret or selection moved.
     Moved,
-    /// Cambió el texto.
+    /// Text changed.
     Changed,
-    /// Intro.
+    /// Enter.
     Submit,
     /// Esc.
     Cancel,
 }
 
-/// Tipo de cambio, para juntar en un solo «deshacer» lo que se escribe seguido.
+/// Edit kind, so consecutive typing merges into one undo step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step { Typing, Deleting, Other }
 
 #[derive(Clone, Debug)]
 struct Snap { chars: Vec<char>, caret: usize, anchor: usize }
 
-/// Medio periodo del parpadeo del caret (el de Windows).
+/// Caret blink half-period (Windows default).
 const BLINK_MS: u128 = 530;
 const PAD: f32 = 10.0;
 
 pub struct TextField {
     chars: Vec<char>,
-    /// Posiciones en caracteres: donde está el caret y donde empezó la selección.
+    /// Char positions: caret and selection anchor.
     caret: usize,
     anchor: usize,
     focused: bool,
@@ -60,14 +41,14 @@ pub struct TextField {
     undo: Vec<Snap>,
     redo: Vec<Snap>,
     last: Step,
-    /// El caret se ve fijo un momento tras cada tecla o clic.
+    /// The caret stays solid for a moment after each key or click.
     blink0: Instant,
-    /// Desplazamiento horizontal del texto (si no cabe, se ve donde está el caret).
+    /// Horizontal scroll so the caret stays visible.
     scroll: f32,
-    /// Posición x de cada frontera entre caracteres (n + 1), medida con DirectWrite para este texto.
+    /// X of each char boundary (n + 1), measured with DirectWrite for `xs_for`.
     xs: Vec<f32>,
     xs_for: String,
-    /// Dónde se pintó por última vez (caja y origen x del texto).
+    /// Last painted box and text origin x.
     rect: D2D_RECT_F,
     text_x: f32,
     selecting: bool,
@@ -83,7 +64,6 @@ impl TextField {
         }
     }
 
-    // ------------------------------------------------------------ estado
     pub fn text(&self) -> String { self.chars.iter().collect() }
     #[allow(dead_code)]
     pub fn is_empty(&self) -> bool { self.chars.is_empty() }
@@ -91,7 +71,7 @@ impl TextField {
     pub fn focused(&self) -> bool { self.focused }
     pub fn focus(&mut self) { if !self.focused { self.focused = true; self.blink0 = Instant::now(); } }
     pub fn blur(&mut self) { self.focused = false; self.selecting = false; self.anchor = self.caret; }
-    /// Cambia el texto entero (el caret, al final; el deshacer empieza de cero).
+    /// Replaces the text (caret at end, undo history cleared).
     pub fn set_text(&mut self, s: &str) {
         self.chars = s.chars().filter(|c| !c.is_control()).take(self.max).collect();
         self.caret = self.chars.len();
@@ -100,15 +80,14 @@ impl TextField {
         self.redo.clear();
         self.last = Step::Other;
     }
-    /// Selección (desde, hasta) en caracteres, ordenada.
+    /// Ordered selection (from, to) in chars.
     pub fn selection(&self) -> (usize, usize) { (self.caret.min(self.anchor), self.caret.max(self.anchor)) }
     pub fn selected_text(&self) -> String { let (a, b) = self.selection(); self.chars[a..b].iter().collect() }
     #[allow(dead_code)]
     pub fn caret_pos(&self) -> usize { self.caret }
 
-    // ------------------------------------------------------------ edición (sin Windows: se prueba sola)
     fn snap(&self) -> Snap { Snap { chars: self.chars.clone(), caret: self.caret, anchor: self.anchor } }
-    /// Guarda el estado para deshacer, salvo si sigue la misma racha (escribir una palabra = un paso).
+    /// Pushes an undo snapshot unless continuing the same run (one word typed = one step).
     fn checkpoint(&mut self, step: Step) {
         let joined = step != Step::Other && step == self.last
             && !(step == Step::Typing && self.caret > 0 && self.chars.get(self.caret - 1).is_some_and(|c| c.is_whitespace()));
@@ -127,7 +106,7 @@ impl TextField {
         self.anchor = a;
         true
     }
-    /// Escribe `s` en el caret (sustituye la selección). Los saltos de línea pasan a espacios.
+    /// Inserts `s` at the caret, replacing the selection. Newlines become spaces.
     pub fn insert(&mut self, s: &str) -> Ev {
         let clean: Vec<char> = s.chars().map(|c| if c == '\n' || c == '\t' { ' ' } else { c }).filter(|c| !c.is_control()).collect();
         let (a, b) = self.selection();
@@ -144,17 +123,17 @@ impl TextField {
         self.blink0 = Instant::now();
         Ev::Changed
     }
-    /// Retroceso (con `word`, la palabra anterior entera).
+    /// Backspace (`word`: whole previous word).
     pub fn backspace(&mut self, word: bool) -> Ev {
         let from = if self.caret != self.anchor { self.anchor } else if self.caret == 0 { return Ev::None } else if word { self.word_left(self.caret) } else { self.caret - 1 };
-        // El deshacer guarda el estado de antes (sin la selección que se va a borrar)
+        // Snapshot before widening the selection to what will be deleted
         self.checkpoint(Step::Deleting);
         self.anchor = from;
         self.cut_selection();
         self.blink0 = Instant::now();
         Ev::Changed
     }
-    /// Supr (con `word`, hasta el final de la palabra).
+    /// Delete (`word`: to the end of the word).
     pub fn delete(&mut self, word: bool) -> Ev {
         let to = if self.caret != self.anchor { self.anchor } else if self.caret >= self.chars.len() { return Ev::None } else if word { self.word_right(self.caret) } else { self.caret + 1 };
         self.checkpoint(Step::Deleting);
@@ -175,7 +154,7 @@ impl TextField {
         while i < n && Self::is_word(self.chars[i]) { i += 1; }
         i
     }
-    /// Lleva el caret a `pos` (con `extend`, alarga la selección).
+    /// Moves the caret to `pos` (`extend` grows the selection).
     pub fn move_to(&mut self, pos: usize, extend: bool) -> Ev {
         self.caret = pos.min(self.chars.len());
         if !extend { self.anchor = self.caret; }
@@ -184,7 +163,7 @@ impl TextField {
         Ev::Moved
     }
     pub fn left(&mut self, word: bool, extend: bool) -> Ev {
-        // Sin Mayús y con selección, la flecha lleva al borde de la selección
+        // Without Shift, an arrow collapses the selection to its edge
         if !extend && self.caret != self.anchor && !word { let a = self.selection().0; return self.move_to(a, false); }
         let to = if word { self.word_left(self.caret) } else { self.caret.saturating_sub(1) };
         self.move_to(to, extend)
@@ -195,7 +174,7 @@ impl TextField {
         self.move_to(to, extend)
     }
     pub fn select_all(&mut self) -> Ev { self.anchor = 0; self.caret = self.chars.len(); self.last = Step::Other; Ev::Moved }
-    /// Selecciona la palabra que hay en `i` (doble clic).
+    /// Selects the word at `i` (double-click).
     pub fn select_word(&mut self, i: usize) -> Ev {
         let i = i.min(self.chars.len());
         let on_word = self.chars.get(i).is_some_and(|c| Self::is_word(*c)) || (i > 0 && self.chars.get(i - 1).is_some_and(|c| Self::is_word(*c)));
@@ -227,7 +206,7 @@ impl TextField {
         self.blink0 = Instant::now();
         Ev::Changed
     }
-    /// Quita la selección y la devuelve (para Ctrl+X).
+    /// Removes and returns the selection (Ctrl+X).
     pub fn cut(&mut self) -> Option<String> {
         let s = self.selected_text();
         if s.is_empty() { return None; }
@@ -236,13 +215,12 @@ impl TextField {
         Some(s)
     }
 
-    // ------------------------------------------------------------ teclado y ratón
-    /// Tecla pulsada (WM_KEYDOWN). Lee Ctrl y Mayús del teclado. None = no es suya (↑ ↓, Tab…).
+    /// WM_KEYDOWN; reads Ctrl/Shift state. None = not ours (↑ ↓, Tab…).
     pub fn key(&mut self, vk: u16) -> Option<Ev> {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT};
         let (ctrl, shift) = unsafe { (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0) };
         let ev = self.key_with(vk, ctrl, shift)?;
-        // El portapapeles, aquí (lo de arriba no toca Windows y se prueba sin él)
+        // Clipboard handled here so `key_with` stays testable without Windows
         match (ctrl, vk) {
             (true, 0x43) => { let s = self.selected_text(); if !s.is_empty() { deskw::copy_text(&s); } }
             (true, 0x58) => { if let Some(s) = self.cut() { deskw::copy_text(&s); return Some(Ev::Changed); } }
@@ -252,25 +230,25 @@ impl TextField {
         Some(ev)
     }
 
-    /// Como `key`, con Ctrl y Mayús dados (Ctrl+C/X/V devuelven `Ev::None`: el portapapeles lo pone `key`).
+    /// Like `key` with explicit modifiers (Ctrl+C/X/V return `Ev::None`; `key` does the clipboard).
     pub fn key_with(&mut self, vk: u16, ctrl: bool, shift: bool) -> Option<Ev> {
         if !self.focused { return None; }
         self.blink0 = Instant::now();
         let ev = match vk {
             0x25 /* ← */ => self.left(ctrl, shift),
             0x27 /* → */ => self.right(ctrl, shift),
-            0x24 /* Inicio */ => self.move_to(0, shift),
-            0x23 /* Fin */ => self.move_to(self.chars.len(), shift),
-            0x08 /* Retroceso */ => self.backspace(ctrl),
-            0x2E /* Supr */ => self.delete(ctrl),
-            0x0D /* Intro */ => Ev::Submit,
+            0x24 /* Home */ => self.move_to(0, shift),
+            0x23 /* End */ => self.move_to(self.chars.len(), shift),
+            0x08 /* Backspace */ => self.backspace(ctrl),
+            0x2E /* Delete */ => self.delete(ctrl),
+            0x0D /* Enter */ => Ev::Submit,
             0x1B /* Esc */ => Ev::Cancel,
             0x41 if ctrl => self.select_all(),
             0x5A if ctrl && shift => self.redo(),
             0x5A if ctrl => self.undo(),
             0x59 if ctrl => self.redo(),
             0x43 | 0x58 | 0x56 if ctrl => Ev::None,
-            // Las letras sin Ctrl llegan como carácter (WM_CHAR); con Ctrl no se escriben
+            // Letters arrive as WM_CHAR; with Ctrl they are not typed
             _ if ctrl => Ev::None,
             0x10..=0x12 | 0x14 => Ev::None,
             _ => return None,
@@ -278,14 +256,14 @@ impl TextField {
         Some(ev)
     }
 
-    /// Carácter escrito (WM_CHAR, también lo que compone el IME). Los de control los lleva `key`.
+    /// WM_CHAR (IME output too). Control chars are handled by `key`.
     pub fn chr(&mut self, c: char) -> Ev {
-        // (Las mitades sueltas de un par sustituto no llegan: char::from_u32 ya las descarta)
+        // Lone surrogate halves never get here: char::from_u32 rejects them
         if !self.focused || c.is_control() { return Ev::None; }
         self.insert(&c.to_string())
     }
 
-    /// Carácter más cercano a la x de la pantalla.
+    /// Char boundary nearest to screen x.
     fn index_at(&self, x: f32) -> usize {
         let rel = x - self.text_x + self.scroll;
         let mut best = 0;
@@ -298,8 +276,7 @@ impl TextField {
     }
     pub fn contains(&self, x: f32, y: f32) -> bool { x >= self.rect.left && x <= self.rect.right && y >= self.rect.top && y <= self.rect.bottom }
 
-    /// Botón pulsado en (x, y). true si cayó dentro: el campo se enfoca y pone ahí el caret (doble clic,
-    /// la palabra; triple, todo).
+    /// Mouse down; true if inside. Focuses and places the caret (double-click: word, triple: all).
     pub fn mouse_down(&mut self, x: f32, y: f32, shift: bool) -> bool {
         if !self.contains(x, y) { return false; }
         let now = Instant::now();
@@ -315,7 +292,7 @@ impl TextField {
         self.blink0 = now;
         true
     }
-    /// Ratón movido con el botón pulsado (selección arrastrando). true = repintar.
+    /// Drag-select; true = repaint.
     pub fn mouse_move(&mut self, x: f32) -> bool {
         if !self.selecting { return false; }
         let i = self.index_at(x);
@@ -325,13 +302,13 @@ impl TextField {
     }
     pub fn mouse_up(&mut self) { self.selecting = false; }
 
-    /// Cuánto falta para el próximo cambio del caret (solo con el campo enfocado).
+    /// Time to the next caret blink (focused only).
     pub fn wake_ms(&self) -> Option<u32> {
         if !self.focused { return None; }
         let e = self.blink0.elapsed().as_millis();
         Some((BLINK_MS - e % BLINK_MS) as u32 + 5)
     }
-    /// Caret en pantalla: (x, arriba, alto), para la ventana del IME.
+    /// Caret on screen (x, top, height) for the IME window.
     pub fn caret_point(&self) -> Option<(f32, f32, f32)> {
         if !self.focused { return None; }
         let x = self.text_x + self.xs.get(self.caret).copied().unwrap_or(0.0) - self.scroll;
@@ -339,8 +316,7 @@ impl TextField {
         Some((x, self.rect.top + h * 0.2, h * 0.6))
     }
 
-    // ------------------------------------------------------------ dibujo
-    /// Mide las fronteras entre caracteres con DirectWrite (una vez por texto).
+    /// Measures char boundaries with DirectWrite (once per text).
     fn measure(&mut self, ui: &Ui, f: &IDWriteTextFormat) {
         let s = self.text();
         if s == self.xs_for && self.xs.len() == self.chars.len() + 1 { return; }
@@ -355,13 +331,13 @@ impl TextField {
             u16pos += c.len_utf16() as u32;
         }
         xs.push(if s.is_empty() { 0.0 } else { ui.p.width(f, &s) });
-        // Por si la maquetación devuelve algo fuera de orden (texto de derecha a izquierda): monótono
+        // Force monotonic in case layout returns out-of-order positions (RTL text)
         for i in 1..xs.len() { if xs[i] < xs[i - 1] { xs[i] = xs[i - 1]; } }
         self.xs = xs;
         self.xs_for = s;
     }
 
-    /// Pinta el campo en `r` y apunta su zona `id`. `glyph`: icono a la izquierda (lupa), opcional.
+    /// Paints into `r` and registers hit zone `id`. `glyph`: optional left icon.
     pub fn paint(&mut self, ui: &mut Ui, r: D2D_RECT_F, f: &IDWriteTextFormat, glyph: Option<&str>, id: u32) {
         let rt = ui.rt;
         self.rect = r;
@@ -381,7 +357,7 @@ impl TextField {
         self.measure(ui, f);
         let caret_x = self.xs.get(self.caret).copied().unwrap_or(0.0);
         let total = *self.xs.last().unwrap_or(&0.0);
-        // El caret siempre a la vista; si el texto cabe, sin desplazar
+        // Keep the caret visible; no scroll if the text fits
         if caret_x - self.scroll > room - 2.0 { self.scroll = caret_x - room + 2.0; }
         if caret_x - self.scroll < 0.0 { self.scroll = caret_x; }
         self.scroll = self.scroll.clamp(0.0, (total - room + 2.0).max(0.0));
@@ -414,7 +390,7 @@ mod tests {
     fn tf(s: &str) -> TextField { let mut t = TextField::new("", 50); t.set_text(s); t.focus(); t }
 
     #[test]
-    fn escribir_y_borrar() {
+    fn type_and_delete() {
         let mut t = tf("");
         for c in "hola mundo".chars() { assert_eq!(t.chr(c), Ev::Changed); }
         assert_eq!(t.text(), "hola mundo");
@@ -426,7 +402,7 @@ mod tests {
         t.backspace(true);
         assert_eq!(t.text(), "");
         assert_eq!(t.backspace(false), Ev::None);
-        // Los de control no se escriben; sin foco, nada
+        // Control chars are not typed; nothing without focus
         assert_eq!(t.chr('\u{8}'), Ev::None);
         t.blur();
         assert_eq!(t.chr('x'), Ev::None);
@@ -434,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn caret_y_palabras() {
+    fn caret_and_words() {
         let mut t = tf("uno dos, tres");
         t.move_to(0, false);
         t.right(true, false);
@@ -451,7 +427,7 @@ mod tests {
         assert_eq!(t.caret_pos(), 0);
         t.delete(false);
         assert_eq!(t.text(), "no , tres");
-        // Tope de caracteres
+        // Max length
         let mut t = TextField::new("", 5);
         t.focus();
         t.insert("123456789");
@@ -460,12 +436,12 @@ mod tests {
     }
 
     #[test]
-    fn seleccion() {
+    fn selection() {
         let mut t = tf("Banco Santander");
         t.move_to(0, false);
         for _ in 0..5 { t.right(false, true); }
         assert_eq!(t.selected_text(), "Banco");
-        // Escribir sustituye la selección
+        // Typing replaces the selection
         t.chr('X');
         assert_eq!(t.text(), "X Santander");
         t.select_all();
@@ -475,10 +451,10 @@ mod tests {
         let mut t = tf("abc def");
         t.select_word(5);
         assert_eq!(t.selected_text(), "def");
-        // ← con selección va a su borde izquierdo
+        // ← with a selection goes to its left edge
         t.left(false, false);
         assert_eq!((t.caret_pos(), t.selection()), (4, (4, 4)));
-        // Ctrl+Mayús+→ selecciona por palabras
+        // Ctrl+Shift+→ selects by word
         t.move_to(0, false);
         t.key_with(0x27, true, true);
         assert_eq!(t.selected_text(), "abc");
@@ -486,16 +462,16 @@ mod tests {
         assert_eq!(t.selected_text(), "abc def");
         t.backspace(false);
         assert!(t.is_empty());
-        // Pegar con saltos de línea: una sola línea
+        // Pasting newlines gives a single line
         t.insert("a\nb\tc");
         assert_eq!(t.text(), "a b c");
     }
 
     #[test]
-    fn deshacer() {
+    fn undo_redo() {
         let mut t = tf("");
         for c in "hola mundo".chars() { t.chr(c); }
-        // Escribir seguido es un paso por palabra
+        // Continuous typing is one step per word
         t.undo();
         assert_eq!(t.text(), "hola ");
         t.undo();
@@ -510,10 +486,10 @@ mod tests {
         assert_eq!(t.text(), "hola mun");
         t.key_with(0x5A, true, false);
         assert_eq!(t.text(), "hola mundo", "borrar seguido también es un paso");
-        // Ctrl+Mayús+Z rehace
+        // Ctrl+Shift+Z redoes
         t.key_with(0x5A, true, true);
         assert_eq!(t.text(), "hola mun");
-        // Un cambio nuevo borra lo que se podía rehacer
+        // A new edit clears the redo stack
         t.undo();
         t.chr('!');
         assert_eq!(t.redo(), Ev::None);
@@ -521,18 +497,18 @@ mod tests {
     }
 
     #[test]
-    fn teclas_del_panel() {
+    fn panel_keys() {
         let mut t = tf("x");
         assert_eq!(t.key_with(0x0D, false, false), Some(Ev::Submit));
         assert_eq!(t.key_with(0x1B, false, false), Some(Ev::Cancel));
-        // ↑ ↓ y Tab no son suyas (las usa el panel: sugerencias, secciones)
+        // ↑ ↓ and Tab belong to the panel
         assert_eq!(t.key_with(0x26, false, false), None);
         assert_eq!(t.key_with(0x28, false, false), None);
         assert_eq!(t.key_with(0x09, false, false), None);
-        // Las letras con Ctrl no escriben
+        // Letters with Ctrl do not type
         assert_eq!(t.key_with(0x4B, true, false), Some(Ev::None));
         assert_eq!(t.text(), "x");
-        // Caracteres de varios bytes y emojis cuentan como uno
+        // Multibyte chars and emoji count as one
         let mut t = tf("año😀");
         assert_eq!(t.caret_pos(), 4);
         t.backspace(false);

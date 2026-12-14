@@ -1,4 +1,4 @@
-//! Panel de Wi-Fi: interruptor, redes cercanas con su señal y conexión de un clic a las ya guardadas.
+//! Wi-Fi panel: toggle, nearby networks with signal, one-click connect to saved ones.
 
 use super::*;
 use popup::{Content, Re, Ui};
@@ -26,7 +26,7 @@ static JOBS: OnceLock<WfSender<Job>> = OnceLock::new();
 
 fn wstr(s: &[u16]) -> String { let n = s.iter().position(|&c| c == 0).unwrap_or(s.len()); String::from_utf16_lossy(&s[..n]) }
 
-/// Primera interfaz Wi-Fi y el manejador de la WLAN API.
+/// WLAN API handle and the first Wi-Fi interface.
 fn open() -> Option<(HANDLE, windows::core::GUID)> {
     unsafe {
         let (mut ver, mut h) = (0u32, HANDLE::default());
@@ -60,7 +60,7 @@ fn networks(h: HANDLE, g: &windows::core::GUID) -> Vec<NetItem> {
                 profile: wstr(&n.strProfileName), quality: n.wlanSignalQuality, secure: n.bSecurityEnabled.as_bool(),
                 connected: n.dwFlags & 1 != 0, known: n.dwFlags & 2 != 0, ssid,
             };
-            // La misma red sale repetida (una por perfil/seguridad): se queda la mejor
+            // The same SSID appears once per profile/security type: keep the best
             match out.iter_mut().find(|o| o.ssid == it.ssid) {
                 Some(o) => { if it.connected || (it.known && !o.known) || it.quality > o.quality && it.known == o.known { *o = it; } }
                 None => out.push(it),
@@ -68,7 +68,6 @@ fn networks(h: HANDLE, g: &windows::core::GUID) -> Vec<NetItem> {
         }
         WlanFreeMemory(list as _);
     }
-    // Conectada primero, luego guardadas, luego por señal
     out.sort_by(|a, b| b.connected.cmp(&a.connected).then(b.known.cmp(&a.known)).then(b.quality.cmp(&a.quality)));
     out
 }
@@ -88,7 +87,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                 let radio = radio_on();
                 { let mut s = ST.lock().unwrap(); s.radio = radio; s.scanning = true; }
                 if let Some((h, g)) = open() {
-                    // Lo que Windows ya conoce, al instante; tras el escaneo, la lista fresca
+                    // Cached list right away, fresh list after the scan
                     ST.lock().unwrap().nets = networks(h, &g);
                     notify();
                     unsafe { let _ = WlanScan(h, &g, None, None, None); }
@@ -106,7 +105,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                         pDot11Ssid: std::ptr::null_mut(), pDesiredBssidList: std::ptr::null_mut(), dot11BssType: dot11_BSS_type_any, dwFlags: 0,
                     };
                     unsafe { let _ = WlanConnect(h, &g, &params, None); }
-                    // Se espera a que conecte (o no) para refrescar la lista
+                    // Wait for the connection (or failure) to refresh the list
                     for _ in 0..16 {
                         std::thread::sleep(Duration::from_millis(500));
                         let nets = networks(h, &g);
@@ -141,18 +140,18 @@ fn job(j: Job) {
     let _ = tx.send(j);
 }
 
-/// `knob`: posición animada del interruptor (0 apagado … 1 encendido); `born`: cuándo apareció la lista.
+/// `knob`: animated toggle position (0 off … 1 on); `born`: when the list appeared.
 pub struct WifiPanel { st: State, knob: f32, last: Instant, born: Instant, rows_seen: usize }
 
 impl WifiPanel { pub fn new() -> Self { WifiPanel { st: State::default(), knob: -1.0, last: Instant::now(), born: Instant::now(), rows_seen: 0 } } }
 
-/// Mezcla el gris de "apagado" con el azul de "encendido".
+/// Blends the "off" grey into the "on" blue.
 fn onoff(k: f32) -> D2D1_COLOR_F {
     let l = |a: f32, b: f32| a + (b - a) * k;
     rgba(l(1.0, 0.23), l(1.0, 0.51), l(1.0, 0.96), l(0.13, 1.0))
 }
 
-/// Puntos suspensivos que se van llenando ("Buscando redes.", "..", "...").
+/// Animated trailing dots.
 fn dots(base: &str) -> String {
     let n = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) / 380 % 4) as usize;
     format!("{base}{}", ".".repeat(n))
@@ -184,7 +183,6 @@ impl Content for WifiPanel {
         self.last = Instant::now();
         let st = &self.st;
         let mut y = PAD;
-        // ---- Interruptor
         let r = rect(PAD, y, W - PAD, y + 54.0);
         ui.card_k(r, ui.heat(ID_TOGGLE));
         let on = st.radio == Some(true);
@@ -193,7 +191,7 @@ impl Content for WifiPanel {
         self.knob += (target - self.knob) * (1.0 - (-dt / 0.07).exp());
         let k = self.knob;
         let on_b = ui.brush(onoff(k));
-        // El icono "respira" mientras busca redes
+        // The icon pulses while scanning
         let breathe = if st.scanning && on { 0.5 + 0.5 * (self.born.elapsed().as_secs_f32() * 4.0).cos().abs() } else { 1.0 };
         let e = D2D1_ELLIPSE { point: Vector2 { X: PAD + 25.0, Y: y + 27.0 }, radiusX: 15.0, radiusY: 15.0 };
         unsafe { ui.rt.FillEllipse(&e, &on_b); }
@@ -205,11 +203,10 @@ impl Content for WifiPanel {
             Some(true) => st.nets.iter().find(|n| n.connected).map(|n| n.ssid.clone()).unwrap_or_else(|| i18n::t("Sin conectar").into()),
         };
         ui.text(&ui.f.sub, &trunc(&sub, 30), PAD + 50.0, y + 27.0, 17.0, &ui.dim);
-        // Interruptor tipo macOS a la derecha
         let (sx, sy) = (W - PAD - 52.0, y + 17.0);
         unsafe {
             ui.rt.FillRoundedRectangle(&rrect(rect(sx, sy, sx + 38.0, sy + 20.0), 10.0), &on_b);
-            // El pomo se desliza y se estira un poco a mitad de camino, como en macOS
+            // The knob stretches a little mid-way, like macOS
             let kx = sx + 10.0 + 18.0 * k;
             let stretch = 3.0 * (k * std::f32::consts::PI).sin();
             ui.rt.FillRoundedRectangle(&rrect(rect(kx - 8.0 - stretch / 2.0, sy + 2.0, kx + 8.0 + stretch / 2.0, sy + 18.0), 8.0), &ui.white);
@@ -217,7 +214,6 @@ impl Content for WifiPanel {
         if st.radio.is_some() { ui.hit(r, ID_TOGGLE); }
         y += 54.0 + 12.0;
 
-        // ---- Redes
         if on {
             let rows = st.nets.len().clamp(1, MAX_ROWS);
             let h = rows as f32 * ROW + 8.0;
@@ -226,7 +222,7 @@ impl Content for WifiPanel {
                 let msg = if st.scanning { dots(i18n::t("Buscando redes")) } else { i18n::t("No hay redes a la vista").into() };
                 ui.text(&ui.f.sub, &msg, PAD + 14.0, y + 4.0, ROW, &ui.dim);
             }
-            // Filas nuevas entran en cascada: suben 8 px y aparecen con fundido
+            // New rows cascade in: rise 8 px and fade in
             if st.nets.len() > self.rows_seen && self.rows_seen == 0 { self.born = Instant::now(); }
             self.rows_seen = st.nets.len();
             let since = self.born.elapsed().as_secs_f32();
@@ -243,7 +239,6 @@ impl Content for WifiPanel {
                 ui.text(&ui.f.lbl, &trunc(&n.ssid, 26), PAD + 44.0, ry + 5.0, 18.0, &ui.white);
                 ui.text(&ui.f.sub, &note, PAD + 44.0, ry + 22.0, 16.0, &ui.dim);
                 if busy {
-                    // Spinner: arco que gira a la derecha
                     let (cx, cy, rad) = (W - PAD - 22.0, ry + ROW / 2.0, 7.0);
                     let a0 = since * 7.0;
                     unsafe {
@@ -264,7 +259,6 @@ impl Content for WifiPanel {
             y += h + 12.0;
         }
 
-        // ---- Pie
         let bw = (W - PAD * 2.0 - 8.0) / 2.0;
         ui.button(rect(PAD, y, PAD + bw, y + 34.0), None, i18n::t("Más redes…"), ID_MORE, false);
         ui.button(rect(PAD + bw + 8.0, y, W - PAD, y + 34.0), Some("\u{E713}"), i18n::t("Configuración"), ID_SETTINGS, false);
@@ -291,7 +285,7 @@ impl Content for WifiPanel {
                     job(Job::Connect(n.profile));
                     Re::Stay
                 } else {
-                    // Red nueva: la contraseña la pide el panel de Windows
+                    // Unknown network: Windows' own panel asks for the password
                     Re::CloseRun(Box::new(|| sys::open("ms-availablenetworks:")))
                 }
             }

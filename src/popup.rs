@@ -1,5 +1,5 @@
-//! Paneles flotantes con cristal acrílico: creación, animación de entrada y un marco común para los
-//! paneles nuevos (calendario, tiempo y Wi-Fi). Cada panel solo describe su contenido.
+//! Floating glass panels: window creation, reveal animation and a shared frame; each panel
+//! only describes its content.
 
 use super::*;
 use std::collections::HashMap;
@@ -12,17 +12,16 @@ pub const WM_PANEL_DATA: u32 = WM_USER + 40;
 
 pub fn ease_out(t: f32) -> f32 { let u = 1.0 - t.clamp(0.0, 1.0); 1.0 - u * u * u }
 
-/// Avance (0..1, suavizado) de un elemento que entra `delay` segundos después de abrirse el panel.
+/// Eased progress (0..1) of an item that enters `delay` seconds after the panel opens.
 pub fn stagger(since: f32, delay: f32, dur: f32) -> f32 { ease_out(((since - delay) / dur).clamp(0.0, 1.0)) }
 
-/// Entrada en cascada de un bloque (la del panel del tiempo): sube 10 px mientras aparece. Devuelve la
-/// transformación de antes, para `rise_end`.
+/// Staggered block entry: rises 10 px while fading in. Returns the previous transform for `rise_end`.
 pub fn rise(rt: &ID2D1RenderTarget, k: f32) -> Matrix3x2 {
     let mut base = Matrix3x2::default();
     unsafe {
         rt.GetTransform(&mut base);
         let mut m = base;
-        // Con movimiento reducido, solo el fundido (sin subir)
+        // Reduced motion: fade only, no rise
         if !crate::deskv3::reduced() { m.M32 += 10.0 * (1.0 - k) * base.M22; }
         rt.SetTransform(&m);
     }
@@ -39,35 +38,32 @@ struct AccentPolicy { state: u32, flags: u32, color: u32, anim: u32 }
 #[repr(C)]
 struct CompAttr { attr: u32, data: *mut core::ffi::c_void, size: usize }
 
-/// Vidrio de verdad: desenfoque acrílico detrás de la ventana (el mismo que usan las barras
-/// alternativas). A diferencia del "backdrop" del sistema, funciona en ventanas emergentes sin marco.
+/// Blur-behind glass via SetWindowCompositionAttribute; unlike the system backdrop it works on
+/// frameless popups.
 pub fn set_glass(hwnd: HWND) -> bool {
     unsafe {
         let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return false };
         let Some(f) = windows::Win32::System::LibraryLoader::GetProcAddress(user32, windows::core::s!("SetWindowCompositionAttribute")) else { return false };
         let f: unsafe extern "system" fn(HWND, *mut CompAttr) -> i32 = std::mem::transmute(f);
-        // 3 = BLURBEHIND: desenfoque suave (de serie; el acrílico, 4, emborrona y oscurece más, y 2 no
-        // desenfoca: lo elige el editor del cristal).
-        // Color en AABBGGRR: casi transparente, como el vidrio de macOS
-        // Con el tema claro de Windows, el velo es blanco
+        // Accent state comes from the glass editor: 3 = BLURBEHIND (default), 4 = acrylic, 2 = no blur.
+        // Color is AABBGGRR
         let c = crate::cristal::actual();
         let mut ap = AccentPolicy { state: c.desenfoque().0, flags: 0, color: glass_veil(light_theme(), c.tinte()), anim: 0 };
         let mut d = CompAttr { attr: 19, data: &mut ap as *mut _ as _, size: size_of::<AccentPolicy>() };
-        // Las esquinas de Windows, con las del cristal (pequeñas con «Menos»)
+        // Windows corners follow the glass radius (small with «Menos»)
         let corner: i32 = if c.radio_panel() < 8.0 { 3 } else { 2 };
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
         f(hwnd, &mut d) != 0
     }
 }
 
-/// Velo del desenfoque de Windows (AABBGGRR): 0x10282828 con el tema oscuro y 0x30F4F4F4 con el claro,
-/// con su opacidad por el tinte del cristal.
+/// Blur veil (AABBGGRR): 0x10282828 dark / 0x30F4F4F4 light, alpha scaled by the glass tint.
 pub fn glass_veil(light: bool, tinte: f32) -> u32 {
     let (a, rgb) = if light { (0x30 as f32, 0xF4F4F4) } else { (0x10 as f32, 0x282828) };
     (((a * tinte).round().clamp(0.0, 255.0) as u32) << 24) | rgb
 }
 
-/// Los paneles abiertos, con el cristal nuevo (desenfoque y esquinas de Windows) y repintados.
+/// Reapplies the current glass to visible panels and repaints them.
 pub fn reaplicar_cristal() {
     let hs: Vec<HWND> = HWNDS.lock().unwrap().iter().map(|(_, h)| HWND(*h as _)).collect();
     for h in hs {
@@ -78,8 +74,7 @@ pub fn reaplicar_cristal() {
     }
 }
 
-/// Ventana emergente de vidrio oscuro con esquinas redondeadas de Windows 11. Es "layered" para
-/// poder fundirla entera al abrir y cerrar.
+/// Glass popup with Windows 11 rounded corners; layered so the whole window can fade in and out.
 pub fn create_window(class: PCWSTR, title: PCWSTR, proc: WNDPROC) -> HWND {
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap();
@@ -101,14 +96,14 @@ pub fn create_window(class: PCWSTR, title: PCWSTR, proc: WNDPROC) -> HWND {
     }
 }
 
-/// Tinte que cada panel pinta encima del vidrio (suave: el desenfoque ya oscurece).
+/// Tint painted over the glass (light: the blur already darkens).
 pub const TINT: D2D1_COLOR_F = D2D1_COLOR_F { r: 0.16, g: 0.17, b: 0.19, a: 0.22 };
 
-/// Tema forzado del render fuera de pantalla (`panelshot`): -1 = el de Windows, 0 = oscuro, 1 = claro.
+/// Forced theme for offscreen `panelshot`: -1 = follow Windows, 0 = dark, 1 = light.
 static SHOT_LIGHT: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 pub(crate) fn set_shot_light(v: Option<bool>) { SHOT_LIGHT.store(v.map(|b| b as i8).unwrap_or(-1), Ordering::Relaxed); }
 
-/// ¿Windows está en modo claro (apps)? Los paneles lo siguen: vidrio claro y texto oscuro.
+/// Whether Windows apps use the light theme; panels follow it.
 pub fn light_theme() -> bool {
     use windows::Win32::System::Registry::*;
     match SHOT_LIGHT.load(Ordering::Relaxed) { 0 => return false, 1 => return true, _ => {} }
@@ -118,16 +113,15 @@ pub fn light_theme() -> bool {
         v == 1
     }
 }
-/// Tinta de los paneles según el tema de Windows (ver `Ui::ink`).
+/// Panel ink for the Windows theme (see `Ui::ink`).
 pub fn panel_ink() -> f32 { if light_theme() { 1.0 } else { 0.0 } }
-/// Velo de los paneles encima del desenfoque.
 pub fn tint() -> D2D1_COLOR_F {
     let c = if light_theme() { rgba(0.97, 0.97, 0.98, 0.62) } else { TINT };
     D2D1_COLOR_F { a: (c.a * crate::cristal::actual().tinte()).min(0.97), ..c }
 }
 
-/// Brillo de vidrio estilo Apple: un velo blanco muy sutil arriba y un borde de 1 px con luz arriba
-/// (su brillo y el radio, los del cristal).
+/// Glass sheen: faint white veil at the top and a 1 px edge lit from above (strength and radius from
+/// the glass settings).
 pub fn glass_edge(rt: &ID2D1RenderTarget, w: f32, h: f32, s: f32) {
     let c = crate::cristal::actual();
     let (k, rad) = (c.borde(), c.radio_panel());
@@ -146,7 +140,6 @@ pub fn glass_edge(rt: &ID2D1RenderTarget, w: f32, h: f32, s: f32) {
     }
 }
 
-/// Render target de un panel (se recrea al cambiar de tamaño).
 pub fn make_target(hwnd: HWND) -> Option<ID2D1HwndRenderTarget> {
     unsafe {
         let s = scale_of(hwnd);
@@ -163,15 +156,11 @@ pub fn make_target(hwnd: HWND) -> Option<ID2D1HwndRenderTarget> {
 }
 
 thread_local! {
-    /// La fábrica de Direct2D de todo el programa (una por hilo, como pide el modo de un solo hilo).
-    /// Cada fábrica crea por dentro su propio dispositivo de GPU para sus lienzos: con una por ventana
-    /// (barra, isla, bandeja, centro de control, cada panel…) había ~8 dispositivos vivos y, en la AMD
-    /// integrada, cada uno cuesta ~15 hilos del controlador, ~20 MB y ~540 handles. Todos los lienzos
-    /// de una misma fábrica comparten el suyo.
+    /// One Direct2D factory per thread. Each factory owns a GPU device; one per window cost ~15 driver
+    /// threads, ~20 MB and ~540 handles each on integrated AMD.
     static FACTORY: std::cell::RefCell<Option<ID2D1Factory1>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Fábrica de Direct2D compartida (la crea la primera vez).
 pub fn factory1() -> Option<ID2D1Factory1> {
     FACTORY.with(|f| {
         let mut f = f.borrow_mut();
@@ -180,14 +169,13 @@ pub fn factory1() -> Option<ID2D1Factory1> {
     })
 }
 
-/// La misma fábrica compartida, con la interfaz de siempre.
+/// The shared factory as the base interface.
 pub fn factory() -> Option<ID2D1Factory> {
     use windows::core::Interface;
     factory1()?.cast().ok()
 }
 
-// ---------------------------------------------------------------- animación de entrada
-// Animación en curso de cada panel: (inicio, x, y, entrando, opacidad de partida)
+// Running animation per panel: (start, x, y, entering, starting opacity)
 thread_local! { static REVEALS: RefCell<HashMap<isize, (Instant, i32, i32, bool, f32)>> = RefCell::new(HashMap::new()); }
 const HIDE_MS: f32 = 160.0;
 
@@ -197,15 +185,14 @@ fn cur_alpha(hwnd: HWND) -> f32 {
     a as f32 / 255.0
 }
 
-/// Muestra el panel: baja 10 px hasta su sitio mientras la ventana entera aparece con un fundido.
+/// Shows the panel, fading the whole window in.
 pub fn begin(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
     let s = scale_of(hwnd);
-    // Si se estaba cerrando, vuelve a abrirse desde la opacidad que tenga ahora
+    // If it was closing, reopen from its current opacity
     let from = if unsafe { IsWindowVisible(hwnd).as_bool() } { cur_alpha(hwnd) } else { 0.0 };
-    // El tema pudo cambiar desde la última vez: el velo del desenfoque se pone de nuevo
+    // Theme may have changed: reapply the veil
     set_glass(hwnd);
-    // Y el marco de Windows 11 con él (como en los menús): con el tema claro, el panel creado en oscuro
-    // salía con su borde fino oscuro alrededor del vidrio claro
+    // And the Win11 frame too, or a panel created in dark mode keeps a dark border on light glass
     let dark: i32 = (!light_theme()) as i32;
     unsafe { let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4); }
     REVEALS.with(|r| r.borrow_mut().insert(hwnd.0 as isize, (Instant::now(), x, y, true, from)));
@@ -218,7 +205,7 @@ pub fn begin(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
     }
 }
 
-/// Cierra el panel con un fundido rápido (sube un poco mientras desaparece) y luego lo oculta.
+/// Fades the panel out quickly, then hides it.
 pub fn dismiss(hwnd: HWND) {
     unsafe {
         if !IsWindowVisible(hwnd).as_bool() || closing(hwnd) { return; }
@@ -231,13 +218,13 @@ pub fn dismiss(hwnd: HWND) {
     }
 }
 
-/// ¿Se está cerrando (fundido de salida)?
+/// Whether it is fading out.
 pub fn closing(hwnd: HWND) -> bool { REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).is_some_and(|e| !e.3)) }
 
-/// Visible y no cerrándose: lo que cuenta como "abierto".
+/// Visible and not closing: counts as open.
 pub fn shown(hwnd: HWND) -> bool { let v = unsafe { IsWindowVisible(hwnd).as_bool() }; v && !closing(hwnd) }
 
-/// Avanza la animación (desde WM_TIMER). Devuelve true mientras sigue.
+/// Advances the animation (from WM_TIMER). true while running.
 pub fn step(hwnd: HWND) -> bool {
     let Some((t0, _x, _y, entering, from)) = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).copied()) else { unsafe { let _ = KillTimer(Some(hwnd), TIMER_REVEAL); } return false };
     let ms = t0.elapsed().as_secs_f32() * 1000.0;
@@ -245,7 +232,7 @@ pub fn step(hwnd: HWND) -> bool {
     let t = (ms / dur).min(1.0);
     unsafe {
         if entering {
-            // Como en macOS: la opacidad llega enseguida (150 ms) y la escala termina con un pelín de rebote
+            // Opacity reaches full in 150 ms; the scale finishes later with a slight overshoot
             let a = from + (1.0 - from) * ease_out(ms / 150.0);
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (a * 255.0) as u8, LWA_ALPHA);
             if t >= 1.0 { let _ = KillTimer(Some(hwnd), TIMER_REVEAL); REVEALS.with(|r| r.borrow_mut().remove(&(hwnd.0 as isize))); }
@@ -264,19 +251,18 @@ pub fn step(hwnd: HWND) -> bool {
     t < 1.0
 }
 
-/// Escala del contenido durante la animación: al abrir crece de 0,94 a 1 con rebote suave; al cerrar
-/// se encoge un poco mientras se desvanece. Pivota en el centro de arriba (por donde "sale" del botón).
+/// Content scale during the animation: grows 0.94 → 1 on open, shrinks slightly on close; pivots on
+/// the bar-side edge.
 pub fn content_matrix(hwnd: HWND, w: f32) -> Matrix3x2 {
-    // Con movimiento reducido el panel no crece ni encoge: solo el fundido de la ventana
+    // Reduced motion: window fade only
     if crate::deskv3::reduced() { return IDENTITY; }
     let sc = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).map(|(t0, _, _, entering, from)| {
         let ms = t0.elapsed().as_secs_f32() * 1000.0;
-        // Reabierto a mitad del cierre (`from` > 0): parte de casi su tamaño, no salta de golpe a 0,94
+        // Reopened mid-close (`from` > 0): start near full size instead of jumping to 0.94
         let lo = 0.94 + 0.06 * from.clamp(0.0, 1.0);
         if *entering { lo + (1.0 - lo) * crate::ease_back(ms / REVEAL_MS) } else { 1.0 - 0.035 * ease_out(ms / HIDE_MS) }
     })).unwrap_or(1.0);
     let px = w / 2.0;
-    // Crece desde el lado de la barra: arriba si va arriba, desde abajo si va abajo
     let py = if crate::bar_bottom() {
         let mut rc = RECT::default();
         unsafe { let _ = GetClientRect(hwnd, &mut rc); }
@@ -285,16 +271,16 @@ pub fn content_matrix(hwnd: HWND, w: f32) -> Matrix3x2 {
     Matrix3x2 { M11: sc, M12: 0.0, M21: 0.0, M22: sc, M31: px * (1.0 - sc), M32: py * (1.0 - sc) }
 }
 
-/// Segundos desde que empezó a abrirse (solo mientras dura la apertura).
+/// Seconds since opening started (only while opening).
 pub fn reveal_elapsed(hwnd: HWND) -> Option<f32> {
     REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).filter(|e| e.3).map(|e| e.0.elapsed().as_secs_f32()))
 }
 
 pub const IDENTITY: Matrix3x2 = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 };
-/// La opacidad la lleva ya la ventana entera: el contenido se pinta siempre opaco.
+/// The window carries the opacity, so content is always painted opaque.
 pub fn alpha(_hwnd: HWND) -> f32 { 1.0 }
 
-/// Capa con opacidad para el contenido (D2D permite capa sin objeto desde Windows 8).
+/// Opacity layer (D2D allows a layer without an object since Windows 8).
 pub fn push_alpha(rt: &ID2D1RenderTarget, a: f32) {
     use std::mem::ManuallyDrop;
     let lp = D2D1_LAYER_PARAMETERS {
@@ -309,14 +295,12 @@ pub fn push_alpha(rt: &ID2D1RenderTarget, a: f32) {
     unsafe { rt.PushLayer(&lp, None); }
 }
 
-/// Capa del contenido que, al abrir, se "despliega" de arriba abajo: un borde suave baja por el panel
-/// (en 260 ms) y destapa las filas en cascada, como si salieran de la barra. Fuera de la apertura es
-/// una capa normal con opacidad `a`.
+/// On open, a soft edge sweeps down the panel in 260 ms revealing rows; otherwise a plain layer
+/// with opacity `a`.
 pub fn push_reveal(rt: &ID2D1RenderTarget, hwnd: HWND, h: f32, a: f32) {
     use std::mem::ManuallyDrop;
-    // Reabierto a mitad del cierre (`from` > 0) el contenido ya se veía: sin barrido (lo escondía y volvía a destaparlo)
+    // No sweep when reopened mid-close (`from` > 0): content was already visible
     let t = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).filter(|e| e.3 && e.4 <= 0.0).map(|e| e.0.elapsed().as_secs_f32() / 0.26));
-    // Con movimiento reducido, sin el borde que barre el panel de arriba abajo
     let Some(t) = t.filter(|t| *t < 1.0 && !crate::deskv3::reduced()) else { return push_alpha(rt, a) };
     const SOFT: f32 = 70.0;
     let edge = -SOFT + (h + 2.0 * SOFT) * ease_out(t);
@@ -342,26 +326,23 @@ pub fn push_reveal(rt: &ID2D1RenderTarget, hwnd: HWND, h: f32, a: f32) {
     unsafe { rt.PushLayer(&lp, None); ManuallyDrop::drop(&mut lp.opacityBrush); }
 }
 
-// ---------------------------------------------------------------- marco común
 pub struct Fonts {
     pub big: IDWriteTextFormat, pub name: IDWriteTextFormat, pub lbl: IDWriteTextFormat, pub sub: IDWriteTextFormat,
     pub small: IDWriteTextFormat, pub val: IDWriteTextFormat, pub icon: IDWriteTextFormat, pub icon_l: IDWriteTextFormat, pub icon_xl: IDWriteTextFormat,
-    /// Texto que se escribe (buscador).
+    /// Typed text (search box).
     pub q: IDWriteTextFormat,
 }
 
-/// Color de la tinta (ver `Ui::ink`).
+/// Ink color (see `Ui::ink`).
 pub fn ink_color(ink: f32, a: f32) -> D2D1_COLOR_F {
     let c = 1.0 - 0.93 * ink;
-    // El negro a poca opacidad apenas se ve: con tinta oscura las opacidades suben con una curva
-    // (las bajas, de líneas, rellenos e iconos, suben mucho; las altas casi nada, y se conserva la
-    // diferencia entre texto principal y secundario)
+    // Faint black barely shows: with dark ink, low opacities are boosted along a curve while high ones
+    // barely change, keeping primary/secondary contrast
     let a = a.clamp(0.0, 1.0);
     rgba(c, c, c, if ink > 0.0 { a.powf(1.0 - 0.38 * ink) } else { a })
 }
 
-/// Lo que cada panel puede pedir al pulsar algo. `Run`: ejecuta algo fuera del préstamo del panel y lo
-/// deja abierto (después repinta).
+/// Panel response to input. `Run` executes outside the panel borrow and keeps it open (then repaints).
 pub enum Re { Stay, Close, CloseRun(Box<dyn FnOnce()>), Run(Box<dyn FnOnce()>) }
 
 pub trait Content {
@@ -369,28 +350,26 @@ pub trait Content {
     fn paint(&mut self, ui: &mut Ui);
     fn click(&mut self, id: u32, right: bool) -> Re;
     fn shown(&mut self) {}
-    /// Cada segundo mientras está abierto. true = repintar.
+    /// Every second while open. true = repaint.
     fn tick(&mut self) -> bool { false }
-    /// Llegaron datos del hilo de trabajo (WM_PANEL_DATA).
+    /// Worker thread data arrived (WM_PANEL_DATA).
     fn data(&mut self) {}
     fn wheel(&mut self, _delta: i32) -> bool { false }
-    /// true mientras el contenido tenga una animación propia en marcha (pide fotogramas).
+    /// true while the content runs its own animation (requests frames).
     fn animating(&self) -> bool { false }
-    /// Tecla pulsada. None = no la usa (Escape cierra el panel).
+    /// Key press. None = unused (Escape closes the panel).
     fn key(&mut self, _vk: u16) -> Option<Re> { None }
-    /// Carácter escrito (WM_CHAR). true = repintar.
+    /// Typed character (WM_CHAR). true = repaint.
     fn chr(&mut self, _c: char) -> bool { false }
-    /// Botón izquierdo y movimiento del ratón con su posición (DIP del panel), para campos de texto y
-    /// arrastres. Llega antes que `click`. true = repintar.
+    /// Left button and mouse move in panel DIPs, for text fields and drags. Arrives before `click`.
     fn mouse(&mut self, _ev: Mouse, _x: f32, _y: f32) -> bool { false }
-    /// Milisegundos hasta el próximo fotograma que necesita aunque no se mueva nada (el caret que
-    /// parpadea, la espera antes de buscar). None = ninguno.
+    /// Ms until the next frame needed while idle (caret blink, search debounce). None = none.
     fn wake_ms(&self) -> Option<u32> { None }
-    /// Caret del campo que se está editando (x, y de arriba, alto), para colocar la ventana del IME.
+    /// Caret of the edited field (x, top y, height), to place the IME window.
     fn caret(&self) -> Option<(f32, f32, f32)> { None }
 }
 
-/// Lo que hace el botón izquierdo (ver `Content::mouse`).
+/// Left button event (see `Content::mouse`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mouse { Down, Move, Up }
 
@@ -402,31 +381,29 @@ pub struct Ui<'a> {
     pub w: f32,
     pub s: f32,
     pub hover: Option<u32>,
-    /// Sombra bajo el texto y los iconos (widgets flotantes sin fondo, para que se lean sobre cualquier imagen)
+    /// Shadow under text and icons (floating widgets without background, readable on any image)
     pub shadow: Option<ID2D1Brush>,
-    /// Brillo de "ratón encima" de cada zona (0..1): se enciende y apaga con fundido.
+    /// Animated hover glow per zone (0..1).
     pub glow: HashMap<u32, f32>,
     pub hits: Vec<(D2D_RECT_F, u32)>,
     pub white: ID2D1Brush, pub dim: ID2D1Brush, pub faint: ID2D1Brush, pub card: ID2D1Brush, pub card_edge: ID2D1Brush,
     pub off: ID2D1Brush, pub on: ID2D1Brush, pub hov: ID2D1Brush, pub track: ID2D1Brush,
-    /// Tinta: 0 = texto blanco (fondos oscuros), 1 = texto casi negro (fondos claros); en medio, transición.
+    /// Ink: 0 = white text (dark backgrounds), 1 = near-black text (light backgrounds).
     pub ink: f32,
 }
 
 impl Ui<'_> {
     pub fn brush(&self, c: D2D1_COLOR_F) -> ID2D1Brush { self.p.brush(c) }
-    /// Texto centrado verticalmente (por su altura de mayúscula) en la caja [top, top+bh].
+    /// Text vertically centred by cap height in [top, top+bh].
     pub fn text(&self, f: &IDWriteTextFormat, t: &str, x: f32, top: f32, bh: f32, b: &ID2D1Brush) {
         let cap = self.p.text_top(f) - 50.0;
         self.halo(f, t, x, top + bh / 2.0 + cap);
         self.p.draw_at(f, t, x, top + bh / 2.0 + cap, b, None);
     }
-    /// Sombra difusa y discreta alrededor del texto (algo más abajo que arriba): varias pasadas
-    /// muy tenues desplazadas medio píxel, que se suman en un halo suave. Solo en widgets flotantes.
+    /// Soft text shadow built from several faint offset passes. Floating widgets only.
     fn halo(&self, f: &IDWriteTextFormat, t: &str, x: f32, y: f32) {
         let Some(sh) = &self.shadow else { return };
-        let o = 1.3 / self.s.max(0.5); // algo más de un píxel físico
-        // Cuatro pasadas (antes seis): casi el mismo halo con un tercio menos de texto que dibujar
+        let o = 1.3 / self.s.max(0.5); // just over one physical pixel
         for (dx, dy) in [(-o, o * 0.5), (o, o * 0.5), (0.0, o), (0.0, o * 2.0)] {
             self.p.draw_at(f, t, x + dx, y + dy, sh, None);
         }
@@ -445,30 +422,28 @@ impl Ui<'_> {
         self.halo(f, g, gx, gy);
         self.p.draw_at(f, g, gx, gy, b, None);
     }
-    /// Zona de contenido: SIN caja (vidrio limpio, como en macOS). Solo un brillo suave al pasar el ratón.
+    /// Content zone with no box, only a soft hover highlight.
     pub fn card(&self, r: D2D_RECT_F, hot: bool) {
         if hot { unsafe { self.rt.FillRoundedRectangle(&rrect(r, 10.0), &self.hov); } }
     }
-    /// Línea fina que separa secciones.
     pub fn sep(&self, y: f32) {
         let px = 1.0 / self.s;
         unsafe { self.rt.FillRectangle(&rect(16.0, y, self.w - 16.0, y + px), &self.card_edge); }
     }
     pub fn hit(&mut self, r: D2D_RECT_F, id: u32) { self.hits.push((r, id)); }
     pub fn is_hot(&self, id: u32) -> bool { self.hover == Some(id) }
-    /// Cuánto brilla ahora una zona por el ratón (0..1, animado).
+    /// Current animated hover glow of a zone (0..1).
     pub fn heat(&self, id: u32) -> f32 { self.glow.get(&id).copied().unwrap_or(0.0) }
-    /// Brocha blanca con la opacidad dada.
+    /// Ink brush with the given opacity.
     pub fn wa(&self, a: f32) -> ID2D1Brush { self.p.brush(self.ic(a)) }
-    /// Color de la tinta con opacidad `a` (en fondos claros, algo más opaca: el negro pesa menos a la vista).
     pub fn ic(&self, a: f32) -> D2D1_COLOR_F { ink_color(self.ink, a) }
-    /// Fondo de las etiquetas que flotan sobre gráficas (oscuro con tinta blanca, claro con tinta negra).
+    /// Background for labels floating over charts (contrasts with the ink).
     pub fn chip(&self) -> ID2D1Brush { let k = self.ink; self.p.brush(rgba(k, k, k, 0.5 + 0.3 * k)) }
-    /// Zona sin caja que se ilumina con fundido según `heat`.
+    /// Boxless zone that fades in with `heat`.
     pub fn card_k(&self, r: D2D_RECT_F, k: f32) {
         if k > 0.01 { unsafe { self.rt.FillRoundedRectangle(&rrect(r, 10.0), &self.wa(0.07 * k)); } }
     }
-    /// Botón redondeado con texto (y glifo opcional) que reacciona al ratón.
+    /// Rounded button with text and optional glyph.
     pub fn button(&mut self, r: D2D_RECT_F, glyph: Option<&str>, label: &str, id: u32, active: bool) {
         let k = self.heat(id);
         unsafe {
@@ -485,7 +460,6 @@ impl Ui<'_> {
     }
 }
 
-// ---------------------------------------------------------------- ventanas de los paneles
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind { Calendar, Weather, Wifi, Bluetooth, Search, Settings }
 
@@ -510,12 +484,12 @@ struct Pw {
 thread_local! { static PANELS: RefCell<Vec<Pw>> = const { RefCell::new(Vec::new()) }; }
 static HWNDS: Mutex<Vec<(Kind, isize)>> = Mutex::new(Vec::new());
 
-/// Ventana de un panel (para que su hilo de trabajo le avise con WM_PANEL_DATA).
+/// Panel window, so its worker thread can post WM_PANEL_DATA.
 pub fn hwnd_of(k: Kind) -> Option<HWND> { HWNDS.lock().unwrap().iter().find(|(x, _)| *x == k).map(|(_, h)| HWND(*h as _)) }
 
 pub fn notify(k: Kind) { if let Some(h) = hwnd_of(k) { unsafe { let _ = PostMessageW(Some(h), WM_PANEL_DATA, WPARAM(0), LPARAM(0)); } } }
 
-/// Panel abierto ahora mismo (para resaltar su botón en la barra).
+/// Currently open panel (to highlight its bar button).
 pub fn open_kind() -> Option<Kind> {
     PANELS.with(|p| p.borrow().iter().find(|w| shown(w.hwnd)).map(|w| w.kind))
 }
@@ -531,7 +505,7 @@ fn new_content(k: Kind) -> Box<dyn Content> {
     }
 }
 
-/// Crea de antemano las ventanas (ocultas): al pulsar, el panel aparece sin esperar.
+/// Creates the hidden windows up front so panels open instantly.
 pub fn prewarm() { for k in [Kind::Calendar, Kind::Weather, Kind::Wifi, Kind::Bluetooth, Kind::Search] { ensure(k); } }
 
 fn ensure(k: Kind) {
@@ -545,11 +519,10 @@ fn ensure(k: Kind) {
     PANELS.with(|p| p.borrow_mut().push(pw));
 }
 
-/// Contenido nuevo de un panel, sin ventana (para el render fuera de pantalla).
+/// Fresh panel content without a window (offscreen rendering).
 pub(crate) fn shot_content(k: Kind) -> Box<dyn Content> { new_content(k) }
 
-/// Pinta un panel entero (velo, borde de luz y contenido) en `rt` como lo haría su ventana, ya abierto y
-/// sin ratón encima: el render fuera de pantalla (`panelshot`).
+/// Paints a whole open panel into `rt` as its window would, with no hover (`panelshot`).
 pub(crate) fn shot_paint(rt: &ID2D1RenderTarget, dw: &IDWriteFactory, cache: &RefCell<Caches>, f: &Fonts, c: &mut dyn Content, s: f32) {
     let (pw, ph) = c.size();
     let p = Painter { rt, dw, cache, h: 100.0, s };
@@ -572,7 +545,6 @@ pub(crate) fn shot_paint(rt: &ID2D1RenderTarget, dw: &IDWriteFactory, cache: &Re
     }
 }
 
-/// Tipos de letra de los paneles.
 pub(crate) fn panel_fonts(dw: &IDWriteFactory) -> Fonts {
     let mk = |fam, size, wt| make_format(dw, fam, size, wt);
     Fonts {
@@ -593,7 +565,7 @@ fn with_pw<R>(hwnd: HWND, f: impl FnOnce(&mut Pw) -> R) -> Option<R> {
     PANELS.with(|p| p.borrow_mut().iter_mut().find(|w| w.hwnd == hwnd).map(f))
 }
 
-/// Abre o cierra un panel. `anchor_right`: borde derecho del botón, en píxeles de pantalla.
+/// Opens or closes a panel. `anchor_right`: button's right edge in screen pixels.
 pub fn toggle(k: Kind, anchor_right: i32) {
     ensure(k);
     let Some(hwnd) = hwnd_of(k) else { return };
@@ -601,7 +573,7 @@ pub fn toggle(k: Kind, anchor_right: i32) {
     if vis { hide(hwnd, true); return; }
     let just = with_pw(hwnd, |w| w.hidden_at.is_some_and(|t| t.elapsed() < Duration::from_millis(350))).unwrap_or(false);
     if just { return; }
-    // Solo un panel a la vez
+    // One panel at a time
     let others: Vec<HWND> = PANELS.with(|p| p.borrow().iter().filter(|w| w.kind != k).map(|w| w.hwnd).collect());
     for o in others { hide(o, false); }
     let size = with_pw(hwnd, |w| {
@@ -625,13 +597,12 @@ pub fn toggle(k: Kind, anchor_right: i32) {
     }
 }
 
-/// Cierra todos los paneles de este marco.
 pub fn hide_all() {
     let all: Vec<HWND> = PANELS.with(|p| p.borrow().iter().map(|w| w.hwnd).collect());
     for h in all { hide(h, false); }
 }
 
-/// Oculta un panel. Las llamadas a Windows van fuera del préstamo (ShowWindow manda WM_ACTIVATE al momento).
+/// Win32 calls go outside the borrow: ShowWindow sends WM_ACTIVATE synchronously.
 fn hide(hwnd: HWND, restore: bool) {
     crate::atajos::dejar();
     let ret = with_pw(hwnd, |w| { w.hidden_at = Some(Instant::now()); w.return_to });
@@ -659,7 +630,7 @@ fn paint(hwnd: HWND) {
             let Some(rt) = w.target.clone() else { return };
             let s = scale_of(hwnd);
             let (pw, ph) = w.size;
-            // Fundido del brillo de "ratón encima": rápido al entrar, algo más lento al salir
+            // Hover glow fade: fast in, slower out
             let dt = crate::card::paso(w.last_paint.elapsed().as_secs_f32().min(1.0 / 30.0));
             w.last_paint = Instant::now();
             if let Some(h) = w.hover { w.glow.entry(h).or_insert(0.0); }
@@ -697,7 +668,7 @@ fn paint(hwnd: HWND) {
             rt.SetTransform(&IDENTITY);
             w.hits = std::mem::take(&mut ui.hits);
             drop(ui);
-            // Si el fotograma no llega a la pantalla, se repite con una superficie nueva (nunca queda lo viejo)
+            // On failure, retry with a fresh target so stale content never stays on screen
             if rt.EndDraw(None, None).is_err() { w.target = None; let _ = InvalidateRect(Some(hwnd), None, false); }
         });
         let _ = EndPaint(hwnd, &ps);
@@ -711,7 +682,7 @@ fn hit_at(hwnd: HWND, lp: LPARAM) -> Option<u32> {
     with_pw(hwnd, |w| w.hits.iter().rev().find(|(r, _)| x >= r.left && x <= r.right && y >= r.top && y <= r.bottom).map(|(_, i)| *i)).flatten()
 }
 
-/// Si el contenido cambió de tamaño, la ventana se ajusta (anclada a su borde derecho).
+/// Resizes the window to the content, anchored to its right edge.
 fn resize_if_needed(hwnd: HWND) {
     let r = with_pw(hwnd, |w| {
         let n = w.content.as_ref().map(|c| c.size()).unwrap_or(w.size);
@@ -727,24 +698,23 @@ fn resize_if_needed(hwnd: HWND) {
         let (wpx, hpx) = ((pw * s) as i32, (ph * s) as i32);
         let pm = crate::pantallas::barra();
         let x = (ar - wpx).clamp(pm.rc.left + (8.0 * s) as i32, (pm.rc.right - wpx - (8.0 * s) as i32).max(pm.rc.left + (8.0 * s) as i32));
-        // Con la barra abajo, el panel crece hacia arriba: su borde de abajo se queda junto a la barra
+        // With the bar at the bottom, grow upwards keeping the bottom edge by the bar
         let top = if crate::bar_bottom() { wr.bottom - hpx } else { wr.top };
         let _ = SetWindowPos(hwnd, None, x, top, wpx, hpx, SWP_NOZORDER | SWP_NOACTIVATE);
         REVEALS.with(|r| if let Some(e) = r.borrow_mut().get_mut(&(hwnd.0 as isize)) { e.1 = x; e.2 = top; });
-        // La superficie se ajusta al tamaño nuevo en vez de rehacerse (rehacerla a cada tecla daba tirones
-        // y, si ese primer fotograma fallaba, se quedaba a la vista el contenido viejo)
+        // Resize the target instead of recreating it: recreating per keystroke stuttered and could
+        // leave stale content if the first frame failed
         let mut rc = RECT::default();
         let _ = GetClientRect(hwnd, &mut rc);
         let sz = D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 };
         with_pw(hwnd, |w| if let Some(t) = &w.target { if t.Resize(&sz).is_err() { w.target = None; } });
         let _ = InvalidateRect(Some(hwnd), None, false);
-        // Se pinta ya, en el mismo paso que el cambio de tamaño: si no, el compositor llegaba a enseñar un
-        // fotograma con la ventana nueva y el contenido viejo (estirado o con una franja vacía)
+        // Paint now, or DWM may show a frame with the new size and old content
         let _ = UpdateWindow(hwnd);
     }
 }
 
-/// Pasa el ratón al contenido en DIP del panel. true = repintar.
+/// Forwards the mouse to the content in panel DIPs. true = repaint.
 fn mouse_to(hwnd: HWND, ev: Mouse, lp: LPARAM) -> bool {
     let s = scale_of(hwnd);
     let x = (lp.0 & 0xFFFF) as i16 as f32 / s;
@@ -752,7 +722,7 @@ fn mouse_to(hwnd: HWND, ev: Mouse, lp: LPARAM) -> bool {
     with_pw(hwnd, |w| w.content.as_mut().map(|c| c.mouse(ev, x, y)).unwrap_or(false)).unwrap_or(false)
 }
 
-/// Coloca la ventana de composición del IME (y la de candidatos) en el caret del campo que se edita.
+/// Places the IME composition and candidate windows at the edited field's caret.
 fn ime_at_caret(hwnd: HWND) {
     use windows::Win32::UI::Input::Ime::*;
     let Some((x, y, h)) = with_pw(hwnd, |w| w.content.as_ref().and_then(|c| c.caret())).flatten() else { return };
@@ -775,7 +745,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_PAINT => { paint(hwnd); LRESULT(0) }
             WM_ERASEBKGND => LRESULT(1),
             WM_ACTIVATE => { if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE { hide(hwnd, false); } LRESULT(0) }
-            // Configuración está grabando un atajo: la tecla (también con Alt) es para eso
+            // Settings is recording a shortcut: the key (Alt included) goes there
             WM_KEYDOWN | WM_SYSKEYDOWN if crate::atajos::grabando().is_some() => {
                 crate::atajos::tecla(wp.0 as u16);
                 crate::settings::refresh();
@@ -821,7 +791,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if mouse_to(hwnd, Mouse::Down, lp) { let _ = InvalidateRect(Some(hwnd), None, false); }
                 LRESULT(0)
             }
-            // El IME (chino, japonés…) escribe junto al caret del campo
+            // Keep IME (Chinese, Japanese…) composition at the caret
             0x010D /* WM_IME_STARTCOMPOSITION */ | 0x010F /* WM_IME_COMPOSITION */ => {
                 ime_at_caret(hwnd);
                 DefWindowProcW(hwnd, msg, wp, lp)
@@ -848,7 +818,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     if mouse_to(hwnd, Mouse::Up, lp) { let _ = InvalidateRect(Some(hwnd), None, false); }
                 }
                 if let Some(id) = hit_at(hwnd, lp) {
-                    // El contenido decide; las llamadas a Windows van después, fuera del préstamo
+                    // Content decides; Win32 calls happen afterwards, outside the borrow
                     let re = with_pw(hwnd, |w| w.content.as_mut().map(|c| c.click(id, msg == WM_RBUTTONUP))).flatten();
                     match re {
                         Some(Re::Close) => hide(hwnd, true),

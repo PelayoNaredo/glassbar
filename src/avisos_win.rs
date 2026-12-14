@@ -1,29 +1,22 @@
-//! Notificaciones de Windows en la isla (opción `avisos_windows`, apagada de serie): cuando una app manda
-//! un aviso, la isla lo enseña unos segundos con su nombre y su texto; un clic abre lo que abriría el
-//! aviso (si es un enlace) o la app.
+//! Windows notifications shown on the island (`avisos_windows` option, off by default); a click opens
+//! the toast's link or the app.
 //!
-//! Windows no deja a una app sin paquete escuchar los avisos de las demás (la API dice que sí y devuelve
-//! la lista vacía), así que se leen, solo leyendo, de la base de datos del centro de notificaciones,
-//! igual que hace `phone` con los del móvil. Responder desde la isla o pulsar los botones del aviso no
-//! es posible: eso solo lo puede hacer la propia app que lo mandó.
-//!
-//! No avisa con «No molestar» ni en una presentación (`SHQueryUserNotificationState`), ni de los avisos
-//! del móvil (esos ya tienen el suyo) ni de los del propio Glassbar.
+//! Unpackaged apps cannot listen to other apps' toasts (the API returns an empty list), so they are read
+//! from the notification center database, like `phone` does. Replying or pressing toast buttons is not possible.
 
 use std::sync::Mutex;
 use std::time::Duration;
 use crate::sys;
 
-/// Lo que enseña la isla: (app, texto) y adónde lleva el clic.
+/// What the island shows: (app, text).
 pub static AVISO: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
-static DESTINO: Mutex<Destino> = Mutex::new(Destino::Nada);
+static TARGET: Mutex<Destino> = Mutex::new(Destino::Nada);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Destino { Nada, Enlace(String), App(String) }
 
 pub fn activo() -> bool { sys::config_value("avisos_windows").is_some_and(|v| v.trim() == "si") }
-/// ¿Tiene Windows los avisos encendidos? (Configuración → Sistema → Notificaciones). Apagados, ninguna app
-/// manda avisos y aquí no llega nada.
+/// Are notifications enabled in Windows settings? If off, no app sends any.
 pub fn windows_los_tiene() -> bool {
     use windows::Win32::System::Registry::*;
     let (mut v, mut sz) = (1u32, 4u32);
@@ -33,22 +26,20 @@ pub fn windows_los_tiene() -> bool {
 
 pub fn poner(on: bool) { sys::set_config_value("avisos_windows", if on { "si" } else { "no" }); }
 
-// ---------------------------------------------------------------- lectura del aviso (puro)
-/// Valor de un atributo de la etiqueta `<toast …>` del XML.
-fn atributo_toast(xml: &str, nombre: &str) -> Option<String> {
+/// Value of an attribute of the `<toast …>` tag.
+fn toast_attr(xml: &str, name: &str) -> Option<String> {
     let i = xml.find("<toast")?;
-    let cab = &xml[i..i + xml[i..].find('>')?];
-    let pat = format!(" {nombre}=\"");
-    let j = cab.find(&pat)? + pat.len();
-    let v = &cab[j..j + cab[j..].find('"')?];
+    let head = &xml[i..i + xml[i..].find('>')?];
+    let pat = format!(" {name}=\"");
+    let j = head.find(&pat)? + pat.len();
+    let v = &head[j..j + head[j..].find('"')?];
     Some(crate::phone::desescapar_xml(v))
 }
 
-/// Adónde lleva un clic: el enlace del aviso si es web o correo (nada de archivos ni otros protocolos),
-/// si no, la app.
+/// Click target: the toast link only if web or mail (no files or other protocols), else the app.
 pub fn destino(xml: &str, aumid: &str) -> Destino {
-    if atributo_toast(xml, "activationType").as_deref() == Some("protocol") {
-        if let Some(l) = atributo_toast(xml, "launch") {
+    if toast_attr(xml, "activationType").as_deref() == Some("protocol") {
+        if let Some(l) = toast_attr(xml, "launch") {
             let low = l.to_ascii_lowercase();
             if ["https://", "http://", "mailto:"].iter().any(|p| low.starts_with(p)) && !l.contains(char::is_whitespace) { return Destino::Enlace(l); }
         }
@@ -56,27 +47,26 @@ pub fn destino(xml: &str, aumid: &str) -> Destino {
     if aumid.is_empty() { Destino::Nada } else { Destino::App(aumid.to_string()) }
 }
 
-/// ¿Se salta este aviso por quién lo manda?
+/// Skips the phone's toasts (they have their own) and Glassbar's own.
 pub fn ignorado(aumid: &str) -> bool {
     let a = aumid.to_ascii_lowercase();
     a.is_empty() || a.contains("microsoft.yourphone") || a.contains("glassbar")
 }
 
-/// (app, texto) para la isla: el título y, si hay, el cuerpo detrás.
-pub fn texto(textos: &[String]) -> Option<String> {
-    let t = textos.first()?.trim();
+/// Island text: title, plus the body if any.
+pub fn texto(texts: &[String]) -> Option<String> {
+    let t = texts.first()?.trim();
     if t.is_empty() { return None; }
-    Some(match textos.get(1).map(|s| s.trim()).filter(|s| !s.is_empty()) { Some(c) => format!("{t}: {c}"), None => t.to_string() })
+    Some(match texts.get(1).map(|s| s.trim()).filter(|s| !s.is_empty()) { Some(c) => format!("{t}: {c}"), None => t.to_string() })
 }
 
-// ---------------------------------------------------------------- hilo
-/// ¿Windows deja avisar ahora? (no con «No molestar», pantalla completa ni presentación)
-fn windows_acepta() -> bool {
+/// False with Do Not Disturb, fullscreen or presentation mode.
+fn windows_accepts() -> bool {
     unsafe { windows::Win32::UI::Shell::SHQueryUserNotificationState().map(|s| s == windows::Win32::UI::Shell::QUNS_ACCEPTS_NOTIFICATIONS).unwrap_or(true) }
 }
 
-/// Nombre de la app que manda el aviso (el de Inicio), recordado.
-fn nombre(aumid: &str, cache: &mut std::collections::HashMap<String, String>) -> String {
+/// Start menu name of the sending app, cached.
+fn app_name(aumid: &str, cache: &mut std::collections::HashMap<String, String>) -> String {
     if let Some(n) = cache.get(aumid) { return n.clone(); }
     let n = crate::dock::nombre_de_app(aumid).unwrap_or_else(|| {
         // «Microsoft.WindowsTerminal_8wekyb3d8bbwe!App» → «WindowsTerminal»; «…\app.exe» → «app»
@@ -93,36 +83,36 @@ fn nombre(aumid: &str, cache: &mut std::collections::HashMap<String, String>) ->
 pub fn empezar() {
     std::thread::spawn(|| {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
-        // Solo con MACBAR_DEMO: los avisos de una app de prueba (sin datos de nadie)
-        let prueba = std::env::var("MACBAR_AVISOS_PRUEBA").ok().filter(|_| sys::demo());
-        let mut ultimo: Option<i64> = None;
-        let mut nombres = std::collections::HashMap::new();
+        // Only with MACBAR_DEMO: toasts from a test app (no personal data)
+        let test_app = std::env::var("MACBAR_AVISOS_PRUEBA").ok().filter(|_| sys::demo());
+        let mut last: Option<i64> = None;
+        let mut names = std::collections::HashMap::new();
         loop {
             std::thread::sleep(Duration::from_secs(3));
-            if !activo() || (sys::demo() && prueba.is_none()) { ultimo = None; continue; }
+            if !activo() || (sys::demo() && test_app.is_none()) { last = None; continue; }
             let Some(v) = crate::phone::avisos_recientes(15) else { continue };
             let max = v.iter().map(|a| a.1).max().unwrap_or(0);
-            // La primera vuelta solo apunta hasta dónde se ha visto
-            let Some(desde) = ultimo.replace(max.max(ultimo.unwrap_or(0))) else { continue };
-            let nuevo = v.iter().filter(|a| a.1 > desde)
-                .filter(|a| match &prueba { Some(p) => a.3 == *p, None => !ignorado(&a.3) })
+            // The first pass only records how far we have seen
+            let Some(since) = last.replace(max.max(last.unwrap_or(0))) else { continue };
+            let newest = v.iter().filter(|a| a.1 > since)
+                .filter(|a| match &test_app { Some(p) => a.3 == *p, None => !ignorado(&a.3) })
                 .max_by_key(|a| a.1);
-            let Some((_, _, xml, aumid)) = nuevo else { continue };
+            let Some((_, _, xml, aumid)) = newest else { continue };
             let Some(txt) = texto(&crate::phone::textos_aviso(xml)) else { continue };
-            // (la prueba no mira si Windows acepta avisos: con la pantalla bloqueada dice que no)
-            if (prueba.is_none() && !windows_acepta()) || crate::profiles::presenting() { continue; }
-            *AVISO.lock().unwrap() = (nombre(aumid, &mut nombres), txt);
-            *DESTINO.lock().unwrap() = destino(xml, aumid);
+            // The test skips windows_accepts: with the screen locked it says no
+            if (test_app.is_none() && !windows_accepts()) || crate::profiles::presenting() { continue; }
+            *AVISO.lock().unwrap() = (app_name(aumid, &mut names), txt);
+            *TARGET.lock().unwrap() = destino(xml, aumid);
             crate::live::show(crate::live::Hud::AvisoWin, 6000);
-            // (en la prueba, también a un archivo: se puede comprobar sin mirar la pantalla)
-            if prueba.is_some() { let a = AVISO.lock().unwrap().clone(); let _ = std::fs::write(std::env::temp_dir().join("glassbar_avisos.txt"), format!("{} | {} | {:?}", a.0, a.1, DESTINO.lock().unwrap())); }
+            // In test mode also write to a file so it can be checked without looking at the screen
+            if test_app.is_some() { let a = AVISO.lock().unwrap().clone(); let _ = std::fs::write(std::env::temp_dir().join("glassbar_avisos.txt"), format!("{} | {} | {:?}", a.0, a.1, TARGET.lock().unwrap())); }
         }
     });
 }
 
-/// Clic en el aviso de la isla.
+/// Click on the island notification.
 pub fn abrir() {
-    match DESTINO.lock().unwrap().clone() {
+    match TARGET.lock().unwrap().clone() {
         Destino::Enlace(u) => sys::open(&u),
         Destino::App(a) => sys::open(&format!("shell:AppsFolder\\{a}")),
         Destino::Nada => {}
@@ -134,10 +124,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn el_clic_va_al_enlace_seguro_o_a_la_app() {
+    fn click_goes_to_safe_link_or_app() {
         let x = r#"<toast launch="https://ejemplo.com/a?b=1&amp;c=2" activationType="protocol"><visual/></toast>"#;
         assert_eq!(destino(x, "App!1"), Destino::Enlace("https://ejemplo.com/a?b=1&c=2".into()));
-        // Archivos y protocolos raros: no; se abre la app
+        // Files and odd protocols: open the app instead
         let x = r#"<toast launch="file:///C:/x.exe" activationType="protocol"></toast>"#;
         assert_eq!(destino(x, "App!1"), Destino::App("App!1".into()));
         let x = r#"<toast launch="action=abrir&amp;id=3"></toast>"#;
@@ -146,24 +136,23 @@ mod tests {
     }
 
     #[test]
-    fn se_saltan_el_movil_y_glassbar() {
+    fn phone_and_glassbar_are_skipped() {
         assert!(ignorado("Microsoft.YourPhone_8wekyb3d8bbwe!YourPhoneNotifications_com.whatsapp"));
         assert!(ignorado("PelayoNaredo.Glassbar"));
         assert!(!ignorado("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"));
     }
 
     #[test]
-    fn el_texto_junta_titulo_y_cuerpo() {
+    fn text_joins_title_and_body() {
         assert_eq!(texto(&["Build".into(), "Todo verde".into()]).as_deref(), Some("Build: Todo verde"));
         assert_eq!(texto(&["Solo título".into()]).as_deref(), Some("Solo título"));
         assert_eq!(texto(&[]), None);
     }
 }
 
-/// `MACBAR_AVISOSTEST=<trozo del AUMID>`: escribe en `%TEMP%\glassbar_avisos.txt` los avisos guardados de
-/// esa app (y solo de esa), para comprobar la lectura con una app de prueba.
-pub fn prueba_lectura(trozo: &str) {
-    let t = trozo.to_ascii_lowercase();
+/// `MACBAR_AVISOSTEST=<AUMID fragment>`: dumps that app's stored toasts to `%TEMP%\glassbar_avisos.txt`.
+pub fn prueba_lectura(fragment: &str) {
+    let t = fragment.to_ascii_lowercase();
     let mut log = String::new();
     match crate::phone::avisos_recientes(100) {
         None => log += "sin base de datos\n",
