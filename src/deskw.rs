@@ -1660,6 +1660,9 @@ pub(crate) fn player_name(app: &str) -> String {
 struct SystemW {
     disp: [f32; 4], apps: HashMap<String, (f32, f32, f32, f32)>, moving: bool,
     graph: Option<(Option<windows::core::IUnknown>, Option<Instant>, ID2D1BitmapRenderTarget)>,
+    /// Graph image size, ink and brushes (solid 45 %, solid 95 %, fill): reused while they don't change
+    gkey: (f32, f32, f32),
+    gbr: Option<(Option<ID2D1Brush>, Option<ID2D1Brush>, Option<ID2D1Brush>)>,
     live: Option<(f32, f32, f32, f32, f32, f32, f32, f32, Option<Instant>)>,
     layer_at: Option<Instant>,
     /// Graph probe: opacity, position and whether it follows the mouse
@@ -1778,7 +1781,10 @@ impl SystemW {
         let rtk = { use windows::core::Interface; ui.rt.cast::<windows::core::IUnknown>().ok() };
         let stale = self.graph.as_ref().is_none_or(|g| g.0 != rtk || g.1 != s.at) || k < 1.0;
         if stale {
-            let fresh = unsafe { ui.rt.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: bw, height: bh }), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE).ok() };
+            // Same canvas, size and ink: redraw into the image and brushes already made
+            let reuse = self.graph.as_ref().filter(|g| g.0 == rtk && self.gkey == (bw, bh, ui.ink) && self.gbr.is_some()).map(|g| g.2.clone());
+            if reuse.is_none() { self.gbr = None; }
+            let fresh = reuse.or_else(|| unsafe { ui.rt.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: bw, height: bh }), None, None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE).ok() });
             if let Some(bt) = fresh {
                 let local = |v: &[f32]| -> Vec<(f32, f32)> {
                     let off = HIST - v.len();
@@ -1790,16 +1796,18 @@ impl SystemW {
                     rtb.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
                     let base_y = gb - (gt - M);
                     let stroke = round_stroke(rtb);
-                    let w45: Option<ID2D1Brush> = rtb.CreateSolidColorBrush(&ui.ic(0.45), None).ok().map(|b| b.into());
-                    let w95: Option<ID2D1Brush> = rtb.CreateSolidColorBrush(&ui.ic(0.95), None).ok().map(|b| b.into());
-                    let fill: Option<ID2D1Brush> = rtb.CreateGradientStopCollection(&[D2D1_GRADIENT_STOP { position: 0.0, color: ui.ic(0.20) }, D2D1_GRADIENT_STOP { position: 1.0, color: ui.ic(0.0) }], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()
-                        .and_then(|c| rtb.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: M }, endPoint: Vector2 { X: 0.0, Y: base_y } }, None, &c).ok()).map(|b| b.into());
+                    let (w45, w95, fill) = self.gbr.get_or_insert_with(|| (
+                        rtb.CreateSolidColorBrush(&ui.ic(0.45), None).ok().map(|b| b.into()),
+                        rtb.CreateSolidColorBrush(&ui.ic(0.95), None).ok().map(|b| b.into()),
+                        rtb.CreateGradientStopCollection(&[D2D1_GRADIENT_STOP { position: 0.0, color: ui.ic(0.20) }, D2D1_GRADIENT_STOP { position: 1.0, color: ui.ic(0.0) }], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()
+                        .and_then(|c| rtb.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: M }, endPoint: Vector2 { X: 0.0, Y: base_y } }, None, &c).ok()).map(|b| b.into()))).clone();
                     if let (Some(l), Some(b)) = (smooth_path(rtb, &local(&s.ram), None), &w45) { rtb.DrawGeometry(&l, b, 2.0, stroke.as_ref()); }
                     let cp = local(&s.cpu);
                     if let (Some(a), Some(b)) = (smooth_path(rtb, &cp, Some(base_y)), &fill) { rtb.FillGeometry(&a, b, None); }
                     if let (Some(l), Some(b)) = (smooth_path(rtb, &cp, None), &w95) { rtb.DrawGeometry(&l, b, 2.5, stroke.as_ref()); }
                     let _ = rtb.EndDraw(None, None);
                 }
+                self.gkey = (bw, bh, ui.ink);
                 self.graph = Some((rtk, s.at, bt));
             }
         }
