@@ -697,7 +697,7 @@ struct Fonts { app: IDWriteTextFormat, small: IDWriteTextFormat, mid: IDWriteTex
 struct Gfx {
     factory: ID2D1Factory,
     dwrite: IDWriteFactory,
-    target: Option<ID2D1HwndRenderTarget>,
+    target: Option<canvas::CompCanvas>,
     f: Fonts,
     app_name: String,
     user: String,
@@ -2121,22 +2121,8 @@ fn paint(hwnd: HWND) {
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
             if g.target.is_none() {
-                let props = D2D1_RENDER_TARGET_PROPERTIES {
-                    pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                    ..Default::default()
-                };
-                let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES {
-                    hwnd,
-                    pixelSize: D2D_SIZE_U { width: (rc.right - rc.left) as u32, height: (rc.bottom - rc.top) as u32 },
-                    // Keeping the contents allows redrawing only the equalizer
-                    presentOptions: D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS,
-                };
-                g.target = g.factory.CreateHwndRenderTarget(&props, &hp).ok();
-                if let Some(t) = &g.target {
-                    t.SetDpi(96.0 * scale, 96.0 * scale);
-                    // Grayscale: ClearType leaves halos on a transparent background
-                    t.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-                }
+                // Shared GPU device; keeps its contents, so only the equalizer can be redrawn
+                g.target = canvas::CompCanvas::new(hwnd, scale);
                 // Every bitmap belongs to its surface: with a new one, old ones fail every EndDraw
                 g.art = None; g.avatar = None; g.hud_bmp = None; g.shelf_bmps = (u64::MAX, Vec::new());
             }
@@ -3467,7 +3453,7 @@ fn paint(hwnd: HWND) {
             if animating { SetTimer(Some(hwnd), TIMER_FX, 15, None); }
             // If the frame fails (device lost, resume), retry at once with a new canvas: the bar used to stay
             // empty or stale until the next event
-            if let Err(e) = rt.EndDraw(None, None) { log_draw_fail("barra", &e); g.target = None; g.art = None; g.avatar = None; SetTimer(Some(hwnd), TIMER_FX, 15, None); }
+            if let Err(e) = rt.end_draw() { log_draw_fail("barra", &e); g.target = None; g.art = None; g.avatar = None; SetTimer(Some(hwnd), TIMER_FX, 15, None); }
         });
         eco(hwnd);
         let _ = EndPaint(hwnd, &ps);
@@ -3521,7 +3507,7 @@ fn paint_eq() -> bool {
             rt.FillRectangle(&r, &black);
             draw_eq(&rt, &g.eq, r.left + 1.0, BAR_H / 2.0, &bars);
             rt.PopAxisAlignedClip();
-            if let Err(e) = rt.EndDraw(None, None) { log_draw_fail("barra (eq)", &e); g.target = None; return false; }
+            if let Err(e) = rt.end_draw() { log_draw_fail("barra (eq)", &e); g.target = None; return false; }
         }
         true
     })
@@ -4683,7 +4669,8 @@ fn draw_logo(rt: &ID2D1RenderTarget, pieces: &[assistants::Piece], b: &ID2D1Brus
 unsafe fn create_bar_window(hinst: HINSTANCE, class: PCWSTR, r: RECT) -> HWND {
     unsafe {
         let hwnd = CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            // No Windows-owned surface: the content is composed from the GPU (as the Dock)
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             class, w!("Glassbar"), WS_POPUP,
             r.left, r.top, r.right - r.left, BAR_H as i32,
             None, None, Some(hinst), None,

@@ -1,5 +1,5 @@
 //! Window canvases on the shared GPU device (`desk::new_context`), so the UI thread uses a single Direct3D
-//! device: `GdiCanvas` for layered windows and glass panels.
+//! device: `GdiCanvas` for layered windows and glass panels, `CompCanvas` (DirectComposition) for the bar.
 
 use std::ops::Deref;
 use windows::core::{Interface, Result};
@@ -7,6 +7,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Dxgi::DXGI_PRESENT;
 use windows::Win32::Graphics::Gdi::{BitBlt, GetDC, ReleaseDC, HDC, SRCCOPY};
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows_numerics::Matrix3x2;
@@ -110,6 +111,48 @@ impl GdiCanvas {
     }
 }
 
+/// Canvas composed straight onto the desktop (DirectComposition, like the Dock and widgets) that keeps
+/// its content between frames: a partial repaint only redraws its area, as with
+/// `D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS`.
+#[derive(Clone)]
+pub(crate) struct CompCanvas { rt: ID2D1RenderTarget, gpu: crate::desk::Gpu, back: ID2D1Image, keep: ID2D1Bitmap1 }
+
+impl Deref for CompCanvas {
+    type Target = ID2D1RenderTarget;
+    fn deref(&self) -> &ID2D1RenderTarget { &self.rt }
+}
+
+impl CompCanvas {
+    /// The window must have no other composition target (old canvas dropped first).
+    pub(crate) fn new(hwnd: HWND, s: f32) -> Option<CompCanvas> {
+        let gpu = crate::desk::make_target_s(hwnd, s)?;
+        let (w, h) = client_px(hwnd);
+        unsafe {
+            let back = gpu.dc.GetTarget().ok()?;
+            let keep = target_bitmap(&gpu.dc, w, h, s, D2D1_BITMAP_OPTIONS_TARGET)?;
+            gpu.dc.SetTarget(&keep);
+            gpu.dc.SetDpi(96.0 * s, 96.0 * s);
+            Some(CompCanvas { rt: gpu.dc.cast().ok()?, gpu, back, keep })
+        }
+    }
+
+    /// Ends the frame and shows the whole kept canvas. Replaces `EndDraw`.
+    pub(crate) fn end_draw(&self) -> Result<()> {
+        unsafe {
+            self.rt.EndDraw(None, None)?;
+            let dc = &self.gpu.dc;
+            dc.SetTarget(&self.back);
+            dc.BeginDraw();
+            dc.SetTransform(&IDENTITY);
+            dc.DrawImage(&self.keep, None, None, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_SOURCE_COPY);
+            let r = dc.EndDraw(None, None);
+            dc.SetTarget(&self.keep);
+            r?;
+            self.gpu.swap.Present(0, DXGI_PRESENT(0)).ok()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,5 +205,57 @@ mod tests {
         unsafe { c.GetDpi(&mut dx, &mut dy); }
         assert_eq!((px.width, px.height), (45, 12));
         assert!((dx - 144.0).abs() < 0.01);
+    }
+
+    /// Never shown: it only has to exist for DirectComposition.
+    fn hidden_window(w: i32, h: i32) -> HWND {
+        use windows::core::w;
+        use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { DefWindowProcW(h, m, w, l) } }
+        unsafe {
+            let hinst = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: hinst.into(), lpszClassName: w!("GlassbarCanvasTest"), ..Default::default() };
+            RegisterClassW(&wc);
+            CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, w!("GlassbarCanvasTest"), w!(""), WS_POPUP, 0, 0, w, h, None, None, Some(hinst.into()), None).unwrap()
+        }
+    }
+
+    #[test]
+    fn all_canvases_share_one_device() {
+        let (a, b) = (hidden_window(8, 8), hidden_window(8, 8));
+        unsafe {
+            let gdi = GdiCanvas::new().expect("gdi canvas").dc.GetDevice().unwrap();
+            let bar = CompCanvas::new(a, 1.0).expect("composition canvas").gpu.dc.GetDevice().unwrap();
+            let dock = crate::desk::make_target_s(b, 1.0).expect("widget canvas").dc.GetDevice().unwrap();
+            assert_eq!(gdi, bar);
+            assert_eq!(gdi, dock);
+            let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(a);
+            let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(b);
+        }
+    }
+
+    #[test]
+    fn comp_canvas_keeps_content_between_frames() {
+        use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
+        unsafe {
+            let h = hidden_window(16, 8);
+            let c = CompCanvas::new(h, 1.0).expect("composition canvas");
+            c.BeginDraw();
+            c.Clear(Some(&color(1.0, 0.0, 0.0, 1.0)));
+            c.end_draw().expect("first frame");
+            // Partial repaint (as the equalizer): the rest must keep the first frame
+            c.BeginDraw();
+            let r = D2D_RECT_F { left: 0.0, top: 0.0, right: 4.0, bottom: 8.0 };
+            c.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED);
+            c.Clear(Some(&color(0.0, 0.0, 1.0, 1.0)));
+            c.PopAxisAlignedClip();
+            c.end_draw().expect("second frame");
+            let px = crate::desk::shot::read_back(&c.gpu.dc, &c.keep, 16, 8).expect("read back");
+            assert_eq!(&px[0..4], &[255, 0, 0, 255], "repainted area is blue");
+            assert_eq!(&px[12 * 4..13 * 4], &[0, 0, 255, 255], "the rest stays red");
+            drop(c);
+            let _ = DestroyWindow(h);
+        }
     }
 }
