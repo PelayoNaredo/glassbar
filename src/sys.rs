@@ -337,6 +337,38 @@ pub fn sleep() { unsafe { let _ = windows::Win32::System::Power::SetSuspendState
 pub fn restart() { let _ = std::process::Command::new("shutdown").args(["/r", "/t", "0"]).spawn(); }
 pub fn shutdown() { let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).spawn(); }
 
+/// Waits for `child` at most `limit`; past it, kills it and returns None.
+pub fn wait_child(child: &mut std::process::Child, limit: std::time::Duration) -> Option<std::process::ExitStatus> {
+    let end = std::time::Instant::now() + limit;
+    let mut nap = 5u64;
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => return Some(s),
+            Ok(None) if std::time::Instant::now() < end => { std::thread::sleep(std::time::Duration::from_millis(nap)); nap = (nap * 2).min(50); }
+            _ => { let _ = child.kill(); let _ = child.wait(); return None; }
+        }
+    }
+}
+
+/// `Command::output` with a time limit (the process is killed past it: TimedOut).
+pub fn output_timeout(cmd: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    // Read both pipes while waiting, or a chatty child would block on a full pipe
+    let pipe = |p: Option<Box<dyn Read + Send>>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let mut b = Vec::new(); if let Some(mut p) = p { let _ = p.read_to_end(&mut b); } let _ = tx.send(b); });
+        rx
+    };
+    let out = pipe(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = pipe(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let status = wait_child(&mut child, limit).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::TimedOut, "timeout"))?;
+    // A grandchild may keep the pipes open after the child exits: don't wait for it long
+    let grace = std::time::Duration::from_secs(1);
+    Ok(std::process::Output { status, stdout: out.recv_timeout(grace).unwrap_or_default(), stderr: err.recv_timeout(grace).unwrap_or_default() })
+}
+
 // ---- Configuration
 /// Portable mode: with a `glassbar-data` folder next to the exe, config lives there instead of `%APPDATA%`.
 pub fn laptop() -> Option<&'static str> {
@@ -686,6 +718,17 @@ mod tests {
         // A folder in place of the file is an error (not "empty"), so nothing gets overwritten
         assert!(read_text(&d).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn output_timeout_reads_and_kills() {
+        use std::time::{Duration, Instant};
+        let o = output_timeout(std::process::Command::new("cmd").args(["/c", "echo hola"]), Duration::from_secs(10)).unwrap();
+        assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("hola"));
+        let t = Instant::now();
+        let e = output_timeout(std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]), Duration::from_millis(300)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+        assert!(t.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

@@ -131,6 +131,10 @@ fn load_previews() {
     if ready || PREPARING.swap(true, Ordering::Relaxed) { return; }
     let _ = std::fs::create_dir_all(&dir);
     std::thread::spawn(move || {
+        // PREPARING goes back to false however this thread ends
+        struct Done;
+        impl Drop for Done { fn drop(&mut self) { PREPARING.store(false, Ordering::Relaxed); } }
+        let _done = Done;
         if let Ok(exe) = std::env::current_exe() {
             use std::os::windows::process::CommandExt;
             let child = std::process::Command::new(exe)
@@ -138,7 +142,7 @@ fn load_previews() {
                 .env("MACBAR_WIDGETSHOT_IDIOMA", i18n::code()).env("MACBAR_WIDGETSHOT_ESTILO", "tarjeta")
                 .env("MACBAR_WIDGETSHOT_TINTA", if light { "oscura" } else { "clara" })
                 .creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */).spawn();
-            if let Ok(mut h) = child { let _ = h.wait(); }
+            if let Ok(mut h) = child { let _ = crate::sys::wait_child(&mut h, std::time::Duration::from_secs(30)); }
         }
         PREPARING.store(false, Ordering::Relaxed);
         let h = GALLERY_HWND.load(Ordering::Relaxed);
