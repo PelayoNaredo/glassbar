@@ -1329,7 +1329,14 @@ struct Shared { d3d: ID3D11Device, factory: IDXGIFactory2, d2d: ID2D1Device, dco
 thread_local! { static SHARED: RefCell<Option<Shared>> = const { RefCell::new(None) }; }
 
 fn shared() -> Option<()> {
-    if SHARED.with(|s| s.borrow().is_some()) { return Some(()); }
+    // A lost device (driver update or reset, GPU removed) is dropped and rebuilt; canvases made with it
+    // already fail on EndDraw/Present and get recreated with the new one
+    let lost = SHARED.with(|s| s.borrow().as_ref().map(|sh| unsafe { sh.d3d.GetDeviceRemovedReason() }.is_err()));
+    match lost {
+        Some(false) => return Some(()),
+        Some(true) => SHARED.with(|s| *s.borrow_mut() = None),
+        None => {}
+    }
     use windows::core::Interface;
     unsafe {
         let mut d3d: Option<ID3D11Device> = None;
