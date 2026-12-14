@@ -275,7 +275,7 @@ pub fn template(code: &str, name: &str, current: &str) -> String {
         "# Glassbar · {name} ({code})\n#\n# One line per text: \"Spanish original\" = \"your translation\";  The comment above each line is the English.\n\
          # Empty = not translated yet (Glassbar shows the English). Keep every {{}}: they are slots for numbers or names, in the same order.\n\
          # To try it without building: copy this file to %APPDATA%\\glassbar\\idiomas\\{code}.txt and pick the language in Settings.\n\
-         # After adding texts to the code: cargo test -- --ignored plantillas_de_idiomas (keeps what is translated).\n\n\
+         # After adding texts to the code: cargo test -- --ignored language_templates (keeps what is translated).\n\n\
          # Calendar: months and days separated by commas (days start on Sunday); initials separated by spaces, starting on Monday\n"
     );
     for k in ["@meses", "@meses_cortos", "@dias", "@dias_cortos", "@iniciales"] { s += &format!("\"{k}\" = \"{}\";\n", esc(&v(k))); }
@@ -341,7 +341,7 @@ mod tests {
                     assert_eq!(n, want, "{code}: @{meta} necesita {want}");
                     continue;
                 }
-                assert!(keys.contains(k.as_str()), "{code}: «{k}» ya no está en el código (cargo test -- --ignored plantillas_de_idiomas)");
+                assert!(keys.contains(k.as_str()), "{code}: «{k}» ya no está en el código (cargo test -- --ignored language_templates)");
                 assert_eq!(k.matches("{}").count(), v.matches("{}").count(), "{code}: huecos distintos en «{k}» → «{v}»");
             }
         }

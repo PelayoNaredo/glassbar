@@ -2937,8 +2937,8 @@ fn paint(hwnd: HWND) {
             }) } else { None };
             let bt_bat = bt.filter(|b| b.1).and_then(|_| bluetooth::lowest_battery()).map(|b| format!("{b}%"));
             let ci_run = if lay.shown(It::Ci) { ci::LAST.lock().unwrap().clone() } else { None };
-            let rap = if lay.shown(It::PowerMode) || lay.shown(It::NightLight) || lay.shown(It::Vpn) { quick_toggles::state() } else { quick_toggles::State::default() };
-            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => net_cpu_txt.is_some(), It::Keyboard => kbd_txt.is_some(), It::Desktops => esc_txt.is_some(), It::PowerMode => rap.power_mode.is_some(), It::NightLight => rap.night_light.is_some(), It::Vpn => !rap.vpns.is_empty(), It::NowPlaying => now_playing.is_some(), It::Ci => ci_run.is_some(), _ => ia_of(i).is_none_or(assistants::is_open) };
+            let qt = if lay.shown(It::PowerMode) || lay.shown(It::NightLight) || lay.shown(It::Vpn) { quick_toggles::state() } else { quick_toggles::State::default() };
+            let avail = |i: It| lay.shown(i) && match i { It::Scripts => stit.iter().any(|t| !t.is_empty()), It::Weather => wthr.is_some(), It::Bluetooth => bt.is_some(), It::Battery => bat.is_some(), It::Net | It::Sys => net_cpu_txt.is_some(), It::Keyboard => kbd_txt.is_some(), It::Desktops => esc_txt.is_some(), It::PowerMode => qt.power_mode.is_some(), It::NightLight => qt.night_light.is_some(), It::Vpn => !qt.vpns.is_empty(), It::NowPlaying => now_playing.is_some(), It::Ci => ci_run.is_some(), _ => ia_of(i).is_none_or(assistants::is_open) };
             let app = g.app_name.clone();
             // Active window title, in grey after the name (optional)
             let title = if baritems::title() { active_title(&app) } else { None };
@@ -3190,11 +3190,11 @@ fn paint(hwnd: HWND) {
                     Act::Search => ("\u{E721}".into(), true),
                     Act::Caffeine => ("\u{EC32}".into(), true),
                     // Leaf (efficiency), bolt (performance) or gauge (balanced)
-                    Act::PowerMode => (match rap.power_mode { Some(0) => "\u{EC0A}", Some(2) => "\u{E945}", _ => "\u{EC4A}" }.into(), true),
+                    Act::PowerMode => (match qt.power_mode { Some(0) => "\u{EC0A}", Some(2) => "\u{E945}", _ => "\u{EC4A}" }.into(), true),
                     // Moon; dimmed when off
-                    Act::NightLight => ("\u{E708}".into(), rap.night_light == Some(true)),
+                    Act::NightLight => ("\u{E708}".into(), qt.night_light == Some(true)),
                     // Shield; dimmed when none is connected
-                    Act::Vpn => ("\u{EA18}".into(), rap.vpns.iter().any(|v| v.1)),
+                    Act::Vpn => ("\u{EA18}".into(), qt.vpns.iter().any(|v| v.1)),
                     // Running (arrows), success (check) or failure (cross)
                     Act::Ci => (match &ci_run { Some(r) if r.running() => "\u{E895}", Some(r) if r.succeeded() => "\u{E73E}", _ => "\u{E711}" }.into(), true),
                     _ => (String::new(), true),

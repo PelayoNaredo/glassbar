@@ -9,14 +9,14 @@ cargo build --release
 .\target\release\glassbar.exe
 ```
 
-The code and its comments are in Spanish; the README, issues and pull requests are in English. Either language is fine in a pull request discussion.
+The code and its comments are in English, and so are the README, issues and pull requests. User-facing texts are written in Spanish, the source language of the translation table, and translated in `src/i18n_tabla.rs`. Either language is fine in a pull request discussion.
 
 ## Before you open a pull request
 
 - Run the tests: `cargo test --release`. All of them must pass.
 - Keep it small: one fix or one feature per pull request.
 - Screenshots: use demo mode (`MACBAR_DEMO=1`) so no personal data (names, files, notifications) ends up in an image. [docs/TESTING.md](docs/TESTING.md) lists the variables that render panels and widgets to PNG without touching your desktop.
-- New user-facing text goes through `i18n::t("…")` (Spanish original). Add the English to `src/i18n_tabla.rs` and refresh the language files with `cargo test -- --ignored plantillas_de_idiomas`.
+- New user-facing text goes through `i18n::t("…")` (Spanish original). Add the English to `src/i18n_tabla.rs` and refresh the language files with `cargo test -- --ignored language_templates`.
 - Keep the look minimal: the accent colour only in small details, nothing that moves when idle, and no CPU use when nothing changes.
 - Nothing new that goes online without a reason the user can see. If you add a connection, add a row to [docs/PRIVACY.md](docs/PRIVACY.md).
 

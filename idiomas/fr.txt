@@ -3,7 +3,7 @@
 # One line per text: "Spanish original" = "your translation";  The comment above each line is the English.
 # Empty = not translated yet (Glassbar shows the English). Keep every {}: they are slots for numbers or names, in the same order.
 # To try it without building: copy this file to %APPDATA%\glassbar\idiomas\fr.txt and pick the language in Settings.
-# After adding texts to the code: cargo test -- --ignored plantillas_de_idiomas (keeps what is translated).
+# After adding texts to the code: cargo test -- --ignored language_templates (keeps what is translated).
 
 # Calendar: months and days separated by commas (days start on Sunday); initials separated by spaces, starting on Monday
 "@meses" = "janvier, février, mars, avril, mai, juin, juillet, août, septembre, octobre, novembre, décembre";

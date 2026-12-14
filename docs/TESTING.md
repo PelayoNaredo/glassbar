@@ -3,7 +3,7 @@
 This page is for contributors. It lists the environment variables Glassbar reads for tests,
 screenshots and debugging. All of them start with `MACBAR_`. None of them is needed to use the app.
 
-Most comments in the code are in Spanish, so many values are Spanish words (`oscura`, `tarjeta`,
+The app was written in Spanish first, so many values are Spanish words (`oscura`, `tarjeta`,
 `secuencia`…). Type them exactly as shown.
 
 ## Running things safely
@@ -111,7 +111,7 @@ They also write `%TEMP%\glassbar_autofire.txt`.
 | `MACBAR_WPROFILE` | `<name>` or `<name>,preview` | Applies the widget profile with that name, or opens its preview. |
 | `MACBAR_SZ` | `<size>` or `<key>:<size>,…` | Forces widget sizes. A bare size applies to all widgets. Size keys: see `src/desk.rs`. |
 | `MACBAR_SZ_GHOST` | `<key>:<size>`, optional `!` at the end | Shows the resize handle and the ghost outline of that size, as in the middle of a drag. With `!` it also drops after 3 s and really resizes (writes `widgets.ini`). |
-| `MACBAR_DIBUJO` | file path | Only for the ignored test `dibujo` in `src/desk/arrange/pack.rs`: also writes the layout rectangles to this file, one line per widget. |
+| `MACBAR_DIBUJO` | file path | Only for the ignored test `drawing` in `src/desk/arrange/pack.rs`: also writes the layout rectangles to this file, one line per widget. |
 
 ## Dock
 
