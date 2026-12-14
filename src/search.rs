@@ -404,6 +404,37 @@ fn junk(p: &str) -> bool {
         .iter().any(|x| l.contains(x))
 }
 
+/// Results of slow commands (git status, docker/wsl, Ollama): computed on their own thread, because
+/// `rebuild` runs on the UI thread and must only read what's cached here.
+struct Slow<T> { val: Option<(String, Instant, T)>, busy: bool }
+impl<T> Slow<T> { const fn new() -> Self { Slow { val: None, busy: false } } }
+type Containers = (Option<Vec<crate::containers::Container>>, Option<Vec<crate::containers::Container>>);
+static SLOW_GIT: Mutex<Slow<Vec<(crate::deskdata::Repo, Option<usize>)>>> = Mutex::new(Slow::new());
+static SLOW_OLLAMA: Mutex<Slow<Option<Vec<(String, u64, u64)>>>> = Mutex::new(Slow::new());
+static SLOW_CONT: Mutex<Slow<Containers>> = Mutex::new(Slow::new());
+
+/// Should `slow` start a refresh? (value for another key, missing or older than `fresh`, and none running)
+fn slow_due(val_key: Option<&str>, age: Option<Duration>, key: &str, busy: bool, fresh: Duration) -> bool {
+    !busy && (val_key != Some(key) || age.is_none_or(|a| a >= fresh))
+}
+
+/// Cached value for `key` (if under a minute old); refreshes it in the background and repaints the panel.
+fn slow<T: Clone + Send + 'static>(cell: &'static Mutex<Slow<T>>, key: &str, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let mut c = cell.lock().unwrap();
+    let (vk, age) = c.val.as_ref().map(|v| (Some(v.0.as_str()), Some(v.1.elapsed()))).unwrap_or((None, None));
+    let out = c.val.as_ref().filter(|v| v.0 == key && v.1.elapsed() < Duration::from_secs(60)).map(|v| v.2.clone());
+    if slow_due(vk, age, key, c.busy, Duration::from_secs(5)) {
+        c.busy = true;
+        let key = key.to_string();
+        std::thread::spawn(move || {
+            let v = f();
+            { let mut c = cell.lock().unwrap(); c.val = Some((key, Instant::now(), v)); c.busy = false; }
+            popup::notify(popup::Kind::Search);
+        });
+    }
+    out
+}
+
 fn worker(rx: std::sync::mpsc::Receiver<Job>) {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     let Ok(wic) = (unsafe { CoCreateInstance::<_, IWICImagingFactory>(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }) else { return };
@@ -845,12 +876,15 @@ impl SearchPanel {
             }
             // «git» / «rama»: branch and changes of the previous window's repo (or the most recent ones)
             if ["git", "rama", "branch", "repo", "cambios"].contains(&q.trim().to_lowercase().as_str()) {
-                let repos = crate::deskdata::repos_locales();
                 let fg_title = { let fg = last_fg(); if fg.0.is_null() { String::new() } else { search_extra::win_title(fg) } };
-                let own_repo = crate::deskdata::repo_from_title(&fg_title, &repos);
-                let repo_list: Vec<crate::deskdata::Repo> = match own_repo { Some(r) => vec![r], None => repos.into_iter().take(5).collect() };
-                for r in repo_list {
-                    let changes = if crate::sys::demo() { Some(3) } else { crate::deskdata::changes(&r.path) };
+                let title = fg_title.clone();
+                let repo_list = slow(&SLOW_GIT, &fg_title, move || {
+                    let repos = crate::deskdata::repos_locales();
+                    let own_repo = crate::deskdata::repo_from_title(&title, &repos);
+                    let list: Vec<crate::deskdata::Repo> = match own_repo { Some(r) => vec![r], None => repos.into_iter().take(5).collect() };
+                    list.into_iter().map(|r| { let c = if crate::sys::demo() { Some(3) } else { crate::deskdata::changes(&r.path) }; (r, c) }).collect()
+                }).unwrap_or_default();
+                for (r, changes) in repo_list {
                     let status = match changes { Some(0) => i18n::t("Sin cambios").to_string(), Some(1) => i18n::t("1 archivo sin commitear").to_string(), Some(n) => i18n::tf("{} archivos sin commitear", &[&n]), None => String::new() };
                     let hint = if r.remote.is_some() { i18n::t("Intro abre la carpeta, Ctrl+Intro GitHub") } else { i18n::t("Intro abre la carpeta") };
                     let sub = if status.is_empty() { hint.to_string() } else { format!("{status} · {hint}") };
@@ -859,10 +893,11 @@ impl SearchPanel {
             }
             // «ollama»: loaded models and video memory
             if q.trim().eq_ignore_ascii_case("ollama") && (crate::sys::demo() || crate::ask_ai::in_path("ollama")) {
-                match crate::ask_ai::ollama_loaded() {
-                    None => list.push((Item { cat: Cat::Cmd, title: i18n::t("Ollama no está en marcha").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)),
-                    Some(v) if v.is_empty() => list.push((Item { cat: Cat::Cmd, title: i18n::t("Ollama: ningún modelo cargado").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)),
-                    Some(v) => for (n, vram, total) in v {
+                match slow(&SLOW_OLLAMA, "", crate::ask_ai::ollama_loaded) {
+                    None => {}
+                    Some(None) => list.push((Item { cat: Cat::Cmd, title: i18n::t("Ollama no está en marcha").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)),
+                    Some(Some(v)) if v.is_empty() => list.push((Item { cat: Cat::Cmd, title: i18n::t("Ollama: ningún modelo cargado").into(), sub: String::new(), target: String::new(), icon: None, score: 0 }, Sec::Best)),
+                    Some(Some(v)) => for (n, vram, total) in v {
                         let sub = i18n::tf("{} en la GPU de {}", &[&crate::deskdata::fmt_bytes(vram), &crate::deskdata::fmt_bytes(total)]);
                         list.push((Item { cat: Cat::Cmd, title: n, sub, target: String::new(), icon: None, score: 0 }, Sec::Best));
                     },
@@ -871,8 +906,8 @@ impl SearchPanel {
             // «docker» / «wsl»: status, start and stop
             let ql0 = q.trim().to_lowercase();
             if ql0 == "docker" || ql0 == "wsl" || ql0 == "contenedores" || ql0 == "containers" {
-                let docker = (ql0 != "wsl").then(crate::containers::docker).flatten();
-                let wsl = (ql0 != "docker").then(crate::containers::wsl).flatten();
+                let k = ql0.clone();
+                let (docker, wsl) = slow(&SLOW_CONT, &ql0, move || ((k != "wsl").then(crate::containers::docker).flatten(), (k != "docker").then(crate::containers::wsl).flatten())).unwrap_or_default();
                 for (kind, v) in [("docker", docker), ("wsl", wsl)] {
                     for c in v.unwrap_or_default() {
                         let hint = match (kind, c.running) { (_, true) => i18n::t("Intro lo para"), ("docker", false) => i18n::t("Intro lo arranca"), _ => i18n::t("Intro lo abre en una terminal") };
@@ -1320,6 +1355,20 @@ impl Content for SearchPanel {
         self.all = false;
         self.changed();
         true
+    }
+}
+
+#[cfg(test)]
+mod slow_cache {
+    use std::time::Duration;
+    #[test]
+    fn refreshes_only_when_due() {
+        let f = Duration::from_secs(5);
+        assert!(super::slow_due(None, None, "docker", false, f), "nada en caché");
+        assert!(!super::slow_due(Some("docker"), Some(Duration::from_secs(1)), "docker", false, f), "reciente");
+        assert!(super::slow_due(Some("docker"), Some(Duration::from_secs(6)), "docker", false, f), "viejo");
+        assert!(super::slow_due(Some("wsl"), Some(Duration::from_secs(1)), "docker", false, f), "otra clave");
+        assert!(!super::slow_due(None, None, "docker", true, f), "ya hay una en marcha");
     }
 }
 

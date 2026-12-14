@@ -726,7 +726,9 @@ mod tests {
         let o = output_timeout(std::process::Command::new("cmd").args(["/c", "echo hola"]), Duration::from_secs(10)).unwrap();
         assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("hola"));
         let t = Instant::now();
-        let e = output_timeout(std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]), Duration::from_millis(300)).unwrap_err();
+        use std::os::windows::process::CommandExt;
+        // Own hidden console: other tests may send Ctrl+C to the shared one
+        let e = output_timeout(std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(0x0800_0000), Duration::from_millis(300)).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
         assert!(t.elapsed() < Duration::from_secs(5));
     }

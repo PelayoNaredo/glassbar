@@ -26,20 +26,21 @@ pub fn parse_wsl(text: &str) -> Vec<Container> {
     }).collect()
 }
 
-fn run_output(prog: &str, args: &[&str]) -> Option<Vec<u8>> {
-    let o = std::process::Command::new(prog).args(args).creation_flags(NO_WINDOW).output().ok()?;
+/// Runs and returns stdout if it succeeded; past `secs` the process is killed (a stuck Docker daemon).
+fn run_output(prog: &str, args: &[&str], secs: u64) -> Option<Vec<u8>> {
+    let o = crate::sys::output_timeout(std::process::Command::new(prog).args(args).creation_flags(NO_WINDOW), std::time::Duration::from_secs(secs)).ok()?;
     o.status.success().then_some(o.stdout)
 }
 
 pub fn docker() -> Option<Vec<Container>> {
     if crate::sys::demo() { return Some(vec![Container { name: "postgres".into(), running: true, status: "Up 2 hours".into() }, Container { name: "redis".into(), running: false, status: "Exited (0) 3 days ago".into() }]); }
     if !crate::ask_ai::in_path("docker") { return None; }
-    Some(parse_docker(&String::from_utf8_lossy(&run_output("docker", &["ps", "-a", "--format", "{{.Names}}|{{.State}}|{{.Status}}"])?)))
+    Some(parse_docker(&String::from_utf8_lossy(&run_output("docker", &["ps", "-a", "--format", "{{.Names}}|{{.State}}|{{.Status}}"], 5)?)))
 }
 
 pub fn wsl() -> Option<Vec<Container>> {
     if crate::sys::demo() { return Some(vec![Container { name: "Ubuntu".into(), running: false, status: "Stopped".into() }]); }
-    let b = run_output("wsl.exe", &["-l", "-v"])?;
+    let b = run_output("wsl.exe", &["-l", "-v"], 5)?;
     let u: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     Some(parse_wsl(&String::from_utf16_lossy(&u).replace('\0', "")))
 }
@@ -57,11 +58,11 @@ pub fn toggle(code: &str) {
     let n = n.to_string();
     match kind {
         "docker" => { std::thread::spawn(move || {
-            let ok = run_output("docker", &[if running { "stop" } else { "start" }, &n]).is_some();
+            let ok = run_output("docker", &[if running { "stop" } else { "start" }, &n], 60).is_some();
             let msg = match (ok, running) { (true, true) => crate::i18n::tf("{} parado", &[&n]), (true, false) => crate::i18n::tf("{} en marcha", &[&n]), _ => crate::i18n::tf("Docker no pudo con {}", &[&n]) };
             crate::live::note("\u{E7B8}", &msg);
         }); }
-        "wsl" if running => { let _ = run_output("wsl.exe", &["--terminate", &n]); crate::live::note("\u{E756}", &crate::i18n::tf("{} parado", &[&n])); }
+        "wsl" if running => { std::thread::spawn(move || { let _ = run_output("wsl.exe", &["--terminate", &n], 30); crate::live::note("\u{E756}", &crate::i18n::tf("{} parado", &[&n])); }); }
         "wsl" => {
             if std::process::Command::new("wt.exe").args(["wsl.exe", "-d", &n]).spawn().is_err() {
                 let _ = std::process::Command::new("wsl.exe").args(["-d", &n]).spawn();

@@ -567,11 +567,11 @@ pub fn changes(path: &str) -> Option<usize> {
     // A foreign repo's .git/config can make git run programs during `status` (filters, fsmonitor,
     // hooks…); if it defines anything like that, git isn't run at all.
     if !git_safe(std::path::Path::new(path)) { return None; }
-    let o = std::process::Command::new("git")
+    let o = crate::sys::output_timeout(std::process::Command::new("git")
         // Skip submodules: each has its own config, which isn't checked here
         .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=NUL", "-c", "core.attributesFile=NUL",
             "-c", "submodule.recurse=false", "-c", "status.submoduleSummary=false", "-C", path, "status", "--porcelain", "--ignore-submodules=all"])
-        .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").creation_flags(NO_WINDOW).output().ok()?;
+        .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").creation_flags(NO_WINDOW), std::time::Duration::from_secs(10)).ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).count())
 }
 
