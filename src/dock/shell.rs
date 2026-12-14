@@ -1,6 +1,5 @@
-//! Lo que el Dock necesita de Windows: las ventanas de apps (con su ejecutable y su AUMID, como las
-//! agrupa la barra de tareas), las ancladas de la barra de tareas, nombres e iconos del shell, abrir,
-//! traer al frente, minimizar y cerrar, y los avisos del centro de notificaciones.
+//! What the Dock needs from Windows: app windows (exe + AUMID, grouped like the taskbar), taskbar pins,
+//! shell names and icons, window actions, Recycle Bin, jump lists and notification counts.
 
 use super::*;
 use super::model::{norm, Ident, Target, Win};
@@ -8,15 +7,15 @@ use windows::core::{Interface, GUID, PWSTR};
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 
-/// System.AppUserModel.ID: con qué app agrupa Windows una ventana o un acceso directo.
+/// System.AppUserModel.ID: how Windows groups a window or shortcut into an app.
 const PKEY_AUMID: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 5 };
-/// Configuración de Windows (app empaquetada).
+/// Windows Settings (packaged app).
 pub(super) const SETTINGS_AUMID: &str = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
 pub(super) const TERMINAL_AUMID: &str = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
-/// La Papelera (para su icono, que cambia si está vacía o llena).
+/// Recycle Bin (its icon changes when empty or full).
 pub(super) const TRASH: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 
-/// Texto de una propiedad (libera lo que reserva).
+/// String value of a property (frees what it allocates).
 unsafe fn store_string(ps: &IPropertyStore, key: &PROPERTYKEY) -> Option<String> {
     unsafe {
         let mut v = ps.GetValue(key).ok()?;
@@ -26,7 +25,7 @@ unsafe fn store_string(ps: &IPropertyStore, key: &PROPERTYKEY) -> Option<String>
     }
 }
 
-/// AUMID que una ventana dice tener (las de la Store, los navegadores, las apps web…). None si no dice.
+/// AUMID a window declares (Store apps, browsers, web apps…). None if it doesn't.
 fn window_aumid(h: HWND) -> Option<String> {
     unsafe {
         let ps: IPropertyStore = SHGetPropertyStoreForWindow(h).ok()?;
@@ -34,19 +33,18 @@ fn window_aumid(h: HWND) -> Option<String> {
     }
 }
 
-// ---------------------------------------------------------------- ventanas
-/// Lo ya averiguado de cada ventana y proceso (abrir procesos y leer propiedades no es gratis: con esto,
-/// mirar las ventanas cada segundo apenas cuesta).
+/// Cached per-window and per-process info (opening processes and reading properties isn't free; this
+/// keeps polling windows every second cheap).
 #[derive(Default)]
 pub(super) struct WinCache {
     exe: HashMap<u32, String>,
-    /// proceso → AUMID de su paquete (None: no es de un paquete)
+    /// process → its package AUMID (None: not packaged)
     pkg: HashMap<u32, Option<String>>,
-    /// ventana → (proceso, ejecutable, AUMID, cuándo se miró el AUMID)
+    /// window → (process, exe, AUMID, when the AUMID was read)
     win: HashMap<isize, (u32, String, Option<String>, Instant)>,
 }
 
-/// Ventanas de apps (las de Alt+Tab del escritorio virtual actual) en orden Z, sin las de Glassbar.
+/// App windows (Alt+Tab ones on the current virtual desktop) in Z order, excluding Glassbar's.
 pub(super) fn snapshot(c: &mut WinCache) -> Vec<Win> {
     let own = std::process::id();
     let mut out = Vec::new();
@@ -54,13 +52,13 @@ pub(super) fn snapshot(c: &mut WinCache) -> Vec<Win> {
         let pid0 = sys::window_pid(h);
         if pid0 == own { continue; }
         let key = h.0 as isize;
-        // Hay apps que ponen su AUMID un rato después de crear la ventana: se vuelve a mirar cada 15 s
+        // Some apps set their AUMID a while after creating the window: re-check every 15 s
         let fresh = c.win.get(&key).is_some_and(|e| e.0 == pid0 && !e.1.ends_with("\\applicationframehost.exe") && e.3.elapsed() < Duration::from_secs(15));
         if !fresh {
             let pid = sys::real_pid(h);
             let exe = c.exe.entry(pid).or_insert_with(|| sys::process_path(pid).map(|p| norm(&p)).unwrap_or_default()).clone();
-            // Sin AUMID en la ventana, el del paquete de su proceso (apps MSIX como Claude: si no, no se
-            // juntaban con su icono anclado y salía otro)
+            // No AUMID on the window: use its process package's (MSIX apps like Claude, otherwise they
+            // didn't group with their pinned icon)
             let aumid = window_aumid(h).or_else(|| c.pkg.entry(pid).or_insert_with(|| sys::process_aumid(pid)).clone());
             c.win.insert(key, (pid0, exe, aumid.map(|a| norm(&a)), Instant::now()));
         }
@@ -70,14 +68,14 @@ pub(super) fn snapshot(c: &mut WinCache) -> Vec<Win> {
         let title = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
         out.push(Win { hwnd: key, exe: e.1.clone(), aumid: e.2.clone(), title, min: unsafe { IsIconic(h).as_bool() } });
     }
-    // Lo de ventanas que ya no existen se olvida
+        // Forget windows that no longer exist
     c.win.retain(|k, _| out.iter().any(|w| w.hwnd == *k));
     if c.exe.len() > 200 { c.exe.clear(); }
     if c.pkg.len() > 200 { c.pkg.clear(); }
     out
 }
 
-/// Ventana activa (la de arriba de su familia: un diálogo cuenta como su ventana principal).
+/// Active window (top of its owner chain: a dialog counts as its main window).
 pub(super) fn foreground() -> isize {
     unsafe {
         let h = GetForegroundWindow();
@@ -87,8 +85,7 @@ pub(super) fn foreground() -> isize {
     }
 }
 
-// ---------------------------------------------------------------- apps
-/// Cómo se reconoce lo anclado: el .exe y el AUMID de un acceso directo, el .exe tal cual o el AUMID.
+/// How a pin is identified: a shortcut's exe and AUMID, a plain exe, or an AUMID.
 pub(super) fn ident(t: &Target) -> Ident {
     match t {
         Target::App(a) => Ident { exe: None, aumid: Some(norm(a)) },
@@ -111,7 +108,7 @@ fn lnk_ident(p: &str) -> Option<Ident> {
     }
 }
 
-/// Nombre que enseña el shell (el de Inicio y el Explorador).
+/// Name shown by the shell (Start and Explorer).
 pub(super) fn display_name(parsing: &str) -> Option<String> {
     unsafe {
         let it: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(parsing), None).ok()?;
@@ -122,7 +119,7 @@ pub(super) fn display_name(parsing: &str) -> Option<String> {
     }
 }
 
-/// ¿Existe? (el archivo, o la app en «Todas las aplicaciones»)
+/// Does it exist? (the file, or the app in "All apps")
 pub(super) fn exists(t: &Target) -> bool {
     match t {
         Target::Path(p) => std::path::Path::new(p).exists(),
@@ -130,7 +127,7 @@ pub(super) fn exists(t: &Target) -> bool {
     }
 }
 
-/// Descripción del ejecutable («Microsoft Edge», «Explorador de Windows»…).
+/// Executable description ("Microsoft Edge", "Windows Explorer"…).
 fn file_description(path: &str) -> Option<String> {
     use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
     unsafe {
@@ -150,8 +147,7 @@ fn file_description(path: &str) -> Option<String> {
     }
 }
 
-/// Nombre de un ejecutable para enseñarlo: los de Windows como los llama la barra; los demás, por su
-/// descripción o, sin ella, por el nombre del archivo.
+/// Display name for an exe: Windows' own as the taskbar names them; others by description or file name.
 pub(super) fn exe_name(path: &str) -> String {
     let file = path.rsplit('\\').next().unwrap_or(path);
     let stem = file.rsplit_once('.').map(|x| x.0).unwrap_or(file);
@@ -163,7 +159,7 @@ pub(super) fn exe_name(path: &str) -> String {
     file_description(path).unwrap_or_else(|| { let mut c = stem.chars(); c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default() })
 }
 
-/// Nombre de lo anclado.
+/// Name of a pin.
 pub(super) fn name_of(t: &Target) -> String {
     match t {
         Target::Path(p) if p.to_lowercase().ends_with(".exe") => exe_name(p),
@@ -175,14 +171,9 @@ pub(super) fn name_of(t: &Target) -> String {
     }
 }
 
-/// Icono del shell a `px` × `px` (BGRA premultiplicado): el de Inicio y el Explorador, a buena resolución.
-///
-/// El mapa de bits que da el shell trae casi siempre el alfa SIN premultiplicar (en el borde, RGB vivo
-/// con alfa bajo: probado con el Explorador, el Bloc de notas, Terminal y la Papelera). Tomarlo como
-/// premultiplicado era lo que dejaba un filo claro alrededor de cada icono. Se mira: si algún píxel
-/// tiene más color que alfa, no puede estar premultiplicado y se lee como alfa normal; si no, tal cual.
-/// Se premultiplica ANTES de reducirlo (reducir con el alfa sin premultiplicar mezcla el color de los
-/// píxeles transparentes y deja halos).
+/// Shell icon at `px` × `px` (premultiplied BGRA). The shell bitmap usually has STRAIGHT alpha despite
+/// the format; treating it as premultiplied left a light fringe. If any pixel has more color than alpha
+/// it's straight. Premultiply BEFORE scaling, or transparent pixels' color bleeds into halos.
 pub(crate) fn icon(parsing: &str, px: u32) -> Option<Vec<u8>> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -206,7 +197,7 @@ pub(crate) fn icon(parsing: &str, px: u32) -> Option<Vec<u8>> {
             sc.Initialize(&clip, px, px, if side == px { WICBitmapInterpolationModeNearestNeighbor } else { WICBitmapInterpolationModeFant }).ok()?;
             let mut v = vec![0u8; (px * px * 4) as usize];
             sc.CopyPixels(std::ptr::null(), px * 4, &mut v).ok()?;
-            // (premultiplicado de verdad: el color nunca pasa del alfa)
+            // (truly premultiplied: color never exceeds alpha)
             for p in v.chunks_exact_mut(4) { let a = p[3]; for c in &mut p[..3] { *c = (*c).min(a); } }
             Some(v)
         })();
@@ -215,13 +206,13 @@ pub(crate) fn icon(parsing: &str, px: u32) -> Option<Vec<u8>> {
     }
 }
 
-/// ¿Viene el alfa sin premultiplicar? (algún píxel con más color que alfa)
+/// Straight (non-premultiplied) alpha? (some pixel with more color than alpha)
 fn model_straight(bgra: &[u8]) -> bool { bgra.chunks_exact(4).any(|p| p[0].max(p[1]).max(p[2]) > p[3]) }
-// ---------------------------------------------------------------- abrir y manejar ventanas
+
 pub(super) fn launch(t: &Target) { sys::open(&t.parsing()); }
 
-/// Otra ventana de la app: el Explorador abre una nueva; el resto se vuelve a abrir (los navegadores y
-/// casi todas las apps abren otra ventana; las de una sola ventana, la traen al frente).
+/// Another window of the app: Explorer opens a new one; anything else is relaunched (most apps open a
+/// new window; single-window apps come to front).
 pub(super) fn new_window(t: &Target, exe: Option<&str>) {
     let is_explorer = |p: &str| p.to_lowercase().ends_with("\\explorer.exe");
     if exe.is_some_and(is_explorer) || matches!(t, Target::Path(p) if is_explorer(p)) { sys::open("explorer.exe"); return; }
@@ -232,13 +223,9 @@ pub(super) fn activate(h: isize) { sys::activate(HWND(h as _)); }
 pub(super) fn minimize(h: isize) { sys::minimize(HWND(h as _)); }
 pub(super) fn close(h: isize) { sys::close(HWND(h as _)); }
 
-/// Sube una ventana por encima de las demás sin activarla (mientras se arrastra un archivo: así se puede
-/// soltar dentro). Activarla no vale: Windows no deja a otro proceso quitar el primer plano durante un
-/// arrastre, la ventana parpadearía en la barra y el truco de pulsar Alt cambiaría el efecto del arrastre.
-/// Tampoco vale `HWND_TOP`: si el que lo pide no está en primer plano (el Dock nunca lo está; durante el
-/// arrastre lo está el origen), Windows lo ignora y la ventana no se mueve ni un puesto. Pasarla a
-/// «siempre encima» y quitárselo sí se respeta: queda la primera de las normales, sin activarse. (Una
-/// ventana que ya era «siempre encima» ya está delante: no se le quita.)
+/// Raises a window above others without activating it (during a file drag, so it can be dropped on).
+/// Activating fails mid-drag and `HWND_TOP` is ignored when we're not foreground; toggling TOPMOST on and
+/// off is honoured. Windows already topmost are left alone.
 pub(super) fn raise(h: isize) {
     let h = HWND(h as _);
     unsafe {
@@ -251,13 +238,12 @@ pub(super) fn raise(h: isize) {
     }
 }
 
-/// Con qué se abren los archivos soltados en un icono: una app empaquetada (AUMID, por su registro de
-/// tipos de archivo), un ejecutable con sus argumentos (de un acceso directo, los suyos delante) o el
-/// Explorador.
+/// How files dropped on an icon are opened: a packaged app (AUMID, via its file-type registration), an
+/// exe with args (a shortcut's own args first) or Explorer.
 #[derive(Clone, Debug)]
 pub(super) enum Opener { Aumid { id: String, exe: Option<String> }, Exe { exe: String, args: String, dir: Option<String> }, Explorer }
 
-/// Averigua con qué abrir para un elemento del Dock (lo anclado, o el ejecutable y AUMID de una abierta).
+/// Resolves the opener for a Dock item (a pin, or an open window's exe and AUMID).
 pub(super) fn opener(target: Option<&Target>, id: &Ident) -> Option<Opener> {
     let is_explorer = |p: &str| p.to_lowercase().ends_with("\\explorer.exe");
     if id.exe.as_deref().is_some_and(is_explorer) || matches!(target, Some(Target::Path(p)) if is_explorer(p)) { return Some(Opener::Explorer); }
@@ -271,12 +257,12 @@ pub(super) fn opener(target: Option<&Target>, id: &Ident) -> Option<Opener> {
         }
         Some(Target::Path(p)) => Some(Opener::Exe { exe: p.clone(), args: String::new(), dir: None }),
         Some(Target::App(a)) if model::is_package_aumid(a) => Some(Opener::Aumid { id: a.clone(), exe: None }),
-        // Apps de escritorio en «Todas las aplicaciones»: su ejecutable
+        // Desktop apps in "All apps": their executable
         Some(Target::App(a)) => app_exe(a).map(|exe| if is_explorer(&exe) { Opener::Explorer } else { Opener::Exe { exe, args: String::new(), dir: None } }),
         None => match (&id.aumid, &id.exe) {
             (Some(a), exe) if model::is_package_aumid(a) => Some(Opener::Aumid { id: a.clone(), exe: exe.clone() }),
-            // Una app empaquetada cuya ventana no da el AUMID de su paquete: su ejecutable no se puede lanzar
-            // a mano (WindowsApps), pero el shell sí sabe abrirla por su AUMID de «Todas las aplicaciones»
+            // Packaged app whose window doesn't report its package AUMID: its exe can't be launched by
+            // hand (WindowsApps), but the shell can open it by its "All apps" AUMID
             (Some(a), Some(e)) if e.contains("\\windowsapps\\") => Some(Opener::Aumid { id: a.clone(), exe: None }),
             (_, Some(e)) => Some(Opener::Exe { exe: e.clone(), args: String::new(), dir: None }),
             _ => None,
@@ -284,7 +270,7 @@ pub(super) fn opener(target: Option<&Target>, id: &Ident) -> Option<Opener> {
     }
 }
 
-/// Destino, argumentos, carpeta de trabajo y AUMID de un acceso directo.
+/// Target, arguments, working directory and AUMID of a shortcut.
 fn lnk_full(p: &str) -> Option<(String, String, Option<String>, Option<String>)> {
     unsafe {
         let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -303,7 +289,7 @@ fn lnk_full(p: &str) -> Option<(String, String, Option<String>, Option<String>)>
     }
 }
 
-/// Ejecutable de una app de escritorio de «Todas las aplicaciones» (System.Link.TargetParsingPath).
+/// Executable of a desktop app in "All apps" (System.Link.TargetParsingPath).
 fn app_exe(aumid: &str) -> Option<String> {
     const PKEY_TARGET: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xB9B4B3FC_2B51_4A42_B5D8_324146AFCF25), pid: 2 };
     unsafe {
@@ -315,8 +301,8 @@ fn app_exe(aumid: &str) -> Option<String> {
     }
 }
 
-/// Abre los archivos con esa app, en un hilo aparte (abrir puede tardar: red, un disco dormido, una app
-/// que arranca) para no frenar el Dock ni el arrastre del que vienen.
+/// Opens files with that app on a separate thread (opening can be slow: network, sleeping disk, app
+/// startup) so the Dock and the drag source don't stall.
 pub(super) fn open_with(o: Opener, paths: Vec<String>) {
     if paths.is_empty() { return; }
     let _ = std::thread::Builder::new().name("dock-abrir".into()).stack_size(512 * 1024).spawn(move || unsafe {
@@ -331,11 +317,11 @@ pub(super) fn open_with(o: Opener, paths: Vec<String>) {
             };
             ShellExecuteExW(&mut ei).is_ok()
         };
-        // (la línea de órdenes de Windows llega a 32767 caracteres: se deja sitio para lo demás)
+        // (Windows command lines cap at 32767 chars: leave room for the rest)
         let quoted = |extra: &str| { let q = model::quote_args(&paths, 30000 - extra.len()); if extra.is_empty() { q } else { format!("{extra} {q}") } };
         match &o {
             Opener::Explorer => {
-                // Cada carpeta en una ventana; los archivos, su carpeta con el primero señalado
+                // One window per folder; files open their folder with the first one selected
                 let mut files_done = false;
                 for p in paths.iter().take(8) {
                     let dir = std::path::Path::new(p).is_dir();
@@ -355,8 +341,8 @@ pub(super) fn open_with(o: Opener, paths: Vec<String>) {
                     for p in pidls { ILFree(Some(p)); }
                     am.ActivateForFile(&HSTRING::from(id.as_str()), &arr.ok()?, w!("open")).ok().map(|_| ())
                 })();
-                // La app no se registró para esos tipos: se abre pasándole las rutas como argumentos (las
-                // de escritorio empaquetadas las reciben así) y, si ni eso, con su ejecutable
+                // App not registered for those types: pass the paths as arguments (packaged desktop apps
+                // take them that way), else fall back to its exe
                 let ok = ok.or_else(|| {
                     let am: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER).ok()?;
                     am.ActivateApplication(&HSTRING::from(id.as_str()), &HSTRING::from(quoted("")), AO_NONE).ok().map(|_| ())
@@ -368,8 +354,8 @@ pub(super) fn open_with(o: Opener, paths: Vec<String>) {
     });
 }
 
-/// Manda los archivos a la Papelera (nunca los borra del todo: si alguno no cabe en ella o está en una
-/// unidad sin Papelera, Windows avisa antes), en un hilo aparte con la ventana de progreso de Windows.
+/// Sends files to the Recycle Bin (never deletes permanently: Windows warns first if something won't
+/// fit or the drive has no bin), on a thread with Windows' progress dialog.
 pub(super) fn recycle(paths: Vec<String>) {
     let paths: Vec<String> = paths.into_iter().filter(|p| model::recyclable(p)).collect();
     if paths.is_empty() { return; }
@@ -389,8 +375,7 @@ pub(super) fn recycle(paths: Vec<String>) {
     });
 }
 
-/// Vacía la Papelera (Windows pregunta antes con su propio diálogo).
-/// ¿Está vacía la Papelera (de todas las unidades)? Si no se puede saber, se da por llena.
+/// Is the Recycle Bin empty (all drives)? Assumes full if unknown.
 pub(super) fn trash_empty() -> bool {
     let mut q = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
     unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut q).is_ok() && q.i64NumItems == 0 }
@@ -400,20 +385,20 @@ pub(super) fn empty_trash() {
     unsafe { let _ = SHEmptyRecycleBinW(Some(bar_hwnd()), PCWSTR::null(), 0); }
 }
 
-/// ¿Hay alguna ventana de app (no minimizada) encima de ese rectángulo de pantalla? Entonces lo que se
-/// ve tras el Dock no es el fondo de pantalla y el cristal no debe fingir que lo es.
+/// Is any (non-minimized) app window over that screen rect? Then the Dock's background isn't the
+/// wallpaper and the glass mustn't pretend it is.
 pub(super) fn covered(r: RECT) -> bool {
     let own = std::process::id();
     sys::app_windows().into_iter().any(|h| unsafe {
         if sys::window_pid(h) == own || IsIconic(h).as_bool() { return false; }
-        // El rectángulo que se ve (sin el borde invisible de Windows 11)
+        // Visible rect (without the Windows 11 invisible border)
         let mut v = RECT::default();
         if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut v as *mut _ as _, size_of::<RECT>() as u32).is_err() && GetWindowRect(h, &mut v).is_err() { return false; }
         v.left < r.right && r.left < v.right && v.top < r.bottom && r.top < v.bottom
     })
 }
 
-// ---------------------------------------------------------------- ancladas de la barra de tareas
+
 fn reg_binary(key: &str, val: &str) -> Vec<u8> {
     use windows::Win32::System::Registry::*;
     unsafe {
@@ -427,8 +412,7 @@ fn reg_binary(key: &str, val: &str) -> Vec<u8> {
     }
 }
 
-/// Lo anclado en la barra de tareas de Windows, en su orden: los accesos directos de su carpeta y las
-/// apps empaquetadas que guarda el registro (solo se lee; nunca se cambia nada).
+/// Windows taskbar pins in order: shortcuts in its folder plus packaged apps from the registry (read only).
 pub(super) fn taskbar_pins() -> Vec<Target> {
     let dir = std::env::var("APPDATA").unwrap_or_default() + "\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar";
     let mut names: Vec<String> = std::fs::read_dir(&dir).map(|rd| rd.filter_map(|e| e.ok())
@@ -447,7 +431,7 @@ pub(super) fn taskbar_pins() -> Vec<Target> {
     found.into_iter().map(|f| f.1).collect()
 }
 
-/// Navegador por defecto (el que abre los enlaces https).
+/// Default browser (the one opening https links).
 fn default_browser() -> Option<String> {
     unsafe {
         let mut buf = [0u16; 1024];
@@ -460,7 +444,7 @@ fn default_browser() -> Option<String> {
     }
 }
 
-/// Si no hay nada anclado que leer: Explorador, navegador por defecto, Terminal y Configuración.
+/// Nothing pinned to read: Explorer, default browser, Terminal and Settings.
 pub(super) fn defaults() -> Vec<Target> {
     let win = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
     let mut v = vec![Target::Path(format!("{win}\\explorer.exe"))];
@@ -472,8 +456,7 @@ pub(super) fn defaults() -> Vec<Target> {
     v
 }
 
-/// Lo que se ancla al pulsar «Anclar» en una app abierta: su AUMID si Windows la tiene en «Todas las
-/// aplicaciones» (así se abre como desde Inicio); si no, su ejecutable.
+/// What "Pin" pins for an open app: its AUMID if it's in "All apps" (opens like from Start), else its exe.
 pub(super) fn pin_target(exe: &str, aumid: Option<&str>) -> Option<Target> {
     if let Some(a) = aumid {
         let t = Target::App(a.to_string());
@@ -482,9 +465,8 @@ pub(super) fn pin_target(exe: &str, aumid: Option<&str>) -> Option<Target> {
     (!exe.is_empty()).then(|| Target::Path(exe.to_string()))
 }
 
-// ---------------------------------------------------------------- avisos
-/// Avisos de cada app en el centro de notificaciones (AUMID, cuántos). None si Glassbar no tiene permiso
-/// para leerlos (se pide desde el widget del móvil; aquí nunca se pide).
+/// Per-app notification counts from the Action Center (AUMID, count). None without permission (asked from
+/// the phone widget; never here).
 pub(super) fn notif_counts() -> Option<Vec<(String, u32)>> {
     use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
     use windows::UI::Notifications::NotificationKinds;
@@ -500,11 +482,11 @@ pub(super) fn notif_counts() -> Option<Vec<(String, u32)>> {
     Some(out)
 }
 
-// ---------------------------------------------------------------- lo último de la Papelera
+
 /// System.Recycle.DateDeleted
 const DATE_DELETED: windows::Win32::Foundation::PROPERTYKEY = windows::Win32::Foundation::PROPERTYKEY { fmtid: GUID::from_u128(0x9B174B33_40FF_11D2_A27E_00C04FC30871), pid: 3 };
 
-/// Lo que hay en la Papelera: (elemento, nombre, cuándo se borró en FILETIME), lo más reciente primero.
+/// Recycle Bin contents: (item, name, deletion FILETIME), newest first.
 fn trash_list() -> Vec<(IShellItem, String, u64)> {
     let mut v = Vec::new();
     unsafe {
@@ -517,7 +499,7 @@ fn trash_list() -> Vec<(IShellItem, String, u64)> {
             let Some(it) = one[0].take() else { break };
             let name = it.GetDisplayName(SIGDN_NORMALDISPLAY).ok().map(|p| { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s }).unwrap_or_default();
             let when = it.cast::<IShellItem2>().ok().and_then(|i2| i2.GetFileTime(&DATE_DELETED).ok()).map(|f| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64).unwrap_or(0);
-            // (la Papelera dice la ruta de donde salió: basta el nombre)
+            // (the bin reports the original path: the name is enough)
             let name = name.rsplit('\\').next().unwrap_or(&name).to_string();
             v.push((it, name, when));
             if v.len() > 5000 { break; }
@@ -527,7 +509,7 @@ fn trash_list() -> Vec<(IShellItem, String, u64)> {
     v
 }
 
-/// Lo último de la Papelera (nombre, segundos desde que se borró), y cuántos hay en total.
+/// Most recently deleted items (name, seconds since deletion), and the total count.
 pub(super) fn trash_recent(max: usize) -> (Vec<(String, u64)>, usize) {
     let v = trash_list();
     let now = unsafe { let f = windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime(); ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64 };
@@ -535,7 +517,7 @@ pub(super) fn trash_recent(max: usize) -> (Vec<(String, u64)>, usize) {
     (v.into_iter().take(max).map(|(_, s, w)| (s, now.saturating_sub(w) / 10_000_000)).collect(), n)
 }
 
-/// Saca de la Papelera lo último que se borró (a su sitio de antes). Devuelve su nombre.
+/// Restores the most recently deleted item to its original place. Returns its name.
 pub(super) fn restore_last() -> Option<String> {
     let (it, name, _) = trash_list().into_iter().next()?;
     unsafe {
@@ -550,12 +532,12 @@ pub(super) fn restore_last() -> Option<String> {
 }
 
 #[cfg(test)]
-mod papelera {
-    /// De verdad, con un archivo propio: `cargo test -- --ignored papelera_real --nocapture`. Lo manda a la
-    /// Papelera, comprueba que es lo último y lo recupera (después lo borra del todo).
+mod trash {
+    /// Real, with a temp file: `cargo test -- --ignored real_trash --nocapture`. Recycles it, checks it's
+    /// the latest, restores it (then deletes it for good).
     #[test]
     #[ignore]
-    fn papelera_real() {
+    fn real_trash() {
         use super::*;
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
         let p = std::env::temp_dir().join(format!("glassbar_prueba_{}.txt", std::process::id()));
@@ -564,30 +546,29 @@ mod papelera {
         recycle(vec![p.to_string_lossy().into_owned()]);
         let t0 = std::time::Instant::now();
         while p.exists() && t0.elapsed().as_secs() < 10 { std::thread::sleep(std::time::Duration::from_millis(100)); }
-        assert!(!p.exists(), "no se fue a la Papelera");
+        assert!(!p.exists(), "not moved to the Recycle Bin");
         let (v, n) = trash_recent(3);
-        println!("{n} en la Papelera; la última: {:?}", v.first());
+        println!("{n} in the Recycle Bin; latest: {:?}", v.first());
         assert_eq!(v.first().map(|x| x.0.as_str()), Some(name.as_str()));
         assert_eq!(restore_last().as_deref(), Some(name.as_str()));
         let t0 = std::time::Instant::now();
         while !p.exists() && t0.elapsed().as_secs() < 10 { std::thread::sleep(std::time::Duration::from_millis(100)); }
-        assert!(p.exists(), "no volvió");
+        assert!(p.exists(), "not restored");
         std::fs::remove_file(&p).unwrap();
-        // Restos de pruebas anteriores que se quedaron en la Papelera: fuera también
+        // Leftovers from earlier runs still in the bin: clean them up too
         while let Some(n) = trash_recent(1).0.first().map(|x| x.0.clone()).filter(|n| n.starts_with("glassbar_prueba_")) {
             assert_eq!(restore_last().as_deref(), Some(n.as_str()));
             let q = std::env::temp_dir().join(&n);
             let t0 = std::time::Instant::now();
             while !q.exists() && t0.elapsed().as_secs() < 10 { std::thread::sleep(std::time::Duration::from_millis(100)); }
             std::fs::remove_file(&q).unwrap();
-            println!("recuperado y borrado {n}");
+            println!("restored and deleted {n}");
         }
     }
 }
 
-// ---------------------------------------------------------------- listas de salto (recientes de la app)
-/// Lo reciente de una app según Windows (lo de su lista de salto): (nombre, ruta o parsing), como mucho `max`.
-/// Solo para apps con identificador (AUMID): las de la Store y las de escritorio que lo declaran.
+/// An app's recent items from its jump list: (name, path or parsing name), at most `max`. Only for apps
+/// with an AUMID (Store apps and desktop apps that declare one).
 pub(super) fn recent_docs(aumid: &str, max: usize) -> Vec<(String, String)> {
     let mut v = Vec::new();
     unsafe {
@@ -606,13 +587,13 @@ pub(super) fn recent_docs(aumid: &str, max: usize) -> Vec<(String, String)> {
 }
 
 #[cfg(test)]
-mod saltos {
-    /// `cargo test -- --ignored saltos_real --nocapture`: cuántos recientes da Windows para el Bloc de notas.
+mod jump_lists {
+    /// `cargo test -- --ignored real_jump_list --nocapture`: how many recents Windows reports for Notepad.
     #[test]
     #[ignore]
-    fn saltos_real() {
+    fn real_jump_list() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
         let v = super::recent_docs("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", 8);
-        println!("{} recientes", v.len());
+        println!("{} recent", v.len());
     }
 }

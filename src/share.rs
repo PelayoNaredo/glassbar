@@ -1,5 +1,4 @@
-//! Compartir archivos con el panel de Windows (desde ahí, «Enlace Móvil» los manda al teléfono;
-//! también salen Uso compartido cercano, correo, etc.).
+//! Share files through the Windows share sheet (Phone Link, Nearby Share, mail, etc.).
 
 use super::*;
 use windows::ApplicationModel::DataTransfer::{DataRequestedEventArgs, DataTransferManager};
@@ -9,13 +8,13 @@ use windows::Win32::UI::Shell::IDataTransferManagerInterop;
 use windows::core::{HSTRING, Interface};
 
 thread_local! {
-    /// Manejador registrado en la ventana (se cambia en cada uso: si no, se acumularían)
+    /// Handler registered on the window; replaced on every use or they would pile up.
     static TOKEN: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
 }
 
-/// Abre el panel de compartir de Windows con estos archivos. Hay que llamarlo desde el hilo de la ventana.
+/// Opens the Windows share sheet with these files. Must be called from the window's thread.
 pub fn files(hwnd: HWND, paths: &[String]) -> windows::core::Result<()> {
-    // Los archivos se resuelven antes de abrir el panel: dentro del aviso no se puede esperar
+    // Resolve the files before opening the sheet: the callback cannot wait
     let items: Vec<Option<IStorageItem>> = paths.iter()
         .filter_map(|p| StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_str())).ok()?.join().ok())
         .filter_map(|f| f.cast::<IStorageItem>().ok()).map(Some).collect();
@@ -32,7 +31,7 @@ pub fn files(hwnd: HWND, paths: &[String]) -> windows::core::Result<()> {
         let Some(args) = args.as_ref() else { return Ok(()) };
         let data = args.Request()?.Data()?;
         data.Properties()?.SetTitle(&HSTRING::from(title.as_str()))?;
-        let l = &list; // la lista entera (no solo su campo): es ella la que es Send
+        let l = &list; // capture the whole wrapper (not just its field): the wrapper is what is Send
         let it: windows_collections::IIterable<IStorageItem> = l.0.clone().into();
         data.SetStorageItemsReadOnly(&it)?;
         Ok(())
@@ -41,6 +40,6 @@ pub fn files(hwnd: HWND, paths: &[String]) -> windows::core::Result<()> {
     unsafe { interop.ShowShareUIForWindow(hwnd) }
 }
 
-/// Los StorageFile son ágiles (valen desde cualquier hilo); el aviso los pide `Send`.
+/// StorageFile objects are agile (usable from any thread); the callback requires `Send`.
 struct SendList(Vec<Option<IStorageItem>>);
 unsafe impl Send for SendList {}

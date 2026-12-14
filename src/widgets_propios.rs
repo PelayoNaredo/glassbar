@@ -1,20 +1,16 @@
-//! Widgets propios (de terceros): cada `%APPDATA%\glassbar\widgets\<nombre>.json` es un manifiesto que
-//! dice de dónde salen los datos y cada cuánto:
+//! User widgets: each `%APPDATA%\glassbar\widgets\<name>.json` manifest names a source and interval:
 //!
 //! ```json
 //! {"titulo": "Compilaciones", "script": "ci.ps1", "cada": "1m"}
 //! {"titulo": "Mi servidor", "url": "https://ejemplo.com/estado.json", "cada": "5m"}
 //! ```
 //!
-//! y el script (en la misma carpeta) o la dirección devuelven los datos, también en JSON:
+//! The script (same folder) or URL returns JSON data; only `value` or `title` is required:
 //!
 //! ```json
 //! {"title": "Build", "value": "12/12", "subtitle": "hace 3 min", "progress": 0.8,
 //!  "link": "https://…", "items": [{"title": "tests", "value": "280"}]}
 //! ```
-//!
-//! El widget «Widgets propios» los enseña de uno en uno (la rueda o los puntos cambian; pasan solos cada
-//! 10 s). Un clic abre `link` si es web. Todo opcional menos `value` o `title`.
 
 use super::*;
 use desk::{DFonts, Kind};
@@ -26,27 +22,26 @@ const PAD: f32 = 20.0;
 
 pub fn carpeta() -> String { sys::config_dir() + "\\widgets" }
 
-/// Un manifiesto ya leído.
+/// A parsed manifest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manifiesto { pub nombre: String, pub titulo: String, pub origen: Origen, pub cada: Duration }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Origen { Script(String), Url(String) }
 
-/// Lo que devuelve un widget.
+/// Data returned by a widget.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Datos { pub title: String, pub value: String, pub subtitle: String, pub progress: Option<f32>, pub link: Option<String>, pub items: Vec<(String, String)> }
 
 #[derive(Clone)]
-struct Tarjeta { m: Manifiesto, datos: Option<Datos>, error: Option<String>, proxima: Instant }
+struct Card { m: Manifiesto, data: Option<Datos>, error: Option<String>, next_run: Instant }
 
-static TARJETAS: Mutex<Vec<Tarjeta>> = Mutex::new(Vec::new());
-static VER: AtomicU64 = AtomicU64::new(0);
-static EMPEZADO: AtomicBool = AtomicBool::new(false);
+static CARDS: Mutex<Vec<Card>> = Mutex::new(Vec::new());
+static VERSION: AtomicU64 = AtomicU64::new(0);
+static STARTED: AtomicBool = AtomicBool::new(false);
 
-// ---------------------------------------------------------------- lectura (puro)
-/// «30s», «5m», «1h» → duración (5 min si no se entiende); nunca menos de 10 s.
-fn cada(s: Option<&str>) -> Duration {
+/// "30s", "5m", "1h" → duration (5 min if unparseable); never below 10 s.
+fn parse_every(s: Option<&str>) -> Duration {
     let d = s.and_then(|t| {
         let t = t.trim();
         let (n, u) = t.split_at(t.find(|c: char| !c.is_ascii_digit())?);
@@ -56,11 +51,11 @@ fn cada(s: Option<&str>) -> Duration {
     d.max(Duration::from_secs(10))
 }
 
-/// Un manifiesto (`nombre` es el del archivo, sin «.json»). El script ha de estar en la misma carpeta
-/// (sin rutas: nada de «..\»); la dirección, http o https.
-pub fn leer_manifiesto(nombre: &str, json: &str) -> Option<Manifiesto> {
-    let titulo = deskdata::jstr(json, "titulo").or_else(|| deskdata::jstr(json, "title")).unwrap_or_else(|| nombre.to_string());
-    let origen = if let Some(s) = deskdata::jstr(json, "script") {
+/// `name` is the file name without ".json". The script must live in the same folder (no paths, no
+/// "..\"); the URL must be http or https.
+pub fn leer_manifiesto(name: &str, json: &str) -> Option<Manifiesto> {
+    let title = deskdata::jstr(json, "titulo").or_else(|| deskdata::jstr(json, "title")).unwrap_or_else(|| name.to_string());
+    let source = if let Some(s) = deskdata::jstr(json, "script") {
         if s.is_empty() || s.contains(['\\', '/', ':']) || s.starts_with('.') { return None; }
         Origen::Script(s)
     } else {
@@ -69,73 +64,72 @@ pub fn leer_manifiesto(nombre: &str, json: &str) -> Option<Manifiesto> {
         if !(l.starts_with("https://") || l.starts_with("http://")) { return None; }
         Origen::Url(u)
     };
-    Some(Manifiesto { nombre: nombre.to_string(), titulo, origen, cada: cada(deskdata::jstr(json, "cada").or_else(|| deskdata::jstr(json, "every")).as_deref()) })
+    Some(Manifiesto { nombre: name.to_string(), titulo: title, origen: source, cada: parse_every(deskdata::jstr(json, "cada").or_else(|| deskdata::jstr(json, "every")).as_deref()) })
 }
 
-/// Quita el array `"items": […]` de un JSON (para leer los campos de fuera sin confundirlos con los de dentro).
-fn sin_items(json: &str) -> (String, Option<&str>) {
+/// Splits out the `"items": […]` array so top-level fields aren't confused with nested ones.
+fn split_items(json: &str) -> (String, Option<&str>) {
     let Some(i) = json.find("\"items\"") else { return (json.to_string(), None) };
     let Some(a) = json[i..].find('[').map(|k| i + k) else { return (json.to_string(), None) };
-    let (mut depth, mut in_str, mut esc, mut fin) = (0i32, false, false, json.len());
+    let (mut depth, mut in_str, mut esc, mut end) = (0i32, false, false, json.len());
     for (k, c) in json[a..].char_indices() {
         if in_str { if esc { esc = false; } else if c == '\\' { esc = true; } else if c == '"' { in_str = false; } continue; }
-        match c { '"' => in_str = true, '[' => depth += 1, ']' => { depth -= 1; if depth == 0 { fin = a + k + 1; break; } } _ => {} }
+        match c { '"' => in_str = true, '[' => depth += 1, ']' => { depth -= 1; if depth == 0 { end = a + k + 1; break; } } _ => {} }
     }
-    (format!("{}{}", &json[..i], &json[fin..]), Some(&json[a..fin]))
+    (format!("{}{}", &json[..i], &json[end..]), Some(&json[a..end]))
 }
 
-/// Número JSON de un campo (también si viene como texto).
+/// Numeric JSON field (also when quoted).
 fn num(obj: &str, key: &str) -> Option<f64> {
     let k = format!("\"{key}\"");
     let i = obj.find(&k)? + k.len();
     let r = obj[i..].trim_start().strip_prefix(':')?.trim_start().trim_start_matches('"');
-    let fin = r.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(r.len());
-    r[..fin].parse().ok()
+    let end = r.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(r.len());
+    r[..end].parse().ok()
 }
 
-/// Texto o número de un campo (`"value": 12` vale igual que `"value": "12"`).
-fn texto(obj: &str, key: &str) -> Option<String> {
+/// String or number field (`"value": 12` equals `"value": "12"`).
+fn text_field(obj: &str, key: &str) -> Option<String> {
     deskdata::jstr(obj, key).or_else(|| num(obj, key).map(|n| if n.fract() == 0.0 && n.abs() < 1e15 { format!("{}", n as i64) } else { format!("{n}") }))
 }
 
 pub fn leer_datos(json: &str) -> Option<Datos> {
-    let (fuera, items) = sin_items(json);
+    let (outer, items) = split_items(json);
     let d = Datos {
-        title: texto(&fuera, "title").unwrap_or_default(),
-        value: texto(&fuera, "value").unwrap_or_default(),
-        subtitle: texto(&fuera, "subtitle").unwrap_or_default(),
-        progress: num(&fuera, "progress").map(|p| (p as f32).clamp(0.0, 1.0)),
-        link: deskdata::jstr(&fuera, "link").filter(|l| { let l = l.to_ascii_lowercase(); l.starts_with("https://") || l.starts_with("http://") }),
-        items: items.map(|a| deskdata::json_objects(a).iter().filter_map(|o| Some((texto(o, "title")?, texto(o, "value").unwrap_or_default()))).take(12).collect()).unwrap_or_default(),
+        title: text_field(&outer, "title").unwrap_or_default(),
+        value: text_field(&outer, "value").unwrap_or_default(),
+        subtitle: text_field(&outer, "subtitle").unwrap_or_default(),
+        progress: num(&outer, "progress").map(|p| (p as f32).clamp(0.0, 1.0)),
+        link: deskdata::jstr(&outer, "link").filter(|l| { let l = l.to_ascii_lowercase(); l.starts_with("https://") || l.starts_with("http://") }),
+        items: items.map(|a| deskdata::json_objects(a).iter().filter_map(|o| Some((text_field(o, "title")?, text_field(o, "value").unwrap_or_default()))).take(12).collect()).unwrap_or_default(),
     };
     (!d.title.is_empty() || !d.value.is_empty()).then_some(d)
 }
 
-// ---------------------------------------------------------------- hilo
-fn buscar(l: &mut Vec<Tarjeta>) -> bool {
+fn rescan(l: &mut Vec<Card>) -> bool {
     let mut ms: Vec<Manifiesto> = std::fs::read_dir(carpeta()).map(|rd| rd.flatten().filter_map(|e| {
         let n = e.file_name().to_string_lossy().to_string();
-        let nombre = n.strip_suffix(".json")?.to_string();
+        let name = n.strip_suffix(".json")?.to_string();
         let txt = std::fs::read_to_string(e.path()).ok()?;
-        leer_manifiesto(&nombre, txt.trim_start_matches('\u{feff}'))
+        leer_manifiesto(&name, txt.trim_start_matches('\u{feff}'))
     }).collect()).unwrap_or_default();
     ms.sort_by(|a, b| a.nombre.cmp(&b.nombre));
     ms.truncate(12);
-    let antes: Vec<Manifiesto> = l.iter().map(|t| t.m.clone()).collect();
-    if antes == ms { return false; }
-    let viejo = std::mem::take(l);
-    *l = ms.into_iter().map(|m| match viejo.iter().find(|t| t.m == m) {
+    let before: Vec<Manifiesto> = l.iter().map(|t| t.m.clone()).collect();
+    if before == ms { return false; }
+    let old = std::mem::take(l);
+    *l = ms.into_iter().map(|m| match old.iter().find(|t| t.m == m) {
         Some(t) => t.clone(),
-        None => Tarjeta { m, datos: None, error: None, proxima: Instant::now() },
+        None => Card { m, data: None, error: None, next_run: Instant::now() },
     }).collect();
     true
 }
 
-fn traer(m: &Manifiesto) -> Result<Datos, String> {
+fn fetch_data(m: &Manifiesto) -> Result<Datos, String> {
     let txt = match &m.origen {
         Origen::Script(s) => {
-            let ruta = format!("{}\\{s}", carpeta());
-            let (prog, args) = crate::scripts::orden(&ruta);
+            let path = format!("{}\\{s}", carpeta());
+            let (prog, args) = crate::scripts::orden(&path);
             crate::scripts::ejecutar_con(&prog, &args, &carpeta(), 20)?
         }
         Origen::Url(u) => String::from_utf8_lossy(&crate::net::fetch(u).map_err(|f| f.message())?).to_string(),
@@ -144,23 +138,23 @@ fn traer(m: &Manifiesto) -> Result<Datos, String> {
 }
 
 pub fn empezar() {
-    if EMPEZADO.swap(true, Ordering::Relaxed) { return; }
+    if STARTED.swap(true, Ordering::Relaxed) { return; }
     std::thread::spawn(|| {
-        let mut vuelta = 0u32;
+        let mut tick = 0u32;
         loop {
-            let mut cambio = false;
-            if vuelta % 5 == 0 { cambio |= buscar(&mut TARJETAS.lock().unwrap()); }
-            vuelta = vuelta.wrapping_add(1);
-            let tocan: Vec<Manifiesto> = TARJETAS.lock().unwrap().iter().filter(|t| Instant::now() >= t.proxima).map(|t| t.m.clone()).collect();
-            for m in tocan {
-                let r = traer(&m);
-                let mut l = TARJETAS.lock().unwrap();
+            let mut changed = false;
+            if tick % 5 == 0 { changed |= rescan(&mut CARDS.lock().unwrap()); }
+            tick = tick.wrapping_add(1);
+            let due: Vec<Manifiesto> = CARDS.lock().unwrap().iter().filter(|t| Instant::now() >= t.next_run).map(|t| t.m.clone()).collect();
+            for m in due {
+                let r = fetch_data(&m);
+                let mut l = CARDS.lock().unwrap();
                 let Some(t) = l.iter_mut().find(|t| t.m == m) else { continue };
-                t.proxima = Instant::now() + m.cada;
-                match r { Ok(d) => { t.datos = Some(d); t.error = None; } Err(e) => t.error = Some(e) }
-                cambio = true;
+                t.next_run = Instant::now() + m.cada;
+                match r { Ok(d) => { t.data = Some(d); t.error = None; } Err(e) => t.error = Some(e) }
+                changed = true;
             }
-            if cambio { VER.fetch_add(1, Ordering::Relaxed); }
+            if changed { VERSION.fetch_add(1, Ordering::Relaxed); }
             std::thread::sleep(Duration::from_secs(2));
         }
     });
@@ -169,27 +163,26 @@ pub fn empezar() {
 pub fn abrir_carpeta() {
     let c = carpeta();
     if std::fs::create_dir_all(&c).is_ok() && std::fs::read_dir(&c).map(|mut d| d.next().is_none()).unwrap_or(false) {
-        // Un ejemplo para empezar (con «.txt» al final no se lee)
+        // A starter example (ignored while it ends in ".txt")
         let _ = std::fs::write(format!("{c}\\ejemplo.json.txt"), "{\"titulo\": \"Ejemplo\", \"script\": \"ejemplo.ps1\", \"cada\": \"30s\"}\r\n");
         let _ = std::fs::write(format!("{c}\\ejemplo.ps1"), "# Lo que escriba (JSON) sale en el widget «Widgets propios»\r\n$p = (Get-Date).Second / 60\r\n\"{`\"title`\": `\"Minuto`\", `\"value`\": `\"$(Get-Date -Format HH:mm)`\", `\"subtitle`\": `\"segundos`\", `\"progress`\": $p}\"\r\n");
     }
     sys::open(&c);
 }
 
-// ---------------------------------------------------------------- widget
 #[derive(Default)]
-pub struct PropiosW { ver: u64, cartas: Vec<(String, Option<Datos>, Option<String>)>, page: usize, dot: f32, turned: Option<Instant>, hovering: bool }
+pub struct PropiosW { version: u64, cards: Vec<(String, Option<Datos>, Option<String>)>, page: usize, dot: f32, turned: Option<Instant>, hovering: bool }
 
 impl PropiosW {
     fn sync(&mut self) -> bool {
-        let v = VER.load(Ordering::Relaxed);
-        if v == self.ver && !self.cartas.is_empty() { return false; }
-        self.ver = v;
-        self.cartas = TARJETAS.lock().unwrap().iter().map(|t| (t.m.titulo.clone(), t.datos.clone(), t.error.clone())).collect();
-        if self.page >= self.cartas.len() { self.page = 0; }
+        let v = VERSION.load(Ordering::Relaxed);
+        if v == self.version && !self.cards.is_empty() { return false; }
+        self.version = v;
+        self.cards = CARDS.lock().unwrap().iter().map(|t| (t.m.titulo.clone(), t.data.clone(), t.error.clone())).collect();
+        if self.page >= self.cards.len() { self.page = 0; }
         true
     }
-    fn turn(&mut self, p: usize) { let n = self.cartas.len().max(1); self.page = p % n; self.turned = Some(Instant::now()); }
+    fn turn(&mut self, p: usize) { let n = self.cards.len().max(1); self.page = p % n; self.turned = Some(Instant::now()); }
 }
 
 impl Widget for PropiosW {
@@ -198,7 +191,7 @@ impl Widget for PropiosW {
         self.sync();
         let l = desk::lay(Kind::Custom);
         let (w, h) = (l.w, l.h);
-        let Some((titulo, datos, error)) = self.cartas.get(self.page).cloned() else {
+        let Some((title, data, error)) = self.cards.get(self.page).cloned() else {
             header(ui, d, i18n::t("Widgets propios"), "", w);
             ui.glyph(&d.glyph_l, "\u{E943}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
             ui.text_c(&ui.f.sub, i18n::t("Clic para abrir su carpeta"), w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
@@ -206,13 +199,13 @@ impl Widget for PropiosW {
             return;
         };
         let a = popup::ease_out((t / 0.5).clamp(0.0, 1.0));
-        let n = self.cartas.len();
+        let n = self.cards.len();
         let (dim, white, faint) = (ui.dim.clone(), ui.white.clone(), ui.faint.clone());
-        // Cabecera: el título del manifiesto (y, a la derecha, el del dato)
-        let derecha = datos.as_ref().map(|x| x.title.clone()).unwrap_or_default();
-        header(ui, d, &fit(ui, &d.title, &titulo, w - 2.0 * PAD - if derecha.is_empty() { 0.0 } else { ui.p.width(&ui.f.sub, &derecha) + 12.0 }), &derecha, w);
-        let pie = if n > 1 { 26.0 } else { 8.0 };
-        match (&datos, &error) {
+        // Header: manifest title on the left, data title on the right
+        let right_text = data.as_ref().map(|x| x.title.clone()).unwrap_or_default();
+        header(ui, d, &fit(ui, &d.title, &title, w - 2.0 * PAD - if right_text.is_empty() { 0.0 } else { ui.p.width(&ui.f.sub, &right_text) + 12.0 }), &right_text, w);
+        let footer = if n > 1 { 26.0 } else { 8.0 };
+        match (&data, &error) {
             (Some(x), _) => {
                 let mut y = PAD + 30.0;
                 if !x.value.is_empty() {
@@ -238,9 +231,9 @@ impl Widget for PropiosW {
                     }
                     y += 18.0;
                 }
-                // Filas: título a la izquierda, valor a la derecha, las que quepan
+                // Rows: title left, value right, as many as fit
                 for (k, (ti, va)) in x.items.iter().enumerate() {
-                    if y + 22.0 > h - pie { break; }
+                    if y + 22.0 > h - footer { break; }
                     let ka = popup::ease_out(((t - 0.1 - 0.04 * k as f32) / 0.4).clamp(0.0, 1.0));
                     popup::push_alpha(ui.rt, ka);
                     let vw = ui.p.width(&ui.f.sub, va);
@@ -249,7 +242,7 @@ impl Widget for PropiosW {
                     unsafe { ui.rt.PopLayer(); }
                     y += 22.0;
                 }
-                if x.link.is_some() { ui.hit(rect(0.0, PAD + 26.0, w, h - pie), 1); }
+                if x.link.is_some() { ui.hit(rect(0.0, PAD + 26.0, w, h - footer), 1); }
             }
             (None, Some(e)) => {
                 ui.glyph(&d.glyph_m, "\u{E7BA}", PAD, PAD + 34.0, 24.0, 24.0, &faint);
@@ -266,7 +259,7 @@ impl Widget for PropiosW {
         if right { return None; }
         match id? {
             1 => {
-                let link = self.cartas.get(self.page)?.1.as_ref()?.link.clone()?;
+                let link = self.cards.get(self.page)?.1.as_ref()?.link.clone()?;
                 Some(Box::new(move || sys::open(&link)))
             }
             2 => Some(Box::new(abrir_carpeta)),
@@ -275,15 +268,15 @@ impl Widget for PropiosW {
         }
     }
     fn wheel(&mut self, d: i32) -> bool {
-        let n = self.cartas.len();
+        let n = self.cards.len();
         if n < 2 { return false; }
         self.turn(if d > 0 { self.page + n - 1 } else { self.page + 1 });
         true
     }
     fn tick(&mut self) -> bool {
         let mut r = self.sync();
-        // Pasa sola cada 10 s
-        if self.cartas.len() > 1 && self.turned.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) { self.turn(self.page + 1); r = true; }
+        // Auto-advance every 10 s
+        if self.cards.len() > 1 && self.turned.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) { self.turn(self.page + 1); r = true; }
         r
     }
     fn layouts(&self) -> bool { true }
@@ -313,7 +306,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn el_manifiesto_se_lee_y_no_sale_de_su_carpeta() {
+    fn manifest_parses_and_stays_in_folder() {
         let m = leer_manifiesto("ci", r#"{"titulo": "Compilaciones", "script": "ci.ps1", "cada": "1m"}"#).unwrap();
         assert_eq!((m.titulo.as_str(), &m.origen, m.cada), ("Compilaciones", &Origen::Script("ci.ps1".into()), Duration::from_secs(60)));
         let m = leer_manifiesto("srv", r#"{"url": "https://ejemplo.com/e.json"}"#).unwrap();
@@ -325,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn los_datos_no_confunden_los_de_dentro_con_los_de_fuera() {
+    fn nested_fields_dont_leak_to_top_level() {
         let d = leer_datos(r#"{"items": [{"title": "tests", "value": 280}, {"title": "lint", "value": "ok"}], "title": "Build", "value": "12/12", "progress": 0.8, "link": "https://x.com/a", "subtitle": "hace 3 min"}"#).unwrap();
         assert_eq!((d.title.as_str(), d.value.as_str(), d.subtitle.as_str()), ("Build", "12/12", "hace 3 min"));
         assert_eq!(d.progress, Some(0.8));
