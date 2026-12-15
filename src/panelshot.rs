@@ -32,7 +32,8 @@ pub fn run(dir: &str) -> i32 {
     for light in [false, true] {
         popup::set_shot_light(Some(light));
         let theme = if light { "claro" } else { "oscuro" };
-        for (name, kind) in [("calendario", popup::Kind::Calendar), ("tiempo", popup::Kind::Weather), ("wifi", popup::Kind::Wifi), ("bluetooth", popup::Kind::Bluetooth), ("buscador", popup::Kind::Search)] {
+        for (name, kind) in [("calendario", popup::Kind::Calendar), ("tiempo", popup::Kind::Weather), ("wifi", popup::Kind::Wifi), ("bluetooth", popup::Kind::Bluetooth), ("buscador", popup::Kind::Search), ("inicio", popup::Kind::Start)] {
+            if kind == popup::Kind::Start { crate::start::shot_load(); }
             let mut c = popup::shot_content(kind);
             c.shown();
             if kind == popup::Kind::Search { for ch in query.chars() { c.chr(ch); } }

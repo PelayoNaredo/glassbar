@@ -135,7 +135,7 @@ enum Row {
     /// Check for updates: now (or update) and automatically
     Update, UpdateAuto, UpdateBeta,
     /// Own Alt+Tab (off by default): enable, thumbnails or icons, and Alt + the key above Tab
-    AltTab, AltTabView, AltTabSameApp,
+    AltTab, AltTabView, AltTabSameApp, StartMenu,
 }
 
 /// Row groups of each section (with their Spanish caption, translated when painted). `n_widgets`: number of
@@ -201,6 +201,7 @@ fn groups(sec: Sec, n_widgets: usize, wp: (usize, bool)) -> Vec<(Option<&'static
         Sec::Shortcuts => vec![
             (Some("Glassbar"), (0..crate::shortcuts::OWN_COUNT).map(Hotkey).collect()),
             (Some("Colocar la ventana activa"), (crate::shortcuts::OWN_COUNT..crate::shortcuts::ALL.len()).map(Hotkey).collect()),
+            (Some("Menú Inicio"), vec![StartMenu]),
             (Some("Alt+Tab"), vec![AltTab, AltTabView, AltTabSameApp]),
         ],
         Sec::Tools => vec![
@@ -310,6 +311,7 @@ struct State {
     glass: crate::glass_theme::GlassTheme,
     /// Own Alt+Tab: enabled, icon view, same app
     alt_tab: (bool, bool, bool),
+    start_menu: bool,
 }
 
 fn read() -> State {
@@ -367,6 +369,7 @@ fn read() -> State {
         upd_ok: crate::updater::can_update(),
         glass: crate::glass_theme::current(),
         alt_tab: (crate::dock::alttab::enabled(), crate::dock::alttab::view() == crate::dock::alttab_model::View::Icons, crate::dock::alttab::same_app()),
+        start_menu: crate::start::enabled(),
     }
 }
 
@@ -453,6 +456,7 @@ enum Act {
     UpdBeta(bool),
     /// Own Alt+Tab: enable, icon view, same app
     AltTab(bool),
+    StartMenu(bool),
     AltTabIcons(bool),
     AltTabSameApp(bool),
     /// Go to another section.
@@ -561,6 +565,7 @@ fn action(row: Row, sub: u32, st: &State) -> Act {
         Face => match pick(2) { Some(i) if (i == 1) != st.away => Act::Bar(crate::BAR_FACE), _ => Act::Nothing },
         Caffeine if sub == 0 => Act::Bar(crate::BAR_CAFFEINE),
         AltTab if sub == 0 => Act::AltTab(!st.alt_tab.0),
+        StartMenu if sub == 0 => Act::StartMenu(!st.start_menu),
         AltTabView if st.alt_tab.0 => match pick(2) { Some(i) if (i == 1) != st.alt_tab.1 => Act::AltTabIcons(i == 1), _ => Act::Nothing },
         AltTabSameApp if sub == 0 && st.alt_tab.0 => Act::AltTabSameApp(!st.alt_tab.2),
         Pomodoro if sub == 0 => Act::Bar(crate::BAR_POMODORO),
@@ -796,6 +801,7 @@ fn spec(row: Row, st: &State) -> (String, String, Ctl, bool) {
         Face => (t("Ahora se ve"), t("Win+Alt+W o doble clic en un hueco del escritorio"), seg(&["Widgets", "Iconos"], Some(st.away as usize)), true),
         Caffeine => (t("Cafeína"), t("No deja que el equipo se duerma"), Ctl::Switch(st.caffeine), true),
         AltTab => (t("Usar el Alt+Tab de Glassbar"), t("Sustituye al de Windows, con miniaturas en vivo"), Ctl::Switch(st.alt_tab.0), true),
+        StartMenu => (t("Usar el menú Inicio de Glassbar"), t("Se abre con la tecla Windows sola o Ctrl+Esc"), Ctl::Switch(st.start_menu), true),
         AltTabView => (t("Ventanas"), String::new(), seg(&["Miniaturas", "Iconos"], Some(st.alt_tab.1 as usize)), st.alt_tab.0),
         AltTabSameApp => (t("Ventanas de la misma app"), t("Alt y la tecla de encima de Tab"), Ctl::Switch(st.alt_tab.2 && st.alt_tab.0), st.alt_tab.0),
         Pomodoro => (t("Pomodoro"), t("25 min de concentración y descansos de 5"), Ctl::Switch(st.pomo), true),
@@ -1324,6 +1330,7 @@ impl Settings {
             Act::Ai(o) => Re::Run(Box::new(move || crate::assistants::set_options(o))),
             Act::PerDesk(on) => Re::Run(Box::new(move || desk::set_per_desktop(on))),
             Act::AltTab(on) => Re::Run(Box::new(move || crate::dock::alttab::set_enabled(on))),
+            Act::StartMenu(on) => Re::Run(Box::new(move || crate::start::set_enabled(on))),
             Act::AltTabIcons(on) => Re::Run(Box::new(move || crate::dock::alttab::set_view(if on { crate::dock::alttab_model::View::Icons } else { crate::dock::alttab_model::View::Thumbnails }))),
             Act::AltTabSameApp(on) => Re::Run(Box::new(move || crate::dock::alttab::set_same_app(on))),
             Act::UpdCheck => Re::Run(Box::new(|| crate::updater::check(false))),

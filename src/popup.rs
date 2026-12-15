@@ -349,6 +349,8 @@ pub trait Content {
     fn key(&mut self, _vk: u16) -> Option<Re> { None }
     /// Typed character (WM_CHAR). true = repaint.
     fn chr(&mut self, _c: char) -> bool { false }
+    /// Typed character that may act (open, close…) outside the panel borrow; asked before `chr`.
+    fn text(&mut self, _c: char) -> Option<Re> { None }
     /// Left button and mouse move in panel DIPs, for text fields and drags. Arrives before `click`.
     fn mouse(&mut self, _ev: Mouse, _x: f32, _y: f32) -> bool { false }
     /// Ms until the next frame needed while idle (caret blink, search debounce). None = none.
@@ -449,7 +451,7 @@ impl Ui<'_> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Kind { Calendar, Weather, Wifi, Bluetooth, Search, Settings }
+pub enum Kind { Calendar, Weather, Wifi, Bluetooth, Search, Settings, Start }
 
 struct Pw {
     hwnd: HWND,
@@ -490,6 +492,7 @@ fn new_content(k: Kind) -> Box<dyn Content> {
         Kind::Bluetooth => Box::new(bluetooth::BtPanel::new()),
         Kind::Search => Box::new(search::SearchPanel::new()),
         Kind::Settings => Box::new(settings::Settings::new()),
+        Kind::Start => Box::new(start::StartPanel::new()),
     }
 }
 
@@ -759,6 +762,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_CHAR => {
                 if let Some(c) = char::from_u32(wp.0 as u32) {
+                    match with_pw(hwnd, |w| w.content.as_mut().and_then(|x| x.text(c))).flatten() {
+                        Some(Re::Close) => { hide(hwnd, true); return LRESULT(0); }
+                        Some(Re::CloseRun(f)) => { hide(hwnd, false); f(); return LRESULT(0); }
+                        Some(Re::Run(f)) => { f(); resize_if_needed(hwnd); let _ = InvalidateRect(Some(hwnd), None, false); return LRESULT(0); }
+                        Some(Re::Stay) => return LRESULT(0),
+                        None => {}
+                    }
                     let r = with_pw(hwnd, |w| w.content.as_mut().map(|x| x.chr(c)).unwrap_or(false)).unwrap_or(false);
                     if r { resize_if_needed(hwnd); let _ = InvalidateRect(Some(hwnd), None, false); }
                 }

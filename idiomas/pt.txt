@@ -3048,3 +3048,23 @@
 "Captura copiada" = "Captura copiada";
 # en: Results
 "Resultados" = "Resultados";
+# en: Start menu
+"Menú Inicio" = "Menu Iniciar";
+# en: Use the Glassbar Start menu
+"Usar el menú Inicio de Glassbar" = "Usar o menu Iniciar do Glassbar";
+# en: Opens with the Windows key alone or Ctrl+Esc
+"Se abre con la tecla Windows sola o Ctrl+Esc" = "Abre com a tecla Windows sozinha ou Ctrl+Esc";
+# en: Type to search
+"Escribe para buscar" = "Escreva para pesquisar";
+# en: Pinned
+"Ancladas" = "Afixadas";
+# en: All apps
+"Todas las apps" = "Todas as apps";
+# en: Apps you pin to the Dock show up here
+"Las apps que ancles al Dock aparecen aquí" = "As apps que afixar no Dock aparecem aqui";
+# en: Most used
+"Más usadas" = "Mais usadas";
+# en: No usage data yet
+"Aún sin datos de uso" = "Ainda sem dados de uso";
+# en: No recent files
+"Sin archivos recientes" = "Sem ficheiros recentes";

@@ -287,15 +287,11 @@ fn shell_name(item: &IShellItem, kind: SIGDN) -> String {
 /// 64 px shell icon (the same Start / Explorer shows).
 fn shell_icon(wic: &IWICImagingFactory, item: &IShellItem) -> Option<Vec<u8>> { shell_icon_px(wic, item, ICON_PX) }
 
-/// Shell icon at `px` per side (premultiplied BGRA, square).
+/// Shell icon at `px` per side (premultiplied BGRA, square). Same loader as the Dock: Windows often
+/// hands straight alpha labelled as premultiplied, which left white fringes around the icons.
 pub(crate) fn shell_icon_px(wic: &IWICImagingFactory, item: &IShellItem, px: u32) -> Option<Vec<u8>> {
-    unsafe {
-        let f: IShellItemImageFactory = item.cast().ok()?;
-        let hb = f.GetImage(SIZE { cx: px as i32, cy: px as i32 }, SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0)).ok()?;
-        let b = wic.CreateBitmapFromHBITMAP(hb, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok();
-        let _ = DeleteObject(HGDIOBJ(hb.0));
-        wic_square_n(wic, &b?.into(), px)
-    }
+    let f: IShellItemImageFactory = item.cast().ok()?;
+    crate::dock::item_icon(wic, &f, px)
 }
 
 fn path_icon(wic: &IWICImagingFactory, path: &str) -> Option<Vec<u8>> { path_icon_px(wic, path, ICON_PX) }

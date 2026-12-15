@@ -3048,3 +3048,23 @@
 "Captura copiada" = "截图已复制";
 # en: Results
 "Resultados" = "结果";
+# en: Start menu
+"Menú Inicio" = "开始菜单";
+# en: Use the Glassbar Start menu
+"Usar el menú Inicio de Glassbar" = "使用 Glassbar 开始菜单";
+# en: Opens with the Windows key alone or Ctrl+Esc
+"Se abre con la tecla Windows sola o Ctrl+Esc" = "单独按 Windows 键或 Ctrl+Esc 打开";
+# en: Type to search
+"Escribe para buscar" = "输入以搜索";
+# en: Pinned
+"Ancladas" = "已固定";
+# en: All apps
+"Todas las apps" = "所有应用";
+# en: Apps you pin to the Dock show up here
+"Las apps que ancles al Dock aparecen aquí" = "固定到 Dock 的应用会显示在这里";
+# en: Most used
+"Más usadas" = "最常用";
+# en: No usage data yet
+"Aún sin datos de uso" = "暂无使用数据";
+# en: No recent files
+"Sin archivos recientes" = "没有最近的文件";

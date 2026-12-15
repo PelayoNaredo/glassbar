@@ -177,6 +177,13 @@ pub(crate) fn icon(parsing: &str, px: u32) -> Option<Vec<u8>> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(parsing), None).ok()?;
+        item_icon(&wic, &f, px)
+    }
+}
+
+/// `icon` for a shell item already at hand (search, Launchpad and Start menu use it too).
+pub(crate) fn item_icon(wic: &IWICImagingFactory, f: &IShellItemImageFactory, px: u32) -> Option<Vec<u8>> {
+    unsafe {
         let hb = f.GetImage(SIZE { cx: px as i32, cy: px as i32 }, SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0)).ok()?;
         let out = (|| {
             let raw = wic.CreateBitmapFromHBITMAP(hb, HPALETTE::default(), WICBitmapUseAlpha).ok()?;

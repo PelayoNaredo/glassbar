@@ -3048,3 +3048,23 @@
 "Captura copiada" = "スクリーンショットをコピーしました";
 # en: Results
 "Resultados" = "結果";
+# en: Start menu
+"Menú Inicio" = "スタートメニュー";
+# en: Use the Glassbar Start menu
+"Usar el menú Inicio de Glassbar" = "Glassbar のスタートメニューを使う";
+# en: Opens with the Windows key alone or Ctrl+Esc
+"Se abre con la tecla Windows sola o Ctrl+Esc" = "Windows キーだけ、または Ctrl+Esc で開きます";
+# en: Type to search
+"Escribe para buscar" = "入力して検索";
+# en: Pinned
+"Ancladas" = "ピン留め";
+# en: All apps
+"Todas las apps" = "すべてのアプリ";
+# en: Apps you pin to the Dock show up here
+"Las apps que ancles al Dock aparecen aquí" = "Dock にピン留めしたアプリがここに表示されます";
+# en: Most used
+"Más usadas" = "よく使うアプリ";
+# en: No usage data yet
+"Aún sin datos de uso" = "まだ使用データがありません";
+# en: No recent files
+"Sin archivos recientes" = "最近使ったファイルはありません";

@@ -96,6 +96,7 @@ mod popmenu;
 mod popup;
 mod search;
 mod search_extra;
+mod start;
 mod settings;
 mod share;
 mod profiles;
@@ -591,7 +592,7 @@ fn bar_backdrop_luma() -> Option<f32> {
     }
 }
 const WM_MOUSELEAVE: u32 = 0x02A3;
-const ART_PX: u32 = 96;
+pub(crate) const ART_PX: u32 = 96;
 const FONT: PCWSTR = w!("Segoe UI Variable Display");
 const ICONS: PCWSTR = w!("Segoe Fluent Icons");
 
@@ -3557,7 +3558,7 @@ fn paint_eq() -> bool {
 }
 
 /// Account photo already loaded by the bar (also used by the control center).
-fn avatar_pixels() -> Option<Vec<u8>> { GFX.with(|g| g.borrow().as_ref().and_then(|g| g.avatar_px.clone())) }
+pub(crate) fn avatar_pixels() -> Option<Vec<u8>> { GFX.with(|g| g.borrow().as_ref().and_then(|g| g.avatar_px.clone())) }
 
 /// If you change the photo in Settings > Accounts, the bar picks it up.
 fn refresh_avatar() {
@@ -3816,6 +3817,7 @@ unsafe fn wndproc_bar(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             hot_corners::WM_CORNER => { hot_corners::run_action(wp.0); LRESULT(0) }
             WM_HOTKEY if wp.0 as i32 == faces::HOTKEY_ID => { faces::toggle(); LRESULT(0) }
             WM_HOTKEY if wp.0 as i32 >= shortcuts::ID0 => { shortcuts::pressed(wp.0 as i32); LRESULT(0) }
+            start::WM_START_MENU => { start::toggle(); LRESULT(0) }
             WM_CARDTEST => { match wp.0 { 1 => card::open(card::Origin::Click), 2 => card::test_hover(Some(lp.0 as u8)), 3 => card::open_tab(card::Origin::Click, Some(card::Tab::Timer)), 4 => card::test_switch(card::Tab::Media), 5 => card::test_switch(card::Tab::Timer), 6 => card::open_tab(card::Origin::Click, Some(card::Tab::Shelf)), 7 => card::drop_hover(lp.0 == 1), 8 => card::open_tab(card::Origin::Click, Some(card::Tab::Glance)), 9 => card::open_tab(card::Origin::Click, Some(card::Tab::Call)), 10 => card::test_switch(card::Tab::Audio), _ => card::close(card::Why::Toggle) } LRESULT(0) }
             WM_MEDIA => {
                 card::media_changed();
@@ -4438,6 +4440,8 @@ fn main() {
         shortcuts::register();
         // Own Alt+Tab: only if enabled (off by default; off means no keyboard hook)
         dock::alttab::start();
+        // Own Start menu: only if enabled (off means no keyboard hook)
+        start::start();
         // Shaking the mouse while dragging files: a basket appears by the cursor
         basket::start();
         let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd);
