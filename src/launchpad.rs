@@ -40,11 +40,10 @@ const FIELD_H: f32 = 34.0;
 const FIELD_Y: f32 = 60.0;
 const DOT: f32 = 7.0;
 const DOT_GAP: f32 = 11.0;
-/// Open/close duration (s) and background blur (std deviation, DIP).
-const DURATION: f32 = 0.26;
+/// Background blur (std deviation, DIP).
 const BLUR: f32 = 30.0;
 
-const T_ANIM: usize = 1;
+const WM_LP_FRAME: u32 = WM_APP + 0x3B2;
 const T_CARET: usize = 2;
 const WM_LP_DATA: u32 = WM_APP + 0x3B1;
 
@@ -54,9 +53,11 @@ const WM_LP_DATA: u32 = WM_APP + 0x3B1;
 pub struct Lay { pub cols: usize, pub rows: usize, pub x0: f32, pub y0: f32, pub dx: f32, pub dy: f32 }
 
 impl Lay {
-    pub fn for_size(w: f32, h: f32) -> Lay {
+    pub fn for_size(w: f32, h: f32) -> Lay { Lay::for_size_b(w, h, BOTTOM_SPACE) }
+    /// With `bottom` DIP kept free at the bottom (dots above a large Dock).
+    pub fn for_size_b(w: f32, h: f32, bottom: f32) -> Lay {
         let aw = (w * (1.0 - 2.0 * SIDE_MARGIN)).max(CELL_W);
-        let ah = (h - TOP_SPACE - BOTTOM_SPACE).max(CELL_H);
+        let ah = (h - TOP_SPACE - bottom).max(CELL_H);
         let cols = ((aw / CELL_W).floor() as usize).clamp(COLS.0, COLS.1);
         let rows = ((ah / CELL_H).floor() as usize).clamp(ROWS.0, ROWS.1);
         // Cells share the space without spreading too far on very large screens
@@ -132,8 +133,6 @@ pub fn wheel(accum: &mut i32, delta: i32) -> i32 {
     -steps
 }
 
-/// Ease-out cubic.
-fn ease_out(p: f32) -> f32 { let q = 1.0 - p.clamp(0.0, 1.0); 1.0 - q * q * q }
 
 
 /// Dock icon (`px` × `px`, premultiplied BGRA): light plate with nine coloured squares, 4×4
@@ -227,9 +226,10 @@ fn demo_apps() -> Vec<(&'static str, String)> {
     v.into_iter().filter(|(_, p)| std::path::Path::new(p).exists()).collect()
 }
 
-/// Unless fresh icons at `px` are cached, a thread loads them and notifies the window.
+/// A thread re-reads the app list (new installs show at once; icons already loaded are kept) and
+/// notifies the window.
 fn request(px: u32) {
-    let fresh = CACHE.lock().unwrap().as_ref().is_some_and(|c| c.px == px && c.done && c.at.elapsed() < Duration::from_secs(300));
+    let fresh = CACHE.lock().unwrap().as_ref().is_some_and(|c| c.px == px && c.done && c.at.elapsed() < Duration::from_secs(3));
     if fresh || LOADING.swap(true, Ordering::SeqCst) { return; }
     let ok = std::thread::Builder::new().name("launchpad-apps".into()).spawn(move || { load(px); LOADING.store(false, Ordering::SeqCst); notify(); });
     if ok.is_err() { LOADING.store(false, Ordering::SeqCst); }
@@ -353,18 +353,21 @@ impl Res {
     }
 }
 
-/// What one frame draws.
-struct View<'a> {
-    w: f32, h: f32,
-    /// Open progress (0..1, eased) and visible page (fractional while sliding)
-    k: f32, off: f32,
+
+/// What one frame draws on top of the cached pages.
+struct Frame<'a> {
+    w: f32, h: f32, bottom: f32,
+    /// Open amount (0..1, already eased) and visible page (fractional while sliding)
+    open: f32, closing: bool, off: f32,
     light: bool,
     text: &'a str,
     /// Field caret and selection in UTF-16 units; None = caret hidden (blink)
     caret: Option<usize>, sel_txt: (usize, usize),
-    items: Vec<(&'a str, Option<ID2D1Bitmap>)>,
-    sel: Option<usize>, hover: Option<usize>,
+    /// Apps shown and pages they take
+    n: usize, total: usize,
     loading: bool,
+    /// Highlights behind icons: (rect in screen DIP, alpha)
+    marks: Vec<(D2D_RECT_F, f32)>,
 }
 
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { r, g, b, a } }
@@ -418,132 +421,176 @@ fn render_backdrop(dc: &ID2D1DeviceContext, wall: Option<&ID2D1Bitmap>, w: f32, 
     }
 }
 
-/// Draws the whole Launchpad into `rt` (BeginDraw already called).
-fn paint_into(rt: &ID2D1RenderTarget, res: &Res, wallpaper: Option<&ID2D1Bitmap1>, v: &View) {
+/// Vertical band of the grid that a page bitmap covers (labels included).
+fn band(lay: &Lay) -> (f32, f32) { (lay.y0 - 12.0, lay.y0 + lay.dy * lay.rows as f32 + 8.0) }
+
+/// Draws one page of icons and labels, at rest, into its own bitmap: frames then only move and fade
+/// it, so sliding and opening cost a blit instead of re-laying out every label.
+fn render_page(dc: &ID2D1DeviceContext, res: &Res, items: &[(&str, Option<ID2D1Bitmap>)], lay: &Lay, w: f32, s: f32, light: bool) -> Option<ID2D1Bitmap1> {
+    let (top, bot) = band(lay);
+    let (pw, ph) = ((w * s).round().max(1.0) as u32, ((bot - top) * s).round().max(1.0) as u32);
+    let b = desk::shot::bitmap(dc, pw, ph, 96.0 * s, D2D1_BITMAP_OPTIONS_TARGET)?;
     unsafe {
-        rt.SetTransform(&popup::IDENTITY);
-        rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-        let k = v.k.clamp(0.0, 1.0);
-        let brush = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None).ok();
-        // Fade everything together in one layer
-        let layer = k < 0.999;
-        if layer {
-            let lp = D2D1_LAYER_PARAMETERS {
-                contentBounds: rc(-1e6, -1e6, 1e6, 1e6), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                maskTransform: popup::IDENTITY, opacity: k, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE,
-            };
-            rt.PushLayer(&lp, None);
-        }
-        let full = rc(0.0, 0.0, v.w, v.h);
-        match wallpaper {
-            Some(b) => rt.DrawBitmap(b, Some(&full), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None),
-            None => if let Some(b) = brush(if v.light { rgba(0.90, 0.90, 0.92, 1.0) } else { rgba(0.10, 0.10, 0.12, 1.0) }) { rt.FillRectangle(&full, &b); },
-        }
-        // Content zooms in from slightly larger (and out in reverse)
-        let zoom = 1.0 + 0.07 * (1.0 - k);
-        let (cx, cy) = (v.w / 2.0, v.h / 2.0);
-        rt.SetTransform(&Matrix3x2 { M11: zoom, M12: 0.0, M21: 0.0, M22: zoom, M31: cx * (1.0 - zoom), M32: cy * (1.0 - zoom) });
-        // Search field
-        let cr = rc(cx - FIELD_W / 2.0, FIELD_Y, cx + FIELD_W / 2.0, FIELD_Y + FIELD_H);
-        if let Some(b) = brush(if v.light { rgba(1.0, 1.0, 1.0, 0.55) } else { rgba(1.0, 1.0, 1.0, 0.13) }) { rt.FillRoundedRectangle(&rr(cr, 9.0), &b); }
-        if let Some(b) = brush(ink(v.light, if v.light { 0.10 } else { 0.16 })) { rt.DrawRoundedRectangle(&rr(rc(cr.left + 0.5, cr.top + 0.5, cr.right - 0.5, cr.bottom - 0.5), 8.5), &b, 1.0, None); }
-        if let Some(b) = brush(ink(v.light, 0.62)) { rt.DrawText(&utf16("\u{E721}"), &res.glyph, &rc(cr.left + 8.0, cr.top, cr.left + 30.0, cr.bottom), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
-        let tx = cr.left + 34.0;
-        let tw = cr.right - 10.0 - tx;
-        let txt = utf16(v.text);
-        if let Ok(lay) = res.dw.CreateTextLayout(&txt, &res.field, tw.max(1.0), FIELD_H) {
-            // When it doesn't fit, show the end, where typing happens
-            let mut m = DWRITE_TEXT_METRICS::default();
-            let _ = lay.GetMetrics(&mut m);
-            let scroll = (m.widthIncludingTrailingWhitespace - tw + 2.0).max(0.0);
-            let pos_x = |i: usize| { let (mut x, mut y) = (0.0f32, 0.0f32); let mut hm = DWRITE_HIT_TEST_METRICS::default(); let _ = lay.HitTestTextPosition(i as u32, false, &mut x, &mut y, &mut hm); x };
-            rt.PushAxisAlignedClip(&rc(tx - 1.0, cr.top, cr.right - 8.0, cr.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
-            if v.sel_txt.0 != v.sel_txt.1 {
-                let (a, b) = (pos_x(v.sel_txt.0) - scroll, pos_x(v.sel_txt.1) - scroll);
-                if let Some(br) = brush(crate::profiles::accent(0.35)) { rt.FillRectangle(&rc(tx + a, cr.top + 8.0, tx + b, cr.bottom - 8.0), &br); }
+        let prev = dc.GetTarget().ok();
+        let (mut dx, mut dy) = (96.0f32, 96.0f32);
+        dc.GetDpi(&mut dx, &mut dy);
+        let aa = dc.GetTextAntialiasMode();
+        dc.SetTarget(&b);
+        dc.SetDpi(96.0 * s, 96.0 * s);
+        // Transparent target: grayscale text (ClearType needs an opaque background)
+        dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        dc.BeginDraw();
+        dc.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: -top });
+        dc.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
+        let shadow = dc.CreateSolidColorBrush(&if light { rgba(1.0, 1.0, 1.0, 0.45) } else { rgba(0.0, 0.0, 0.0, 0.45) }, None).ok();
+        let text = dc.CreateSolidColorBrush(&ink(light, 0.94), None).ok();
+        let empty = dc.CreateSolidColorBrush(&ink(light, 0.08), None).ok();
+        for (j, (name, bmp)) in items.iter().enumerate() {
+            let (x, y) = lay.center_of(j);
+            let ir = rc(x - ICON_SIZE / 2.0, y - ICON_SIZE / 2.0, x + ICON_SIZE / 2.0, y + ICON_SIZE / 2.0);
+            match bmp {
+                Some(b) => dc.DrawBitmap(b, Some(&ir), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None),
+                // No icon yet: faint placeholder
+                None => if let Some(b) = &empty { dc.FillRoundedRectangle(&rr(rc(ir.left + 6.0, ir.top + 6.0, ir.right - 6.0, ir.bottom - 6.0), 14.0), b); },
             }
-            if txt.is_empty() {
-                if let Some(b) = brush(ink(v.light, 0.45)) { rt.DrawText(&utf16(i18n::t("Buscar")), &res.field, &rc(tx, cr.top, cr.right - 10.0, cr.bottom), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
-            } else if let Some(b) = brush(ink(v.light, 0.95)) {
-                rt.DrawTextLayout(Vector2 { X: tx - scroll, Y: cr.top }, &lay, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
-            }
-            // Accent-coloured caret
-            if let Some(c) = v.caret {
-                let x = (tx + pos_x(c) - scroll).round() + 0.5;
-                if let Some(b) = brush(crate::profiles::accent(1.0)) { rt.FillRectangle(&rc(x - 0.75, cr.top + 8.0, x + 0.75, cr.bottom - 8.0), &b); }
-            }
-            rt.PopAxisAlignedClip();
+            let nr = rc(x - lay.dx / 2.0 + 6.0, ir.bottom + 6.0, x + lay.dx / 2.0 - 6.0, ir.bottom + 24.0);
+            let t = utf16(name);
+            if let Some(s) = &shadow { dc.DrawText(&t, &res.name, &rc(nr.left, nr.top + 1.0, nr.right, nr.bottom + 1.0), s, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
+            if let Some(b) = &text { dc.DrawText(&t, &res.name, &nr, b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
         }
-        // Grid
-        let lay = Lay::for_size(v.w, v.h);
-        let per = lay.per_page();
-        let n = v.items.len();
-        let total = pages(n, per);
-        if n == 0 {
-            let t = if v.loading { i18n::t("Cargando las apps…") } else if v.text.trim().is_empty() { i18n::t("No hay apps") } else { i18n::t("Sin resultados") };
-            if let Some(b) = brush(ink(v.light, 0.62)) { rt.DrawText(&utf16(t), &res.notice, &rc(0.0, v.h / 2.0 - 40.0, v.w, v.h / 2.0), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
-        }
-        let shadow = brush(if v.light { rgba(1.0, 1.0, 1.0, 0.45) } else { rgba(0.0, 0.0, 0.0, 0.45) });
-        let text_brush = brush(ink(v.light, 0.94));
-        let p0 = v.off.floor().max(0.0) as usize;
-        for page in p0..=(p0 + 1).min(total - 1) {
-            let dx = (page as f32 - v.off) * v.w;
-            if dx.abs() >= v.w { continue; }
-            for (j, (name, bmp)) in v.items.iter().enumerate().skip(page * per).take(per) {
-                let (x, y) = lay.center_of(j);
-                let x = x + dx;
-                let ir = rc(x - ICON_SIZE / 2.0, y - ICON_SIZE / 2.0, x + ICON_SIZE / 2.0, y + ICON_SIZE / 2.0);
-                // Selected (keyboard) or hovered: soft box behind
-                let highlight = if v.sel == Some(j) { Some(if v.light { 0.10 } else { 0.20 }) } else if v.hover == Some(j) { Some(if v.light { 0.06 } else { 0.11 }) } else { None };
-                if let Some(a) = highlight {
-                    if let Some(b) = brush(ink(v.light, a)) { rt.FillRoundedRectangle(&rr(rc(ir.left - 12.0, ir.top - 10.0, ir.right + 12.0, ir.bottom + 30.0), 16.0), &b); }
-                }
-                match bmp {
-                    Some(b) => rt.DrawBitmap(b, Some(&ir), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None),
-                    // No icon yet: faint placeholder
-                    None => if let Some(b) = brush(ink(v.light, 0.08)) { rt.FillRoundedRectangle(&rr(rc(ir.left + 6.0, ir.top + 6.0, ir.right - 6.0, ir.bottom - 6.0), 14.0), &b); },
-                }
-                let nr = rc(x - lay.dx / 2.0 + 6.0, ir.bottom + 6.0, x + lay.dx / 2.0 - 6.0, ir.bottom + 24.0);
-                let t = utf16(name);
-                if let Some(s) = &shadow { rt.DrawText(&t, &res.name, &rc(nr.left, nr.top + 1.0, nr.right, nr.bottom + 1.0), s, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
-                if let Some(b) = &text_brush { rt.DrawText(&t, &res.name, &nr, b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
-            }
-        }
-        // Page dots (none with a single page)
-        if total > 1 {
-            for (i, r) in dots(total, v.w, v.h).iter().enumerate() {
-                let near = (1.0 - (i as f32 - v.off).abs()).clamp(0.0, 1.0);
-                if let Some(b) = brush(ink(v.light, 0.32 + 0.63 * near)) {
-                    rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: (r.left + r.right) / 2.0, Y: (r.top + r.bottom) / 2.0 }, radiusX: DOT / 2.0, radiusY: DOT / 2.0 }, &b);
-                }
-            }
-        }
-        rt.SetTransform(&popup::IDENTITY);
-        if layer { rt.PopLayer(); }
+        let ok = dc.EndDraw(None, None).is_ok();
+        dc.SetTransform(&popup::IDENTITY);
+        dc.SetTextAntialiasMode(aa);
+        match prev { Some(t) => dc.SetTarget(&t), None => dc.SetTarget(None) }
+        dc.SetDpi(dx, dy);
+        ok.then_some(b)
     }
 }
 
-/// Page dot rects (DIP), centred in the bottom space.
-fn dots(total: usize, w: f32, h: f32) -> Vec<D2D_RECT_F> {
+/// Draws a frame into `dc` (BeginDraw already called): backdrop, field, highlights, the cached pages
+/// (`pages`: page number and bitmap) and the page dots.
+fn paint_frame(dc: &ID2D1DeviceContext, res: &Res, backdrop: Option<&ID2D1Bitmap1>, pages: &[(usize, ID2D1Bitmap1)], f: &Frame, s: f32) {
+    unsafe {
+        dc.SetTransform(&popup::IDENTITY);
+        dc.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
+        let brush = |c: D2D1_COLOR_F| dc.CreateSolidColorBrush(&c, None).ok();
+        let k = f.open.clamp(0.0, 1.0);
+        // The blurred backdrop leads; the content follows a little behind
+        let bg = (k * 1.35).min(1.0);
+        let full = rc(0.0, 0.0, f.w, f.h);
+        match backdrop {
+            Some(b) => dc.DrawBitmap(b, Some(&full), bg, D2D1_INTERPOLATION_MODE_LINEAR, None, None),
+            None => if let Some(b) = brush(if f.light { rgba(0.90, 0.90, 0.92, bg) } else { rgba(0.10, 0.10, 0.12, bg) }) { dc.FillRectangle(&full, &b); },
+        }
+        let c = ((k - 0.12) / 0.88).clamp(0.0, 1.0);
+        if c <= 0.0 { return; }
+        // Content settles from slightly larger when opening and grows a touch while leaving
+        let zoom = 1.0 + if f.closing { 0.045 } else { 0.085 } * (1.0 - c);
+        let (cx, cy) = (f.w / 2.0, f.h / 2.0);
+        let m = Matrix3x2 { M11: zoom, M12: 0.0, M21: 0.0, M22: zoom, M31: cx * (1.0 - zoom), M32: cy * (1.0 - zoom) };
+        dc.SetTransform(&m);
+        // Search field: drops in from a few points above
+        let fy = FIELD_Y - 10.0 * (1.0 - c);
+        let cr = rc(cx - FIELD_W / 2.0, fy, cx + FIELD_W / 2.0, fy + FIELD_H);
+        if let Some(b) = brush(if f.light { rgba(1.0, 1.0, 1.0, 0.55 * c) } else { rgba(1.0, 1.0, 1.0, 0.13 * c) }) { dc.FillRoundedRectangle(&rr(cr, 9.0), &b); }
+        if let Some(b) = brush(ink(f.light, if f.light { 0.10 } else { 0.16 } * c)) { dc.DrawRoundedRectangle(&rr(rc(cr.left + 0.5, cr.top + 0.5, cr.right - 0.5, cr.bottom - 0.5), 8.5), &b, 1.0, None); }
+        if let Some(b) = brush(ink(f.light, 0.62 * c)) { dc.DrawText(&utf16("\u{E721}"), &res.glyph, &rc(cr.left + 8.0, cr.top, cr.left + 30.0, cr.bottom), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
+        let tx = cr.left + 34.0;
+        let tw = cr.right - 10.0 - tx;
+        let txt = utf16(f.text);
+        if let Ok(lay) = res.dw.CreateTextLayout(&txt, &res.field, tw.max(1.0), FIELD_H) {
+            // When it doesn't fit, show the end, where typing happens
+            let mut mt = DWRITE_TEXT_METRICS::default();
+            let _ = lay.GetMetrics(&mut mt);
+            let scroll = (mt.widthIncludingTrailingWhitespace - tw + 2.0).max(0.0);
+            let pos_x = |i: usize| { let (mut x, mut y) = (0.0f32, 0.0f32); let mut hm = DWRITE_HIT_TEST_METRICS::default(); let _ = lay.HitTestTextPosition(i as u32, false, &mut x, &mut y, &mut hm); x };
+            dc.PushAxisAlignedClip(&rc(tx - 1.0, cr.top, cr.right - 8.0, cr.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+            if f.sel_txt.0 != f.sel_txt.1 {
+                let (a, b) = (pos_x(f.sel_txt.0) - scroll, pos_x(f.sel_txt.1) - scroll);
+                if let Some(br) = brush(crate::profiles::accent(0.35 * c)) { dc.FillRectangle(&rc(tx + a, cr.top + 8.0, tx + b, cr.bottom - 8.0), &br); }
+            }
+            if txt.is_empty() {
+                if let Some(b) = brush(ink(f.light, 0.45 * c)) { dc.DrawText(&utf16(i18n::t("Buscar")), &res.field, &rc(tx, cr.top, cr.right - 10.0, cr.bottom), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
+            } else if let Some(b) = brush(ink(f.light, 0.95 * c)) {
+                dc.DrawTextLayout(Vector2 { X: tx - scroll, Y: cr.top }, &lay, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            }
+            // Accent-coloured caret
+            if let Some(i) = f.caret {
+                let x = (tx + pos_x(i) - scroll).round() + 0.5;
+                if let Some(b) = brush(crate::profiles::accent(c)) { dc.FillRectangle(&rc(x - 0.75, cr.top + 8.0, x + 0.75, cr.bottom - 8.0), &b); }
+            }
+            dc.PopAxisAlignedClip();
+        }
+        if f.n == 0 {
+            let t = if f.loading { i18n::t("Cargando las apps…") } else if f.text.trim().is_empty() { i18n::t("No hay apps") } else { i18n::t("Sin resultados") };
+            if let Some(b) = brush(ink(f.light, 0.62 * c)) { dc.DrawText(&utf16(t), &res.notice, &rc(0.0, f.h / 2.0 - 40.0, f.w, f.h / 2.0), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL); }
+        }
+        // Hover and selection, behind the icons
+        for (r, a) in &f.marks {
+            if *a > 0.004 { if let Some(b) = brush(ink(f.light, a * c)) { dc.FillRoundedRectangle(&rr(*r, 16.0), &b); } }
+        }
+        // Cached pages, snapped to whole pixels so text stays sharp at rest
+        let lay = Lay::for_size_b(f.w, f.h, f.bottom);
+        let (top, bot) = band(&lay);
+        for (page, bmp) in pages {
+            let dx = ((*page as f32 - f.off) * f.w * s).round() / s;
+            if dx.abs() >= f.w { continue; }
+            dc.DrawBitmap(bmp, Some(&rc(dx, top, dx + f.w, bot)), c, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
+        }
+        // Page dots (none with a single page): the current one grows into a short pill
+        if f.total > 1 {
+            for (i, r) in dots(f.total, f.w, f.h, f.bottom).iter().enumerate() {
+                let near = (1.0 - (i as f32 - f.off.clamp(0.0, (f.total - 1) as f32)).abs()).clamp(0.0, 1.0);
+                let (mx, my) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
+                if let Some(b) = brush(ink(f.light, (0.30 + 0.62 * near) * c)) {
+                    dc.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: mx, Y: my }, radiusX: DOT / 2.0 + 0.6 * near, radiusY: DOT / 2.0 + 0.6 * near }, &b);
+                }
+            }
+        }
+        dc.SetTransform(&popup::IDENTITY);
+    }
+}
+
+/// Highlight box of app `i` (index into the shown list) in strip coordinates: page × width + x.
+fn cell_box(lay: &Lay, w: f32, i: usize) -> [f32; 4] {
+    let per = lay.per_page();
+    let (x, y) = lay.center_of(i % per);
+    let x = x + (i / per) as f32 * w;
+    [x - ICON_SIZE / 2.0 - 14.0, y - ICON_SIZE / 2.0 - 10.0, x + ICON_SIZE / 2.0 + 14.0, y + ICON_SIZE / 2.0 + 30.0]
+}
+
+/// Page dot rects (DIP), just above the Dock (or the bottom space).
+fn dots(total: usize, w: f32, h: f32, bottom: f32) -> Vec<D2D_RECT_F> {
     let width = total as f32 * DOT + (total as f32 - 1.0) * DOT_GAP;
-    let (x0, y) = ((w - width) / 2.0, h - BOTTOM_SPACE + 22.0);
+    let (x0, y) = ((w - width) / 2.0, h - bottom + 22.0);
     (0..total).map(|i| { let x = x0 + i as f32 * (DOT + DOT_GAP); rc(x, y, x + DOT, y + DOT) }).collect()
 }
 
+/// Space kept free at the bottom: the page dots must sit above the Dock, whatever its size.
+fn bottom_space() -> f32 {
+    let reach = crate::dock::bottom_reach();
+    if reach > 0.0 { (reach + 48.0).max(BOTTOM_SPACE) } else { BOTTOM_SPACE }
+}
+
+/// Mouse drag of the pages: where it started, and the speed (pages/s) at the last move.
+struct Drag { x0: f32, off0: f32, live: bool, lx: f32, lt: Instant, v: f32 }
 
 struct Lp {
     hwnd: HWND,
     gpu: Option<desk::Gpu>,
     res: Option<Res>,
     s: f32,
-    w: f32, h: f32,
-    /// Open progress (0..1) and direction
+    w: f32, h: f32, bottom: f32,
+    /// Open progress (0..1, linear in time), direction and how open it was when closing started
     p: f32,
     opening: bool,
+    close_from: f32,
     last: Instant,
-    /// Selected page and visible offset (fractional while sliding)
+    /// Selected page, visible offset (fractional while sliding) and its speed (pages/s)
     page: usize,
     off: f32,
+    vel: f32,
+    drag: Option<Drag>,
     field: crate::textfield::TextField,
     caret_on: bool,
     apps: Vec<Ap>,
@@ -560,12 +607,23 @@ struct Lp {
     light: bool,
     /// Icons already on the GPU, keyed by target
     bmps: HashMap<String, ID2D1Bitmap>,
+    /// Rendered pages with the content version they show
+    pages: HashMap<usize, (u64, ID2D1Bitmap1)>,
+    ver: u64,
+    /// Hover glow per app (index into `vis`), fading in and out
+    glow: HashMap<usize, f32>,
+    /// Keyboard selection box (strip coordinates: page × width + x) sliding between apps, and its opacity
+    sel_box: Option<[f32; 4]>,
+    sel_a: f32,
     /// Previously focused window, restored when closing without launching anything
     prev_fg: HWND,
     target: Option<String>,
 }
 
 thread_local! { static LP: RefCell<Option<Lp>> = const { RefCell::new(None) }; }
+
+/// One frame per display refresh while something moves.
+static CLOCK: crate::vsync::Clock = crate::vsync::Clock::new("launchpad-fotogramas", WM_LP_FRAME);
 
 fn with_lp<R>(f: impl FnOnce(&mut Lp) -> R) -> Option<R> { LP.with(|m| m.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f))) }
 
@@ -597,15 +655,18 @@ fn open() {
         let gpu = desk::make_target_s(h, s);
         let light = popup::light_theme();
         LP.with(|c| *c.borrow_mut() = Some(Lp {
-            hwnd: h, gpu, res: Res::new(), s, w, h: hh, p: 0.0, opening: true, last: Instant::now(), page: 0, off: 0.0,
+            hwnd: h, gpu, res: Res::new(), s, w, h: hh, bottom: bottom_space(), p: 0.0, opening: true, close_from: 1.0, last: Instant::now(),
+            page: 0, off: 0.0, vel: 0.0, drag: None,
             field, caret_on: true, apps: Vec::new(), vis: Vec::new(), sel: None, hover: None, down: None, accum: 0, loading: true, px,
-            wallpaper: None, backdrop: None, light, bmps: HashMap::new(), prev_fg, target: None,
+            wallpaper: None, backdrop: None, light, bmps: HashMap::new(), pages: HashMap::new(), ver: 0, glow: HashMap::new(), sel_box: None, sel_a: 0.0,
+            prev_fg, target: None,
         }));
         // Show cached data right away; the thread fetches what's missing or stale
         refresh_data();
         request(px);
         with_lp(|lp| {
             if let Some(g) = &lp.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { lp.wallpaper = crate::wallpaper::under_rt(&rt, s, Some(h)).map(|b| b.0); } }
+            // First frame (fully transparent) and the costly parts ready before showing
             paint(lp);
         });
         let _ = ShowWindow(h, SW_SHOW);
@@ -613,7 +674,8 @@ fn open() {
         let _ = SetFocus(Some(h));
         // Keep the Dock on top, as in macOS, to launch another app or close the Launchpad
         crate::dock::bring_to_front();
-        SetTimer(Some(h), T_ANIM, 8, None);
+        with_lp(|lp| lp.last = Instant::now());
+        CLOCK.wake(h);
         SetTimer(Some(h), T_CARET, 530, None);
     }
 }
@@ -635,44 +697,55 @@ fn refresh_data() {
 /// `reset`: the text changed, so go to page 1 and select the first match if anything is typed.
 fn refilter(lp: &mut Lp, reset: bool) {
     let keys: Vec<String> = lp.apps.iter().map(|a| a.key.clone()).collect();
-    let prev = lp.sel.and_then(|i| lp.vis.get(i)).map(|&i| lp.apps.get(i).map(|a| a.target.clone())).flatten();
+    let prev = lp.sel.and_then(|i| lp.vis.get(i)).and_then(|&i| lp.apps.get(i).map(|a| a.target.clone()));
+    let before = lp.vis.clone();
     lp.vis = filter(&keys, &lp.field.text());
+    if lp.vis != before { lp.ver += 1; lp.glow.clear(); }
     let typed = !lp.field.text().trim().is_empty();
     if reset {
         lp.sel = (typed && !lp.vis.is_empty()).then_some(0);
-        go_to(lp, 0);
+        // A new search starts on page 1 without sliding across every page
+        lp.page = 0;
+        lp.off = 0.0;
+        lp.vel = 0.0;
+        lp.sel_box = None;
     } else {
         lp.sel = prev.and_then(|a| lp.vis.iter().position(|&i| lp.apps[i].target == a)).or(if typed && !lp.vis.is_empty() { Some(0) } else { None });
-        let total = pages(lp.vis.len(), Lay::for_size(lp.w, lp.h).per_page());
+        let total = pages(lp.vis.len(), lp.lay().per_page());
         if lp.page >= total { go_to(lp, total - 1); }
     }
     lp.hover = None;
 }
 
-/// Slides unless animations are reduced.
+/// Slides to page `p` (instantly with reduced motion).
 fn go_to(lp: &mut Lp, p: usize) {
-    let total = pages(lp.vis.len(), Lay::for_size(lp.w, lp.h).per_page());
+    let total = pages(lp.vis.len(), lp.lay().per_page());
     lp.page = p.min(total - 1);
-    if crate::deskv3::reduced() { lp.off = lp.page as f32; }
-    lp.last = Instant::now();
-    unsafe { SetTimer(Some(lp.hwnd), T_ANIM, 8, None); }
+    if crate::deskv3::reduced() { lp.off = lp.page as f32; lp.vel = 0.0; }
+    kick(lp);
 }
+
+/// Something will move: frames from the next refresh.
+fn kick(lp: &Lp) { CLOCK.wake(lp.hwnd); }
 
 /// Starts closing; `target` is launched when done.
 fn close(target: Option<String>) {
     with_lp(|lp| {
         if !lp.opening { return; }
+        lp.close_from = lp.openness();
         lp.opening = false;
+        lp.p = 1.0;
         lp.target = target;
         lp.hover = None;
-        lp.last = Instant::now();
-        unsafe { SetTimer(Some(lp.hwnd), T_ANIM, 8, None); }
+        lp.drag = None;
+        kick(lp);
     });
 }
 
 /// Fully closed: destroy the window, then launch the chosen app or refocus the previous window.
 fn finish() {
     let Some(lp) = LP.with(|c| c.borrow_mut().take()) else { return };
+    CLOCK.sleep();
     WINDOW.store(0, Ordering::Relaxed);
     unsafe { let _ = DestroyWindow(lp.hwnd); }
     crate::wallpaper::forget(lp.hwnd);
@@ -683,28 +756,96 @@ fn finish() {
     }
 }
 
+/// Fourth-power ease-out: quick start, long soft landing.
+fn ease_out4(p: f32) -> f32 { let q = 1.0 - p.clamp(0.0, 1.0); 1.0 - q * q * q * q }
+
+/// One step of the page spring (critically damped, ~0.34 s): `x` moves towards `to` with speed `v`.
+/// Sub-steps keep it stable at any frame rate. Returns true while it still moves.
+fn spring(x: &mut f32, v: &mut f32, to: f32, dt: f32) -> bool {
+    const OMEGA: f32 = std::f32::consts::TAU / 0.34;
+    const ZETA: f32 = 0.96;
+    let n = (dt / (1.0 / 480.0)).ceil().max(1.0) as usize;
+    let h = dt / n as f32;
+    for _ in 0..n {
+        let a = -OMEGA * OMEGA * (*x - to) - 2.0 * ZETA * OMEGA * *v;
+        *v += a * h;
+        *x += *v * h;
+    }
+    if (*x - to).abs() < 0.0008 && v.abs() < 0.02 { *x = to; *v = 0.0; return false; }
+    true
+}
+
+/// Beyond the first or last page the strip gives way less and less (rubber band).
+fn rubber(off: f32, last: f32) -> f32 {
+    let band = |d: f32| 0.35 * d / (1.0 + d.abs() * 0.9);
+    if off < 0.0 { band(off) } else if off > last { last + band(off - last) } else { off }
+}
+
+/// Page to settle on after a drag: by how far it was dragged and how fast it was flung.
+fn fling(page: usize, off: f32, v: f32, total: usize) -> usize {
+    let last = total.saturating_sub(1) as f32;
+    let d = off - page as f32;
+    let to = if v > 0.6 || d > 0.22 { page as f32 + 1.0 } else if v < -0.6 || d < -0.22 { page as f32 - 1.0 } else { page as f32 };
+    to.clamp(0.0, last) as usize
+}
+
+/// Exponential approach of `x` to `to` with time constant `tau`. true while it moves.
+fn approach(x: &mut f32, to: f32, dt: f32, tau: f32) -> bool {
+    if (*x - to).abs() < 0.003 { *x = to; return false; }
+    *x += (to - *x) * (1.0 - (-dt / tau).exp());
+    true
+}
+
 impl Lp {
-    fn lay(&self) -> Lay { Lay::for_size(self.w, self.h) }
-    /// true while something moves.
-    fn advance(&mut self) -> bool {
-        let now = Instant::now();
-        let dt = crate::card::step(now.duration_since(self.last).as_secs_f32().min(0.05));
-        self.last = now;
-        let still = crate::deskv3::reduced();
-        let dur = if still { 0.001 } else { DURATION };
-        let prev = (self.p, self.off);
-        self.p = if self.opening { (self.p + dt / dur).min(1.0) } else { (self.p - dt / dur).max(0.0) };
-        let to = self.page as f32;
-        if still { self.off = to; } else {
-            self.off += (to - self.off) * (1.0 - (-dt / 0.075).exp());
-            if (to - self.off).abs() < 0.002 { self.off = to; }
-        }
-        (self.p, self.off) != prev
+    fn lay(&self) -> Lay { Lay::for_size_b(self.w, self.h, self.bottom) }
+
+    /// Eased open amount (0 closed, 1 open).
+    fn openness(&self) -> f32 {
+        if self.opening { ease_out4(self.p) } else { self.close_from * self.p * self.p }
     }
 
-    /// App under a point (index into `vis`), only once the opening animation finished.
+    fn cell_box(&self, i: usize) -> [f32; 4] { cell_box(&self.lay(), self.w, i) }
+
+    /// Advances every animation by `dt` seconds. true while something moves.
+    fn advance(&mut self, dt: f32) -> bool {
+        let still = crate::deskv3::reduced();
+        let mut moving = false;
+        // Open and close
+        let (open_s, close_s) = if still { (0.001, 0.001) } else { (0.36, 0.22) };
+        if self.opening { if self.p < 1.0 { self.p = (self.p + dt / open_s).min(1.0); moving = true; } }
+        else { self.p = (self.p - dt / close_s).max(0.0); moving = true; }
+        // Pages
+        if self.drag.as_ref().is_none_or(|d| !d.live) {
+            let to = self.page as f32;
+            if still { self.off = to; self.vel = 0.0; } else if spring(&mut self.off, &mut self.vel, to, dt) { moving = true; }
+        }
+        // Hover glow: quick in, softer out
+        if let Some(h) = self.hover { self.glow.entry(h).or_insert(0.0); }
+        let hov = self.hover;
+        for (i, g) in self.glow.iter_mut() {
+            let on = hov == Some(*i);
+            if approach(g, if on { 1.0 } else { 0.0 }, dt, if on { 0.05 } else { 0.13 }) { moving = true; }
+        }
+        self.glow.retain(|_, g| *g > 0.0);
+        // Selection box slides to the selected app and fades with it
+        match self.sel {
+            Some(i) if i < self.vis.len() => {
+                let to = self.cell_box(i);
+                let b = self.sel_box.get_or_insert(to);
+                let k = if still { 1.0 } else { 1.0 - (-dt / 0.055).exp() };
+                for (a, t) in b.iter_mut().zip(to) {
+                    if (*a - t).abs() > 0.2 { *a += (t - *a) * k; moving = true; } else { *a = t; }
+                }
+                if approach(&mut self.sel_a, 1.0, dt, 0.06) { moving = true; }
+            }
+            _ => if approach(&mut self.sel_a, 0.0, dt, 0.09) { moving = true; } else { self.sel_box = None; },
+        }
+        moving
+    }
+
+    /// App under a point (index into `vis`), once the content is in place.
     fn app_at(&self, x: f32, y: f32) -> Option<usize> {
-        if self.p < 1.0 || (self.off - self.page as f32).abs() > 0.05 { return None; }
+        if !self.opening || self.p < 0.6 || (self.off - self.page as f32).abs() > 0.05 { return None; }
         let lay = self.lay();
         let k = lay.at(x, y)?;
         let i = self.page * lay.per_page() + k;
@@ -715,7 +856,7 @@ impl Lp {
     fn dot_at(&self, x: f32, y: f32) -> Option<usize> {
         let total = pages(self.vis.len(), self.lay().per_page());
         if total < 2 { return None; }
-        dots(total, self.w, self.h).iter().position(|r| x >= r.left - 6.0 && x <= r.right + 6.0 && y >= r.top - 8.0 && y <= r.bottom + 8.0)
+        dots(total, self.w, self.h, self.bottom).iter().position(|r| x >= r.left - 6.0 && x <= r.right + 6.0 && y >= r.top - 8.0 && y <= r.bottom + 8.0)
     }
 
     fn in_field(&self, x: f32, y: f32) -> bool {
@@ -730,6 +871,7 @@ impl Lp {
         self.sel = Some(i);
         let p = i / self.lay().per_page();
         if p != self.page { go_to(self, p); }
+        kick(self);
     }
 }
 
@@ -739,40 +881,60 @@ fn paint(lp: &mut Lp) {
     if lp.res.is_none() { return; }
     let (s, w, h) = (lp.s, lp.w, lp.h);
     if lp.backdrop.is_none() { lp.backdrop = render_backdrop(&g.dc, lp.wallpaper.as_ref(), w, h, s, lp.light); }
-    // Upload missing icons for the visible pages only
     let lay = lp.lay();
     let per = lay.per_page();
-    let p0 = lp.off.floor().max(0.0) as usize;
-    let range = (p0 * per)..((p0 + 2) * per).min(lp.vis.len());
-    for j in range {
-        let a = &lp.apps[lp.vis[j]];
-        if lp.bmps.contains_key(&a.target) { continue; }
-        let Some(px) = a.icon.as_ref() else { continue };
-        if let Some(b) = upload(&rt, px) { lp.bmps.insert(a.target.clone(), b); }
+    let total = pages(lp.vis.len(), per);
+    // Pages in view, plus the neighbours of the current one so a slide never waits for a render
+    let shown = lp.off.clamp(0.0, (total - 1) as f32);
+    let p0 = shown.floor() as usize;
+    let mut want: Vec<usize> = vec![p0];
+    if shown.fract() > 0.0005 && p0 + 1 < total { want.push(p0 + 1); }
+    for q in [lp.page.saturating_sub(1), lp.page, lp.page + 1] { if q < total && !want.contains(&q) { want.push(q); } }
+    // Icons for those pages onto the GPU; new ones mean the page must be drawn again
+    for &q in &want {
+        for j in (q * per)..((q + 1) * per).min(lp.vis.len()) {
+            let a = &lp.apps[lp.vis[j]];
+            if lp.bmps.contains_key(&a.target) { continue; }
+            let Some(px) = a.icon.as_ref() else { continue };
+            if let Some(b) = upload(&rt, px) { lp.bmps.insert(a.target.clone(), b); lp.pages.remove(&q); }
+        }
     }
+    let res = lp.res.as_ref().unwrap();
+    lp.pages.retain(|q, (v, _)| want.contains(q) && *v == lp.ver);
+    for &q in &want {
+        if lp.pages.contains_key(&q) { continue; }
+        let items: Vec<(&str, Option<ID2D1Bitmap>)> = lp.vis.iter().skip(q * per).take(per).map(|&i| { let a = &lp.apps[i]; (a.name.as_str(), lp.bmps.get(&a.target).cloned()) }).collect();
+        if let Some(b) = render_page(&g.dc, res, &items, &lay, w, s, lp.light) { lp.pages.insert(q, (lp.ver, b)); }
+    }
+    let visible: Vec<(usize, ID2D1Bitmap1)> = lp.pages.iter().map(|(q, (_, b))| (*q, b.clone())).collect();
+    // Highlights in screen coordinates
+    let to_screen = |b: [f32; 4]| rc(b[0] - lp.off * w, b[1], b[2] - lp.off * w, b[3]);
+    let mut marks: Vec<(D2D_RECT_F, f32)> = lp.glow.iter().filter(|(i, _)| **i < lp.vis.len()).map(|(i, g)| (to_screen(lp.cell_box(*i)), (if lp.light { 0.06 } else { 0.11 }) * g)).collect();
+    if let Some(b) = lp.sel_box { marks.push((to_screen(b), (if lp.light { 0.10 } else { 0.19 }) * lp.sel_a)); }
     let text = lp.field.text();
     let (sa, sb) = lp.field.selection();
     let u = |i: usize| text.chars().take(i).map(char::len_utf16).sum::<usize>();
-    let v = View {
-        w, h, k: ease_out(lp.p), off: lp.off, light: lp.light, text: &text,
+    let f = Frame {
+        w, h, bottom: lp.bottom, open: lp.openness(), closing: !lp.opening, off: lp.off, light: lp.light, text: &text,
         caret: (lp.caret_on && lp.opening).then(|| u(lp.field.caret_pos())), sel_txt: (u(sa), u(sb)),
-        items: lp.vis.iter().map(|&i| { let a = &lp.apps[i]; (a.name.as_str(), lp.bmps.get(&a.target).cloned()) }).collect(),
-        sel: lp.sel, hover: lp.hover, loading: lp.loading,
+        n: lp.vis.len(), total, loading: lp.loading, marks,
     };
-    let Some(res) = lp.res.as_ref() else { return };
     unsafe {
-        rt.BeginDraw();
-        paint_into(&rt, res, lp.backdrop.as_ref(), &v);
-        if rt.EndDraw(None, None).is_err() || g.swap.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).is_err() {
+        g.dc.BeginDraw();
+        paint_frame(&g.dc, res, lp.backdrop.as_ref(), &visible, &f, s);
+        if g.dc.EndDraw(None, None).is_err() || g.swap.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).is_err() {
             // Device lost: rebuild everything next frame
             lp.gpu = desk::make_target_s(lp.hwnd, s);
             lp.backdrop = None;
             lp.bmps.clear();
+            lp.pages.clear();
             if let Some(g) = &lp.gpu { if let Ok(rt) = g.dc.cast::<ID2D1RenderTarget>() { lp.wallpaper = crate::wallpaper::under_rt(&rt, s, Some(lp.hwnd)).map(|b| b.0); } }
+            kick(lp);
         }
     }
 }
 
+/// Repaint now (input that changes no animation, e.g. the caret).
 fn redraw() { with_lp(paint); }
 
 /// Uploads a square premultiplied BGRA icon of any size to the GPU.
@@ -791,11 +953,20 @@ fn open_app(i: usize) {
 extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let xy = || with_lp(|l| (((lp.0 & 0xFFFF) as i16) as f32 / l.s, (((lp.0 >> 16) & 0xFFFF) as i16) as f32 / l.s)).unwrap_or((0.0, 0.0));
     match msg {
-        WM_TIMER if wp.0 == T_ANIM => {
-            let state = with_lp(|l| { let moving = l.advance(); paint(l); (moving, l.opening, l.p) });
+        WM_LP_FRAME => {
+            let period = CLOCK.took();
+            let state = with_lp(|l| {
+                let now = Instant::now();
+                let dt = crate::vsync::step(period, now.duration_since(l.last).as_secs_f32());
+                l.last = now;
+                let moving = l.advance(dt);
+                paint(l);
+                (moving, l.opening, l.p)
+            });
             match state {
                 Some((_, false, p)) if p <= 0.0 => finish(),
-                Some((false, true, _)) => unsafe { let _ = KillTimer(Some(h), T_ANIM); },
+                Some((false, _, _)) => CLOCK.sleep(),
+                None => CLOCK.sleep(),
                 _ => {}
             }
             LRESULT(0)
@@ -805,20 +976,57 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             redraw();
             LRESULT(0)
         }
-        WM_LP_DATA => { refresh_data(); redraw(); LRESULT(0) }
+        WM_LP_DATA => { refresh_data(); with_lp(|l| kick(l)); LRESULT(0) }
         WM_MOUSEMOVE => {
             let (x, y) = xy();
-            let changed = with_lp(|l| { let a = l.app_at(x, y); let c = a != l.hover; l.hover = a; c }).unwrap_or(false);
-            if changed { redraw(); }
+            with_lp(|l| {
+                // Dragging the pages
+                if let Some(d) = l.drag.as_mut() {
+                    if !d.live && (x - d.x0).abs() > 7.0 { d.live = true; }
+                    if d.live {
+                        let now = Instant::now();
+                        let dt = now.duration_since(d.lt).as_secs_f32().max(0.001);
+                        let v = -(x - d.lx) / l.w / dt;
+                        d.v = d.v * 0.6 + v * 0.4;
+                        d.lx = x;
+                        d.lt = now;
+                        let last = (pages(l.vis.len(), Lay::for_size_b(l.w, l.h, l.bottom).per_page()) - 1) as f32;
+                        l.off = rubber(d.off0 - (x - d.x0) / l.w, last);
+                        l.down = Some(None);
+                        l.hover = None;
+                        kick(l);
+                        return;
+                    }
+                }
+                let a = l.app_at(x, y);
+                if a != l.hover { l.hover = a; kick(l); }
+            });
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
             let (x, y) = xy();
-            with_lp(|l| l.down = Some(l.app_at(x, y)));
+            with_lp(|l| {
+                l.down = Some(l.app_at(x, y));
+                if !l.in_field(x, y) { l.drag = Some(Drag { x0: x, off0: l.off, live: false, lx: x, lt: Instant::now(), v: 0.0 }); }
+            });
+            unsafe { let _ = SetCapture(h); }
             LRESULT(0)
         }
         WM_LBUTTONUP => {
             let (x, y) = xy();
+            unsafe { let _ = ReleaseCapture(); }
+            // A drag lets go: settle on a page, keeping its momentum
+            let flung = with_lp(|l| {
+                let d = l.drag.take()?;
+                if !d.live { return None; }
+                let total = pages(l.vis.len(), l.lay().per_page());
+                l.page = fling(l.page, l.off, d.v, total);
+                l.vel = d.v.clamp(-12.0, 12.0);
+                l.down = None;
+                kick(l);
+                Some(())
+            }).flatten();
+            if flung.is_some() { return LRESULT(0); }
             // Only if pressed here; otherwise the click that opened it from the Dock would close it on release
             let Some(Some((down, app, point, field))) = with_lp(|l| l.down.take().map(|d| (d, l.app_at(x, y), l.dot_at(x, y), l.in_field(x, y)))) else { return LRESULT(0) };
             match (down, app, point) {
@@ -847,7 +1055,17 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         WM_KEYDOWN => {
             let vk = VIRTUAL_KEY(wp.0 as u16);
             match vk {
-                VK_ESCAPE => close(None),
+                VK_ESCAPE => {
+                    // First Escape clears the search, the next one closes
+                    let cleared = with_lp(|l| {
+                        if l.field.text().is_empty() { return false; }
+                        l.field.set_text("");
+                        refilter(l, true);
+                        kick(l);
+                        true
+                    }).unwrap_or(false);
+                    if !cleared { close(None); }
+                }
                 VK_RETURN => {
                     let i = with_lp(|l| l.sel.or(if l.vis.is_empty() { None } else { Some(0) })).flatten();
                     if let Some(i) = i { open_app(i); }
@@ -873,10 +1091,10 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                         }
                     });
                 }
-                VK_PRIOR | VK_NEXT => {
+                VK_PRIOR | VK_NEXT | VK_HOME | VK_END => {
                     with_lp(|l| {
                         let total = pages(l.vis.len(), l.lay().per_page());
-                        let p = if vk == VK_PRIOR { l.page.saturating_sub(1) } else { (l.page + 1).min(total - 1) };
+                        let p = match vk { VK_PRIOR => l.page.saturating_sub(1), VK_NEXT => (l.page + 1).min(total - 1), VK_HOME => 0, _ => total - 1 };
                         l.sel = None;
                         go_to(l, p);
                     });
@@ -887,12 +1105,12 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                         l.caret_on = true;
                         let c = ev == Some(crate::textfield::Ev::Changed);
                         if c { refilter(l, true); }
+                        if ev.is_some() { kick(l); }
                         ev.is_some()
                     }).unwrap_or(false);
                     if !changed { return unsafe { DefWindowProcW(h, msg, wp, lp) }; }
                 }
             }
-            redraw();
             LRESULT(0)
         }
         WM_CHAR => {
@@ -900,26 +1118,26 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             with_lp(|l| {
                 l.caret_on = true;
                 if l.field.chr(c) == crate::textfield::Ev::Changed { refilter(l, true); }
+                kick(l);
             });
-            redraw();
             LRESULT(0)
         }
         WM_ACTIVATE if (wp.0 & 0xFFFF) as u32 == WA_INACTIVE => { close(None); LRESULT(0) }
         WM_MOUSEACTIVATE => LRESULT(MA_ACTIVATE as isize),
         WM_SETTINGCHANGE => {
             // Theme changed: swap veil and ink
-            with_lp(|l| { let lt = popup::light_theme(); if lt != l.light { l.light = lt; l.backdrop = None; } });
-            redraw();
+            with_lp(|l| { let lt = popup::light_theme(); if lt != l.light { l.light = lt; l.backdrop = None; l.ver += 1; kick(l); } });
             unsafe { DefWindowProcW(h, msg, wp, lp) }
         }
         WM_DISPLAYCHANGE | WM_DPICHANGED => { close(None); unsafe { DefWindowProcW(h, msg, wp, lp) } }
         WM_DESTROY => {
-            unsafe { let _ = KillTimer(Some(h), T_ANIM); let _ = KillTimer(Some(h), T_CARET); }
+            unsafe { let _ = KillTimer(Some(h), T_CARET); }
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
 }
+
 
 
 /// `MACBAR_LAUNCHPADSHOT=<dir>`: renders the Launchpad offscreen over the primary monitor's wallpaper
@@ -962,17 +1180,29 @@ pub fn shot(dir: &str) -> i32 {
         Case { name: "sin_resultados", light: false, q: "zzz", k: 1.0, off: 0.0, sel: None, hover: None },
         Case { name: "pagina2", light: false, q: "", k: 1.0, off: 1.0, sel: None, hover: None },
         Case { name: "pasando", light: false, q: "", k: 1.0, off: 0.45, sel: None, hover: None },
-        Case { name: "entrando", light: false, q: "", k: ease_out(0.35), off: 0.0, sel: None, hover: None },
+        Case { name: "entrando", light: false, q: "", k: ease_out4(0.3), off: 0.0, sel: None, hover: None },
         Case { name: "seleccion", light: false, q: "", k: 1.0, off: 0.0, sel: Some(9), hover: Some(3) },
     ];
     let mut failures = Vec::new();
+    let lay = Lay::for_size(w, h);
+    let per = lay.per_page();
     for e in &cases {
         let wallpaper = backdrops.entry(e.light).or_insert_with(|| render_backdrop(&dc, wall.as_ref(), w, h, S, e.light)).clone();
         let vis = filter(&keys, e.q);
         let qn = e.q.chars().count();
-        let v = View {
-            w, h, k: e.k, off: e.off, light: e.light, text: e.q, caret: Some(qn), sel_txt: (0, 0),
-            items: vis.iter().map(|&i| (apps[i].0.as_str(), apps[i].2.clone())).collect(), sel: e.sel, hover: e.hover, loading: false,
+        let total = pages(vis.len(), per);
+        let first = (e.off.floor() as usize).min(total - 1);
+        let page_bmps: Vec<(usize, ID2D1Bitmap1)> = (first..(first + 2).min(total)).filter_map(|q| {
+            let items: Vec<(&str, Option<ID2D1Bitmap>)> = vis.iter().skip(q * per).take(per).map(|&i| (apps[i].0.as_str(), apps[i].2.clone())).collect();
+            render_page(&dc, &res, &items, &lay, w, S, e.light).map(|b| (q, b))
+        }).collect();
+        let to_screen = |b: [f32; 4]| rc(b[0] - e.off * w, b[1], b[2] - e.off * w, b[3]);
+        let mut marks = Vec::new();
+        if let Some(i) = e.hover { marks.push((to_screen(cell_box(&lay, w, i)), if e.light { 0.06 } else { 0.11 })); }
+        if let Some(i) = e.sel { marks.push((to_screen(cell_box(&lay, w, i)), if e.light { 0.10 } else { 0.19 })); }
+        let f = Frame {
+            w, h, bottom: BOTTOM_SPACE, open: e.k, closing: false, off: e.off, light: e.light, text: e.q, caret: Some(qn), sel_txt: (0, 0),
+            n: vis.len(), total, loading: false, marks,
         };
         let ok = (|| unsafe {
             let target = bitmap(&dc, pw, ph, 96.0 * S, D2D1_BITMAP_OPTIONS_TARGET)?;
@@ -983,9 +1213,9 @@ pub fn shot(dir: &str) -> i32 {
             rt.Clear(Some(&rgba(0.0, 0.0, 0.0, 1.0)));
             if let Some(b) = &wall { rt.DrawBitmap(b, Some(&rc(0.0, 0.0, w, h)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
             let lpar = D2D1_LAYER_PARAMETERS { contentBounds: rc(-1e6, -1e6, 1e6, 1e6), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: popup::IDENTITY, opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
-            // paint_into clears its canvas, so draw it in a layer to composite over the desktop
+            // paint_frame clears its canvas, so draw it in a layer to composite over the desktop
             rt.PushLayer(&lpar, None);
-            paint_into(&rt, &res, wallpaper.as_ref(), &v);
+            paint_frame(&dc, &res, wallpaper.as_ref(), &page_bmps, &f, S);
             rt.PopLayer();
             rt.EndDraw(None, None).ok()?;
             dc.SetTarget(None);
@@ -1022,7 +1252,7 @@ pub fn shot(dir: &str) -> i32 {
         save_png(&format!("{dir}\\icono_dock.png"), (iw * S) as u32, (ih * S) as u32, &bytes)
     })();
     if ok.is_none() { failures.push("icono_dock"); }
-    let lay = Lay::for_size(w, h);
+    let _ = &lay;
     log(&format!("{} apps ({} sin icono), {} × {} por página, {} páginas; fondo: {}; fallos: {}", apps.len(), no_icon, lay.cols, lay.rows,
         pages(apps.len(), lay.per_page()), if wall.is_some() { "sí" } else { "no" }, if failures.is_empty() { "ninguno".into() } else { failures.join(", ") }));
     if failures.is_empty() { 0 } else { 1 }
@@ -1163,5 +1393,69 @@ mod tests {
         assert!(!framed(&icon(108), 108));
         assert!(!framed(&vec![0u8; n * n * 4], n));
         assert!(!framed(&v, 100));
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+
+    #[test]
+    fn page_spring_settles_without_overshoot() {
+        let (mut x, mut v) = (0.0f32, 0.0f32);
+        let mut t = 0.0;
+        let mut peak = 0.0f32;
+        // At 60 and at 144 Hz it lands on the page in about a third of a second, never past it
+        for dt in [1.0 / 60.0, 1.0 / 144.0] {
+            x = 0.0; v = 0.0; t = 0.0; peak = 0.0;
+            while spring(&mut x, &mut v, 1.0, dt) { t += dt; peak = peak.max(x); assert!(t < 1.0, "no se asienta"); }
+            assert_eq!(x, 1.0);
+            assert!(t > 0.2 && t < 0.6, "{t}");
+            assert!(peak < 1.01, "{peak}");
+        }
+        let _ = (x, v, t, peak);
+    }
+
+    #[test]
+    fn fling_picks_page_by_distance_and_speed() {
+        // A short slow drag stays; past a fifth of the screen, or a quick flick, turns
+        assert_eq!(fling(1, 1.1, 0.0, 5), 1);
+        assert_eq!(fling(1, 1.3, 0.0, 5), 2);
+        assert_eq!(fling(1, 0.7, 0.0, 5), 0);
+        assert_eq!(fling(1, 1.05, 2.0, 5), 2);
+        assert_eq!(fling(1, 0.95, -2.0, 5), 0);
+        // Never beyond the ends
+        assert_eq!(fling(0, -0.3, -3.0, 5), 0);
+        assert_eq!(fling(4, 4.4, 3.0, 5), 4);
+    }
+
+    #[test]
+    fn rubber_band_resists_past_the_ends() {
+        assert_eq!(rubber(1.5, 3.0), 1.5);
+        let r = rubber(-0.5, 3.0);
+        assert!(r < 0.0 && r > -0.2, "{r}");
+        let r = rubber(3.5, 3.0);
+        assert!(r > 3.0 && r < 3.2, "{r}");
+        // The further it's pulled, the less it gives
+        assert!(rubber(-2.0, 3.0) - rubber(-1.0, 3.0) > -0.12);
+    }
+
+    #[test]
+    fn open_and_close_curves() {
+        assert_eq!(ease_out4(0.0), 0.0);
+        assert_eq!(ease_out4(1.0), 1.0);
+        assert!(ease_out4(0.25) > 0.6, "arranque rápido");
+        let mut x = 0.0f32;
+        let mut n = 0;
+        while approach(&mut x, 1.0, 1.0 / 60.0, 0.05) { n += 1; assert!(n < 100); }
+        assert_eq!(x, 1.0);
+    }
+
+    #[test]
+    fn dots_clear_a_large_dock() {
+        // Space below grows with the Dock so the dots sit above it
+        let l = Lay::for_size_b(1280.0, 720.0, 160.0);
+        assert!(l.y0 + l.dy * l.rows as f32 <= 720.0 - 160.0 + 0.01);
+        assert_eq!(Lay::for_size(1280.0, 720.0), Lay::for_size_b(1280.0, 720.0, BOTTOM_SPACE));
     }
 }

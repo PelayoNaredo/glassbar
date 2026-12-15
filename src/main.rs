@@ -80,6 +80,7 @@ mod live;
 mod menus;
 mod mission;
 mod launchpad;
+mod vsync;
 mod gallery;
 mod automations;
 mod timers;

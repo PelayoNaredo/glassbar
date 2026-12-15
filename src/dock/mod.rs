@@ -476,6 +476,13 @@ pub(super) fn demo_pins() -> Vec<Target> {
 
 /// Pinned apps (the initial ones if never edited) as (name, what `sys::open` gets), without separators
 /// or spaces. For the Start menu, so it works with the Dock off too. Slow (shell): worker threads.
+/// Height (DIP) the Dock takes at the bottom of the screen, margins included; 0 if off or on a side.
+pub(crate) fn bottom_reach() -> f32 {
+    let o = opts();
+    if !active(&o) || o.edge != model::Edge::Bottom { return 0.0; }
+    Metrics::of(o.icon()).h + 2.0 * MARGIN
+}
+
 pub(crate) fn pinned_apps() -> Vec<(String, String)> {
     load().1.unwrap_or_else(initial_pins).iter().filter(|t| model::deco(t).is_none()).map(|t| (shell::name_of(t), t.parsing())).collect()
 }
