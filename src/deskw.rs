@@ -1600,6 +1600,7 @@ impl Widget for MusicW {
                 let title = MEDIA.lock().unwrap().as_ref().map(|m| m.title.clone()).unwrap_or_default();
                 let q = upcoming(&title).get((i - 200) as usize).map(|q| q.title.clone())?;
                 *PLAY_REQ.lock().unwrap() = Some(q);
+                wake_threads();
                 self.title_at = Some(Instant::now());
                 None
             }
@@ -2336,7 +2337,7 @@ impl Widget for StorageW {
                 std::thread::spawn(|| {
                     // No flags: Windows asks before emptying (cannot be undone)
                     unsafe { let _ = SHEmptyRecycleBinW(None, PCWSTR::null(), 0); }
-                    STORE_NOW.store(true, Ordering::Relaxed);
+                    request(&STORE_NOW);
                 });
             })),
             i @ 40..=42 => {
@@ -2607,7 +2608,7 @@ impl Widget for ProjectsW {
         let id = id?;
         if id == 20 || id == 21 {
             let t = (id - 20) as u8;
-            if self.tab == t { PROJ_NOW.store(true, Ordering::Relaxed); }
+            if self.tab == t { request(&PROJ_NOW); }
             if self.tab != t { self.tab_at = Some(Instant::now()); }
             self.tab = t;
             self.scroll = 0;
@@ -3031,7 +3032,7 @@ impl Widget for PhoneW {
             11 => Some(Box::new(|| sys::open("tel:"))),
             12 | 13 | 16 | 100..=199 => Some(Box::new(|| sys::open("ms-phone:"))),
             14 => Some(Box::new(crate::phone::pick_wallpaper)),
-            15 => { self.sync_at = Some(Instant::now()); crate::phone::PHONE_NOW.store(true, Ordering::Relaxed); None }
+            15 => { self.sync_at = Some(Instant::now()); request(&crate::phone::PHONE_NOW); None }
             20 => Some(Box::new(crate::phone::ask_access)),
             i @ 30..=32 => {
                 let p = crate::phone::PHONE.lock().unwrap().photos.get((i - 30) as usize).map(|p| p.path.clone())?;

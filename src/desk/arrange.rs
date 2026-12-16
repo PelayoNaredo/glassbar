@@ -178,7 +178,7 @@ fn move_all(mut moves: Vec<(HWND, POINT)>) {
         let from = win_rect(h);
         let at = t0 + Duration::from_secs_f32(STAGGER * i as f32);
         with_dw(h, |w| { w.glide = None; w.slide = Some((POINT { x: from.left, y: from.top }, p, at)); });
-        unsafe { let _ = KillTimer(Some(h), TIMER_GLIDE); SetTimer(Some(h), TIMER_SLIDE, 10, None); }
+        unsafe { crate::vsync::stop(h, TIMER_GLIDE); crate::vsync::animate(h, TIMER_SLIDE); }
     }
 }
 
@@ -186,7 +186,7 @@ fn move_all(mut moves: Vec<(HWND, POINT)>) {
 pub(crate) fn tick(hwnd: HWND, id: usize) -> bool {
     if id != TIMER_SLIDE { return false; }
     let Some((a, b, t0)) = with_dw(hwnd, |w| w.slide).flatten() else {
-        unsafe { let _ = KillTimer(Some(hwnd), TIMER_SLIDE); }
+        unsafe { crate::vsync::stop(hwnd, TIMER_SLIDE); }
         return true;
     };
     // Waits until its turn in the cascade
@@ -197,7 +197,7 @@ pub(crate) fn tick(hwnd: HWND, id: usize) -> bool {
     if t >= MORPH_S {
         unsafe {
             let _ = SetWindowPos(hwnd, None, b.x, b.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            let _ = KillTimer(Some(hwnd), TIMER_SLIDE);
+            crate::vsync::stop(hwnd, TIMER_SLIDE);
         }
         with_dw(hwnd, |w| w.slide = None);
         // The last to land saves; positions during a drag are provisional
@@ -234,7 +234,7 @@ fn slide_to(h: HWND, p: POINT) {
     }
     let from = win_rect(h);
     with_dw(h, |w| { w.glide = None; w.slide = Some((POINT { x: from.left, y: from.top }, p, Instant::now())); });
-    unsafe { let _ = KillTimer(Some(h), TIMER_GLIDE); SetTimer(Some(h), TIMER_SLIDE, 10, None); }
+    unsafe { crate::vsync::stop(h, TIMER_GLIDE); crate::vsync::animate(h, TIMER_SLIDE); }
 }
 
 /// `hwnd` is being dragged (already at its new spot): if it clearly covers another, the rest move

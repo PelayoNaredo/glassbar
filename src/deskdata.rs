@@ -51,6 +51,27 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 /// Is any widget visible? (set by the UI). While covered, threads only do the cheap work.
 pub static VISIBLE: AtomicBool = AtomicBool::new(true);
 
+/// Widgets covered or uncovered: uncovering wakes the threads that were waiting for it.
+pub fn set_visible(on: bool) { if VISIBLE.swap(on, Ordering::SeqCst) != on && on { wake_threads(); } }
+/// Asks a thread to read now (`STORE_NOW`, `PROJ_NOW`, the phone's).
+pub fn request(flag: &AtomicBool) { flag.store(true, Ordering::SeqCst); wake_threads(); }
+pub fn wake_threads() { let _g = WAKE.0.lock().unwrap(); WAKE.1.notify_all(); }
+/// Sleeps `limit`, or less if `now` becomes true.
+pub fn nap(limit: Duration, now: impl Fn() -> bool) {
+    let g = WAKE.0.lock().unwrap();
+    let _ = WAKE.1.wait_timeout_while(g, limit, |_| !now());
+}
+/// Sleeps while the widgets are covered, unless `now`.
+pub fn wait_visible(now: impl Fn() -> bool) {
+    let g = WAKE.0.lock().unwrap();
+    drop(WAKE.1.wait_while(g, |_| !VISIBLE.load(Ordering::SeqCst) && !now()));
+}
+/// Between two looks of a widget's thread: every `every`, or every 10 s while covered.
+pub fn pace(every: Duration) {
+    let seen = || VISIBLE.load(Ordering::SeqCst);
+    if seen() { std::thread::sleep(every) } else { nap(Duration::from_secs(10), seen) }
+}
+
 /// Data sources, each fed by its own thread.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Src { Sys = 0, Store = 1, Proj = 2, Queue = 3 }
@@ -88,10 +109,7 @@ fn wait_needed(s: Src) -> bool {
 
 pub fn start() {
     if STARTED.swap(true, Ordering::Relaxed) { return; }
-    std::thread::spawn(sys_thread);
-    std::thread::spawn(store_thread);
-    std::thread::spawn(proj_thread);
-    std::thread::spawn(queue_thread);
+    for f in [sys_thread, store_thread, proj_thread, queue_thread] { std::thread::spawn(move || { sys::background(); f() }); }
 }
 
 pub static YTM_OPEN: AtomicBool = AtomicBool::new(false);
@@ -195,7 +213,8 @@ fn queue_thread() {
         let mut key = String::new();
         let mut last = Instant::now() - Duration::from_secs(60);
         loop {
-            std::thread::sleep(Duration::from_millis(250));
+            nap(Duration::from_secs(1), || PLAY_REQ.lock().unwrap().is_some());
+            wait_visible(|| PLAY_REQ.lock().unwrap().is_some());
             // No Music widget placed: sleep until one is
             if wait_needed(Src::Queue) { last = Instant::now() - Duration::from_secs(60); key.clear(); }
             // Click on a queue entry: press its "Reproducir …" button in YouTube Music
@@ -203,7 +222,7 @@ fn queue_thread() {
                 if let Some(h) = ytm_window() { play_in_queue(&uia, h, &title); last = Instant::now() - Duration::from_secs(60); }
                 continue;
             }
-            if last.elapsed() < Duration::from_millis(1000) { continue; }
+            if last.elapsed() < Duration::from_millis(900) { continue; }
             if !VISIBLE.load(Ordering::Relaxed) { continue; }
             // Don't walk the accessibility tree of a fullscreen app: it's large and would slow it down while
             // it's being watched
@@ -258,31 +277,12 @@ pub(crate) fn net_bytes() -> (u64, u64) {
     (i, o)
 }
 
-/// Accumulated CPU time per process (100 ns units), with its name.
+/// Accumulated CPU time per process (100 ns units), with its name. Not the system's own pieces: the list
+/// now includes the ones that can't be opened, and "Svchost" says nothing to the user.
 fn proc_times() -> HashMap<u32, (String, u64)> {
-    use windows::Win32::System::Diagnostics::ToolHelp::*;
-    let mut out = HashMap::new();
-    unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut ok = Process32FirstW(snap, &mut e).is_ok();
-        while ok {
-            let pid = e.th32ProcessID;
-            if pid > 4 {
-                if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                    let (mut c, mut x, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-                    if GetProcessTimes(h, &mut c, &mut x, &mut k, &mut u).is_ok() {
-                        let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
-                        out.insert(pid, (String::from_utf16_lossy(&e.szExeFile[..n]), ft(k) + ft(u)));
-                    }
-                    let _ = CloseHandle(h);
-                }
-            }
-            ok = Process32NextW(snap, &mut e).is_ok();
-        }
-        let _ = CloseHandle(snap);
-    }
-    out
+    let skip = ["system", "idle", "registry", "memory compression", "secure system", "svchost.exe"];
+    crate::procs::with_cpu().into_iter().filter(|p| p.pid > 4 && !skip.iter().any(|s| p.name.eq_ignore_ascii_case(s)))
+        .map(|p| (p.pid, (p.name, p.cpu))).collect()
 }
 
 /// "msedgewebview2.exe" → "Msedgewebview2"; a few known names get nicer labels.
@@ -323,7 +323,7 @@ fn sys_thread() {
     loop {
         std::thread::sleep(Duration::from_millis(1000));
         if wait_needed(Src::Sys) { paused = true; }
-        if !VISIBLE.load(Ordering::Relaxed) { paused = true; continue; }
+        if !VISIBLE.load(Ordering::Relaxed) { paused = true; wait_visible(|| false); }
         if paused {
             // When visible again, take fresh baselines (no fake network or CPU spikes)
             paused = false;
@@ -372,8 +372,7 @@ fn sys_thread() {
                 let mut by: HashMap<String, f32> = HashMap::new();
                 for (pid, (name, t)) in &p2 {
                     if let Some((_, old)) = procs.get(pid) {
-                        let l = name.to_lowercase();
-                        if l == "system" || l == "idle" || l == "registry" || l == "memory compression" { continue; }
+
                         *by.entry(pretty_exe(name)).or_default() += t.saturating_sub(*old) as f32 / total * 100.0;
                     }
                 }
@@ -466,11 +465,10 @@ fn store_thread() {
         wait_needed(Src::Store);
         let s = read_store();
         *STORE.lock().unwrap() = Some(s);
-        for _ in 0..20 {
-            if STORE_NOW.swap(false, Ordering::Relaxed) { break; }
-            std::thread::sleep(Duration::from_millis(1000));
-        }
-        while !VISIBLE.load(Ordering::Relaxed) && !STORE_NOW.load(Ordering::Relaxed) && needed(Src::Store) { std::thread::sleep(Duration::from_millis(1000)); }
+        let now = || STORE_NOW.load(Ordering::SeqCst);
+        nap(Duration::from_secs(20), now);
+        wait_visible(now);
+        STORE_NOW.store(false, Ordering::SeqCst);
     }
 }
 
@@ -764,11 +762,10 @@ fn proj_thread() {
             if let Some(g) = gh { p.gh = g; }
         }
         n += 1;
-        for _ in 0..60 {
-            if PROJ_NOW.swap(false, Ordering::Relaxed) { n = 0; break; }
-            std::thread::sleep(Duration::from_millis(1000));
-        }
-        while !VISIBLE.load(Ordering::Relaxed) && !PROJ_NOW.load(Ordering::Relaxed) && needed(Src::Proj) { std::thread::sleep(Duration::from_millis(1000)); }
+        let now = || PROJ_NOW.load(Ordering::SeqCst);
+        nap(Duration::from_secs(60), now);
+        wait_visible(now);
+        if PROJ_NOW.swap(false, Ordering::SeqCst) { n = 0; }
     }
 }
 

@@ -585,53 +585,45 @@ static CAPS_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 static NUM_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static NUM_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+/// From the keyboard hook: lock keys, text snippets and Win+Alt+number. True swallows the key.
+pub(crate) fn on_key(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
+    let vk = k.vkCode;
     unsafe {
-        if code >= 0 {
-            let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
-            if k.vkCode == VK_NUMLOCK.0 as u32 {
-                let m = wp.0 as u32;
-                if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {
-                    if !NUM_DOWN.swap(true, Ordering::Relaxed) {
-                        let on = !NUM_ON.fetch_xor(true, Ordering::Relaxed);
-                        show(Hud::Num(on), 1400);
-                    }
-                } else { NUM_DOWN.store(false, Ordering::Relaxed); }
-            }
-            let m = wp.0 as u32;
-            // Text snippets: real keys only (the expansion itself arrives injected)
-            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::snippets::on_key(k.vkCode, k.scanCode); }
-            // Win+Alt+1…9: Dock app at that slot
-            if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && (0x31..=0x39).contains(&k.vkCode)
-                && GetAsyncKeyState(VK_MENU.0 as i32) < 0 && (GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0)
-                && crate::dock::number_shortcut((k.vkCode - 0x31) as usize) {
-                // Dummy key so releasing Win doesn't open Start
-                let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), ..Default::default() } } };
-                let u = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: KEYEVENTF_KEYUP, ..Default::default() } } };
-                SendInput(&[i, u], size_of::<INPUT>() as i32);
-                return LRESULT(1);
-            }
-            if k.vkCode == VK_CAPITAL.0 as u32 {
-                let m = wp.0 as u32;
-                if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {
-                    // First press only; holding the key auto-repeats keydown
-                    if !CAPS_DOWN.swap(true, Ordering::Relaxed) {
-                        let on = !CAPS_ON.fetch_xor(true, Ordering::Relaxed);
-                        show(Hud::Caps(on), 1400);
-                    }
-                } else { CAPS_DOWN.store(false, Ordering::Relaxed); }
-            }
+        // First press only; holding the key auto-repeats keydown
+        if vk == VK_NUMLOCK.0 as u32 {
+            if !down { NUM_DOWN.store(false, Ordering::Relaxed); }
+            else if !NUM_DOWN.swap(true, Ordering::Relaxed) { show(Hud::Num(!NUM_ON.fetch_xor(true, Ordering::Relaxed)), 1400); }
         }
-        CallNextHookEx(None, code, wp, lp)
+        if vk == VK_CAPITAL.0 as u32 {
+            if !down { CAPS_DOWN.store(false, Ordering::Relaxed); }
+            else if !CAPS_DOWN.swap(true, Ordering::Relaxed) { show(Hud::Caps(!CAPS_ON.fetch_xor(true, Ordering::Relaxed)), 1400); }
+        }
+        // Text snippets: real keys only (the expansion itself arrives injected)
+        if down && k.flags.0 & LLKHF_INJECTED.0 == 0 { crate::snippets::on_key(vk, k.scanCode); }
+        let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
+        let win = || held(VK_LWIN) || held(VK_RWIN);
+        // Win+Alt+1…9: Dock app at that slot
+        if down && (0x31..=0x39).contains(&vk) && held(VK_MENU) && win() && crate::dock::number_shortcut((vk - 0x31) as usize) {
+            // Dummy key so releasing Win doesn't open Start
+            let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), ..Default::default() } } };
+            let u = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: KEYEVENTF_KEYUP, ..Default::default() } } };
+            SendInput(&[i, u], size_of::<INPUT>() as i32);
+            return true;
+        }
+        // Win+Space, Alt+Shift or Ctrl+Shift may have changed the keyboard language
+        let shift = [VK_SHIFT, VK_LSHIFT, VK_RSHIFT].iter().any(|v| v.0 as u32 == vk);
+        let alt_ctrl = [VK_MENU, VK_LMENU, VK_CONTROL, VK_LCONTROL, VK_RCONTROL].iter().any(|v| v.0 as u32 == vk);
+        if !down && ((vk == VK_SPACE.0 as u32 && win()) || (shift && (held(VK_MENU) || held(VK_CONTROL))) || (alt_ctrl && held(VK_SHIFT))) { context_poke(); }
     }
+    false
 }
-fn keyboard_thread() {
+
+/// Lock keys' state when the hook starts (on its thread).
+pub(crate) fn keys_init() {
     unsafe {
         CAPS_ON.store(GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0, Ordering::Relaxed);
         NUM_ON.store(GetKeyState(VK_NUMLOCK.0 as i32) & 1 != 0, Ordering::Relaxed);
-        let Ok(_h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), None, 0) else { return };
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }    }
+    }
 }
 /// WMI brightness events, no polling.
 fn brightness_thread() {
@@ -764,48 +756,73 @@ impl Online {
 fn net_thread() {
     use windows::Devices::Radios::{Radio, RadioKind, RadioState};
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-    let mut n = 0u32;
+    const NET_EVERY: Duration = Duration::from_secs(4);
+    const RADIO: Duration = Duration::from_secs(60);
+    const PRINT: Duration = Duration::from_secs(6);
+    const USE_RECHECK: Duration = Duration::from_secs(30);
+    let due = |t: Option<Instant>, every: Duration| t.is_none_or(|t| t.elapsed() >= every);
+    let (mut net_at, mut radio_at, mut print_at, mut use_at) = (None::<Instant>, None::<Instant>, Some(Instant::now()), None::<Instant>);
     let mut was_online: Option<bool> = None;
     let mut online = Online::new();
     let mut last_ssid: Option<String> = None;
+    // Windows writes who uses the mic, camera or screen under this key: its change wakes the thread, and
+    // otherwise nothing is read (four scans of it every 2 s were most of this thread's cost)
+    let uses = RegWatch::new(w!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore"));
+    let mut first = true;
     loop {
-        // Mic and camera in use, every 2 s (registry reads are cheap)
-        let mic_app = in_use_app("microphone");
-        let (mic, cam) = (mic_app.is_some(), in_use("webcam"));
-        // Call: a calling app uses the mic (start time kept while it's the same app)
-        if !sys::demo() {
-            let now_call = mic_app.as_deref().and_then(call_app);
-            let mut c = CALL.lock().unwrap();
-            let changed = match (&*c, &now_call) { (Some(a), Some(b)) => a.0 != b.0, (None, None) => false, _ => true };
-            if changed {
-                *c = now_call.map(|(n, e)| (n, e, Instant::now()));
-                drop(c);
-                unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); }
+        let wait = if first { Duration::ZERO } else if uses.is_none() { Duration::from_secs(2) } else { NET_EVERY.saturating_sub(net_at.map_or(NET_EVERY, |t| t.elapsed())) + Duration::from_millis(5) };
+        let mut changed = first || uses.is_none();
+        match &uses {
+            Some(u) => if unsafe { WaitForSingleObject(u.ev, wait.as_millis() as u32) } == WAIT_OBJECT_0 {
+                // An app starting to use something writes several values
+                std::thread::sleep(Duration::from_millis(150));
+                u.arm();
+                changed = true;
+            },
+            None => std::thread::sleep(wait),
+        }
+        if changed || due(use_at, USE_RECHECK) {
+            use_at = Some(Instant::now());
+            let mic_app = in_use_app("microphone");
+            let (mic, cam) = (mic_app.is_some(), in_use("webcam"));
+            // Call: a calling app uses the mic (start time kept while it's the same app)
+            if !sys::demo() {
+                let now_call = mic_app.as_deref().and_then(call_app);
+                let mut c = CALL.lock().unwrap();
+                let changed = match (&*c, &now_call) { (Some(a), Some(b)) => a.0 != b.0, (None, None) => false, _ => true };
+                if changed {
+                    *c = now_call.map(|(n, e)| (n, e, Instant::now()));
+                    drop(c);
+                    unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_HUD, WPARAM(1), LPARAM(0)); }
+                }
+            }
+            let pc = MIC.swap(mic, Ordering::Relaxed) != mic;
+            let cc = CAM.swap(cam, Ordering::Relaxed) != cam;
+            // Notify on start of use only, like iOS's privacy indicator
+            if !first && cc && cam { show(Hud::CamOn, 2200); } else if !first && pc && mic { show(Hud::MicOn, 2200); }
+            if pc || cc { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); } }
+            // Screen being recorded or shared: red dot with elapsed time next to the island
+            let recording = if sys::demo() { std::env::var_os("MACBAR_GRABATEST").is_some() } else { screen_captured() };
+            let before = { let mut g = RECORDING.lock().unwrap(); let before = g.is_some(); if recording != before { *g = recording.then(Instant::now); } before };
+            if recording != before {
+                if recording && !first { show(Hud::Recording, 2600); }
+                unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); }
             }
         }
-        let pc = MIC.swap(mic, Ordering::Relaxed) != mic;
-        let cc = CAM.swap(cam, Ordering::Relaxed) != cam;
-        // Notify on start of use only, like iOS's privacy indicator
-        if n > 0 && cc && cam { show(Hud::CamOn, 2200); } else if n > 0 && pc && mic { show(Hud::MicOn, 2200); }
-        if pc || cc { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); } }
-        // Screen being recorded or shared: red dot with elapsed time next to the island
-        let recording = if sys::demo() { std::env::var_os("MACBAR_GRABATEST").is_some() } else { screen_captured() };
-        let before = { let mut g = RECORDING.lock().unwrap(); let before = g.is_some(); if recording != before { *g = recording.then(Instant::now); } before };
-        if recording != before {
-            if recording && n > 0 { show(Hud::Recording, 2600); }
-            unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); }
-        }
-        // Printing: every 6 s, local printers only
-        if n % 3 == 1 && !sys::demo() {
+        // Printing: local printers only
+        if due(print_at, PRINT) && !sys::demo() {
+            print_at = Some(Instant::now());
             static JOBS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             let (j, doc) = print_jobs();
             let before = JOBS.swap(j, Ordering::Relaxed);
             if j > 0 && before == 0 { *PRINT_DOC.lock().unwrap() = doc; show(Hud::Print(true), 3000); }
             else if j == 0 && before > 0 { show(Hud::Print(false), 2400); }
         }
-        // Network every 4 s; Wi-Fi radio every ~30 s
-        if n % 2 == 0 {
-            let radio_off = if n % 15 == 0 || NET.lock().unwrap().radio_off {
+        // Network every 4 s; Wi-Fi radio every minute, or each time while it's off
+        if due(net_at, NET_EVERY) {
+            net_at = Some(Instant::now());
+            let radio_off = if due(radio_at, RADIO) || NET.lock().unwrap().radio_off {
+                radio_at = Some(Instant::now());
                 Radio::GetRadiosAsync().and_then(|o| o.join()).ok().and_then(|l| {
                     (0..l.Size().unwrap_or(0)).filter_map(|i| l.GetAt(i).ok()).find(|r| r.Kind().ok() == Some(RadioKind::WiFi)).and_then(|r| r.State().ok())
                 }).is_some_and(|s| s != RadioState::On)
@@ -822,8 +839,7 @@ fn net_thread() {
             was_online = Some(st.online);
             if changed { unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_NET, WPARAM(0), LPARAM(0)); } }
         }
-        n += 1;
-        std::thread::sleep(Duration::from_secs(2));
+        first = false;
     }
 }
 
@@ -1071,31 +1087,43 @@ fn lang_name(hkl: isize) -> String {
 static VD_NOW: Mutex<Option<(u8, u8)>> = Mutex::new(None);
 static VD_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Signalled when the virtual desktops registry key changes (switch, add, remove, rename).
-struct VdWatch { key: windows::Win32::System::Registry::HKEY, ev: HANDLE }
+/// Signalled when a registry key of the user, or anything under it, changes. One thread arms it and waits.
+struct RegWatch { key: windows::Win32::System::Registry::HKEY, ev: HANDLE }
 
-impl VdWatch {
-    fn new() -> Option<VdWatch> {
+impl RegWatch {
+    fn new(path: PCWSTR) -> Option<RegWatch> {
         use windows::Win32::System::Registry::*;
         unsafe {
             let mut key = HKEY::default();
-            RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops"), None, KEY_NOTIFY, &mut key).ok().ok()?;
+            RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_NOTIFY, &mut key).ok().ok()?;
             let Ok(ev) = windows::Win32::System::Threading::CreateEventW(None, false, false, None) else { let _ = RegCloseKey(key); return None };
-            let w = VdWatch { key, ev };
+            let w = RegWatch { key, ev };
             w.arm().then_some(w)
         }
     }
+    /// Asks for the next change. After a signal, arm before reading, so nothing is missed.
     fn arm(&self) -> bool {
         use windows::Win32::System::Registry::*;
         unsafe { RegNotifyChangeKeyValue(self.key, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, Some(self.ev), true).is_ok() }
     }
-    /// Changed since the last call? Re-arms before the caller reads, so nothing is missed.
-    fn changed(&self) -> bool {
-        let hit = unsafe { windows::Win32::System::Threading::WaitForSingleObject(self.ev, 0) } == WAIT_OBJECT_0;
-        hit && { self.arm(); true }
-    }
 }
 
+/// Wakes `context_thread` (auto-reset event; 0 until it starts).
+static CONTEXT_EV: AtomicIsize = AtomicIsize::new(0);
+
+/// The active window or the keyboard language may have changed.
+pub(crate) fn context_poke() {
+    let h = CONTEXT_EV.load(Ordering::Relaxed);
+    if h != 0 { unsafe { let _ = windows::Win32::System::Threading::SetEvent(HANDLE(h as _)); } }
+}
+
+/// How long the context thread may sleep: virtual desktops and most language changes wake it. With several
+/// keyboard layouts a slow check catches the ones made with the mouse.
+fn context_wait(vd_watched: bool, layouts: i32) -> u32 {
+    if !vd_watched { 250 } else if layouts > 1 { 1000 } else { 5000 }
+}
+
+/// Keyboard language, virtual desktop, and the CPU and memory warnings.
 fn context_thread() {
     let mut last_fg = HWND::default();
     let mut last_hkl = 0isize;
@@ -1104,18 +1132,33 @@ fn context_thread() {
     let mut mem_warned = false;
     // CPU sampled every 5 s; warns after 2 min above the threshold, re-arms below 70 %
     let cpu_cfg = || sys::config_value("alerta_cpu").and_then(|v| v.parse::<u32>().ok()).unwrap_or(90);
-    let mut cpu_limit = cpu_cfg();
+    let mut cpu_limit;
     let mut cpu_prev: Option<(u64, u64)> = None;
     let mut cpu_high = 0u32;
     let mut cpu_warned = false;
-    let mut n = 0u32;
-    // Desktop registry reads only when the key changes; without the watch, every tick as before
-    let vd = VdWatch::new();
+    const STATS: Duration = Duration::from_secs(5);
+    const VD_RECHECK: Duration = Duration::from_secs(10);
+    let mut stats_at = Instant::now();
+    let mut vd_at = None::<Instant>;
+    // Desktop registry reads only when the key changes; without the watch, every tick
+    let vd = RegWatch::new(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops"));
     VD_WATCHED.store(false, Ordering::Relaxed);
-    let mut vd_first = true;
+    let mut evs: Vec<HANDLE> = Vec::new();
+    if let Ok(e) = unsafe { windows::Win32::System::Threading::CreateEventW(None, false, false, None) } {
+        CONTEXT_EV.store(e.0 as isize, Ordering::Relaxed);
+        evs.push(e);
+    }
+    if let Some(w) = &vd { evs.push(w.ev); }
     loop {
-        std::thread::sleep(Duration::from_millis(250));
-        n += 1;
+        let ms = context_wait(vd.is_some(), unsafe { GetKeyboardLayoutList(None) });
+        let ms = ms.min(STATS.saturating_sub(stats_at.elapsed()).as_millis() as u32 + 1);
+        let hit = if evs.is_empty() { std::thread::sleep(Duration::from_millis(ms as u64)); None } else {
+            let r = unsafe { WaitForMultipleObjects(&evs, false, ms) };
+            evs.get((r.0 as usize).wrapping_sub(WAIT_OBJECT_0.0 as usize)).copied()
+        };
+        let vd_changed = hit.is_some() && vd.as_ref().is_some_and(|w| Some(w.ev) == hit) && { vd.as_ref().map(RegWatch::arm); true };
+        // The new layout takes a moment to reach the window after the keys
+        if hit.is_some() && !vd_changed { std::thread::sleep(Duration::from_millis(60)); }
         unsafe {
             // Language: only counts if it changes within the SAME window (Win+Space, Alt+Shift)
             let fg = GetForegroundWindow();
@@ -1130,8 +1173,8 @@ fn context_thread() {
             }
         }
         // Plus a slow recheck in case Explorer recreates the key
-        if vd_first || n % 40 == 0 || vd.as_ref().is_none_or(VdWatch::changed) {
-            vd_first = false;
+        if vd_changed || vd.is_none() || vd_at.is_none_or(|t| t.elapsed() >= VD_RECHECK) {
+            vd_at = Some(Instant::now());
             let d = desktop_now();
             let idx = d.as_ref().map(|x| x.0);
             *VD_NOW.lock().unwrap() = d.as_ref().map(|x| (x.0, x.1));
@@ -1151,9 +1194,11 @@ fn context_thread() {
                 unsafe { let _ = PostMessageW(Some(bar_hwnd()), WM_VDESK, WPARAM(0), LPARAM(0)); }
             }
         }
+        if stats_at.elapsed() < STATS { continue; }
+        stats_at = Instant::now();
         // Re-read: Settings can change the threshold at runtime
-        if n % 20 == 0 { cpu_limit = cpu_cfg(); }
-        if n % 20 == 0 && cpu_limit > 0 {
+        cpu_limit = cpu_cfg();
+        if cpu_limit > 0 {
             if let Some(pct) = cpu_sample(&mut cpu_prev) {
                 if pct >= cpu_limit { cpu_high += 1; } else { cpu_high = 0; }
                 if cpu_high >= 24 && !cpu_warned { cpu_warned = true; show(Hud::Cpu(pct.min(100) as u8), 4000); }
@@ -1161,13 +1206,11 @@ fn context_thread() {
             }
         }
         // Memory: warn once above 90 %, re-arm below 80 %
-        if n % 8 == 0 {
-            let mut ms = windows::Win32::System::SystemInformation::MEMORYSTATUSEX { dwLength: std::mem::size_of::<windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32, ..Default::default() };
-            if unsafe { windows::Win32::System::SystemInformation::GlobalMemoryStatusEx(&mut ms) }.is_ok() {
-                let l = ms.dwMemoryLoad;
-                if l >= 90 && !mem_warned { mem_warned = true; show(Hud::Mem(l as u8), 3500); }
-                if l < 80 { mem_warned = false; }
-            }
+        let mut ms = windows::Win32::System::SystemInformation::MEMORYSTATUSEX { dwLength: std::mem::size_of::<windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32, ..Default::default() };
+        if unsafe { windows::Win32::System::SystemInformation::GlobalMemoryStatusEx(&mut ms) }.is_ok() {
+            let l = ms.dwMemoryLoad;
+            if l >= 90 && !mem_warned { mem_warned = true; show(Hud::Mem(l as u8), 3500); }
+            if l < 80 { mem_warned = false; }
         }
     }
 }
@@ -1189,7 +1232,7 @@ pub fn start() {
     std::thread::spawn(volume_thread);
     std::thread::spawn(brightness_thread);
     std::thread::spawn(net_thread);
-    std::thread::spawn(keyboard_thread);
+    crate::keyhook::start();
     std::thread::spawn(watch_thread);
     std::thread::spawn(dl_thread);
 }

@@ -458,7 +458,8 @@ impl FrameClock {
 
 /// Refreshes per painted frame: up to ~60 fps (at 240 Hz, one in four, so frames last equally; +1 Hz
 /// so 59.94/119.88 count as whole).
-pub(crate) fn frame_divisor(hz: f64) -> u32 { (((hz + 1.0) / 60.0).floor() as u32).max(1) }
+#[cfg(test)]
+pub(crate) fn frame_divisor(hz: f64) -> u32 { crate::vsync::divisor(hz, 60.0) }
 
 /// App name tooltip: appears in place, slides between icons (cross-fading the name while the width
 /// changes) and fades out where it was.

@@ -8,14 +8,19 @@ use super::*;
 static CLIPS: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 const CLIP_MAX: usize = 40;
 
-/// Watches the clipboard via its sequence number; doesn't open it unless it changed.
+/// Something was copied (`WM_CLIPBOARDUPDATE`).
+pub static CLIP_WAKE: sys::Signal = sys::Signal::new();
+
+/// Keeps what is copied; asleep until then.
 pub fn clip_start() {
     std::thread::Builder::new().name("portapapeles".into()).spawn(|| {
         use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
         let mut last = unsafe { GetClipboardSequenceNumber() };
         clip_load();
         loop {
-            std::thread::sleep(Duration::from_millis(700));
+            CLIP_WAKE.wait();
+            // A copy often comes in several steps: read the final result
+            std::thread::sleep(Duration::from_millis(400));
             let n = unsafe { GetClipboardSequenceNumber() };
             if n == last { continue; }
             last = n;

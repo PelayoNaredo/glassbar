@@ -760,7 +760,7 @@ fn ensure_started() {
                     }
                     sh.ver += 1;
                 }
-                std::thread::sleep(Duration::from_secs(1));
+                deskdata::pace(Duration::from_secs(1));
             }
         });
     });

@@ -178,7 +178,7 @@ fn recompute_profile(k: usize) {
     place_bar();
     unsafe {
         if crate::card::reduced_motion() { PV.with(|p| if let Some(pv) = p.borrow_mut().as_mut() { pv.from = pv.to.clone(); }); }
-        SetTimer(Some(bar), TIMER_ANIM, 15, None);
+        crate::vsync::animate(bar, TIMER_ANIM);
     }
     redraw();
 }
@@ -195,7 +195,7 @@ fn is_profile() -> bool { PV.with(|p| p.borrow().as_ref().is_some_and(|pv| match
 pub(crate) fn close() {
     let Some(pv) = PV.with(|p| p.borrow_mut().take()) else { return };
     unsafe {
-        let _ = KillTimer(Some(pv.bar), TIMER_ANIM);
+        crate::vsync::stop(pv.bar, TIMER_ANIM);
         for l in &pv.layers { let _ = DestroyWindow(l.hwnd); }
         let _ = DestroyWindow(pv.bar);
     }
@@ -205,7 +205,7 @@ pub(crate) fn close() {
 fn apply_now() {
     let Some(pv) = PV.with(|p| p.borrow_mut().take()) else { return };
     unsafe {
-        let _ = KillTimer(Some(pv.bar), TIMER_ANIM);
+        crate::vsync::stop(pv.bar, TIMER_ANIM);
         for l in &pv.layers { let _ = DestroyWindow(l.hwnd); }
         let _ = DestroyWindow(pv.bar);
     }
@@ -244,7 +244,7 @@ fn recompute(opts: Option<Opts>, alt: usize) {
     place_bar();
     unsafe {
         if crate::card::reduced_motion() { PV.with(|p| if let Some(pv) = p.borrow_mut().as_mut() { pv.from = pv.to.clone(); }); }
-        SetTimer(Some(bar), TIMER_ANIM, 15, None);
+        crate::vsync::animate(bar, TIMER_ANIM);
     }
     redraw();
 }
@@ -500,7 +500,7 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             }
             WM_TIMER if wp.0 == TIMER_ANIM => {
                 let done = PV.with(|p| p.borrow().as_ref().is_none_or(|pv| pv.t0.elapsed().as_secs_f32() >= ANIM_S + 0.05));
-                if done { let _ = KillTimer(Some(hwnd), TIMER_ANIM); }
+                if done { crate::vsync::stop(hwnd, TIMER_ANIM); }
                 redraw();
                 LRESULT(0)
             }

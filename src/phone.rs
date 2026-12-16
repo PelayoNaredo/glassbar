@@ -37,6 +37,7 @@ const AUMID: &str = "Microsoft.YourPhone_8wekyb3d8bbwe";
 pub fn start() {
     if STARTED.swap(true, Ordering::Relaxed) { return; }
     std::thread::spawn(|| {
+        sys::background();
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
         let wic: Option<IWICImagingFactory> = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok() };
         let mut thumbs: HashMap<String, Option<Arc<Vec<u8>>>> = HashMap::new();
@@ -76,11 +77,10 @@ pub fn start() {
             st.photos = photos.clone();
             *PHONE.lock().unwrap() = st;
             // Every 4 s; paused while the desktop isn't visible
-            for _ in 0..40 {
-                std::thread::sleep(Duration::from_millis(100));
-                if PHONE_NOW.swap(false, Ordering::Relaxed) { break; }
-            }
-            while !deskdata::VISIBLE.load(Ordering::Relaxed) && !PHONE_NOW.load(Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(1000)); }
+            let now = || PHONE_NOW.load(Ordering::SeqCst);
+            deskdata::nap(Duration::from_secs(4), now);
+            deskdata::wait_visible(now);
+            PHONE_NOW.store(false, Ordering::SeqCst);
         }
     });
 }
@@ -188,7 +188,7 @@ pub fn pick_wallpaper() {
             lines.push(format!("fondo_movil = {path}"));
             Some(lines.join("\n") + "\n")
         });
-        PHONE_NOW.store(true, Ordering::Relaxed);
+        deskdata::request(&PHONE_NOW);
     });
 }
 
@@ -274,22 +274,20 @@ static WINDOW_CACHE: Mutex<Vec<PNotif>> = Mutex::new(Vec::new());
 
 fn running() -> bool { phone_pid().is_some() }
 
+/// Phone Link's process. Once found, its handle says whether it's still alive: no more searching.
 fn phone_pid() -> Option<u32> {
-    use windows::Win32::System::Diagnostics::ToolHelp::*;
-    unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return None };
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut found = None;
-        if Process32FirstW(snap, &mut e).is_ok() {
-            loop {
-                let n = String::from_utf16_lossy(&e.szExeFile[..e.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)]);
-                if n.eq_ignore_ascii_case("PhoneExperienceHost.exe") { found = Some(e.th32ProcessID); break; }
-                if Process32NextW(snap, &mut e).is_err() { break; }
-            }
-        }
-        let _ = CloseHandle(snap);
-        found
+    use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    static SEEN: Mutex<Option<(u32, isize)>> = Mutex::new(None);
+    let mut g = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((pid, h)) = *g {
+        let h = HANDLE(h as _);
+        if unsafe { WaitForSingleObject(h, 0) } == WAIT_TIMEOUT { return Some(pid); }
+        unsafe { let _ = CloseHandle(h); }
+        *g = None;
     }
+    let pid = crate::procs::list(Duration::from_secs(10)).iter().find(|p| p.name.eq_ignore_ascii_case("PhoneExperienceHost.exe"))?.pid;
+    *g = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok().map(|h| (pid, h.0 as isize));
+    Some(pid)
 }
 
 fn texts(n: &UserNotification) -> Vec<String> {
@@ -368,7 +366,27 @@ type ColBytes = unsafe extern "C" fn(*mut core::ffi::c_void, i32) -> i32;
 type ColI64 = unsafe extern "C" fn(*mut core::ffi::c_void, i32) -> i64;
 type End = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
 
+/// Date and size of the notification database and its journal: while they stay, its contents do too.
+pub(crate) type DbStamp = [Option<(std::time::SystemTime, u64)>; 2];
+pub(crate) fn notices_stamp() -> DbStamp {
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_default() + "\\Microsoft\\Windows\\Notifications\\wpndatabase.db";
+    [base.clone(), base + "-wal"].map(|p| std::fs::metadata(p).ok().and_then(|m| Some((m.modified().ok()?, m.len()))))
+}
+
+/// The phone's notifications and the unread badge, read again only when the database changed (or after a
+/// minute, in case a change left no trace).
 fn wpn_phone_notifs() -> Option<(Vec<PNotif>, u32)> {
+    static LAST: Mutex<Option<(DbStamp, Instant, (Vec<PNotif>, u32))>> = Mutex::new(None);
+    let mut g = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    // Before reading: a change meanwhile makes the next call read again
+    let stamp = notices_stamp();
+    if let Some((s, t, v)) = g.as_ref() { if *s == stamp && t.elapsed() < Duration::from_secs(60) { return Some(v.clone()); } }
+    let v = read_phone_notifs()?;
+    *g = Some((stamp, Instant::now(), v.clone()));
+    Some(v)
+}
+
+fn read_phone_notifs() -> Option<(Vec<PNotif>, u32)> {
     unsafe {
         let lib = windows::Win32::System::LibraryLoader::LoadLibraryW(w!("winsqlite3.dll")).ok()?;
         let f = |n: windows::core::PCSTR| windows::Win32::System::LibraryLoader::GetProcAddress(lib, n);
@@ -508,7 +526,7 @@ pub fn dismiss(id: u32) {
         if let Ok(l) = UserNotificationListener::Current() { let _ = l.RemoveNotification(id); }
         // In case Windows refuses (unpackaged app): at least it disappears from the widget
         HIDDEN.lock().unwrap().push(id);
-        PHONE_NOW.store(true, Ordering::Relaxed);
+        deskdata::request(&PHONE_NOW);
     });
 }
 
@@ -520,7 +538,7 @@ pub fn ask_access() {
                 sys::open("ms-settings:privacy-notifications");
             }
         }
-        PHONE_NOW.store(true, Ordering::Relaxed);
+        deskdata::request(&PHONE_NOW);
     });
 }
 

@@ -1622,7 +1622,7 @@ fn open() {
         with(|d| d.refresh());
         sync_window();
         if o.hide_taskbar { taskbar::hide(); }
-        SetTimer(Some(h), TIMER_REFRESH, 1000, None);
+        SetTimer(Some(h), TIMER_REFRESH, sys::to_next_second(), None);
         if o.hides() { SetTimer(Some(h), TIMER_PEEK, 120, None); }
         if preview_test() { SetTimer(Some(h), TIMER_TEST, 700, None); }
         if crate::displays::follows() && crate::displays::all().len() > 1 { SetTimer(Some(h), TIMER_FOLLOW, 150, None); }
@@ -2038,6 +2038,20 @@ fn follow() -> Option<String> {
     None
 }
 
+/// Does a window touch the Dock's spot? Windows only move by hand or when another becomes active: otherwise
+/// the last answer is good for three checks (it walks every window).
+fn covered_now(r: RECT) -> bool {
+    thread_local! { static LAST: std::cell::Cell<(u32, isize, RECT, bool)> = const { std::cell::Cell::new((0, 0, RECT { left: 0, top: 0, right: 0, bottom: 0 }, false)) }; }
+    let (n, fg, at, was) = LAST.get();
+    let now = unsafe { GetForegroundWindow() }.0 as isize;
+    let button = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0;
+    if n > 0 && now == fg && at == r && !button { LAST.set((n - 1, fg, at, was)); return was; }
+    let c = shell::covered(r);
+    // (a window that just became active may still be moving into place: look again right away)
+    LAST.set((if now == fg && !button { 3 } else { 0 }, now, r, c));
+    c
+}
+
 /// Autohide watch: the mouse at the bottom edge brings it out; away for a while, it leaves.
 fn peek() {
     let mut pt = POINT::default();
@@ -2047,7 +2061,7 @@ fn peek() {
         if !d.opts.hides() { return None; }
         let r = d.want_rect();
         // Smart hide: visible while no window touches its spot
-        let clear = d.opts.smart && !d.opts.autohide && !crate::fullscreen() && !shell::covered(d.rest_slab_scr());
+        let clear = d.opts.smart && !d.opts.autohide && !crate::fullscreen() && !covered_now(d.rest_slab_scr());
         if clear { d.hide_at = None; if !d.show_to { d.show_to = true; return Some(true); } return None; }
         if !d.show_to {
             let in_x = pt.x >= r.left - 20 && pt.x <= r.right + 20;
@@ -2076,7 +2090,7 @@ fn peek() {
     }
 }
 
-/// Every second: windows, fullscreen, the Windows taskbar and the reservation.
+/// Every 2 s: windows, fullscreen, the Windows taskbar and the reservation.
 fn tick() {
     // Repaint only if something visible changed (zero frames at rest)
     let before = with(|d| d.look());
@@ -2111,7 +2125,8 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 
             WM_TIMER => {
                 match wp.0 {
-                    TIMER_REFRESH => tick(),
+                    // (every 2 s: what changes with the active window arrives at once through `poke`)
+                    TIMER_REFRESH => { SetTimer(Some(h), TIMER_REFRESH, sys::to_next_second() + 1000, None); tick(); }
                     TIMER_POKE => {
                         // (repaint only if something visible changed: Windows reports many activations)
                         let _ = KillTimer(Some(h), TIMER_POKE);
@@ -2447,8 +2462,19 @@ fn start_badges(h: HWND) {
     let hv = h.0 as isize;
     let j = std::thread::Builder::new().name("dock-avisos".into()).stack_size(512 * 1024).spawn(move || {
         unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
+        sys::background();
         let mut last: Option<Vec<(String, u32)>> = None;
+        let mut read: Option<(crate::phone::DbStamp, Instant)> = None;
         loop {
+            // Windows is asked again only if its notification database changed (or after a minute)
+            let stamp = crate::phone::notices_stamp();
+            if read.is_some_and(|(s, t)| s == stamp && t.elapsed() < Duration::from_secs(60)) {
+                let (m, cv) = &*st;
+                let g = m.lock().unwrap();
+                if *cv.wait_timeout_while(g, Duration::from_secs(8), |s| !*s).unwrap().0 { break; }
+                continue;
+            }
+            read = Some((stamp, Instant::now()));
             let now = shell::notif_counts();
             // No permission to read them: check again once in a blue moon
             let wait = if now.is_some() { 8 } else { 60 };

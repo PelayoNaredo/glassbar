@@ -162,6 +162,7 @@ pub fn set_options(o: Options) {
     OPTIONS.store(to_byte(o), Ordering::Relaxed);
     // Tokens just enabled: read them now
     OPENCODE_REQUEST.store(true, Ordering::Relaxed);
+    poke();
     crate::repaint_bar();
 }
 
@@ -248,44 +249,27 @@ static OPENCODE_SERVICE: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 /// One process scan. `cache`: already classified pids (with name) so paths and command lines aren't
 /// re-read; pruned to live processes.
 fn scan(cache: &mut HashMap<u32, (String, Option<Ia>)>) -> Vec<(Ia, u32)> {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Diagnostics::ToolHelp::*;
     let me = std::process::id();
     let mut ias = Vec::new();
     let mut alive: Vec<u32> = Vec::with_capacity(32);
     let mut service = false;
-    unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return ias };
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut ok = Process32FirstW(snap, &mut e).is_ok();
-        while ok {
-            let (pid, ppid) = (e.th32ProcessID, e.th32ParentProcessID);
-            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
-            // Cheap filter before allocating: short names starting like the ones we care about
-            let c0 = e.szExeFile[0] | 0x20;
-            let maybe = n <= 16 && matches!(c0, 0x63 /* c */ | 0x67 /* g */ | 0x6F /* o */ | 0x6E /* n */ | 0x62 /* b */);
-            // Processes Glassbar itself launches (OpenCode stats) don't count
-            if maybe && ppid != me && pid != me {
-                let name = String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase();
-                if matches!(name.as_str(), "claude.exe" | "codex.exe" | "gemini.exe" | "opencode.exe" | "opencode-cli.exe" | "node.exe" | "bun.exe") {
-                    alive.push(pid);
-                    let ia = match cache.get(&pid) {
-                        Some((nm, ia)) if *nm == name => *ia,
-                        _ => {
-                            let exe = crate::sys::process_path(pid).unwrap_or_else(|| name.clone());
-                            let cmd = if matches!(name.as_str(), "claude.exe" | "codex.exe" | "gemini.exe") { String::new() } else { command_line(pid).unwrap_or_default() };
-                            let ia = classify(&exe, &cmd);
-                            cache.insert(pid, (name.clone(), ia));
-                            ia
-                        }
-                    };
-                    if ia.is_none() && name.starts_with("opencode") { service = true; }
-                    if let Some(ia) = ia { ias.push((ia, pid)); }
-                }
+    for p in crate::procs::list(Duration::from_millis(500)).iter() {
+        // Processes Glassbar itself launches (OpenCode stats) don't count
+        if p.ppid == me || p.pid == me { continue; }
+        let Some(name) = ["claude.exe", "codex.exe", "gemini.exe", "opencode.exe", "opencode-cli.exe", "node.exe", "bun.exe"].into_iter().find(|n| p.name.eq_ignore_ascii_case(n)) else { continue };
+        alive.push(p.pid);
+        let ia = match cache.get(&p.pid) {
+            Some((nm, ia)) if nm == name => *ia,
+            _ => {
+                let exe = crate::sys::process_path(p.pid).unwrap_or_else(|| name.to_string());
+                let cmd = if matches!(name, "claude.exe" | "codex.exe" | "gemini.exe") { String::new() } else { command_line(p.pid).unwrap_or_default() };
+                let ia = classify(&exe, &cmd);
+                cache.insert(p.pid, (name.to_string(), ia));
+                ia
             }
-            ok = Process32NextW(snap, &mut e).is_ok();
-        }
-        let _ = CloseHandle(snap);
+        };
+        if ia.is_none() && name.starts_with("opencode") { service = true; }
+        if let Some(ia) = ia { ias.push((ia, p.pid)); }
     }
     cache.retain(|p, _| alive.contains(p));
     OPENCODE_SERVICE.store(service, Ordering::Relaxed);
@@ -296,18 +280,21 @@ fn scan(cache: &mut HashMap<u32, (String, Option<Ia>)>) -> Vec<(Ia, u32)> {
 fn is_service(cmd: &str) -> bool { cmd.split_whitespace().any(|a| a.trim_matches('"') == "serve") }
 
 /// Parent of each process (fresh snapshot; only needed on click).
-pub(crate) fn parents() -> HashMap<u32, u32> {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Diagnostics::ToolHelp::*;
-    let mut out = HashMap::new();
-    unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut ok = Process32FirstW(snap, &mut e).is_ok();
-        while ok { out.insert(e.th32ProcessID, e.th32ParentProcessID); ok = Process32NextW(snap, &mut e).is_ok(); }
-        let _ = CloseHandle(snap);
-    }
-    out
+pub(crate) fn parents() -> HashMap<u32, u32> { crate::procs::list(Duration::ZERO).iter().map(|p| (p.pid, p.ppid)).collect() }
+
+/// Shortest and longest time between scans: a window or title change asks for one, the long one finds
+/// the assistants that start or end without either.
+const SCAN_MIN: Duration = Duration::from_secs(4);
+const SCAN_MAX: Duration = Duration::from_secs(15);
+static POKE: (Mutex<bool>, std::sync::Condvar) = (Mutex::new(false), std::sync::Condvar::new());
+
+/// The active window or its title changed, so an assistant may have been opened or closed.
+pub fn poke() { if let Ok(mut g) = POKE.0.lock() { if !*g { *g = true; POKE.1.notify_one(); } } }
+
+fn scan_wait() {
+    std::thread::sleep(SCAN_MIN);
+    let Ok(g) = POKE.0.lock() else { return };
+    if let Ok((mut g, _)) = POKE.1.wait_timeout_while(g, SCAN_MAX - SCAN_MIN, |p| !*p) { *g = false; }
 }
 
 fn exe_of(pid: u32) -> Option<String> { crate::sys::process_path(pid) }
@@ -396,14 +383,15 @@ fn read_opencode(cli: &Path, standalone: bool) -> Option<u64> {
 /// OpenCode tokens are being read right now (own thread: takes seconds).
 static OPENCODE_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Watches which assistants are open and reads their data. Cost: a process snapshot every 4 s, nothing
+/// Watches which assistants are open and reads their data. Cost: a process list every 4-15 s, nothing
 /// when no assistant is on the bar; Codex sessions every 12 s, OpenCode CLI every 10 min, only when visible.
 pub fn start() {
     std::thread::spawn(|| {
+        crate::sys::background();
         let mut last_codex: Option<SystemTime> = None;
         let mut last_opencode: Option<Instant> = None;
         let mut cache: HashMap<u32, (String, Option<Ia>)> = HashMap::new();
-        let mut tick = 0u32;
+        let mut codex_at: Option<Instant> = None;
         loop {
             if !any_on_bar() {
                 if OPEN.swap(0, Ordering::Relaxed) != 0 { crate::repaint_bar(); }
@@ -411,7 +399,6 @@ pub fn start() {
                 std::thread::sleep(Duration::from_secs(5));
                 continue;
             }
-            tick = tick.wrapping_add(1);
             let ias = scan(&mut cache);
             let mut bits = 0u8;
             for (ia, _) in &ias { bits |= ia.bit(); }
@@ -422,7 +409,8 @@ pub fn start() {
 
             // Codex: reread when its newest session changes (right away when just opened)
             let codex = bits & Ia::Codex.bit() != 0 && on_bar(Ia::Codex);
-            if codex && (tick % 3 == 0 || changed) {
+            if codex && (changed || codex_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(11))) {
+                codex_at = Some(Instant::now());
                 let m = latest_session().map(|x| x.1);
                 if m.is_some() && m != last_codex {
                     last_codex = m;
@@ -459,7 +447,7 @@ pub fn start() {
                 }
             } else if bits & Ia::OpenCode.bit() == 0 { last_opencode = None; }
             if changed { crate::repaint_bar(); }
-            std::thread::sleep(Duration::from_secs(4));
+            scan_wait();
         }
     });
 }
@@ -599,7 +587,7 @@ mod tests {
         let ias = scan(&mut cache);
         let first = t.elapsed();
         let t = Instant::now();
-        for _ in 0..20 { scan(&mut cache); }
+        for _ in 0..20 { crate::procs::list(Duration::ZERO); scan(&mut cache); }
         println!("assistants: {:?}, OpenCode service: {}, first: {:?}, next: {:?} each", ias, OPENCODE_SERVICE.load(Ordering::Relaxed), first, t.elapsed() / 20);
     }
 

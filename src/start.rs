@@ -1,7 +1,7 @@
 //! Own Start menu: a glass panel with the Dock's pinned apps, the most used ones (Windows' own
 //! counts), recent files, the account and power buttons. Typing turns it into the search, whose field
-//! sits in the very same place. Off by default (`menu_inicio = si`); when on, a WH_KEYBOARD_LL hook on
-//! its own thread takes the lone Windows key and Ctrl+Esc (logic in `start_model`).
+//! sits in the very same place. Off by default (`menu_inicio = si`); when on, the keyboard hook
+//! (`keyhook`) takes the lone Windows key and Ctrl+Esc (logic in `start_model`).
 
 use super::*;
 use popup::{Content, Re, Ui};
@@ -36,7 +36,8 @@ const ICON_PX: u32 = 64;
 const ID_FIELD: u32 = 1;
 const ID_ITEM0: u32 = 100;
 
-static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+/// Does the keyboard hook look at keys?
+static ON: AtomicBool = AtomicBool::new(false);
 /// Window that gets `WM_START_MENU` (the bar).
 static DEST: AtomicIsize = AtomicIsize::new(0);
 /// Which Windows key to release after the mask.
@@ -50,39 +51,25 @@ pub(crate) fn set_enabled(on: bool) {
     if on { enable(); } else { disable(); }
 }
 
-/// Startup (UI thread): only if enabled, so off means no keyboard hook.
+/// Startup (UI thread): only if enabled.
 pub fn start() { if enabled() { enable(); } }
 
 fn enable() {
     DEST.store(bar_hwnd().0 as isize, Ordering::Relaxed);
     refresh();
-    if HOOK_THREAD.load(Ordering::Relaxed) != 0 { return; }
-    let _ = std::thread::Builder::new().name("menu-inicio".into()).stack_size(256 * 1024).spawn(hook_thread);
+    ON.store(true, Ordering::Relaxed);
+    crate::keyhook::start();
 }
 
-fn disable() {
-    let tid = HOOK_THREAD.swap(0, Ordering::Relaxed);
-    if tid != 0 { unsafe { let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0)); } }
-}
+fn disable() { ON.store(false, Ordering::Relaxed); }
 
 thread_local! { static KEYS: std::cell::Cell<Keys> = const { std::cell::Cell::new(Keys::new()) }; }
 
-fn hook_thread() {
-    unsafe {
-        // Message queue before publishing the id, or `disable`'s WM_QUIT could be lost
-        let mut msg = MSG::default();
-        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
-        let tid = GetCurrentThreadId();
-        if HOOK_THREAD.compare_exchange(0, tid, Ordering::Relaxed, Ordering::Relaxed).is_err() { return; }
-        let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), None, 0) else { let _ = HOOK_THREAD.compare_exchange(tid, 0, Ordering::Relaxed, Ordering::Relaxed); return };
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            if msg.hwnd.0.is_null() && msg.message == WM_INJECT { mask_and_release(WIN_VK.load(Ordering::Relaxed) as u16); continue; }
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-        let _ = UnhookWindowsHookEx(h);
-        let _ = HOOK_THREAD.compare_exchange(tid, 0, Ordering::Relaxed, Ordering::Relaxed);
-    }
+/// A message posted to the hook thread; true if it was ours.
+pub(crate) fn on_thread_message(m: u32) -> bool {
+    if m != WM_INJECT { return false; }
+    mask_and_release(WIN_VK.load(Ordering::Relaxed) as u16);
+    true
 }
 
 /// Mask key down and up, then the Windows key release that was held back.
@@ -92,27 +79,22 @@ fn mask_and_release(win: u16) {
     unsafe { SendInput(&v, size_of::<INPUT>() as i32); }
 }
 
-/// Minimal work: decide with `Keys` and post messages. Never blocks (Windows drops slow hooks).
-unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+/// From the keyboard hook: decide with `Keys` and post messages. True swallows the key.
+pub(crate) fn on_key(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
+    if !ON.load(Ordering::Relaxed) { KEYS.with(|c| c.set(Keys::new())); return false; }
     unsafe {
-        if code >= 0 {
-            let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
-            let m = wp.0 as u32;
-            let down = m == WM_KEYDOWN || m == WM_SYSKEYDOWN;
-            let dest = DEST.load(Ordering::Relaxed);
-            let allowed = dest != 0 && !IsHungAppWindow(HWND(dest as _)).as_bool() && !crate::fullscreen();
-            let ctrl = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0;
-            let mut t = KEYS.with(|c| c.get());
-            let out = t.step(model::key(k.vkCode), down, k.flags.0 & LLKHF_INJECTED.0 != 0, ctrl, allowed);
-            KEYS.with(|c| c.set(t));
-            if out.open { let _ = PostMessageW(Some(HWND(dest as _)), WM_START_MENU, WPARAM(0), LPARAM(0)); }
-            if out.reinject_win_up {
-                WIN_VK.store(k.vkCode, Ordering::Relaxed);
-                let _ = PostThreadMessageW(GetCurrentThreadId(), WM_INJECT, WPARAM(0), LPARAM(0));
-            }
-            if out.swallow { return LRESULT(1); }
+        let dest = DEST.load(Ordering::Relaxed);
+        let allowed = dest != 0 && !IsHungAppWindow(HWND(dest as _)).as_bool() && !crate::fullscreen();
+        let ctrl = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0;
+        let mut t = KEYS.with(|c| c.get());
+        let out = t.step(model::key(k.vkCode), down, k.flags.0 & LLKHF_INJECTED.0 != 0, ctrl, allowed);
+        KEYS.with(|c| c.set(t));
+        if out.open { let _ = PostMessageW(Some(HWND(dest as _)), WM_START_MENU, WPARAM(0), LPARAM(0)); }
+        if out.reinject_win_up {
+            WIN_VK.store(k.vkCode, Ordering::Relaxed);
+            let _ = PostThreadMessageW(GetCurrentThreadId(), WM_INJECT, WPARAM(0), LPARAM(0));
         }
-        CallNextHookEx(None, code, wp, lp)
+        out.swallow
     }
 }
 

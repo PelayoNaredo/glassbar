@@ -188,7 +188,7 @@ pub fn begin(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (from * 255.0) as u8, LWA_ALPHA);
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_SHOWWINDOW);
         let _ = s;
-        SetTimer(Some(hwnd), TIMER_REVEAL, 10, None);
+        crate::vsync::animate(hwnd, TIMER_REVEAL);
         let _ = InvalidateRect(Some(bar_hwnd()), None, false);
     }
 }
@@ -201,7 +201,7 @@ pub fn dismiss(hwnd: HWND) {
         let _ = GetWindowRect(hwnd, &mut r);
         let from = cur_alpha(hwnd);
         REVEALS.with(|m| m.borrow_mut().insert(hwnd.0 as isize, (Instant::now(), r.left, r.top, false, from)));
-        SetTimer(Some(hwnd), TIMER_REVEAL, 10, None);
+        crate::vsync::animate(hwnd, TIMER_REVEAL);
         let _ = InvalidateRect(Some(bar_hwnd()), None, false);
     }
 }
@@ -214,7 +214,7 @@ pub fn shown(hwnd: HWND) -> bool { let v = unsafe { IsWindowVisible(hwnd).as_boo
 
 /// Advances the animation (from WM_TIMER). true while running.
 pub fn step(hwnd: HWND) -> bool {
-    let Some((t0, _x, _y, entering, from)) = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).copied()) else { unsafe { let _ = KillTimer(Some(hwnd), TIMER_REVEAL); } return false };
+    let Some((t0, _x, _y, entering, from)) = REVEALS.with(|r| r.borrow().get(&(hwnd.0 as isize)).copied()) else { unsafe { crate::vsync::stop(hwnd, TIMER_REVEAL); } return false };
     let ms = t0.elapsed().as_secs_f32() * 1000.0;
     let dur = if entering { REVEAL_MS } else { HIDE_MS };
     let t = (ms / dur).min(1.0);
@@ -223,12 +223,12 @@ pub fn step(hwnd: HWND) -> bool {
             // Opacity reaches full in 150 ms; the scale finishes later with a slight overshoot
             let a = from + (1.0 - from) * ease_out(ms / 150.0);
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (a * 255.0) as u8, LWA_ALPHA);
-            if t >= 1.0 { let _ = KillTimer(Some(hwnd), TIMER_REVEAL); REVEALS.with(|r| r.borrow_mut().remove(&(hwnd.0 as isize))); }
+            if t >= 1.0 { crate::vsync::stop(hwnd, TIMER_REVEAL); REVEALS.with(|r| r.borrow_mut().remove(&(hwnd.0 as isize))); }
         } else {
             let a = from * (1.0 - ease_out(t));
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (a * 255.0) as u8, LWA_ALPHA);
             if t >= 1.0 {
-                let _ = KillTimer(Some(hwnd), TIMER_REVEAL);
+                crate::vsync::stop(hwnd, TIMER_REVEAL);
                 REVEALS.with(|r| r.borrow_mut().remove(&(hwnd.0 as isize)));
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 let _ = InvalidateRect(Some(bar_hwnd()), None, false);
@@ -652,7 +652,7 @@ fn paint(hwnd: HWND) {
             if let Some(c) = w.content.as_mut() { c.paint(&mut ui); }
             rt.PopLayer();
             if moving || w.content.as_ref().is_some_and(|c| c.animating()) || REVEALS.with(|r| r.borrow().contains_key(&(hwnd.0 as isize))) {
-                SetTimer(Some(hwnd), TIMER_ANIM_P, 15, None);
+                crate::vsync::animate(hwnd, TIMER_ANIM_P);
             } else if let Some(ms) = w.content.as_ref().and_then(|c| c.wake_ms()) {
                 SetTimer(Some(hwnd), TIMER_ANIM_P, ms.clamp(10, 5000), None);
             }
@@ -776,7 +776,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_TIMER => {
                 if wp.0 == TIMER_REVEAL { step(hwnd); }
-                else if wp.0 == TIMER_ANIM_P { let _ = KillTimer(Some(hwnd), TIMER_ANIM_P); let _ = InvalidateRect(Some(hwnd), None, false); }
+                else if wp.0 == TIMER_ANIM_P { crate::vsync::stop(hwnd, TIMER_ANIM_P); let _ = InvalidateRect(Some(hwnd), None, false); }
                 else if wp.0 == TIMER_TICK_P {
                     let r = with_pw(hwnd, |w| w.content.as_mut().map(|c| c.tick()).unwrap_or(false)).unwrap_or(false);
                     if r { resize_if_needed(hwnd); let _ = InvalidateRect(Some(hwnd), None, false); }

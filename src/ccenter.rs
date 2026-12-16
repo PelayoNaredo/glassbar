@@ -655,7 +655,7 @@ fn paint(hwnd: HWND) {
             }
             rt.BeginDraw();
             let moving = draw(c, &rt, hwnd, s);
-            if moving { SetTimer(Some(hwnd), TIMER_ANIM_CC, 15, None); }
+            if moving { crate::vsync::animate(hwnd, TIMER_ANIM_CC); }
             // Lost frame: retried with a new target (otherwise the old one stayed visible)
             if rt.end_to_window(hwnd).is_err() { c.target = None; c.avatar = None; let _ = InvalidateRect(Some(hwnd), None, false); }
         });
@@ -1062,7 +1062,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_KEYDOWN => { if wp.0 as u16 == VK_ESCAPE.0 { hide_restoring(); } LRESULT(0) }
             WM_TIMER => {
                 if wp.0 == popup::TIMER_REVEAL { popup::step(hwnd); return LRESULT(0); }
-                if wp.0 == TIMER_ANIM_CC { let _ = KillTimer(Some(hwnd), TIMER_ANIM_CC); redraw(hwnd); return LRESULT(0); }
+                if wp.0 == TIMER_ANIM_CC { crate::vsync::stop(hwnd, TIMER_ANIM_CC); redraw(hwnd); return LRESULT(0); }
                 CC.with(|c| if let Some(c) = c.borrow_mut().as_mut() {
                     if let (Some((i0, b0)), Some((i1, b1))) = (c.cpu_prev, cpu_times()) {
                         let busy = (b1 - b0) as f32;

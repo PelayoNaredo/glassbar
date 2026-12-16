@@ -195,7 +195,7 @@ fn open() {
         let _ = ShowWindow(h, SW_SHOW);
         let _ = SetForegroundWindow(h);
         let _ = SetFocus(Some(h));
-        SetTimer(Some(h), T_ANIM, 8, None);
+        crate::vsync::animate(h, T_ANIM);
     }
 }
 
@@ -227,7 +227,7 @@ fn close(then: Then) {
         mc.hover = None;
         mc.hover_chip = None;
         mc.last = Instant::now();
-        unsafe { SetTimer(Some(mc.hwnd), T_ANIM, 8, None); }
+        unsafe { crate::vsync::animate(mc.hwnd, T_ANIM); }
     });
 }
 
@@ -365,7 +365,7 @@ extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             let state = with(|mc| { let moved = mc.advance(); paint(mc); (moved, mc.opening, mc.p) });
             match state {
                 Some((_, false, p)) if p <= 0.0 => finish(),
-                Some((false, true, _)) => unsafe { let _ = KillTimer(Some(h), T_ANIM); },
+                Some((false, true, _)) => unsafe { crate::vsync::stop(h, T_ANIM); },
                 _ => {}
             }
             LRESULT(0)

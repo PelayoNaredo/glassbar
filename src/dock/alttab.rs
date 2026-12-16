@@ -1,10 +1,10 @@
 //! Custom Alt+Tab with Dock glass: live DWM thumbnails or large icons. Off by default (`alt_tab = si`).
-//! A WH_KEYBOARD_LL hook on its own thread only posts messages and never blocks; logic is in `alttab_model`.
+//! The keyboard hook (`keyhook`) only posts messages and never blocks; logic is in `alttab_model`.
 
 use super::*;
 use super::alttab_model::{self as am, Disp, Ev, Command, Keys, Window, View};
 use crate::desk::Gpu;
-use std::sync::atomic::{AtomicIsize, AtomicU32};
+use std::sync::atomic::AtomicIsize;
 use windows::core::Interface;
 
 /// Hook → switcher window commands (WPARAM: `Command::code`).
@@ -23,9 +23,9 @@ const MAX_WINDOWS: usize = 60;
 /// (same trick as AutoHotkey).
 const VK_MASK: u16 = 0xE8;
 
-/// Switcher window (0: off) and hook thread id (0: no hook).
+/// Switcher window (0: off) and whether the hook looks at keys.
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
-static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+static ON: AtomicBool = AtomicBool::new(false);
 static SAME_APP: AtomicBool = AtomicBool::new(true);
 
 pub(crate) fn enabled() -> bool { sys::config_value("alt_tab").is_some_and(|v| v.eq_ignore_ascii_case("si")) }
@@ -51,13 +51,12 @@ pub fn start() { if enabled() { enable(); } }
 fn enable() {
     SAME_APP.store(same_app(), Ordering::Relaxed);
     if switcher_window().is_none() { return; }
-    if HOOK_THREAD.load(Ordering::Relaxed) != 0 { return; }
-    let _ = std::thread::Builder::new().name("alt-tab".into()).stack_size(256 * 1024).spawn(hook_thread);
+    ON.store(true, Ordering::Relaxed);
+    crate::keyhook::start();
 }
 
 fn disable() {
-    let tid = HOOK_THREAD.swap(0, Ordering::Relaxed);
-    if tid != 0 { unsafe { let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0)); } }
+    ON.store(false, Ordering::Relaxed);
     close();
     let h = WINDOW.swap(0, Ordering::Relaxed);
     SEL.with(|s| { if let Some(mut st) = s.borrow_mut().take() { st.release(); } });
@@ -66,53 +65,38 @@ fn disable() {
 
 thread_local! { static KEYS: std::cell::Cell<Keys> = const { std::cell::Cell::new(Keys::new()) }; }
 
-fn hook_thread() {
-    unsafe {
-        // Create the message queue before publishing the id, or `disable`'s WM_QUIT could be lost
-        let mut msg = MSG::default();
-        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
-        let tid = GetCurrentThreadId();
-        if HOOK_THREAD.compare_exchange(0, tid, Ordering::Relaxed, Ordering::Relaxed).is_err() { return; }
-        let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), None, 0) else { let _ = HOOK_THREAD.compare_exchange(tid, 0, Ordering::Relaxed, Ordering::Relaxed); return };
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            if msg.hwnd.0.is_null() && msg.message == WM_INJECT_MASK { sys::combo(&[VIRTUAL_KEY(VK_MASK)]); continue; }
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-        let _ = UnhookWindowsHookEx(h);
-        let _ = HOOK_THREAD.compare_exchange(tid, 0, Ordering::Relaxed, Ordering::Relaxed);
-    }
+/// A message posted to the hook thread; true if it was ours.
+pub(crate) fn on_thread_message(m: u32) -> bool {
+    if m != WM_INJECT_MASK { return false; }
+    sys::combo(&[VIRTUAL_KEY(VK_MASK)]);
+    true
 }
 
-/// Minimal work: decide with `Keys` and post a message if needed. Never blocks (Windows drops slow hooks).
-unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+/// From the keyboard hook: decide with `Keys` and post a message if needed. True swallows the key.
+pub(crate) fn on_key(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
+    if !ON.load(Ordering::Relaxed) { KEYS.with(|c| c.set(Keys::new())); return false; }
     unsafe {
-        if code >= 0 {
-            let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
-            let m = wp.0 as u32;
-            let ev = Ev {
-                key: am::key(k.vkCode, k.scanCode),
-                down: m == WM_KEYDOWN || m == WM_SYSKEYDOWN,
-                alt: k.flags.0 & LLKHF_ALTDOWN.0 != 0,
-                shift: GetAsyncKeyState(VK_SHIFT.0 as i32) < 0,
-                injected: k.flags.0 & LLKHF_INJECTED.0 != 0,
-            };
-            let dest = WINDOW.load(Ordering::Relaxed);
-            let allowed = dest != 0 && !IsHungAppWindow(HWND(dest as _)).as_bool();
-            let mut t = KEYS.with(|c| c.get());
-            let (mut swallow, command) = t.step(ev, allowed, SAME_APP.load(Ordering::Relaxed));
-            if command != Command::Nothing {
-                let ok = dest != 0 && PostMessageW(Some(HWND(dest as _)), WM_ALTTAB, WPARAM(command.code()), LPARAM(0)).is_ok();
-                if matches!(command, Command::Open { .. }) {
-                    if ok { let _ = PostThreadMessageW(GetCurrentThreadId(), WM_INJECT_MASK, WPARAM(0), LPARAM(0)); }
-                    // Could not notify: let Windows handle Alt+Tab
-                    else { t = Keys::default(); swallow = false; }
-                }
+        let ev = Ev {
+            key: am::key(k.vkCode, k.scanCode),
+            down,
+            alt: k.flags.0 & LLKHF_ALTDOWN.0 != 0,
+            shift: GetAsyncKeyState(VK_SHIFT.0 as i32) < 0,
+            injected: k.flags.0 & LLKHF_INJECTED.0 != 0,
+        };
+        let dest = WINDOW.load(Ordering::Relaxed);
+        let allowed = dest != 0 && !IsHungAppWindow(HWND(dest as _)).as_bool();
+        let mut t = KEYS.with(|c| c.get());
+        let (mut swallow, command) = t.step(ev, allowed, SAME_APP.load(Ordering::Relaxed));
+        if command != Command::Nothing {
+            let ok = dest != 0 && PostMessageW(Some(HWND(dest as _)), WM_ALTTAB, WPARAM(command.code()), LPARAM(0)).is_ok();
+            if matches!(command, Command::Open { .. }) {
+                if ok { let _ = PostThreadMessageW(GetCurrentThreadId(), WM_INJECT_MASK, WPARAM(0), LPARAM(0)); }
+                // Could not notify: let Windows handle Alt+Tab
+                else { t = Keys::default(); swallow = false; }
             }
-            KEYS.with(|c| c.set(t));
-            if swallow { return LRESULT(1); }
         }
-        CallNextHookEx(None, code, wp, lp)
+        KEYS.with(|c| c.set(t));
+        swallow
     }
 }
 
@@ -304,14 +288,15 @@ fn choose() {
 fn close() {
     let Some(h) = with(|p| { p.release(); p.open = false; p.visible = false; p.alpha = 0.0; p.hwnd }) else { return };
     unsafe {
-        for t in [T_ALT, T_SHOW, T_ANIM] { let _ = KillTimer(Some(h), t); }
+        for t in [T_ALT, T_SHOW] { let _ = KillTimer(Some(h), t); }
+        crate::vsync::stop(h, T_ANIM);
         let _ = ShowWindow(h, SW_HIDE);
     }
 }
 
 fn animate() {
     if let Some(h) = with(|p| p.visible.then_some(p.hwnd)).flatten() {
-        unsafe { SetTimer(Some(h), T_ANIM, 15, None); }
+        unsafe { crate::vsync::animate(h, T_ANIM); }
         render();
     }
 }
@@ -414,7 +399,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     T_ANIM => {
                         let moving = with(|p| { let dt = crate::card::step(p.t0.elapsed().as_secs_f32().min(0.05)); p.t0 = Instant::now(); step_anim(p, dt) }).unwrap_or(false);
                         render();
-                        if !moving { let _ = KillTimer(Some(h), T_ANIM); }
+                        if !moving { crate::vsync::stop(h, T_ANIM); }
                     }
                     _ => { let _ = KillTimer(Some(h), wp.0); }
                 }

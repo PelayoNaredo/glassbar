@@ -1,8 +1,9 @@
 //! Floating drop basket (like Dropover): shaking the cursor while dragging files shows a card
 //! next to it; whatever is dropped goes to the island shelf.
 
-// No hook of its own (it is woken by the faces mouse hook): a 25 ms thread counts horizontal direction changes of the held button and needs an OLE
-// drag signal (or a longer shake), so selecting text or moving windows doesn't trigger it.
+// No mouse hook: the system's "mouse captured" event (a button went down or a drag started) wakes a 25 ms
+// thread that counts horizontal direction changes of the held button. It needs an OLE drag signal (or a
+// longer shake), so selecting text or moving windows doesn't trigger it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -24,8 +25,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::Matrix3x2;
 
 const POLL_MS: u64 = 25;
-/// With the button up the watcher waits for the mouse hook (`mouse_down`); this is only a fallback.
-const WAIT_MS: u64 = 300;
+/// With the button up the watcher waits for `mouse_down`; this is only a fallback.
+const WAIT_MS: u64 = 1000;
 /// Minimum leg length (physical px) for a direction change to count.
 const MIN_RUN: i32 = 40;
 /// Normal shake (with a drag signal): this many turns within this window.
@@ -324,13 +325,13 @@ fn bitmap_into(hb: HBITMAP, hash: &mut u64) -> bool {
 static WAITING: AtomicBool = AtomicBool::new(false);
 static WAKE: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
 
-/// A mouse button went down (from the low-level hook): wakes the idle watcher.
+/// A mouse button went down or a drag started: wakes the idle watcher.
 pub fn mouse_down() {
     if !WAITING.load(Ordering::Relaxed) { return; }
     if let Ok(mut g) = WAKE.0.lock() { *g = true; WAKE.1.notify_one(); }
 }
 
-/// Button up: blocks until the hook reports a press (or the fallback timeout).
+/// Button up: blocks until a press is reported (or the fallback timeout).
 fn idle_wait() {
     let Ok(mut g) = WAKE.0.lock() else { return };
     if !*g {
@@ -544,7 +545,7 @@ impl Basket {
             self.render();
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            SetTimer(Some(self.hwnd), TIMER_ID, 15, None);
+            crate::vsync::animate(self.hwnd, TIMER_ID);
         }
         self.visible = true;
         SHOWN.store(true, Ordering::Relaxed);
@@ -552,7 +553,7 @@ impl Basket {
 
     fn hide(&mut self) {
         unsafe {
-            let _ = KillTimer(Some(self.hwnd), TIMER_ID);
+            crate::vsync::stop(self.hwnd, TIMER_ID);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
         self.visible = false;
@@ -579,7 +580,7 @@ impl Basket {
     }
 
     fn tick(&mut self) {
-        if !self.visible { unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_ID); } return; }
+        if !self.visible { unsafe { crate::vsync::stop(self.hwnd, TIMER_ID); } return; }
         let dt = crate::card::step(self.last.elapsed().as_secs_f32().min(0.1));
         self.last = Instant::now();
         if let Some((t, _, _)) = self.exit {

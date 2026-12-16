@@ -144,7 +144,7 @@ pub fn start() {
                 changed = true;
             }
             if changed { VERSION.fetch_add(1, Ordering::Relaxed); }
-            std::thread::sleep(Duration::from_secs(2));
+            crate::deskdata::pace(Duration::from_secs(2));
         }
     });
 }

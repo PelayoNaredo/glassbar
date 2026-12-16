@@ -19,6 +19,7 @@ const BROWSERS: [&str; 7] = ["chrome.exe", "msedge.exe", "brave.exe", "vivaldi.e
 /// Last finished query and its (window, tab title) matches.
 static DONE: Mutex<(String, Vec<(isize, String)>)> = Mutex::new((String::new(), Vec::new()));
 static REQUEST: Mutex<Option<String>> = Mutex::new(None);
+static WAKE: crate::sys::Signal = crate::sys::Signal::new();
 static WORKER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Matches for `q` if ready; otherwise requests them (the search box repaints when they arrive).
@@ -27,13 +28,14 @@ pub fn result(q: &str) -> Option<Vec<(isize, String)>> {
     if h.0 == q { return Some(h.1.clone()); }
     drop(h);
     *REQUEST.lock().unwrap() = Some(q.to_string());
+    WAKE.set();
     if !WORKER.swap(true, std::sync::atomic::Ordering::SeqCst) {
         std::thread::Builder::new().name("pestanas".into()).spawn(|| {
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
             let Ok(uia) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return };
             let mut cache: Option<(std::time::Instant, Vec<(isize, String)>)> = None;
             loop {
-                let Some(q) = REQUEST.lock().unwrap().take() else { std::thread::sleep(std::time::Duration::from_millis(60)); continue };
+                let Some(q) = REQUEST.lock().unwrap().take() else { WAKE.wait(); continue };
                 // Re-read all tabs at most every 3 s; filter on every keystroke
                 if cache.as_ref().is_none_or(|c| c.0.elapsed().as_secs() >= 3) { cache = Some((std::time::Instant::now(), all_tabs(&uia))); }
                 let f = q.to_lowercase();

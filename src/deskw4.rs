@@ -318,6 +318,7 @@ const LINK_ICON_PX: u32 = 64;
 /// System icons already read (per destination): None = has none, use the glyph.
 static LINK_ICONS: Mutex<Option<HashMap<String, Option<Arc<Vec<u8>>>>>> = Mutex::new(None);
 static LINK_ASK: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static LINK_WAKE: sys::Signal = sys::Signal::new();
 static LINK_THREAD: std::sync::Once = std::sync::Once::new();
 
 /// Requests icons for these destinations from the reader thread (COM, off the widget thread).
@@ -328,11 +329,12 @@ fn ask_icons(dests: &[String]) {
         for d in dests { if !have.as_ref().is_some_and(|m| m.contains_key(d)) && !ask.contains(d) { ask.push(d.clone()); } }
         if ask.is_empty() { return; }
     }
+    LINK_WAKE.set();
     LINK_THREAD.call_once(|| { std::thread::spawn(|| unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         loop {
             let next = LINK_ASK.lock().unwrap().pop();
-            let Some(d) = next else { std::thread::sleep(Duration::from_millis(300)); continue };
+            let Some(d) = next else { LINK_WAKE.wait(); continue };
             let px = icon_target(&d).and_then(|p| crate::dock::shell::icon(&p, LINK_ICON_PX)).map(Arc::new);
             LINK_ICONS.lock().unwrap().get_or_insert_with(HashMap::new).insert(d, px);
         }

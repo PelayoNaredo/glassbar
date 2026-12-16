@@ -11,6 +11,34 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// Milliseconds to the next whole second of the clock: timers armed with it fire together, so several
+/// windows cost one wake-up, and clocks change on time.
+pub fn to_next_second() -> u32 {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
+    second_wait(ms)
+}
+/// (a timer that fired slightly early must not fire again for the same second)
+fn second_wait(ms: u32) -> u32 { let d = 1000 - ms % 1000; if d < 200 { d + 1000 } else { d } }
+
+/// The calling thread only does background reading: Windows may run it on efficient cores at low clocks.
+pub fn background() {
+    let s = THREAD_POWER_THROTTLING_STATE { Version: THREAD_POWER_THROTTLING_CURRENT_VERSION, ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED, StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED };
+    unsafe { let _ = SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &s as *const _ as _, size_of::<THREAD_POWER_THROTTLING_STATE>() as u32); }
+}
+
+/// A flag another thread waits for without polling.
+pub struct Signal(std::sync::Mutex<bool>, std::sync::Condvar);
+impl Signal {
+    pub const fn new() -> Signal { Signal(std::sync::Mutex::new(false), std::sync::Condvar::new()) }
+    pub fn set(&self) { *self.0.lock().unwrap_or_else(|e| e.into_inner()) = true; self.1.notify_all(); }
+    /// Waits until it is set, and clears it.
+    pub fn wait(&self) {
+        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        while !*g { g = self.1.wait(g).unwrap_or_else(|e| e.into_inner()); }
+        *g = false;
+    }
+}
+
 // ---- Keyboard
 fn key(k: VIRTUAL_KEY, up: bool) -> INPUT {
     // Arrows, Home, etc. need the extended-key flag
@@ -789,6 +817,23 @@ mod tests {
         let e = output_timeout(std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(0x0800_0000), Duration::from_millis(300)).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn seconds_line_up() {
+        assert_eq!([0, 250, 800, 801, 999].map(second_wait), [1000, 750, 200, 1199, 1001]);
+    }
+
+    #[test]
+    fn signal_wakes_and_clears() {
+        static S: Signal = Signal::new();
+        S.set();
+        S.wait();
+        let t = std::time::Instant::now();
+        let j = std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_millis(60)); S.set(); });
+        S.wait();
+        assert!(t.elapsed() >= std::time::Duration::from_millis(50));
+        j.join().unwrap();
     }
 
     #[test]

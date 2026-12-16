@@ -92,6 +92,7 @@ pub fn toggle_dblclick() {
     let on = !dblclick_on();
     sys::set_config_value("doble_clic_escritorio", if on { "si" } else { "no" });
     DBL_ON.store(on, Ordering::Relaxed);
+    desktop_active(unsafe { GetForegroundWindow() }, 0);
 }
 static DBL_ON: AtomicBool = AtomicBool::new(true);
 
@@ -101,7 +102,7 @@ pub fn start(bar: HWND) {
     AWAY.store(away, Ordering::Relaxed);
     DBL_ON.store(dblclick_on(), Ordering::Relaxed);
     unsafe { let _ = RegisterHotKey(Some(bar), HOTKEY_ID, MOD_WIN | MOD_ALT | MOD_NOREPEAT, 'W' as u32); }
-    std::thread::spawn(mouse_thread);
+    desktop_active(unsafe { GetForegroundWindow() }, 0);
 }
 
 static LAST_DOWN: Mutex<(u32, i32, i32)> = Mutex::new((0, 0, 0));
@@ -117,6 +118,35 @@ fn on_desktop(pt: POINT) -> bool {
     let h = unsafe { WindowFromPoint(pt) };
     if h.0.is_null() { return false; }
     matches!(class_of(h).as_str(), "SysListView32" | "SHELLDLL_DefView" | "WorkerW" | "Progman")
+}
+
+/// The mouse hook's thread, only alive while the desktop is the active window: a global mouse hook runs
+/// on every mouse move in any app. `gen` changes on every switch, so a thread that starts late gives up.
+struct Hook { on: bool, r#gen: u32, tid: u32 }
+static HOOK: Mutex<Hook> = Mutex::new(Hook { on: false, r#gen: 0, tid: 0 });
+
+/// The active window changed to `fg` at tick `time` (0: just check). The click that activates the desktop
+/// comes before the hook exists, so it is noted here as the possible first half of a double click.
+pub fn desktop_active(fg: HWND, time: u32) {
+    let on = DBL_ON.load(Ordering::Relaxed) && !fg.0.is_null() && matches!(class_of(fg).as_str(), "WorkerW" | "Progman");
+    let mut h = HOOK.lock().unwrap();
+    if h.on == on { return; }
+    h.on = on;
+    h.r#gen = h.r#gen.wrapping_add(1);
+    if on {
+        if time != 0 {
+            let mut p = POINT::default();
+            // A click on it, not the desktop showing up because a window was closed or minimized
+            let prev = HWND(LAST_FG.load(Ordering::Relaxed) as *mut _);
+            let clicked = unsafe { GetCursorPos(&mut p).is_ok() && (GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || (IsWindowVisible(prev).as_bool() && !IsIconic(prev).as_bool())) };
+            if clicked && on_desktop(p) { *LAST_DOWN.lock().unwrap() = (time, p.x, p.y); }
+        }
+        let g = h.r#gen;
+        let _ = std::thread::Builder::new().name("raton-escritorio".into()).stack_size(256 * 1024).spawn(move || mouse_thread(g));
+    } else if h.tid != 0 {
+        unsafe { let _ = PostThreadMessageW(h.tid, WM_QUIT, WPARAM(0), LPARAM(0)); }
+        h.tid = 0;
+    }
 }
 
 unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -139,11 +169,19 @@ unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
     }
 }
 
-fn mouse_thread() {
+fn mouse_thread(g: u32) {
     unsafe {
-        let Ok(_h) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) else { return };
+        // Message queue before publishing the id, or the WM_QUIT could be lost
         let mut msg = MSG::default();
+        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+        {
+            let mut h = HOOK.lock().unwrap();
+            if h.r#gen != g { return; }
+            h.tid = windows::Win32::System::Threading::GetCurrentThreadId();
+        }
+        let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) else { return };
         while GetMessageW(&mut msg, None, 0, 0).as_bool() { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
+        let _ = UnhookWindowsHookEx(hook);
     }
 }
 

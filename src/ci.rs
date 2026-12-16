@@ -60,7 +60,7 @@ pub fn parse(json: &str) -> Option<Run> {
 /// Starts the polling thread once (without a repo it idles until one is chosen).
 pub fn start() {
     if STARTED.swap(true, Ordering::Relaxed) { return; }
-    std::thread::spawn(|| loop {
+    std::thread::spawn(|| { sys::background(); loop {
         // Game mode: no network while something is fullscreen
         if crate::fullscreen() { std::thread::sleep(std::time::Duration::from_secs(30)); continue; }
         let wait = if let Some(r) = repo() {
@@ -85,7 +85,7 @@ pub fn start() {
             std::thread::sleep(Duration::from_secs(1));
             if WAKE.swap(false, Ordering::Relaxed) { break; }
         }
-    });
+    } });
 }
 
 #[cfg(test)]

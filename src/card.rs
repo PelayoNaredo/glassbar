@@ -508,7 +508,7 @@ pub fn open_tab(origin: Origin, want: Option<Tab>) {
         // few frames and the island's light rim looked twice as bright
         let _ = UpdateWindow(bar_hwnd());
         SetTimer(Some(hwnd), TIMER_POLL, 30, None);
-        SetTimer(Some(hwnd), TIMER_ANIM, 15, None);
+        crate::vsync::animate(hwnd, TIMER_ANIM);
         // Opened by click: takes the keyboard (space, arrows, Esc); focus is restored on close
         if origin == Origin::Click {
             let fg = GetForegroundWindow();
@@ -527,7 +527,7 @@ pub fn close(why: Why) {
     // Focus returns to the app now, not after shrinking, so keys typed right after Esc go to it. With
     // "Toggle" something may have just opened (player, file) and keeps focus; `finish` handles that.
     if matches!(why, Why::Escape | Why::Leave | Why::Empty | Why::Alert) { give_back_focus(hwnd); }
-    unsafe { SetTimer(Some(hwnd), TIMER_ANIM, 15, None); }
+    unsafe { crate::vsync::animate(hwnd, TIMER_ANIM); }
 }
 
 /// Returns focus to the window that had it before opening (if the card still has it).
@@ -546,7 +546,7 @@ fn finish(hwnd: HWND) {
         let _ = UpdateWindow(bar_hwnd());
         let _ = ShowWindow(hwnd, SW_HIDE);
         let _ = KillTimer(Some(hwnd), TIMER_POLL);
-        let _ = KillTimer(Some(hwnd), TIMER_ANIM);
+        crate::vsync::stop(hwnd, TIMER_ANIM);
     }
     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.open = false; c.art = None; c.rt = None; c.shelf_bmps.0 = u64::MAX; });
 }
@@ -1576,7 +1576,7 @@ fn poll() {
             has_content: has, empty_ms: ms(c.empty_since),
         })
     });
-    if let Some(h) = repaint { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
+    if let Some(h) = repaint { unsafe { crate::vsync::animate(h, TIMER_ANIM); } }
     if let Some(w) = why { close(w); }
 }
 
@@ -1677,8 +1677,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_TIMER => {
                 if wp.0 == TIMER_POLL { poll(); }
                 if wp.0 == TIMER_ANIM {
-                    let _ = KillTimer(Some(hwnd), TIMER_ANIM);
-                    if render() { SetTimer(Some(hwnd), TIMER_ANIM, 15, None); }
+                    crate::vsync::stop(hwnd, TIMER_ANIM);
+                    if render() { crate::vsync::animate(hwnd, TIMER_ANIM); }
                     // Still with a notice inside: recheck every 100 ms whether it expired (for its exit)
                     else if is_open() && live::current().is_some() { SetTimer(Some(hwnd), TIMER_ANIM, 100, None); }
                     // Still and playing: repaint every half second for progress (and Glance's clock and the call
@@ -1694,7 +1694,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if dragging {
                     let fr = bar_frac(lp);
                     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.drag = Some(fr); });
-                    SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                    crate::vsync::animate(hwnd, TIMER_ANIM);
                     return LRESULT(0);
                 }
                 // Pressed on a file and moved over 5 px: drag it out of the shelf
@@ -1707,19 +1707,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         // If moved to another folder it's no longer where it was: it leaves the shelf
                         if dnd::drag_out(&path).is_some_and(|e| e.0 & windows::Win32::System::Ole::DROPEFFECT_MOVE.0 != 0 && !std::path::Path::new(&path).exists()) { live::shelf_remove(&path); }
                     }
-                    SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                    crate::vsync::animate(hwnd, TIMER_ANIM);
                     return LRESULT(0);
                 }
                 let h = hit_at(lp);
                 let ch = CARD.with(|c| c.borrow_mut().as_mut().map(|c| { let x = c.hover != h; c.hover = h; x }).unwrap_or(false));
-                if ch { SetTimer(Some(hwnd), TIMER_ANIM, 1, None); }
+                if ch { crate::vsync::animate(hwnd, TIMER_ANIM); }
                 let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut tme);
                 LRESULT(0)
             }
             0x02A3 => {
                 CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.hover = None; });
-                SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                crate::vsync::animate(hwnd, TIMER_ANIM);
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
@@ -1734,7 +1734,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.drag = Some(fr); });
                     SetCapture(hwnd);
                 }
-                SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                crate::vsync::animate(hwnd, TIMER_ANIM);
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
@@ -1746,7 +1746,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let t = fr * dur;
                     seek_to(t);
                     CARD.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.hold = Some((t, Instant::now())); });
-                    SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                    crate::vsync::animate(hwnd, TIMER_ANIM);
                     return LRESULT(0);
                 }
                 let h = hit_at(lp);
@@ -1798,14 +1798,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     Some(4) => { if let Some(m) = MEDIA.lock().unwrap().clone() { open_player(&m.app); } close(Why::Toggle); }
                     _ => if h.is_none() && pressed.is_none() && in_island_band(lp) { close(Why::Toggle); },
                 }
-                SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                crate::vsync::animate(hwnd, TIMER_ANIM);
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
                 if let Some(i @ 32..=39) = hit_at(lp).filter(|_| shelf_fresh()) {
                     item_menu(hwnd, (i - 32) as usize);
                     // The choice may have removed the file: repaint now (it used to stay visible)
-                    SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                    crate::vsync::animate(hwnd, TIMER_ANIM);
                 }
                 LRESULT(0)
             }
@@ -1823,14 +1823,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let i = tabs.iter().position(|t| *t == c.tab)? as i32 + dir;
                     tabs.get(i as usize).copied().filter(|_| i >= 0)
                 }));
-                if let Some(t) = to { switch_tab(t); SetTimer(Some(hwnd), TIMER_ANIM, 1, None); }
+                if let Some(t) = to { switch_tab(t); crate::vsync::animate(hwnd, TIMER_ANIM); }
                 LRESULT(0)
             }
             // Normal wheel: volume (as over the island)
             WM_MOUSEWHEEL => {
                 let d = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
                 live::nudge_volume(if d > 0 { 1 } else { -1 } * (d.abs() / 120).max(1));
-                SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                crate::vsync::animate(hwnd, TIMER_ANIM);
                 LRESULT(0)
             }
             // With focus (opened by click): space pauses, arrows seek 5 s or change volume, Esc closes
@@ -1849,7 +1849,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     VK_ESCAPE => close(Why::Escape),
                     _ => {}
                 }
-                SetTimer(Some(hwnd), TIMER_ANIM, 1, None);
+                crate::vsync::animate(hwnd, TIMER_ANIM);
                 LRESULT(0)
             }
             WM_CAPTURECHANGED => {
@@ -1866,7 +1866,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 /// Visual test: simulates the mouse over a button (without pressing).
 pub fn test_hover(id: Option<u8>) {
     let h = CARD.with(|c| c.borrow_mut().as_mut().map(|c| { c.hover = id; c.hwnd }));
-    if let Some(h) = h { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
+    if let Some(h) = h { unsafe { crate::vsync::animate(h, TIMER_ANIM); } }
 }
 
 /// Files dragged onto the island: the card opens on the shelf (without taking focus).
@@ -1879,7 +1879,7 @@ pub fn open_for_drop() {
 /// Files dragged over the card (or leaving).
 pub fn drop_hover(on: bool) {
     let h = CARD.with(|c| c.borrow_mut().as_mut().map(|c| { c.dropping = on; if on && c.tab != Tab::Shelf { c.tab_prev = Some((c.tab, Instant::now(), 1.0)); c.tab = Tab::Shelf; } c.hwnd }));
-    if let Some(h) = h { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
+    if let Some(h) = h { unsafe { crate::vsync::animate(h, TIMER_ANIM); } }
 }
 
 /// Files dropped: the card stays open showing them (as if the mouse stayed over it a while).
@@ -1948,13 +1948,13 @@ pub(crate) fn item_rows(path: &str, many: bool) -> Vec<crate::popmenu::Row> {
 pub fn test_switch(t: Tab) {
     switch_tab(t);
     let h = CARD.with(|c| c.borrow().as_ref().map(|c| c.hwnd));
-    if let Some(h) = h { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
+    if let Some(h) = h { unsafe { crate::vsync::animate(h, TIMER_ANIM); } }
 }
 
 /// Something changed (music, new notice): the open card repaints.
 pub fn media_changed() {
     let h = CARD.with(|c| c.borrow().as_ref().filter(|c| c.open).map(|c| c.hwnd));
-    if let Some(h) = h { unsafe { SetTimer(Some(h), TIMER_ANIM, 1, None); } }
+    if let Some(h) = h { unsafe { crate::vsync::animate(h, TIMER_ANIM); } }
 }
 
 #[cfg(test)]

@@ -256,6 +256,11 @@ fn current() -> (Cfg, u64) {
     })
 }
 
+/// Drops the decoded image if idle (`current` also does, but it only runs while something is painted).
+pub(crate) fn drop_idle() {
+    STATE.with(|s| if let Some(st) = s.borrow_mut().as_mut() { if st.used.elapsed().as_secs_f32() > IDLE_S / 2.0 { st.img = None; } });
+}
+
 /// Is the image all black? Animated wallpapers (Wallpaper Engine etc.) leave Windows a black image.
 fn is_black(img: &Img) -> bool {
     let n = (img.px.len() / 4).max(1);

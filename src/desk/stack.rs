@@ -238,7 +238,7 @@ pub(crate) fn show(h: HWND, to: Kind, dir: f32) {
         with_dw(nh, |w| { w.born = past(3); w.swap = Some(Swap { at, dir, incoming: true, from }); if let Some((l, i)) = ink { w.light = l; w.ink = i; } });
     }
     unsafe {
-        SetTimer(Some(h), TIMER_FADE, 15, None);
+        crate::vsync::animate(h, TIMER_FADE);
         let _ = InvalidateRect(Some(h), None, false);
         let _ = InvalidateRect(Some(nh), None, false);
     }
@@ -317,7 +317,7 @@ pub(crate) fn stack_onto(a: HWND, b: HWND) {
     set_ini_value(&pos_key(ka), &format!("{},{}", rb.left, rb.top));
     with_dw(a, |w| { w.glide = Some((POINT { x: ra.left, y: ra.top }, POINT { x: rb.left, y: rb.top }, Instant::now())); w.slide = None; });
     unsafe {
-        SetTimer(Some(a), TIMER_GLIDE, 10, None);
+        crate::vsync::animate(a, TIMER_GLIDE);
         let _ = InvalidateRect(Some(a), None, false);
     }
     AUTO.with(|x| x.borrow_mut().clear());
@@ -343,7 +343,7 @@ pub(crate) fn take_out(h: HWND) {
     others.push(r);
     let to = settle(wa, s, r, &others, arrange::snap_on());
     with_dw(h, |w| w.glide = Some((POINT { x: r.left, y: r.top }, POINT { x: to.left, y: to.top }, Instant::now())));
-    unsafe { SetTimer(Some(h), TIMER_GLIDE, 10, None); }
+    unsafe { crate::vsync::animate(h, TIMER_GLIDE); }
     if let Some(n) = next {
         set_px_scale(n, s);
         let (wpx, hpx) = grid::size_px(sz(n), s);

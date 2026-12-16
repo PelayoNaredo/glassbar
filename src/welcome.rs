@@ -445,7 +445,7 @@ pub fn show(view: View) -> Outcome {
         }));
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
-        SetTimer(Some(hwnd), TIMER_ANIM, 15, None);
+        crate::vsync::animate(hwnd, TIMER_ANIM);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
@@ -455,7 +455,7 @@ pub fn show(view: View) -> Outcome {
     }
 }
 
-fn request_frames(hwnd: HWND) { unsafe { SetTimer(Some(hwnd), TIMER_ANIM, 15, None); } }
+fn request_frames(hwnd: HWND) { unsafe { crate::vsync::animate(hwnd, TIMER_ANIM); } }
 
 fn paint(hwnd: HWND) {
     unsafe {
@@ -685,8 +685,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_ERASEBKGND => LRESULT(1),
             WM_TIMER if wp.0 == TIMER_ANIM => {
                 let (more, finished) = tick(hwnd);
-                if finished { let _ = KillTimer(Some(hwnd), TIMER_ANIM); let _ = DestroyWindow(hwnd); return LRESULT(0); }
-                if !more { let _ = KillTimer(Some(hwnd), TIMER_ANIM); }
+                if finished { crate::vsync::stop(hwnd, TIMER_ANIM); let _ = DestroyWindow(hwnd); return LRESULT(0); }
+                if !more { crate::vsync::stop(hwnd, TIMER_ANIM); }
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
             }

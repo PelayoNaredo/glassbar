@@ -85,6 +85,8 @@ mod gallery;
 mod automations;
 mod timers;
 mod processes;
+mod procs;
+mod keyhook;
 mod time_zones;
 mod net;
 mod news;
@@ -555,6 +557,15 @@ fn bar_backdrop_luma() -> Option<f32> {
         let y = if bar_bottom() { pm.rc.bottom - ((BAR_H + 4.0) * s) as i32 - hh } else { pm.rc.top + ((BAR_H + 4.0) * s) as i32 };
         // After resume the screen may not have a size or scale yet: don't measure
         if sw < 96 || hh < 4 || s <= 0.0 { return None; }
+        // Is it desktop (wallpaper or a widget) there, or a window? Checked before copying the screen, which
+        // is the expensive part: with less than a third of it visible nothing changes
+        let points: Vec<i32> = (0..48).map(|i| sw * (2 * i + 1) / 96).filter(|x| {
+            let wnd = WindowFromPoint(POINT { x: x0 + x, y: y + hh / 2 });
+            let mut cls = [0u16; 32];
+            let n = GetClassNameW(wnd, &mut cls) as usize;
+            ["Progman", "WorkerW", "SHELLDLL_DefView", "SysListView32", "GlassbarDesk"].contains(&String::from_utf16_lossy(&cls[..n]).as_str())
+        }).collect();
+        if points.len() < 16 { return None; }
         let sdc = GetDC(None);
         let mdc = CreateCompatibleDC(Some(sdc));
         let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: sw, biHeight: -hh, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
@@ -565,15 +576,7 @@ fn bar_backdrop_luma() -> Option<f32> {
             if BitBlt(mdc, 0, 0, sw, hh, Some(sdc), x0, y, SRCCOPY).is_ok() && !bits.is_null() {
                 let px = std::slice::from_raw_parts(bits as *const u8, (sw * hh * 4) as usize);
                 let (mut sum, mut n) = (0.0f32, 0u32);
-                for i in 0..48 {
-                    if px.is_empty() { break; }
-                    let x = sw * (2 * i + 1) / 96;
-                    // Is it desktop (wallpaper or a widget) there, or a window?
-                    let wnd = WindowFromPoint(POINT { x: x0 + x, y: y + hh / 2 });
-                    let mut cls = [0u16; 32];
-                    let n_ = GetClassNameW(wnd, &mut cls) as usize;
-                    let c = String::from_utf16_lossy(&cls[..n_]);
-                    if !["Progman", "WorkerW", "SHELLDLL_DefView", "SysListView32", "GlassbarDesk"].contains(&c.as_str()) { continue; }
+                for x in points {
                     for yy in [1, hh / 2, hh - 2] {
                         let k = ((yy * sw + x) * 4) as usize;
                         if k + 2 >= px.len() { continue; }
@@ -581,7 +584,6 @@ fn bar_backdrop_luma() -> Option<f32> {
                         n += 1;
                     }
                 }
-                // With less than a third of desktop visible, change nothing
                 if n >= 48 { out = Some(sum / n as f32); }
             }
             SelectObject(mdc, old);
@@ -1453,6 +1455,7 @@ fn fetch_weather(lat: f64, lon: f64) -> Option<Weather> {
 }
 
 fn weather_thread() {
+    sys::background();
     unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
     loop {
         let wait = match config_location().or_else(system_location).and_then(|(a, b)| fetch_weather(a, b)) {
@@ -3495,10 +3498,10 @@ fn paint(hwnd: HWND) {
             g.eq_visible = eq_rect.is_some();
             if intro < 1.0 || pill_a < 1.0 || nudge != 0.0 || shake != 0.0 || pressed_k != 1.0 { eq_rect = None; }
             g.eq_rect = eq_rect;
-            if animating { SetTimer(Some(hwnd), TIMER_FX, 15, None); }
+            if animating { crate::vsync::animate(hwnd, TIMER_FX); }
             // If the frame fails (device lost, resume), retry at once with a new canvas: the bar used to stay
             // empty or stale until the next event
-            if let Err(e) = rt.end_draw() { log_draw_fail("barra", &e); g.target = None; g.art = None; g.avatar = None; SetTimer(Some(hwnd), TIMER_FX, 15, None); }
+            if let Err(e) = rt.end_draw() { log_draw_fail("barra", &e); g.target = None; g.art = None; g.avatar = None; crate::vsync::animate(hwnd, TIMER_FX); }
         });
         eco(hwnd);
         let _ = EndPaint(hwnd, &ps);
@@ -3695,13 +3698,17 @@ fn hit_at(lp: LPARAM, hwnd: HWND) -> Option<Act> {
     })
 }
 
-unsafe extern "system" fn win_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, _: i32, _: u32, _: u32) {
+unsafe extern "system" fn win_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, _: i32, _: u32, time: u32) {
+    if event == EVENT_SYSTEM_CAPTURESTART { basket::mouse_down(); return; }
     // Secure desktop switch (lock/unlock, UAC): on return, request the space again
     if event == EVENT_SYSTEM_DESKTOPSWITCH {
         unsafe { SetTimer(Some(main_bar()), TIMER_RESERVE, 1200, None); }
         return;
     }
     if event == EVENT_OBJECT_NAMECHANGE && (id_object != 0 || hwnd != unsafe { GetForegroundWindow() }) { return; }
+    if event == EVENT_SYSTEM_FOREGROUND { watch_titles(hwnd); desk::forget_app_rects(); faces::desktop_active(unsafe { GetForegroundWindow() }, time); live::context_poke(); }
+    // An assistant may have been opened or closed
+    assistants::poke();
     if event == EVENT_SYSTEM_FOREGROUND { sync_fullscreen(main_bar()); guard_others(); follow_focus(hwnd); }
     if event == EVENT_SYSTEM_FOREGROUND && sys::is_shell_window(hwnd) {
         keep_visible();
@@ -3709,9 +3716,27 @@ unsafe extern "system" fn win_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id
         KEEP_LEFT.store(8, Ordering::Relaxed);
         unsafe { SetTimer(Some(main_bar()), TIMER_KEEP, 120, None); }
     }
+    let name = || GFX.with(|g| g.borrow().as_ref().map(|g| g.app_name.clone()));
+    let before = name();
     refresh_foreground();
     if event == EVENT_SYSTEM_FOREGROUND { dock::poke(); }
-    unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); }
+    // A new title (a terminal's spinner, a page loading) only matters if it changed the app's name
+    if event == EVENT_SYSTEM_FOREGROUND || before != name() { unsafe { let _ = InvalidateRect(Some(bar_hwnd()), None, false); } }
+}
+
+/// Title changes are only reported for the active window's process: listening to every process woke the bar
+/// for each name that changed anywhere.
+fn watch_titles(fg: HWND) {
+    thread_local! { static HOOK: std::cell::Cell<(u32, isize)> = const { std::cell::Cell::new((0, 0)) }; }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(fg, Some(&mut pid)); }
+    let (old, h) = HOOK.get();
+    if pid == old && h != 0 { return; }
+    unsafe {
+        if h != 0 { let _ = UnhookWinEvent(HWINEVENTHOOK(h as _)); }
+        let n = if pid == 0 || pid == std::process::id() { 0 } else { SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, None, Some(win_event), pid, 0, WINEVENT_OUTOFCONTEXT).0 as isize };
+        HOOK.set((pid, n));
+    }
 }
 
 unsafe fn wndproc_bar(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -3729,13 +3754,13 @@ unsafe fn wndproc_bar(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 // One more animation frame (painting asks again while something moves)
                 if wp.0 == TIMER_ECO { let _ = KillTimer(Some(hwnd), TIMER_ECO); late_echo(); return LRESULT(0); }
                 if wp.0 == TIMER_COLLAPSE || wp.0 == TIMER_FX || wp.0 == TIMER_HUD || wp.0 == TIMER_PROG {
-                    let _ = KillTimer(Some(hwnd), wp.0);
+                    vsync::stop(hwnd, wp.0);
                     no_echo(hwnd);
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
                 }
                 if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); displays::invalidate(); other_bars(); dock::check_display(); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
-                if wp.0 == TIMER_GUARD { guard(hwnd); check_maxed(hwnd); return LRESULT(0); }
+                if wp.0 == TIMER_GUARD { guard(hwnd); check_maxed(hwnd); faces::desktop_active(GetForegroundWindow(), 0); if vsync::just_settled() { desk::trim_gpu(); } return LRESULT(0); }
                 if wp.0 == autohide::TIMER { autohide::tick(hwnd, (BAR_H * scale_of(hwnd)).round() as i32); return LRESULT(0); }
                 if wp.0 == TIMER_COUNT {
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -3909,7 +3934,7 @@ unsafe fn wndproc_bar(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 LRESULT(0)
             }
-            0x031D /* WM_CLIPBOARDUPDATE */ => { live::clipboard_changed(hwnd); LRESULT(0) }
+            0x031D /* WM_CLIPBOARDUPDATE */ => { search_extra::CLIP_WAKE.set(); live::clipboard_changed(hwnd); LRESULT(0) }
             WM_DEVICECHANGE => {
                 // USB drive plugged or removed (local disk drives only, not CD or network)
                 if (wp.0 == 0x8000 || wp.0 == 0x8004) && lp.0 != 0 {
@@ -4119,33 +4144,45 @@ fn claude_window() -> Option<HWND> {
     })
 }
 
-/// Searches Claude Desktop's accessibility tree for its bottom bar's "Semana N % · …" text. Only accepts a
-/// short element STARTING like that, so conversation text isn't mistaken for it.
-fn uia_weekly(uia: &IUIAutomation, h: HWND) -> Option<f32> {
+/// "Semana 36 % · …" → 36. Only a short text STARTING like that, so conversation text isn't mistaken for it.
+fn weekly_pct(name: &str) -> Option<f32> {
+    if name.chars().count() > 40 { return None; }
+    let rest = name.strip_prefix("Semana ").or_else(|| name.strip_prefix("Week "))?;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
+    if digits.is_empty() || !rest[digits.len()..].trim_start().starts_with('%') { return None; }
+    digits.replace(',', ".").parse().ok()
+}
+
+/// Searches Claude Desktop's accessibility tree for its bottom bar's weekly text. Names come with the
+/// search itself: asking each element meant thousands of calls into Claude.
+fn uia_weekly(uia: &IUIAutomation, h: HWND) -> Option<(f32, IUIAutomationElement)> {
     unsafe {
         let root = uia.ElementFromHandle(h).ok()?;
         let cond = uia.CreateTrueCondition().ok()?;
-        let all = root.FindAll(TreeScope_Descendants, &cond).ok()?;
-        for i in 0..all.Length().ok()? {
-            let Ok(el) = all.GetElement(i) else { continue };
-            let Ok(name) = el.CurrentName() else { continue };
-            let name = name.to_string();
-            if name.chars().count() > 40 { continue; }
-            let rest = name.strip_prefix("Semana ").or_else(|| name.strip_prefix("Week "));
-            let Some(rest) = rest else { continue };
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
-            if digits.is_empty() || !rest[digits.len()..].trim_start().starts_with('%') { continue; }
-            if let Ok(v) = digits.replace(',', ".").parse::<f32>() { return Some(v); }
-        }
-        None
+        let cr = uia.CreateCacheRequest().ok()?;
+        cr.AddProperty(UIA_NamePropertyId).ok()?;
+        let all = root.FindAllBuildCache(TreeScope_Descendants, &cond, &cr).ok()?;
+        (0..all.Length().ok()?).find_map(|i| {
+            let el = all.GetElement(i).ok()?;
+            let pct = weekly_pct(&el.CachedName().ok()?.to_string())?;
+            Some((pct, el))
+        })
     }
 }
 
-/// Thread reading Claude Desktop weekly usage once a minute (only while the app is open).
+/// Seconds until the next full search after `fails` in a row (the text isn't on every Claude page).
+fn usage_retry(fails: u32) -> u64 { (20u64 << fails.min(4)).min(300) }
+
+/// Thread reading Claude Desktop weekly usage once a minute (only while the app is open). Once found, only
+/// that text is read again; the whole window is searched when it's gone.
 fn usage_thread() {
+    sys::background();
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else { return };
+        let mut found: Option<(isize, IUIAutomationElement)> = None;
+        let mut fails = 0u32;
+        let mut last_win = 0isize;
         loop {
             let mut wait = 60;
             // Without Claude's % on the bar nothing is read (walking its accessibility tree is costly)
@@ -4158,14 +4195,23 @@ fn usage_thread() {
                 let _ = PostMessageW(Some(bar_hwnd()), WM_USAGE, WPARAM(0), LPARAM(0));
             }
             if let Some(h) = win {
-                let mut v = uia_weekly(&uia, h);
-                // The first query wakes Electron's accessibility: retry right away
-                if v.is_none() { std::thread::sleep(Duration::from_secs(3)); v = uia_weekly(&uia, h); }
+                let id = h.0 as isize;
+                let fresh = last_win != id;
+                if fresh { last_win = id; fails = 0; }
+                let mut v = found.as_ref().filter(|f| f.0 == id).and_then(|f| weekly_pct(&f.1.CurrentName().ok()?.to_string()));
+                if v.is_none() {
+                    let mut r = uia_weekly(&uia, h);
+                    // The first query wakes Electron's accessibility: retry right away
+                    if r.is_none() && fresh { std::thread::sleep(Duration::from_secs(3)); r = uia_weekly(&uia, h); }
+                    v = r.as_ref().map(|r| r.0);
+                    found = r.map(|r| (id, r.1));
+                }
                 if let Some(pct) = v {
+                    fails = 0;
                     *USAGE_UIA.lock().unwrap() = Some((pct, Instant::now()));
                     let _ = PostMessageW(Some(bar_hwnd()), WM_USAGE, WPARAM(0), LPARAM(0));
-                } else { wait = 20; }
-            } else { wait = 15; }
+                } else { wait = usage_retry(fails); fails += 1; }
+            } else { found = None; last_win = 0; wait = 15; }
             std::thread::sleep(Duration::from_secs(wait));
         }
     }
@@ -4447,10 +4493,14 @@ fn main() {
         basket::start();
         let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        // Painted now: waiting for the message loop left it empty while the panels, widgets and Dock load
+        let _ = UpdateWindow(hwnd);
 
         // System events (no polling): active window and title changes
         let _h1 = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
-        let _h2 = SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
+        watch_titles(GetForegroundWindow());
+        // A button held in some app: the drop basket starts counting shakes
+        let _h4 = SetWinEventHook(EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTURESTART, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         let _h3 = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, None, Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
         let (tx, rx) = channel();
         let _ = CMD_TX.set(tx);
@@ -4656,6 +4706,19 @@ mod tests {
         assert_eq!(clock_fmt(3, 18, 11, 12, 0, HourFormat::H12, DateFormat::Nothing, true), "12:00 PM");
         assert!(clock_fmt(3, 18, 11, 14, 5, HourFormat::H24, DateFormat::Day, false).ends_with("  14:05"));
         assert!(clock_fmt(3, 18, 11, 14, 5, HourFormat::H24, DateFormat::Full, false).contains("18"));
+    }
+
+    #[test]
+    fn weekly_text_of_claude() {
+        assert_eq!(weekly_pct("Semana 36 % · se reinicia el lunes"), Some(36.0));
+        assert_eq!(weekly_pct("Week 7.5% · resets Monday"), Some(7.5));
+        assert_eq!(weekly_pct("Semana 12,5 %"), Some(12.5));
+        // Conversation text
+        assert_eq!(weekly_pct("Semana de vacaciones"), None);
+        assert_eq!(weekly_pct("La Semana 36 %"), None);
+        assert_eq!(weekly_pct("Semana 36 % de lo que habíamos hablado ayer por la tarde"), None);
+        // Searches get rarer while it isn't there, up to 5 minutes
+        assert_eq!([0, 1, 2, 3, 4, 40].map(usage_retry), [20, 40, 80, 160, 300, 300]);
     }
 
     #[test]

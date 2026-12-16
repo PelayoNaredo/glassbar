@@ -310,7 +310,7 @@ fn sync_data_needs() {
 /// Removes a widget with its exit animation (closes itself when done).
 fn retire(h: HWND) {
     with_dw(h, |w| { if w.dying.is_none() { w.dying = Some(Instant::now()); } });
-    unsafe { SetTimer(Some(h), TIMER_FADE, 15, None); }
+    unsafe { crate::vsync::animate(h, TIMER_FADE); }
 }
 
 /// Sets (or adds) `k = v` in widgets.ini (used by the theme importer).
@@ -563,29 +563,49 @@ fn covered_w(hwnd: HWND) -> bool {
     unsafe {
         let mut me = RECT::default();
         if GetWindowRect(hwnd, &mut me).is_err() { return false; }
-        let mut h = GetWindow(hwnd, GW_HWNDPREV).unwrap_or_default();
-        let mut n = 0;
-        while !h.0.is_null() && n < 600 {
-            n += 1;
-            let mut r = RECT::default();
-            // Cheap size check first; asking DWM about cloaking costs more
-            if GetWindowRect(h, &mut r).is_ok() && r.left <= me.left && r.top <= me.top && r.right >= me.right && r.bottom >= me.bottom
-                && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && h != bar_hwnd() {
-                let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-                let st = GetWindowLongW(h, GWL_STYLE) as u32;
-                // Only real app windows count: system layers (NVIDIA overlays, Click to Do, toasts…)
-                // are transparent or frameless tool windows
-                let app = ex & WS_EX_TOOLWINDOW.0 == 0 && ex & WS_EX_NOACTIVATE.0 == 0 && !(ex & WS_EX_LAYERED.0 != 0 && ex & WS_EX_TRANSPARENT.0 != 0)
-                    && (st & WS_CAPTION.0 == WS_CAPTION.0 || IsZoomed(h).as_bool());
-                if app {
-                    let mut cloak = 0u32;
-                    let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloak as *mut _ as _, 4);
-                    if cloak == 0 { return true; }
-                }
-            }
-            h = GetWindow(h, GW_HWNDPREV).unwrap_or_default();
+        // Visual test: widgets on top of everything
+        if std::env::var_os("MACBAR_WIDGETS").is_some() { return false; }
+        with_app_rects(|v| v.iter().any(|r| r.left <= me.left && r.top <= me.top && r.right >= me.right && r.bottom >= me.bottom))
+    }
+}
+
+thread_local! {
+    /// Rects of the visible app windows, and when they were read.
+    static APPS: RefCell<(Option<Instant>, Vec<RECT>)> = const { RefCell::new((None, Vec::new())) };
+}
+
+/// Visible app windows (all of them are above the widgets), read at most every 0.3 s: each widget walking
+/// every window of the system on every frame and every second was most of the idle cost.
+fn with_app_rects<R>(f: impl FnOnce(&[RECT]) -> R) -> R {
+    APPS.with(|a| {
+        let mut a = a.borrow_mut();
+        if a.0.is_none_or(|t| t.elapsed() > Duration::from_millis(300)) {
+            a.1.clear();
+            unsafe { let _ = EnumWindows(Some(add_app_rect), LPARAM(&mut a.1 as *mut Vec<RECT> as isize)); }
+            a.0 = Some(Instant::now());
         }
-        false
+        f(&a.1)
+    })
+}
+
+/// The active window changed: read them again next time.
+pub fn forget_app_rects() { APPS.with(|a| a.borrow_mut().0 = None); }
+
+unsafe extern "system" fn add_app_rect(h: HWND, lp: LPARAM) -> windows::core::BOOL {
+    unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || h == bar_hwnd() { return true.into(); }
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let st = GetWindowLongW(h, GWL_STYLE) as u32;
+        // Only real app windows count: system layers (NVIDIA overlays, Click to Do, toasts…)
+        // are transparent or frameless tool windows
+        let app = ex & WS_EX_TOOLWINDOW.0 == 0 && ex & WS_EX_NOACTIVATE.0 == 0 && !(ex & WS_EX_LAYERED.0 != 0 && ex & WS_EX_TRANSPARENT.0 != 0)
+            && (st & WS_CAPTION.0 == WS_CAPTION.0 || IsZoomed(h).as_bool());
+        let (mut r, mut cloak) = (RECT::default(), 0u32);
+        if app && GetWindowRect(h, &mut r).is_ok() {
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloak as *mut _ as _, 4);
+            if cloak == 0 { (*(lp.0 as *mut Vec<RECT>)).push(r); }
+        }
+        true.into()
     }
 }
 
@@ -982,7 +1002,7 @@ pub fn set_sz(k: Kind, s: Sz) {
     if reduced {
         // No animation: the old one goes next frame and the new one appears complete
         with_dw(old, |w| w.dying = Some(Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now)));
-        unsafe { SetTimer(Some(old), TIMER_FADE, 15, None); }
+        unsafe { crate::vsync::animate(old, TIMER_FADE); }
     } else {
         retire(old);
     }
@@ -1014,7 +1034,7 @@ pub(crate) fn morph_to(k: Kind, old: HWND, to: RECT) {
     let reduced = crate::card::reduced_motion();
     if reduced {
         with_dw(old, |w| w.dying = Some(Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now)));
-        unsafe { SetTimer(Some(old), TIMER_FADE, 15, None); }
+        unsafe { crate::vsync::animate(old, TIMER_FADE); }
     } else {
         retire(old);
     }
@@ -1250,8 +1270,8 @@ fn create(kind: Kind, x: i32, y: i32, wpx: i32, hpx: i32, order: usize) {
         // Created hidden on the icons face (shows when returning to widgets)
         let show = if faces::AWAY.load(Ordering::Relaxed) { SET_WINDOW_POS_FLAGS(0) } else { SWP_SHOWWINDOW };
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | show);
-        SetTimer(Some(hwnd), TIMER_SEC, 1000, None);
-        SetTimer(Some(hwnd), TIMER_FADE, 15, None);
+        SetTimer(Some(hwnd), TIMER_SEC, sys::to_next_second(), None);
+        crate::vsync::animate(hwnd, TIMER_FADE);
     }
 }
 
@@ -1363,6 +1383,19 @@ fn shared() -> Option<()> {
         SHARED.with(|s| *s.borrow_mut() = Some(Shared { d3d, factory, d2d, dcomp }));
         Some(())
     }
+}
+
+/// Returns the video memory kept for reuse (after panels and animations are gone; it comes back as needed).
+pub(crate) fn trim_gpu() {
+    use windows::core::Interface;
+    crate::wallpaper::drop_idle();
+    SHARED.with(|s| if let Some(sh) = s.borrow().as_ref() {
+        unsafe {
+            sh.d2d.ClearResources(0);
+            if let Ok(c) = sh.d3d.GetImmediateContext() { c.ClearState(); c.Flush(); }
+            if let Ok(d) = sh.d3d.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() { d.Trim(); }
+        }
+    });
 }
 
 /// A widget's GPU canvas: a swap chain Windows composes directly onto the desktop (no CPU copy).
@@ -1702,8 +1735,7 @@ fn paint_real(hwnd: HWND) {
             }
             let anim = moving || w.w.animating(t) || w.dying.is_some();
 
-            // Short transitions at 60 fps; continuous content (charts, text) at 30
-            // (face transitions also at 60)
+            // Short transitions (also between faces) on the frame clock; continuous content (charts, text) at 30 fps
             let fast = moving || t < 1.4 || w.dying.is_some() || w.w.smooth();
             FAST.with(|f| f.set(if fast { 15 } else { w.w.frame_ms() }));
             w.hits = std::mem::take(&mut ui.hits);
@@ -1716,7 +1748,10 @@ fn paint_real(hwnd: HWND) {
             anim
         }).unwrap_or(false);
         let _ = EndPaint(hwnd, &ps);
-        if anim && !covered_w(hwnd) { SetTimer(Some(hwnd), TIMER_FRAME, FAST.with(|f| f.get()), None); }
+        if anim && !covered_w(hwnd) {
+            let ms = FAST.with(|f| f.get());
+            if ms <= 15 { crate::vsync::animate(hwnd, TIMER_FRAME) } else { SetTimer(Some(hwnd), TIMER_FRAME, ms, None); }
+        }
     }
 }
 
@@ -1994,7 +2029,7 @@ pub(crate) fn drag_release(hwnd: HWND) {
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         // Glide to its spot instead of jumping (saved on arrival)
         with_dw(hwnd, |w| w.glide = Some((POINT { x: r.left, y: r.top }, POINT { x, y }, Instant::now())));
-        SetTimer(Some(hwnd), TIMER_GLIDE, 10, None);
+        crate::vsync::animate(hwnd, TIMER_GLIDE);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
@@ -2030,7 +2065,7 @@ fn cancel_drag(hwnd: HWND) {
     if moved {
         let r = win_rect(hwnd);
         with_dw(hwnd, |w| w.glide = Some((POINT { x: r.left, y: r.top }, w0, Instant::now())));
-        unsafe { SetTimer(Some(hwnd), TIMER_GLIDE, 10, None); }
+        unsafe { crate::vsync::animate(hwnd, TIMER_GLIDE); }
     }
     unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
 }
@@ -2070,7 +2105,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_TIMER => {
                 match wp.0 {
-                    TIMER_FRAME => { let _ = KillTimer(Some(hwnd), TIMER_FRAME); let _ = InvalidateRect(Some(hwnd), None, false); }
+                    TIMER_FRAME => { crate::vsync::stop(hwnd, TIMER_FRAME); let _ = InvalidateRect(Some(hwnd), None, false); }
                     // Dragging the grip: Esc cancels (the widget has no keyboard focus)
                     TIMER_RESIZE => { if GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 { resize_end(hwnd, false); } }
                     // Dragging the widget: Esc cancels and everything goes back
@@ -2078,6 +2113,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     // Test (`MACBAR_SZ_GHOST=…!`): releases the fake grip
                     TIMER_GHOST_DROP => { let _ = KillTimer(Some(hwnd), TIMER_GHOST_DROP); with_dw(hwnd, |w| w.grip_on = false); resize_end(hwnd, true); }
                     TIMER_SEC => {
+                        // All widgets tick on the second: one wake-up instead of one each
+                        SetTimer(Some(hwnd), TIMER_SEC, sys::to_next_second(), None);
                         let r = with_dw(hwnd, |w| w.w.tick()).unwrap_or(false);
                         let hidden = covered_w(hwnd);
                         // Check the backdrop every 4 s, only if visible (covered, it would read the window above)
@@ -2086,7 +2123,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         // Smart stack rotation (every 15 s, only if visible)
                         if !hidden && tick_n % 15 == 3 { stack::auto_tick(hwnd); }
                         // The first in the list decides whether data threads work
-                        if DESKS.with(|d| d.borrow().first().map(|w| w.hwnd) == Some(hwnd)) { deskdata::VISIBLE.store(!covered(), Ordering::Relaxed); }
+                        if DESKS.with(|d| d.borrow().first().map(|w| w.hwnd) == Some(hwnd)) { deskdata::set_visible(!covered()); }
                         // When uncovered, animations resume too (painting requests frames again)
                         if r && !hidden { let _ = InvalidateRect(Some(hwnd), None, false); }
                     }
@@ -2098,7 +2135,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             // (painting sets the opacity: see `fade_alpha`)
                             let _ = InvalidateRect(Some(hwnd), None, false);
                             if k >= 1.0 {
-                                let _ = KillTimer(Some(hwnd), TIMER_FADE);
+                                crate::vsync::stop(hwnd, TIMER_FADE);
                                 DESKS.with(|ds| ds.borrow_mut().retain(|w| w.hwnd != hwnd));
                                 sync_data_needs();
                                 let _ = DestroyWindow(hwnd);
@@ -2106,7 +2143,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             }
                             return LRESULT(0);
                         }
-                        if t >= 0.35 { let _ = KillTimer(Some(hwnd), TIMER_FADE); }
+                        if t >= 0.35 { crate::vsync::stop(hwnd, TIMER_FADE); }
                         if t >= 0.0 { let _ = InvalidateRect(Some(hwnd), None, false); }
                     }
                     TIMER_GLIDE => {
@@ -2118,12 +2155,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                                 let (x, y) = (a.x + ((b.x - a.x) as f32 * k).round() as i32, a.y + ((b.y - a.y) as f32 * k).round() as i32);
                                 let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                                 if k >= 1.0 {
-                                    let _ = KillTimer(Some(hwnd), TIMER_GLIDE);
+                                    crate::vsync::stop(hwnd, TIMER_GLIDE);
                                     with_dw(hwnd, |w| w.glide = None);
                                     save(true);
                                 }
                             }
-                            None => { let _ = KillTimer(Some(hwnd), TIMER_GLIDE); }
+                            None => { crate::vsync::stop(hwnd, TIMER_GLIDE); }
                         }
                     }
                     // Travel when arranging

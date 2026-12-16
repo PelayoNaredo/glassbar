@@ -84,11 +84,14 @@ fn app_name(aumid: &str, cache: &mut std::collections::HashMap<String, String>) 
 
 pub fn start() {
     std::thread::spawn(|| {
+        sys::background();
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
         // Only with MACBAR_DEMO: toasts from a test app (no personal data)
         let test_app = std::env::var("MACBAR_AVISOS_PRUEBA").ok().filter(|_| sys::demo());
         let mut last: Option<i64> = None;
         let mut names = std::collections::HashMap::new();
+        // The database isn't opened again until it changes (or after a minute, just in case)
+        let mut read: Option<(crate::phone::DbStamp, std::time::Instant)> = None;
         loop {
             let off = || !enabled() || (sys::demo() && test_app.is_none());
             if off() {
@@ -98,7 +101,10 @@ pub fn start() {
                 continue;
             }
             std::thread::sleep(Duration::from_secs(3));
+            let stamp = crate::phone::notices_stamp();
+            if last.is_some() && read.is_some_and(|(s, t)| s == stamp && t.elapsed() < Duration::from_secs(60)) { continue; }
             let Some(v) = crate::phone::recent_notices(15) else { continue };
+            read = Some((stamp, std::time::Instant::now()));
             let max = v.iter().map(|a| a.1).max().unwrap_or(0);
             // The first pass only records how far we have seen
             let Some(since) = last.replace(max.max(last.unwrap_or(0))) else { continue };

@@ -55,7 +55,7 @@ pub(super) fn show(over: HWND) {
             cx - px / 2, cy - px / 2, px, px, None, None, Some(hinst.into()), None) else { return };
         T.with(|t| *t.borrow_mut() = Some(Trash { hwnd: h, gpu: None, born: Instant::now(), hot: false, heat: 0.0, leaving: None, last: Instant::now() }));
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        SetTimer(Some(h), TIMER_ANIM, 15, None);
+        crate::vsync::animate(h, TIMER_ANIM);
     }
 }
 
@@ -71,7 +71,7 @@ pub(super) fn over() -> bool {
         let (cx, cy) = ((r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
         let d = ((c.x as f32 - cx).powi(2) + (c.y as f32 - cy).powi(2)).sqrt() / s;
         let hot = d < R + 22.0;
-        if hot != t.hot { t.hot = hot; unsafe { SetTimer(Some(t.hwnd), TIMER_ANIM, 15, None); } }
+        if hot != t.hot { t.hot = hot; unsafe { crate::vsync::animate(t.hwnd, TIMER_ANIM); } }
         hot
     })
 }
@@ -80,7 +80,7 @@ pub(super) fn over() -> bool {
 pub(super) fn hide() {
     T.with(|t| if let Some(t) = t.borrow_mut().as_mut() {
         if t.leaving.is_none() { t.leaving = Some(Instant::now()); }
-        unsafe { SetTimer(Some(t.hwnd), TIMER_ANIM, 15, None); }
+        unsafe { crate::vsync::animate(t.hwnd, TIMER_ANIM); }
     });
 }
 
@@ -100,7 +100,7 @@ fn paint(h: HWND) {
         let a = k_in.min(k_out);
         if t.leaving.is_some() && k_out <= 0.0 { done = true; return; }
         let moving = k_in < 1.0 || t.leaving.is_some() || t.heat != target;
-        if !moving { unsafe { let _ = KillTimer(Some(h), TIMER_ANIM); } }
+        if !moving { unsafe { crate::vsync::stop(h, TIMER_ANIM); } }
         if t.gpu.is_none() { t.gpu = make_target_s(h, scale_of(h)); }
         let Some(gpu) = t.gpu.as_ref() else { return };
         let dc = &gpu.dc;

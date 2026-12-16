@@ -623,7 +623,7 @@ struct Lp {
 thread_local! { static LP: RefCell<Option<Lp>> = const { RefCell::new(None) }; }
 
 /// One frame per display refresh while something moves.
-static CLOCK: crate::vsync::Clock = crate::vsync::Clock::new("launchpad-fotogramas", WM_LP_FRAME);
+static CLOCK: crate::vsync::Clock = crate::vsync::Clock::new("launchpad-fotogramas", WM_LP_FRAME, 1000.0);
 
 fn with_lp<R>(f: impl FnOnce(&mut Lp) -> R) -> Option<R> { LP.with(|m| m.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f))) }
 

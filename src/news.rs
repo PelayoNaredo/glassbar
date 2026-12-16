@@ -938,7 +938,7 @@ fn ensure_started() {
                     // To disk after releasing the lock (the UI reads SHARED while painting)
                     if let Some(txt) = cache { let _ = sys::write_atomic(cache_path(), txt.as_bytes()); }
                 }
-                std::thread::sleep(Duration::from_secs(1));
+                deskdata::pace(Duration::from_secs(1));
             }
         });
     });

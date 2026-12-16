@@ -191,7 +191,7 @@ pub(crate) fn ui_time() -> f32 {
 /// Photo ready to paint: version, premultiplied BGRA pixels, width, height and path.
 pub(crate) type Photo = (u64, Arc<Vec<u8>>, u32, u32, String);
 static PHOTO: Mutex<Option<Photo>> = Mutex::new(None);
-static NEXT_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static NEXT_ASKED: sys::Signal = sys::Signal::new();
 static PHOTO_STARTED: std::sync::Once = std::sync::Once::new();
 pub(crate) const SHOW_S: f32 = 14.0;
 const FADE_S: f32 = 1.4;
@@ -262,7 +262,7 @@ fn photo_thread() {
     let mut recent: std::collections::VecDeque<String> = Default::default();
     let mut ver = 0u64;
     loop {
-        if !NEXT_ASKED.swap(false, Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(250)); continue; }
+        NEXT_ASKED.wait();
         let d = photo_dir();
         if d != dir || all.is_empty() { all = list_photos(&d); dir = d; recent.clear(); }
         if all.is_empty() { *PHOTO.lock().unwrap() = None; continue; }
@@ -287,9 +287,9 @@ fn photo_thread() {
 }
 
 /// Starts the photo thread once and asks for the first photo.
-pub(crate) fn photo_start() { PHOTO_STARTED.call_once(|| { std::thread::spawn(photo_thread); NEXT_ASKED.store(true, Ordering::Relaxed); }); }
+pub(crate) fn photo_start() { PHOTO_STARTED.call_once(|| { std::thread::spawn(photo_thread); NEXT_ASKED.set(); }); }
 pub(crate) fn photo_latest() -> Option<Photo> { PHOTO.lock().unwrap().clone() }
-pub(crate) fn photo_next() { NEXT_ASKED.store(true, Ordering::Relaxed); }
+pub(crate) fn photo_next() { NEXT_ASKED.set(); }
 fn deskdata_rand() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
@@ -391,7 +391,7 @@ impl Widget for PhotosW {
         if self.want.is_none() {
             let due = self.slots.iter().position(|s| s.cur.is_none())
                 .or_else(|| (0..self.slots.len()).find(|&i| self.slots[i].cur.as_ref().is_some_and(|c| c.at.elapsed().as_secs_f32() > show_s(i) - 2.0)));
-            if let Some(i) = due { self.want = Some(i); NEXT_ASKED.store(true, Ordering::Relaxed); }
+            if let Some(i) = due { self.want = Some(i); NEXT_ASKED.set(); }
         }
         if self.slots.iter().all(|s| s.cur.is_none()) {
             unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(0.0, 0.0, w, h), 16.0), &ui.wa(0.06)); }
@@ -442,7 +442,7 @@ pub(crate) fn pick_folder() {
         CoTaskMemFree(Some(p.0 as _));
         if path.is_empty() || path.contains(['\n', '\r']) { return; }
         desk::set_ini_value("fotos_carpeta", &path);
-        NEXT_ASKED.store(true, Ordering::Relaxed);
+        NEXT_ASKED.set();
     });
 }
 

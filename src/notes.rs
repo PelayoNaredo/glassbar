@@ -70,7 +70,7 @@ pub fn toggle() {
         // It was fading out: fade back in from the current opacity.
         st(|s| s.fade.set(Some((Instant::now(), s.alpha.get(), false))));
         unsafe {
-            SetTimer(Some(h), TIMER_ANIM, 15, None);
+            crate::vsync::animate(h, TIMER_ANIM);
             let _ = SetForegroundWindow(h);
             let _ = SetFocus(Some(st(|s| s.edit.get())));
         }
@@ -437,7 +437,7 @@ fn open() {
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(edit));
         st(|s| s.fade.set(Some((Instant::now(), 0, false))));
-        SetTimer(Some(hwnd), TIMER_ANIM, 15, None);
+        crate::vsync::animate(hwnd, TIMER_ANIM);
     }
 }
 
@@ -449,7 +449,7 @@ fn close() {
     unsafe {
         let _ = KillTimer(Some(h), TIMER_SAVE);
         st(|s| s.fade.set(Some((Instant::now(), s.alpha.get(), true))));
-        SetTimer(Some(h), TIMER_ANIM, 15, None);
+        crate::vsync::animate(h, TIMER_ANIM);
     }
 }
 
@@ -493,7 +493,7 @@ fn retarget() {
     if goal == to { return; }
     if cur == to { st(|s| s.grow.set(None)); return; }
     st(|s| s.grow.set(Some((Instant::now(), cur, to))));
-    unsafe { SetTimer(Some(hwnd), TIMER_ANIM, 15, None); }
+    unsafe { crate::vsync::animate(hwnd, TIMER_ANIM); }
 }
 
 /// One animation step (fade and height).
@@ -516,7 +516,7 @@ fn tick(hwnd: HWND) {
         if k >= 1.0 { st(|s| s.grow.set(None)); }
     }
     if st(|s| s.fade.get().is_none() && s.grow.get().is_none()) {
-        unsafe { let _ = KillTimer(Some(hwnd), TIMER_ANIM); }
+        unsafe { crate::vsync::stop(hwnd, TIMER_ANIM); }
     }
 }
 
