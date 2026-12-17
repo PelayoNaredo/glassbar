@@ -1,5 +1,6 @@
 ---
 import Icon from '../Icon.astro';
+import Sky from '../demos/Sky.astro';
 import { useT, fmt, localizePath, type Locale } from '../../i18n';
 interface Props { lang: Locale }
 const { lang } = Astro.props;
@@ -17,35 +18,45 @@ const states = ['music', 'timer', 'hud', 'card', 'shelf'];
     <div class="story-grid">
       <div class="story-stage-col">
         <div class="story-stage" aria-hidden="true">
-          <div class="sb-bar"><span></span><span></span><span></span></div>
+          <Sky id="ssky" class="sb-sky" viewBox="250 150 1100 1000" />
+          <div class="sb-bar">
+            <span class="sb-l"><span class="sb-logo"><i></i><i></i><i></i><i></i></span><b>{s.app}</b></span>
+            <span class="sb-r"><Icon name="wifi" size={15} stroke={1.5} /><Icon name="volume-2" size={15} stroke={1.5} /><b>9:41</b></span>
+          </div>
           <div class="bi" data-bi data-state="music">
             <div class="bi-layer bi-music">
               <span class="bi-art"></span>
               <span class="bi-eq"><i></i><i></i><i></i><i></i><i></i></span>
             </div>
-            <div class="bi-layer bi-timer">
-              <span class="bi-ring"></span><span class="mono bi-time">24:59</span>
-            </div>
-            <div class="bi-layer bi-hud">
-              <Icon name="volume-2" size={20} stroke={2} /><span class="bi-hudbar"><i></i></span><span class="mono bi-hudnum">64</span>
-            </div>
+            <div class="bi-layer bi-timer"><span class="bi-ring"></span><span class="bi-time">24:59</span></div>
+            <div class="bi-layer bi-hud"><Icon name="volume-2" size={16} stroke={1.5} /><b>{t.island.volume}</b><span class="bi-hudbar"><i></i></span><b class="bi-hudnum">64%</b></div>
             <div class="bi-layer bi-card">
               <span class="bi-card-art"></span>
-              <span class="bi-card-main">
-                <b>{t.island.song}</b><small>{t.island.artist}</small>
-                <span class="bi-prog"><i></i></span>
-                <span class="bi-times mono"><span>1:02</span><span>3:34</span></span>
-                <span class="bi-ctl"><Icon name="rotate-ccw" size={18} /><Icon name="skip-back" size={20} /><Icon name="pause" size={24} /><Icon name="skip-forward" size={20} /><Icon name="rotate-cw" size={18} /></span>
+              <span class="bi-card-main"><b>{t.island.song}</b><small>{t.island.artist}</small></span>
+              <span class="bi-times"><span>1:02</span><span class="bi-prog"><i></i></span><span>-2:32</span></span>
+              <span class="bi-ctl">
+                <svg width="22" height="22" viewBox="0 0 24 24"><path d="M4.6 9.2A8 8 0 1 1 4 12M4.2 4.6v4.8h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /><text x="12.4" y="15.3" text-anchor="middle" font-size="7.6" font-weight="700" fill="currentColor">15</text></svg>
+                <Icon name="skip-back" size={19} stroke={1.4} /><Icon name="pause" size={26} stroke={1.4} /><Icon name="skip-forward" size={19} stroke={1.4} />
+                <svg width="22" height="22" viewBox="0 0 24 24"><path d="M19.4 9.2A8 8 0 1 0 20 12M19.8 4.6v4.8H15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /><text x="11.6" y="15.3" text-anchor="middle" font-size="7.6" font-weight="700" fill="currentColor">15</text></svg>
               </span>
             </div>
             <div class="bi-layer bi-shelf">
-              <p class="bi-shelf-title">{s.shelfTitle}</p>
+              <p><b>{s.shelfTitle}</b><small>{s.shelfFiles.length}</small>{s.shelfActions.map((a, i) => <span><Icon name={['share', 'trash-2'][i]} size={13} stroke={1.5} />{a}</span>)}</p>
               <span class="bi-files">
                 {s.shelfFiles.map((f, i) => (
-                  <span class="bi-file"><span class={`bi-file-ico bi-file-ico--${i}`}><Icon name={['file-text', 'image', 'file'][i]} size={20} /></span><small>{f}</small></span>
+                  <span>
+                    <svg width="48" height="48" viewBox="0 0 48 48">
+                      {i === 3
+                        ? <><path d="M4 12a3 3 0 0 1 3-3h10l4 4h20a3 3 0 0 1 3 3v22a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z" fill="#e0a21b" /><path d="M4 18h40v20a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z" fill="#ffd35c" /></>
+                        : <><path d="M8 3h22l10 10v32H8z" fill="#f4f4f5" /><path d="M30 3l10 10H30z" fill="#c9cacf" /></>}
+                      {i === 0 && <><rect x="13" y="22" width="22" height="12" rx="2" fill="#d93831" /><text x="24" y="31" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">PDF</text></>}
+                      {i === 1 && <><rect x="13" y="18" width="22" height="18" rx="4" fill="#2f6fe0" /><path d="M13 33l8-8 6 6 3-3 5 5v1a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2z" fill="#a9d2ff" /><circle cx="29" cy="23" r="2" fill="#fff" /></>}
+                      {i === 2 && <path d="M14 20h20M14 25h20M14 30h20M14 35h12" stroke="#9b9ca3" stroke-width="1.8" />}
+                    </svg>
+                    <small>{f}</small>
+                  </span>
                 ))}
               </span>
-              <span class="bi-actions">{s.shelfActions.map((a) => <span>{a}</span>)}</span>
             </div>
           </div>
           <ol class="story-dots">{states.map((st, i) => <li data-dot={i} class={i === 0 ? 'is-on' : ''}></li>)}</ol>
@@ -68,65 +79,75 @@ const states = ['music', 'timer', 'hud', 'card', 'shelf'];
   .story-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: clamp(24px, 5vw, 72px); }
   .story-stage-col { position: relative; }
   .story-stage {
-    position: sticky; top: calc(var(--bar-h) + 6vh); height: min(72vh, 560px); border-radius: 36px; overflow: hidden;
-    background:
-      radial-gradient(120% 80% at 20% 0%, color-mix(in oklab, #2b4cb8 26%, transparent), transparent 60%),
-      radial-gradient(100% 80% at 100% 100%, color-mix(in oklab, #f72585 18%, transparent), transparent 60%),
-      color-mix(in oklab, var(--bg-elev) 80%, transparent);
-    border: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--glass-spec), var(--shadow);
-    display: grid; place-items: start center;
+    position: sticky; top: calc(var(--bar-h) + 6vh); height: min(72vh, 560px); border-radius: 28px; overflow: hidden;
+    background: #0d1522; border: 1px solid var(--line); box-shadow: var(--shadow);
+    display: grid; place-items: start center; font-family: var(--app-font);
   }
-  .sb-bar { position: absolute; inset: 0 0 auto; height: 52px; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; background: color-mix(in oklab, var(--bg) 40%, transparent); border-bottom: 1px solid var(--line); }
-  .sb-bar span { width: 52px; height: 8px; border-radius: 4px; background: color-mix(in oklab, var(--fg) 14%, transparent); }
-  .sb-bar span:nth-child(2) { visibility: hidden; }
+  .story-stage :global(.sb-sky) { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* Everything in the bar is at the app's own measurements (app-tokens.css), enlarged as a whole */
+  .sb-bar, .bi { zoom: 1.25; }
+  .sb-bar { position: absolute; inset: 0 0 auto; height: var(--mb-h); display: flex; justify-content: space-between; align-items: center; padding: 0 16px 0 20px; color: var(--mb-ink); }
+  .sb-bar b { font-size: var(--mb-fs-bold); font-weight: 600; }
+  .sb-l, .sb-r { display: flex; align-items: center; gap: 14px; }
+  .sb-l { gap: 16px; }
+  .sb-logo { display: grid; grid-template-columns: repeat(2, var(--mb-logo-sq)); gap: var(--mb-logo-gap); }
+  .sb-logo i { height: var(--mb-logo-sq); background: currentColor; border-radius: 0.8px; }
 
   .bi {
-    --w: 220px; --h: 40px; --r: 20px;
-    position: relative; margin-top: 6px; width: var(--w); height: var(--h); border-radius: var(--r); background: #000; color: #fff; overflow: hidden;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 30px 60px -20px rgba(0, 0, 0, 0.7);
-    transition: width 0.7s var(--ease-spring), height 0.7s var(--ease-spring), border-radius 0.7s var(--ease-spring);
+    --w: var(--isl-music-w); --h: var(--isl-h); --r: 15px; --tint: 236, 112, 150;
+    --cover: radial-gradient(circle at 62% 41%, rgba(240, 225, 180, 0.8), rgba(236, 160, 165, 0.65) 21%, transparent 22%), linear-gradient(#f4715a, #9a2fb4);
+    position: relative; margin-top: 5px; width: var(--w); height: var(--h); border-radius: var(--r); background: var(--isl-bg); color: #fff; overflow: hidden;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+    transition: width var(--isl-spring-t) var(--isl-spring), height var(--isl-spring-t) var(--isl-spring), border-radius var(--isl-spring-t) var(--isl-spring), box-shadow 0.3s;
   }
-  .bi[data-state='timer'] { --w: 200px; }
-  .bi[data-state='hud'] { --w: min(320px, 82%); }
-  .bi[data-state='card'], .bi[data-state='shelf'] { --w: min(480px, 90%); --h: 230px; --r: 46px; }
-  .bi-layer { position: absolute; inset: 0; display: flex; align-items: center; opacity: 0; transition: opacity 0.25s; }
+  .bi[data-state='music'] { box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.24); }
+  .bi[data-state='timer'] { --w: 81px; }
+  .bi[data-state='hud'] { --w: var(--isl-hud-w); }
+  .bi[data-state='card'], .bi[data-state='shelf'] { --w: var(--card-w); --h: var(--card-h); --r: var(--card-r); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), var(--card-shadow); }
+  .bi[data-state='shelf'] { --h: 146px; }
+  .bi-layer { position: absolute; left: 50%; top: 0; translate: -50% 0; height: var(--isl-h); display: flex; align-items: center; opacity: 0; transition: opacity 0.2s; }
   .bi[data-state='music'] .bi-music, .bi[data-state='timer'] .bi-timer, .bi[data-state='hud'] .bi-hud,
-  .bi[data-state='card'] .bi-card, .bi[data-state='shelf'] .bi-shelf { opacity: 1; transition: opacity 0.4s 0.15s; }
-  .bi-music, .bi-timer, .bi-hud { justify-content: space-between; padding: 0 10px 0 8px; }
-  .bi-art { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(from 210deg, #ff6b4a, #f72585, #7b2ff7, #ff9f1c, #ff6b4a); }
-  .bi-eq { display: flex; gap: 3px; height: 18px; align-items: center; }
-  .bi-eq i { width: 3.5px; height: 100%; border-radius: 2px; background: #ff6f91; animation: bieq 0.85s ease-in-out infinite alternate; }
-  .bi-eq i:nth-child(2) { animation-delay: -0.3s; background: #f15bb5; } .bi-eq i:nth-child(3) { animation-delay: -0.6s; background: #c77dff; }
-  .bi-eq i:nth-child(4) { animation-delay: -0.15s; background: #9d4edd; } .bi-eq i:nth-child(5) { animation-delay: -0.45s; background: #ff8a5c; }
-  @keyframes bieq { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
-  .bi-ring { width: 24px; height: 24px; border-radius: 50%; background: conic-gradient(#ffb020 330deg, rgba(255, 255, 255, 0.18) 0); mask: radial-gradient(circle, transparent 7px, #000 7.5px); }
-  .bi-time { color: #ffb020; font-weight: 600; font-size: 16px; }
-  .bi-hud { gap: 12px; padding: 0 16px; }
-  .bi-hudbar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
-  .bi-hudbar i { display: block; width: 64%; height: 100%; background: #fff; }
-  .bi-hudnum { font-size: 13px; color: rgba(255, 255, 255, 0.7); }
-  .bi-card { gap: 20px; padding: 24px; }
-  .bi-card-art { width: 150px; height: 150px; border-radius: 26px; flex: none; background: radial-gradient(circle at 30% 30%, #ffd6a5 0, transparent 40%), conic-gradient(from 210deg, #ff6b4a, #f72585, #7b2ff7, #ff9f1c, #ff6b4a); box-shadow: 0 16px 40px -12px rgba(247, 37, 133, 0.6); }
-  .bi-card-main { display: grid; gap: 4px; min-width: 0; flex: 1; }
-  .bi-card-main b { font-size: 19px; letter-spacing: -0.02em; }
-  .bi-card-main small { font-size: 13px; color: rgba(255, 255, 255, 0.6); }
-  .bi-prog { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.2); margin-top: 12px; overflow: hidden; }
-  .bi-prog i { display: block; width: 30%; height: 100%; background: #fff; }
-  .bi-times { display: flex; justify-content: space-between; font-size: 11px; color: rgba(255, 255, 255, 0.5); }
-  .bi-ctl { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
-  .bi-shelf { flex-direction: column; align-items: stretch; justify-content: center; gap: 14px; padding: 22px 26px; }
-  .bi-shelf-title { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
-  .bi-files { display: flex; gap: 12px; }
-  .bi-file { flex: 1; display: grid; justify-items: center; gap: 8px; padding: 14px 6px; border-radius: 18px; background: rgba(255, 255, 255, 0.07); min-width: 0; }
-  .bi-file small { font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bi-file-ico { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #ef4444; }
-  .bi-file-ico--1 { background: #3b82f6; } .bi-file-ico--2 { background: #71717a; }
-  .bi-actions { display: flex; gap: 8px; }
-  .bi-actions span { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
+  .bi[data-state='card'] .bi-card, .bi[data-state='shelf'] .bi-shelf { opacity: 1; transition: opacity 0.3s 0.1s; }
+  .bi b { font-weight: 600; }
+  .bi-music { width: var(--isl-music-w); justify-content: space-between; padding: 0 13px 0 4px; }
+  .bi-art { width: var(--isl-art); height: var(--isl-art); border-radius: 50%; background: var(--cover); }
+  .bi-eq { display: flex; gap: calc(var(--isl-eq-pitch) - var(--isl-eq-bar)); height: var(--isl-eq-max); align-items: center; }
+  .bi-eq i { width: var(--isl-eq-bar); height: 100%; border-radius: 1.5px; background: rgba(var(--tint), 0.96); animation: bieq 0.85s ease-in-out infinite alternate; }
+  .bi-eq i:nth-child(2) { animation-delay: -0.3s; } .bi-eq i:nth-child(3) { animation-delay: -0.6s; }
+  .bi-eq i:nth-child(4) { animation-delay: -0.15s; } .bi-eq i:nth-child(5) { animation-delay: -0.45s; }
+  @keyframes bieq { from { transform: scaleY(0.2); } to { transform: scaleY(1); } }
+  .bi-timer { width: 81px; justify-content: space-between; padding: 0 13px 0 12.5px; color: var(--isl-timer); font-size: var(--mb-fs-title); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bi-ring { width: 17.2px; height: 17.2px; border-radius: 50%; background: conic-gradient(var(--isl-timer) 330deg, color-mix(in srgb, var(--isl-timer) 25%, transparent) 0); mask: radial-gradient(circle, transparent 6.3px, #000 6.5px); }
+  .bi-hud { width: var(--isl-hud-w); gap: 9px; padding: 0 14px 0 13px; font-size: var(--mb-fs-title); }
+  .bi-hud b:first-of-type { flex: 1; }
+  .bi-hudbar { width: 84px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
+  .bi-hudbar i { display: block; width: 64%; height: 100%; background: #fff; border-radius: inherit; }
+
+  /* Card (card.rs): cover 76 at (16, 16), text at x 106, progress at y 112, controls at y 143 */
+  .bi-card { width: var(--card-w); height: var(--card-h); background: linear-gradient(rgba(var(--tint), 0.2), transparent 80%); }
+  .bi-card-art { position: absolute; left: 16px; top: 16px; width: var(--card-art); height: var(--card-art); border-radius: var(--card-art-r); background: var(--cover); }
+  .bi-card-main { position: absolute; left: 106px; top: 21px; display: grid; gap: 3px; }
+  .bi-card-main b { font-size: var(--card-fs-title); line-height: 20px; }
+  .bi-card-main small { font-size: var(--card-fs-sub); line-height: 16px; color: rgba(255, 255, 255, 0.56); }
+  .bi-times { position: absolute; left: 16px; right: 16px; top: 104px; height: 16px; display: grid; grid-template-columns: 40px 1fr 44px; align-items: center; font-size: var(--card-fs-small); font-weight: 600; color: rgba(255, 255, 255, 0.55); font-variant-numeric: tabular-nums; }
+  .bi-times > :last-child { text-align: right; }
+  .bi-prog { height: 4px; border-radius: 2px; background: var(--card-track); overflow: hidden; }
+  .bi-prog i { display: block; width: 29%; height: 100%; background: var(--card-fill); border-radius: inherit; }
+  .bi-ctl { position: absolute; left: 50%; top: 143px; translate: -50% -50%; display: grid; grid-template-columns: repeat(5, 59px); place-items: center; }
+
+  /* Shelf (card.rs Tab::Shelf): header at y 16, cells of 87 × 84 from (16, 50), 48 DIP icons */
+  .bi-shelf { width: var(--card-w); height: 146px; display: block; }
+  .bi-shelf p { position: absolute; inset: 12px 16px auto 18px; height: 26px; display: flex; align-items: center; gap: 6px; }
+  .bi-shelf p b { font-size: var(--card-fs-title); }
+  .bi-shelf p small { flex: 1; margin-left: 2px; font-size: var(--card-fs-sub); color: rgba(255, 255, 255, 0.45); }
+  .bi-shelf p span { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px 0 9px; border-radius: 13px; background: rgba(255, 255, 255, 0.1); font-size: var(--card-fs-small); font-weight: 600; }
+  .bi-files { position: absolute; left: 16px; top: 50px; display: grid; grid-template-columns: repeat(4, 87px); }
+  .bi-files > span { display: grid; justify-items: center; padding-top: 6px; }
+  .bi-files small { margin-top: 6px; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--card-fs-small); font-weight: 600; line-height: 14px; color: rgba(255, 255, 255, 0.78); }
 
   .story-dots { position: absolute; bottom: 22px; left: 0; right: 0; display: flex; justify-content: center; gap: 8px; list-style: none; padding: 0; margin: 0; }
-  .story-dots li { width: 6px; height: 6px; border-radius: 3px; background: var(--line-strong); transition: width 0.4s var(--ease-spring), background-color 0.3s; }
-  .story-dots li.is-on { width: 22px; background: var(--fg); }
+  .story-dots li { width: 6px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.3); transition: width 0.4s var(--ease-spring), background-color 0.3s; }
+  .story-dots li.is-on { width: 22px; background: #fff; }
 
   .story-steps { list-style: none; margin: 0; padding: 0; }
   .story-step { min-height: 62vh; display: flex; flex-direction: column; justify-content: center; color: var(--fg-subtle); transition: color 0.4s; }
@@ -140,10 +161,9 @@ const states = ['music', 'timer', 'hud', 'card', 'shelf'];
   @media (max-width: 900px) {
     .story-grid { grid-template-columns: 1fr; }
     .story-stage-col { position: sticky; top: calc(var(--bar-h) + 8px); z-index: 2; }
-    .story-stage { position: relative; top: 0; height: 300px; background-color: var(--bg-elev); }
-    .bi[data-state='card'], .bi[data-state='shelf'] { --h: 200px; --r: 38px; }
-    .bi-card-art { width: 104px; height: 104px; border-radius: 20px; }
-    .bi-card { padding: 18px; gap: 14px; }
+    .story-stage { position: relative; top: 0; height: 260px; }
+    .sb-bar, .bi { zoom: 0.9; }
+    .sb-l b, .sb-r :global(svg:first-child) { display: none; }
     .story-step { min-height: 52vh; }
   }
 </style>

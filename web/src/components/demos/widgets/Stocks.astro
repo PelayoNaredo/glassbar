@@ -1,0 +1,26 @@
+---
+import { useT, type Locale } from '../../../i18n';
+import { QUOTES, quote } from '../../../lib/widgetdata';
+const { lang } = Astro.props as { lang: Locale };
+const t = useT(lang), L = t.widgets.live;
+const pct = (n: number) => `${n < 0 ? '−' : '+'}${Math.abs(n).toFixed(2)}%`;
+const big = quote(QUOTES[0].seed, true, 186, 62, 34);
+---
+<div class="sz sz-m">
+  <div class="wh"><b>{t.widgets.stocks}</b><small>{L.updated}</small></div>
+  <div class="st-two at" style="--y:46px">{QUOTES.slice(0, 2).map((q) => { const c = quote(q.seed, q.pct > 0, 84, 30); return (
+    <div><p class="st-sym"><b>{q.sym}</b><i class:list={{ on: q.open }}></i><em class:list={{ down: q.pct < 0 }}>{pct(q.pct)}</em></p><p class="st-px">{q.px}</p>
+      <svg viewBox="-1 -1 122 32" aria-hidden="true"><path class="base" d={`M0 ${c.base}H120`} /><path class="fill" d={c.fill} /><path d={c.line} /><circle cx={c.last[0]} cy={c.last[1]} r="2" /></svg></div>); })}</div>
+</div>
+<div class="sz sz-l">
+  <div class="wh"><b>{t.widgets.stocks}</b><small>{L.updated}</small></div>
+  <p class="st-sym at" style="--y:45px"><b>{QUOTES[0].sym}</b><i class="on"></i><small>Sample Corp</small><em>{pct(QUOTES[0].pct)}</em></p>
+  <p class="st-px big at" style="--y:62px">{QUOTES[0].px}<small><i></i>{L.open} · <span data-clock>09:41</span></small></p>
+  <svg class="st-big at" style="--y:90px" viewBox="-2 -2 280 66" aria-hidden="true">
+    <defs><linearGradient id="st-f" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".22" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient></defs>
+    <path class="base" d={`M0 ${big.base}H276`} /><path class="fill" d={big.fill} /><path d={big.line} />
+    <circle class="o" cx={big.hi[0]} cy={big.hi[1]} r="2.6" /><circle class="o" cx={big.lo[0]} cy={big.lo[1]} r="2.6" /><circle cx={big.last[0]} cy={big.last[1]} r="2.2" />
+  </svg>
+  <ul class="st-rows at" style="--y:156px">{QUOTES.map((q, i) => { const c = quote(q.seed, q.pct > 0, 40, 14, 18); return (
+    <li class:list={{ sel: !i }}><b>{q.sym}<i class:list={{ on: q.open }}></i></b><svg viewBox="-1 -1 50 16" aria-hidden="true"><path class="base" d={`M0 ${c.base}H48`} /><path class="fill" d={c.fill} /><path d={c.line} /><circle cx={c.last[0]} cy={c.last[1]} r="1.7" /></svg><span>{q.px}</span><em class:list={{ down: q.pct < 0 }}>{pct(q.pct)}</em></li>); })}</ul>
+</div>

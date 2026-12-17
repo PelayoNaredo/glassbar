@@ -1,6 +1,6 @@
 ---
 import Icon from '../Icon.astro';
-import { useT, type Locale } from '../../i18n';
+import { useT, fmt, type Locale } from '../../i18n';
 interface Props { lang: Locale }
 const { lang } = Astro.props;
 const t = useT(lang);
@@ -43,6 +43,16 @@ const power = [['lock', 'lock'], ['sleep', 'moon'], ['restart', 'rotate-cw'], ['
       <label class="cc-label" for="cc-vol">{t.cc.volume}</label>
       <Icon name="volume-2" size={15} stroke={1.4} class="cc-sl-ico" />
       <input id="cc-vol" class="cc-range" type="range" min="0" max="100" value="46" data-cc="volume" />
+    </div>
+    <!-- Volume per app: the dot marks the one playing, the name mutes it -->
+    <div class="cc-apps">
+      <p>{t.cc.apps}</p>
+      {t.cc.appNames.map((name, i) => (
+        <div class="cc-app" data-app>
+          <button type="button" aria-pressed={i ? 'true' : 'false'} aria-label={fmt(t.cc.muteApp, { name })}><span>{name}</span>{i === 0 && <i></i>}<Icon name="volume-x" size={14} stroke={1.4} /></button>
+          <input class="cc-range" type="range" min="0" max="100" value={i ? 45 : 70} aria-label={`${t.cc.volume}: ${name}`} />
+        </div>
+      ))}
     </div>
     <div class="cc-stats">
       <span><b data-meter="cpu">8%</b><small>{t.cc.cpu}</small></span>
@@ -150,6 +160,24 @@ const power = [['lock', 'lock'], ['sleep', 'moon'], ['restart', 'rotate-cw'], ['
   }
   .cc-auto:hover { background: color-mix(in srgb, var(--panel-ink) 16%, transparent); }
   .cc-auto[aria-pressed='true'] { background: var(--panel-on); color: #fff; }
+
+  /* Mixer: 30 DIP rows, 5 DIP tracks from x 132 to w − 14 */
+  .cc > .cc-apps { margin-top: 0; padding-left: 12px; }
+  .cc > .cc-apps::before { display: none; }
+  .cc-apps p { font-size: var(--panel-fs-sub); color: var(--panel-ink-dim); line-height: 20px; }
+  .cc-app { position: relative; height: 30px; margin-right: 0; }
+  .cc-app button { display: flex; align-items: center; gap: 6px; height: 30px; width: 112px; font-size: 12px; color: var(--panel-ink); text-align: left; }
+  .cc-app button i { width: 5px; height: 5px; border-radius: 50%; background: var(--panel-on); }
+  .cc-app :global(svg) { display: none; }
+  .cc-app [aria-pressed='true'] { color: var(--panel-ink-dim); }
+  .cc-app [aria-pressed='true'] :global(svg) { display: block; }
+  .cc-app [aria-pressed='true'] i { display: none; }
+  .cc-app .cc-range { left: 106px; top: 8px; height: 14px; }
+  .cc-app .cc-range::-webkit-slider-runnable-track { height: 6px; }
+  .cc-app .cc-range::-moz-range-track { height: 6px; }
+  .cc-app .cc-range::-webkit-slider-thumb { width: 11px; height: 11px; margin-top: -2.5px; }
+  .cc-app .cc-range::-moz-range-thumb { width: 11px; height: 11px; }
+  .cc-app [aria-pressed='true'] + .cc-range { --fill: linear-gradient(to right, var(--panel-ink-dim) 0 var(--p, 50%), var(--panel-track) var(--p, 50%) 100%); }
 
   .cc-stats { height: var(--cc-stats); display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
   .cc-stats span { display: grid; align-content: start; padding-top: 8px; }

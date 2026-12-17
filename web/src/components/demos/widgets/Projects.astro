@@ -1,0 +1,15 @@
+---
+import Icon from '../../Icon.astro';
+import { useT, fmt, type Locale } from '../../../i18n';
+import { PROJECTS } from '../../../lib/widgetdata';
+const { lang } = Astro.props as { lang: Locale };
+const t = useT(lang), L = t.widgets.live;
+const ago = ([n, u]: readonly [number, string]) => (n === 1 && u === 'h' ? L.ago.h1 : n === 1 && u === 'w' ? L.ago.w1 : fmt(L.ago[u as 'h' | 'd' | 'w'], { n }));
+const ch = (n: number) => (n === 0 ? L.clean : n === 1 ? L.change : fmt(L.changes, { n }));
+---
+{(['m', 'l'] as const).map((z) => (
+  <div class={`sz sz-${z} pj`}>
+    <div class="wh"><b>{t.widgets.projects}</b>{z === 'm' ? <small>{L.local}</small> : <span class="pj-tabs"><span class="on">{L.local}</span><span>{L.github}</span></span>}</div>
+    <ul>{PROJECTS.slice(0, z === 'm' ? 3 : 6).map((p) => <li><i style={`background:${p.dot}`}></i><span><b>{p.name}</b><small>{p.lang} · {p.branch} · {ch(p.changes)}</small></span><em>{ago(p.age as readonly [number, string])}</em><Icon name="folder-symlink" size={13} stroke={1.3} /></li>)}</ul>
+  </div>
+))}

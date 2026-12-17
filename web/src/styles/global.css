@@ -162,6 +162,10 @@ code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
 .section { padding-block: clamp(80px, 10vw, 140px); position: relative; }
 /* Off-screen sections skip style, layout and paint until they get close (big win for main-thread time). */
 main > .section:not(.story) { content-visibility: auto; contain-intrinsic-size: auto 1100px; }
+/* The widgets board is much taller: close to its real height, so links to what comes after land in place */
+main > #widgets.section:not(.story) { contain-intrinsic-size: auto 2500px; }
+@media (max-width: 1100px) { main > #widgets.section:not(.story) { contain-intrinsic-size: auto 2900px; } }
+@media (max-width: 700px) { main > #widgets.section:not(.story) { contain-intrinsic-size: auto 2250px; } }
 .cta, .footer, .fbody, .frel, .ffaq, .cl, .guide-faq { content-visibility: auto; contain-intrinsic-size: auto 900px; }
 .section-head { max-width: 760px; margin-bottom: clamp(40px, 6vw, 72px); }
 .section-head.center { margin-inline: auto; text-align: center; }

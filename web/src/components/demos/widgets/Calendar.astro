@@ -1,0 +1,24 @@
+---
+import Icon from '../../Icon.astro';
+import { useT, fmt, type Locale } from '../../../i18n';
+const { lang } = Astro.props as { lang: Locale };
+const L = useT(lang).widgets.live;
+---
+{(['s', 'm'] as const).map((z) => (
+  <div class={`sz sz-${z} cal-${z}`}>
+    <p class="cal-dow" data-cal-dow>Thursday</p><p class="cal-day" data-cal-day>17</p><p class="cal-my" data-cal-month>December 2026</p>
+    {z === 's' ? <p class="cal-ev at" style="--y:101px"><i></i><span><b>{L.dates[0][0]}</b><small>{L.dates[0][1]}</small></span></p> : (
+      <><p class="cal-wk"><span>{L.week}</span> <span data-cal-week>51</span></p><i class="vl" style="left:142px"></i>
+      <div class="cal-list"><p class="cap">{L.upcoming}</p>{L.dates.map(([a, b]) => <p class="cal-ev"><i></i><span><b>{a}</b><small data-days={b.includes('{days}') ? b : undefined}>{fmt(b, { days: 14 })}</small></span></p>)}</div></>
+    )}
+  </div>
+))}
+<div class="sz sz-l">
+  <p class="cal-dow" data-cal-dow>Thursday</p><small class="cal-w">{L.week} <span data-cal-week>51</span></small>
+  <p class="cal-hd at" style="--y:34px"><b data-cal-date>December 17</b><b data-clock>09:41</b></p>
+  <p class="cal-nav at" style="--y:79px"><b data-cal-month data-cal-title>December 2026</b>
+    <button type="button" aria-label={L.prevMonth} data-cal-go="-1"><Icon name="chevron-left" size={14} stroke={1.5} /></button><button type="button" aria-label={L.nextMonth} data-cal-go="1"><Icon name="chevron-right" size={14} stroke={1.5} /></button></p>
+  <div class="cal-grid at" style="--y:103px" data-cal-grid></div>
+  <i class="hl" style="--y:255px"></i>
+  <div class="cal-focus at" style="--y:269px"><span><Icon name="timer" size={15} stroke={1.4} /><span data-focus-left>{L.focus}</span></span>{[5, 15, 25].map((n) => <button type="button" data-focus-min={n}>{fmt(L.minutes, { n })}</button>)}</div>
+</div>

@@ -1,0 +1,23 @@
+---
+import Icon from '../../Icon.astro';
+import { useT, type Locale } from '../../../i18n';
+const { lang } = Astro.props as { lang: Locale };
+const L = useT(lang).widgets.live;
+const hills = 'M0 58C10 52 16 62 26 54S42 34 50 44V110H0Z';
+const PICS = [
+  ["#f6b46c", "#a8525a", "#54273a", "M0 58C14 54 22 62 38 56S60 38 70 46 80 56 84 54V84H0Z"],
+  ["#8fc3ea", "#dcecf5", "#3d6b57", "M0 50C18 40 30 56 46 54S70 60 84 48V84H0Z"],
+  ["#5b6cae", "#d99aa8", "#272a4a", "M0 62C16 60 26 40 40 36S62 60 84 62V84H0Z"],
+] as const;
+---
+{(['m', 'l'] as const).map((z) => (
+  <div class={`sz sz-${z} ph`}>
+    <svg class="ph-scr" viewBox="0 0 50 106" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id={`ph-${z}`} x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8fb4f5" /><stop offset=".7" stop-color="#51689f" /></linearGradient></defs><rect width="50" height="106" fill={`url(#ph-${z})`} /><path d={hills} transform="translate(0 12)" fill="#1b1e2e" /></svg>
+    <div class="ph-info"><b>{L.myPhone}</b><p class="ph-st"><Icon name="wifi" size={14} stroke={1.5} /><Icon name="battery-medium" size={20} stroke={1.4} />72%</p><p class="ph-on"><i></i>{L.connected}<Icon name="refresh-cw" size={13} stroke={1.4} /></p><p class="ph-n"><b>4</b> {L.notifications}</p></div>
+    {z === 'l' && <>
+      <div class="ph-act at" style="--y:136px" aria-hidden="true">{['message-square-text', 'phone', 'image', 'external-link'].map((i) => <span><Icon name={i} size={15} stroke={1.3} /></span>)}</div>
+      <i class="hl" style="--y:183px"></i>
+      <div class="ph-pics at" style="--y:190px"><p class="cap">{L.recentPhotos}</p><div aria-hidden="true">{PICS.map(([a, b, hill, d], n) => <svg viewBox="0 0 84 84"><defs><linearGradient id={`pp${n}`} x1="0" y1="0" x2="0" y2="1"><stop stop-color={a} /><stop offset="1" stop-color={b} /></linearGradient></defs><rect width="84" height="84" fill={`url(#pp${n})`} /><path d={d} fill={hill} />{n === 1 && <><circle cx="42" cy="42" r="12" fill="#000" opacity=".4" /><path d="M39 36.500l8 5.500-8 5.500z" fill="none" stroke="#fff" stroke-width="1.300" stroke-linejoin="round" /></>}</svg>)}</div></div>
+    </>}
+  </div>
+))}

@@ -98,6 +98,14 @@ export default function init(root: HTMLElement) {
   paintSlider(bright);
   paintSlider(vol);
 
+  // Volume per app
+  root.querySelectorAll<HTMLElement>('[data-app]').forEach((row) => {
+    const range = row.querySelector('input')!, mute = row.querySelector('button')!;
+    range.addEventListener('input', () => { paintSlider(range); mute.setAttribute('aria-pressed', 'false'); });
+    mute.addEventListener('click', () => mute.setAttribute('aria-pressed', String(mute.getAttribute('aria-pressed') !== 'true')));
+    paintSlider(range);
+  });
+
   // Automatic brightness
   let raf = 0;
   let hour = new Date().getHours() + new Date().getMinutes() / 60;

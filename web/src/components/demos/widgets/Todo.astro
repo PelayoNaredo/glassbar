@@ -1,0 +1,12 @@
+---
+import Icon from '../../Icon.astro';
+import { useT, fmt, type Locale } from '../../../i18n';
+const { lang } = Astro.props as { lang: Locale };
+const t = useT(lang), L = t.widgets.live;
+---
+{(['m', 'l'] as const).map((z) => { const n = z === 'm' ? 3 : 6; return (
+  <div class={`sz sz-${z} td`} data-todo data-progress={L.progress}>
+    <div class="wh"><b>{L.today}<small> · <span data-td-n>{fmt(L.progress, { done: 1, total: n })}</span></small></b></div>
+    <i class="td-bar" data-td-bar style={`--v:${(100 / n).toFixed(1)}%`}></i>
+    <ul>{t.widgets.todoItems.slice(0, n).map((it, i) => <li><button type="button" role="checkbox" aria-checked={i === 1 ? 'true' : 'false'}><span class="td-box"><Icon name="check" size={9} stroke={3} /></span><span>{it}</span></button></li>)}</ul>
+  </div>); })}

@@ -260,8 +260,21 @@ export default function init(dock: HTMLElement) {
       }
       return null;
     };
+    let px = 0;
+    let py = 0;
+    /** The ghost lives in the stage, so it scrolls with it; past its edges it waits at the nearest point. */
+    const follow = () => {
+      if (!ghost) return;
+      const r = stage.getBoundingClientRect();
+      const clamp = (v: number, max: number, min = 44) => Math.max(min, Math.min(max - 44, v));
+      ghost.style.left = `${clamp(px - r.left, r.width)}px`;
+      ghost.style.top = `${clamp(py - r.top, r.height, 58)}px`;
+      setTarget(hit(px, py));
+    };
+    const cancel = () => { setTarget(null); end(); };
     file.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      cancel(); // a drag whose release never arrived
       e.preventDefault();
       hidePreview(true);
       file.setPointerCapture(e.pointerId);
@@ -270,24 +283,26 @@ export default function init(dock: HTMLElement) {
       ghost = file.cloneNode(true) as HTMLElement;
       ghost.classList.add('dfile-ghost');
       ghost.removeAttribute('data-dock-file');
-      ghost.style.left = `${e.clientX}px`;
-      ghost.style.top = `${e.clientY}px`;
-      // The ghost lives on <body> (fixed), so it keeps the stage's look through inline colours.
-      ghost.style.color = getComputedStyle(file).color;
-      document.body.appendChild(ghost);
+      stage.appendChild(ghost);
+      [px, py] = [e.clientX, e.clientY];
+      follow();
       file.classList.add('is-lifted');
+      addEventListener('scroll', follow, { passive: true });
+      addEventListener('blur', cancel);
     });
     file.addEventListener('pointermove', (e) => {
       if (!ghost) return;
-      ghost.style.left = `${e.clientX}px`;
-      ghost.style.top = `${e.clientY}px`;
-      setTarget(hit(e.clientX, e.clientY));
+      if (!(e.buttons & 1)) { cancel(); return; } // released where the page could not see it
+      [px, py] = [e.clientX, e.clientY];
+      follow();
     });
     const end = () => {
       if (!ghost) return;
       ghost.remove();
       ghost = null;
       dragging = false;
+      removeEventListener('scroll', follow);
+      removeEventListener('blur', cancel);
       scope.classList.remove('is-dragging');
       file.classList.remove('is-lifted');
       const t = target;
@@ -313,7 +328,8 @@ export default function init(dock: HTMLElement) {
       say(fill(S.opened, { file: name, app: appName }));
     };
     file.addEventListener('pointerup', end);
-    file.addEventListener('pointercancel', () => { setTarget(null); end(); });
+    file.addEventListener('pointercancel', cancel);
+    file.addEventListener('lostpointercapture', cancel); // after pointerup there is nothing left to cancel
   }
 
   // ---------------------------------------------------------------- toggles

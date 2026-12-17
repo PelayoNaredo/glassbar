@@ -1,0 +1,10 @@
+---
+import { useT, type Locale } from '../../../i18n';
+const { lang } = Astro.props as { lang: Locale };
+const C = useT(lang).widgets.cities, Z = ['America/New_York', 'Asia/Tokyo', 'Europe/London', 'Australia/Sydney'];
+---
+{(['m', 'l'] as const).map((z) => (
+  <div class={`sz sz-${z} ck`}>{C.slice(0, z === 'm' ? 2 : 4).map((c, i) => (
+    <div data-tz={Z[i]}><svg viewBox="-50 -50 100 100" aria-hidden="true"><circle class="face" r="49.5" />{[...Array(12)].map((_, k) => <path class={k % 3 ? 'tick' : 'tick q'} d={k % 3 ? 'M0 -44V-39' : 'M0 -44V-36'} transform={`rotate(${k * 30})`} />)}<path class="hh" data-hh d="M0 5V-24" /><path class="mh" data-mh d="M0 7V-37" /><path class="sh" data-sh d="M0 9V-39" /><circle class="pin" r="2.200" /></svg><b>{c}</b><small data-tz-txt>--:--</small></div>
+  ))}</div>
+))}

@@ -1,0 +1,22 @@
+---
+import { useT, fmt, type Locale } from '../../../i18n';
+const { lang } = Astro.props as { lang: Locale };
+const t = useT(lang), L = t.widgets.live;
+const N = t.widgets.newsItems.map((title, i) => ({ title, src: t.widgets.newsSources[i], min: [7, 15, 29, 41][i], c: ['#c9363a', '#2a56a8', '#1f7a68', '#555'][i] }));
+const SKY = [['#3d3a5c', '#a8705c', '#f3c987', '#3a2d4a', '#231c33'], ['#4d90cf', '#b9dcf2', '#fff', '#4c86ad', '#23506f'], ['#7f9d8f', '#c5d3b4', '#eee', '#456c59', '#22402f'], ['#f2c08a', '#f7dcb4', '#fff3d8', '#c07a55', '#7c4632']];
+---
+{(['m', 'l'] as const).map((z) => (
+  <div class={`sz sz-${z} nw`}>
+    <div class="wh"><b>{t.widgets.news}</b></div>
+    {N.slice(0, z === 'm' ? 1 : 3).map((n, i) => (
+      <article class:list={['nw-i', { hero: !i && z === 'l' }]}>
+        <svg viewBox="0 0 120 80" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs><linearGradient id={`nw-${z}${i}`} x1="0" y1="0" x2="0" y2="1"><stop stop-color={SKY[i][0]} /><stop offset=".7" stop-color={SKY[i][1]} /></linearGradient></defs>
+          <rect width="120" height="80" fill={`url(#nw-${z}${i})`} /><circle cx={[82, 22, 60][i]} cy={[46, 20, 24][i]} r="8" fill={SKY[i][2]} opacity=".85" />
+          <path d="M0 52C18 44 30 55 52 47S92 40 120 50V80H0Z" fill={SKY[i][3]} /><path d="M0 64C24 54 44 68 70 60S104 60 120 66V80H0Z" fill={SKY[i][4]} />
+        </svg>
+        <div><p class="nw-src"><i></i><span style={`--c:${n.c}`}></span><b>{n.src}</b><small>{fmt(L.ago.m, { n: n.min })}</small></p><b class="nw-t">{n.title}</b></div>
+      </article>
+    ))}
+  </div>
+))}

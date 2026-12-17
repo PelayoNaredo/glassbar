@@ -1,0 +1,17 @@
+---
+/** Meter ring as ring_stat() draws it: 4 DIP of round stroke from twelve o'clock, the figure inside, the label under it. */
+interface Props { v: number; r: number; label?: string; sub?: string; meter?: string; fs?: number; w?: number }
+const { v, r, label, sub, meter, fs = 10.75, w = r * 0.17 } = Astro.props;
+const R = r - w / 2, c = 2 * Math.PI * R;
+---
+<span class="ring">
+  <span class="ring-dial" style={`width:${r * 2}px;height:${r * 2}px`}>
+    <svg viewBox={`0 0 ${r * 2} ${r * 2}`} aria-hidden="true">
+      <circle cx={r} cy={r} r={R} stroke-width={w} class="ring-track" />
+      <circle cx={r} cy={r} r={R} stroke-width={w} class="ring-arc" pathLength="100" stroke-dasharray={`${v} 100`} data-arc={meter} data-len={c.toFixed(1)} />
+    </svg>
+    <b style={`font-size:${fs}px`} data-num={meter}>{v}%</b>
+  </span>
+  {label && <small>{label}</small>}
+  {sub && <small class="ring-sub">{sub}</small>}
+</span>

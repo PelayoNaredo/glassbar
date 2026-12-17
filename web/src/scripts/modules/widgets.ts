@@ -3,31 +3,41 @@
  * nearest whole cell (two half cells here, as in desk/grid.rs) and neighbours move out of the way; drop it on a
  * widget of the same size and they swap. "Arrange" packs everything (first-fit by size), animated with GSAP Flip.
  */
+import liveContent from './widgets-live';
+
 // GSAP + Flip load on first interaction, so showing the demo costs no main-thread time.
 type FlipT = typeof import('gsap/Flip').Flip;
 let FlipP: Promise<FlipT> | null = null;
 const loadFlip = () => (FlipP ??= Promise.all([import('gsap'), import('gsap/Flip')]).then(([g, f]) => { g.gsap.registerPlugin(f.Flip); return f.Flip; }));
 
-type Size = 's' | 'm' | 'l';
+type Size = 's' | 'm' | 'l' | 'x';
 interface W { el: HTMLElement; id: string; size: Size; c: number; r: number }
-const SPAN: Record<Size, [number, number]> = { s: [2, 2], m: [4, 2], l: [4, 4] };
-const NEXT: Record<Size, Size> = { s: 'm', m: 'l', l: 's' };
+const SPAN: Record<Size, [number, number]> = { s: [2, 2], m: [4, 2], l: [4, 4], x: [8, 4] };
+/** Half cells across the full board: six of the app's cells. Narrower boards start already packed. */
+const FULL = 12;
 
 export default function init(wrap: HTMLElement) {
   const board = wrap.querySelector<HTMLElement>('[data-board]')!;
   const ghost = wrap.querySelector<HTMLElement>('[data-ghost]')!;
   const live = wrap.querySelector<HTMLElement>('[data-wlive]')!;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const items: W[] = [...board.querySelectorAll<HTMLElement>('.widget')].map((el) => ({
+  const all: W[] = [...board.querySelectorAll<HTMLElement>('.widget')].map((el) => ({
     el, id: el.dataset.w!, size: el.dataset.size as Size, c: +el.dataset.c!, r: +el.dataset.r!,
   }));
-  const initial = items.map((w) => ({ ...w }));
-  let cols = 8;
+  const initial = new Map(all.map((w) => [w, { c: w.c, r: w.r, size: w.size }]));
+  /** Widgets on the board now: phones leave some out. */
+  let items = all;
+  let cols = 0;
   let cell = 118;
   let gap = 14;
   let touched = false;
 
   const spanOf = (w: { size: Size }) => SPAN[w.size];
+  /** Next size this widget draws that fits the board. */
+  const nextSize = (w: W) => {
+    const has = ([...w.el.dataset.has!] as Size[]).filter((z) => SPAN[z][0] <= cols);
+    return has[(has.indexOf(w.size) + 1) % has.length];
+  };
   const overlaps = (a: { c: number; r: number; size: Size }, b: { c: number; r: number; size: Size }) => {
     const [aw, ah] = spanOf(a), [bw, bh] = spanOf(b);
     return a.c < b.c + bw && b.c < a.c + aw && a.r < b.r + bh && b.r < a.r + ah;
@@ -98,16 +108,27 @@ export default function init(wrap: HTMLElement) {
     }
   };
 
+  /** Back to the first layout, or to a packed one when the board is not full width. */
+  const restore = () => {
+    items = all.filter((w) => cols > 4 || w.el.dataset.narrow);
+    for (const w of items) {
+      Object.assign(w, initial.get(w));
+      if (cols <= 4) w.size = w.el.dataset.narrow as Size;
+    }
+    if (cols < FULL) pack();
+  };
+
   const measure = () => {
     const cs = getComputedStyle(wrap);
-    const newCols = parseInt(cs.getPropertyValue('--cols')) || 8;
-    gap = parseFloat(cs.getPropertyValue('--gap')) || 14;
-    cell = (board.clientWidth - gap * (newCols - 1)) / newCols;
-    wrap.style.setProperty('--cell', `${cell}px`);
+    const newCols = parseInt(cs.getPropertyValue('--cols')) || FULL;
+    // The app's grid, cells of 146.2 DIP with gaps of 17.2, scaled to the width of the board
+    const k = board.clientWidth / ((newCols / 2) * 163.4 - 17.2);
+    gap = 17.2 * k;
+    cell = 64.5 * k;
+    wrap.style.setProperty('--k', k.toFixed(4));
     if (newCols !== cols) {
       cols = newCols;
-      if (cols < 8) pack();
-      else items.forEach((w, i) => { w.c = initial[i].c; w.r = initial[i].r; w.size = initial[i].size; });
+      restore();
     }
     paint();
   };
@@ -189,7 +210,7 @@ export default function init(wrap: HTMLElement) {
       resolve(w);
     });
   });
-  board.querySelectorAll<HTMLElement>('[data-handle]').forEach((h) => { h.tabIndex = 0; h.setAttribute('role', 'button'); });
+  board.querySelectorAll<HTMLElement>('[data-handle]').forEach((h) => { h.tabIndex = 0; h.setAttribute('role', 'button'); h.setAttribute('aria-label', `${h.title}: ${h.closest('.widget')!.getAttribute('aria-label')}`); });
 
   // Size, Arrange, Reset
   board.addEventListener('click', (e) => {
@@ -197,7 +218,7 @@ export default function init(wrap: HTMLElement) {
     if (btn) {
       const w = items.find((x) => x.el.contains(btn))!;
       flip(() => {
-        w.size = NEXT[w.size];
+        w.size = nextSize(w);
         if (w.c + spanOf(w)[0] > cols) w.c = cols - spanOf(w)[0];
         resolve(w);
       });
@@ -205,53 +226,21 @@ export default function init(wrap: HTMLElement) {
       live.textContent = `${w.el.getAttribute('aria-label')}: ${names[w.size] ?? w.size}`;
       return;
     }
-    const todo = (e.target as Element).closest<HTMLElement>('.todo [role="checkbox"]');
-    if (todo) todo.setAttribute('aria-checked', String(todo.getAttribute('aria-checked') !== 'true'));
+    const todo = (e.target as Element).closest<HTMLElement>('[data-todo] [role="checkbox"]');
+    if (!todo) return;
+    todo.setAttribute('aria-checked', String(todo.getAttribute('aria-checked') !== 'true'));
+    const list = todo.closest<HTMLElement>('[data-todo]')!;
+    const total = list.querySelectorAll('[role="checkbox"]').length;
+    const done = list.querySelectorAll('[aria-checked="true"]').length;
+    list.querySelector('[data-td-n]')!.textContent = list.dataset.progress!.replace('{done}', String(done)).replace('{total}', String(total));
+    list.querySelector<HTMLElement>('[data-td-bar]')!.style.setProperty('--v', `${(done / total) * 100}%`);
   });
   wrap.querySelector('[data-arrange]')!.addEventListener('click', () => flip(pack, { stagger: 0.03 }));
   wrap.querySelector('[data-reset]')!.addEventListener('click', () =>
-    flip(() => {
-      items.forEach((w, i) => { w.c = initial[i].c; w.r = initial[i].r; w.size = initial[i].size; });
-      if (cols < 8) pack();
-    }),
+    flip(restore),
   );
 
-  // Live content: calendar, clocks, countdown, CPU.
-  const now = new Date();
-  const loc = document.documentElement.lang || undefined;
-  wrap.querySelector('[data-cal-dow]')!.textContent = now.toLocaleDateString(loc, { weekday: 'long' });
-  wrap.querySelector('[data-cal-day]')!.textContent = String(now.getDate());
-  const month = wrap.querySelector('[data-cal-month]');
-  if (month) month.textContent = now.toLocaleDateString(loc, { month: 'long', year: 'numeric' });
-  const grid = wrap.querySelector<HTMLElement>('[data-cal-grid]');
-  if (grid) {
-    const first = new Date(now.getFullYear(), now.getMonth(), 1);
-    const lead = (first.getDay() + 6) % 7;
-    const daysIn = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const heads = [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(loc, { weekday: 'narrow' }));
-    let html = heads.map((h) => `<span class="is-head">${h}</span>`).join('');
-    html += '<span></span>'.repeat(lead);
-    for (let d = 1; d <= daysIn; d++) html += `<span class="${d === now.getDate() ? 'is-today' : ''}">${d}</span>`;
-    grid.innerHTML = html;
-  }
-  const ny = new Date(now.getFullYear() + 1, 0, 1);
-  const cd = wrap.querySelector('[data-countdown]');
-  if (cd) cd.textContent = String(Math.ceil((+ny - +now) / 86_400_000));
-  const clocks = [...wrap.querySelectorAll<HTMLElement>('[data-tz]')];
-  const tickClocks = () => clocks.forEach((c) => { c.textContent = new Date().toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: c.dataset.tz }); });
-  tickClocks();
-  setInterval(tickClocks, 30_000);
-
-  const cpuNum = wrap.querySelector('[data-cpu]');
-  const cpuPath = wrap.querySelector('[data-cpu-path]');
-  const vals = Array.from({ length: 40 }, () => 4 + Math.random() * 6);
-  setInterval(() => {
-    if (document.hidden || !cpuPath) return;
-    vals.shift();
-    vals.push(Math.max(1, Math.min(30, vals[vals.length - 1] + (Math.random() - 0.5) * 5)));
-    cpuPath.setAttribute('d', vals.map((v, i) => `${i ? 'L' : 'M'}${(i / 39) * 200} ${50 - v * 1.6}`).join(''));
-    if (cpuNum) cpuNum.textContent = String(Math.round(vals[vals.length - 1] / 3));
-  }, 1200);
+  liveContent(wrap, reduce);
 
   wrap.classList.add('is-live');
   measure();
@@ -268,7 +257,7 @@ export default function init(wrap: HTMLElement) {
       if (!es.some((e) => e.isIntersecting)) return;
       io.disconnect();
       setTimeout(() => {
-        if (touched || cols < 8) return;
+        if (touched || cols < FULL) return;
         flip(pack, { stagger: 0.035 });
       }, 700);
     }, { rootMargin: '0px 0px -50% 0px' });

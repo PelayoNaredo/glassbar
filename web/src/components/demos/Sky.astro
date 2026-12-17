@@ -1,0 +1,17 @@
+---
+/** Wallpaper of the sample desktops: a mountain at night, drawn in SVG. */
+interface Props { id: string; class?: string; viewBox?: string }
+const { id, class: cls, viewBox = '0 0 1600 1500' } = Astro.props;
+const stars = Array.from({ length: 90 }, (_, i) => [(i * 7919) % 1600, (i * 4111) % 620, 0.5 + ((i * 31) % 10) / 12]);
+---
+<svg class={cls} viewBox={viewBox} preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+  <defs>
+    <linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d3354" /><stop offset=".3" stop-color="#2c4a73" /><stop offset=".55" stop-color="#1c2f4b" /><stop offset="1" stop-color="#0a101b" /></linearGradient>
+    <linearGradient id={`${id}-peak`} x1="0" y1="0" x2="0" y2="1"><stop stop-color="#42587a" /><stop offset=".5" stop-color="#1d2c45" /><stop offset="1" stop-color="#121c2d" /></linearGradient>
+  </defs>
+  <rect width="1600" height="1500" fill={`url(#${id})`} />
+  {stars.map(([x, y, r]) => <circle cx={x} cy={y} r={r} fill="#cfe0ff" opacity=".35" />)}
+  <path d="M240 900C430 850 560 700 690 560C740 506 770 488 806 490C850 492 880 520 930 570C1070 710 1200 850 1400 900Z" fill={`url(#${id}-peak)`} />
+  <path d="M0 860C200 800 330 850 520 880S900 850 1080 890S1400 820 1600 850V1500H0Z" fill="#101a2a" />
+  <path d="M0 960C260 930 420 990 700 970S1240 940 1600 985V1500H0Z" fill="#0b121e" />
+</svg>

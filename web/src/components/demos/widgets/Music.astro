@@ -1,0 +1,19 @@
+---
+import Icon from '../../Icon.astro';
+import { useT, type Locale } from '../../../i18n';
+const { lang } = Astro.props as { lang: Locale };
+const t = useT(lang), L = t.widgets.live;
+---
+{(['m', 'l'] as const).map((z) => (
+  <div class={`sz sz-${z} mu`}>
+    <span class="mu-art" aria-hidden="true"></span>
+    <div class="mu-info"><small class="mu-src">{L.playingOn}</small><b>{t.island.song}</b><small>{t.island.artist}</small></div>
+    {z === 'l' && <div class="mu-pos"><span class="mu-bar"><i data-mu-fill></i></span><span data-mu-at>1:57</span><span>3:34</span></div>}
+    <div class="mu-ctl">
+      <button type="button" aria-label={L.previous} data-mu="prev"><Icon name="skip-back" size={17} stroke={1.4} /></button>
+      <button type="button" aria-label={L.pause} data-mu="play" class="mu-play"><Icon name="pause" size={18} stroke={1.3} class="i-pause" /><Icon name="play" size={17} stroke={1.5} class="i-play" /></button>
+      <button type="button" aria-label={L.next} data-mu="next"><Icon name="skip-forward" size={17} stroke={1.4} /></button>
+    </div>
+    {z === 'l' && <><i class="hl" style="--y:240px"></i><div class="at mu-next" style="--y:249px"><p class="cap">{L.upNext}</p><p><span><b>{L.nextSongs[0][0]}</b><small>{L.nextSongs[0][1]}</small></span><em>{L.nextSongs[0][2]}</em></p></div></>}
+  </div>
+))}
