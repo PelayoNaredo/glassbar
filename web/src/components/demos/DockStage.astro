@@ -76,14 +76,16 @@ const strings = {
 
   /* The file to drag: a desktop icon with its name, like Explorer draws it */
   .dfile { position: absolute; left: clamp(20px, 6%, 64px); top: 70px; z-index: 3; display: grid; justify-items: center; gap: 6px; width: 88px; padding: 8px 4px; border-radius: 10px;
-    color: #fff; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+    color: #fff; cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; }
   .dfile:hover { background: rgba(255, 255, 255, 0.1); }
   .dfile-ico { display: grid; place-items: center; width: 46px; height: 56px; border-radius: 6px 14px 6px 6px; color: #5a6270;
     background: linear-gradient(160deg, #ffffff, #e7e9ee); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
   .dfile-name { font-family: var(--app-font); font-size: 12px; font-weight: 500; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
   :global([data-theme='light']) .dfile { color: #111; }
   :global([data-theme='light']) .dfile-name { text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7); }
-  :global(.is-dragging) .dfile { cursor: grabbing; }
+  /* The system arrow, like a real Windows drag. A browser-made cursor (grab, grabbing) also makes the visitor's
+     own Glassbar take it for a file drag and open its drop basket over the page */
+  .dstage-wrap:global(.is-dragging), .dstage-wrap:global(.is-dragging) :global(*) { cursor: default !important; }
   .dfile.is-lifted { visibility: hidden; }
   .dfile.is-gone { opacity: 0; transform: scale(0.6); transition: opacity 0.3s, transform 0.3s var(--ease-out); pointer-events: none; }
   .dfile.is-back { transition: opacity 0.4s 0.1s, transform 0.5s var(--ease-spring); }
