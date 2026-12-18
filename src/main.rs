@@ -805,11 +805,11 @@ impl Roll {
             rt.SetTransform(&Matrix3x2 { M32: base.M32 - lift * roll, ..*base });
             popup::push_alpha(rt, 1.0 - roll);
             p.text(f, old_tail, hx, b, None);
-            rt.PopLayer();
+            popup::pop_layer(&rt);
             rt.SetTransform(&Matrix3x2 { M32: base.M32 + lift * (1.0 - roll), ..*base });
             popup::push_alpha(rt, roll);
             p.text(f, new_tail, hx, b, None);
-            rt.PopLayer();
+            popup::pop_layer(&rt);
             rt.SetTransform(base);
             rt.PopAxisAlignedClip();
         }
@@ -1919,7 +1919,7 @@ struct Caches {
     layouts: TwoGen<(usize, String), IDWriteTextLayout>,
     /// Solid and gradient brushes, tied to canvas `rt_key` (dropped if it changes)
     brushes: std::collections::HashMap<u32, ID2D1Brush>,
-    grads: std::collections::HashMap<(i32, i32, i32, i32, u32, u32), ID2D1Brush>,
+    grads: std::collections::HashMap<(u32, u32), ID2D1GradientStopCollection>,
     rt_key: RtKey,
 }
 
@@ -2008,20 +2008,24 @@ impl Painter<'_> {
         cache.brushes.insert(key, b.clone());
         b
     }
+    /// Two-color gradient. Each stop collection is a texture, so they are shared by color: the overall
+    /// opacity goes in the brush, or every step of a fade would make another one.
     fn gradient(&self, a: Vector2, b: Vector2, c0: D2D1_COLOR_F, c1: D2D1_COLOR_F) -> ID2D1Brush {
         self.check_rt();
-        let key = ((a.X * 4.0) as i32, (a.Y * 4.0) as i32, (b.X * 4.0) as i32, (b.Y * 4.0) as i32, pack(&c0), pack(&c1));
-        if let Some(g) = self.cache.borrow().grads.get(&key) { return g.clone(); }
-        let g: ID2D1Brush = unsafe {
-            let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: c0 }, D2D1_GRADIENT_STOP { position: 1.0, color: c1 }];
-            let col = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).unwrap();
-            let lp = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: a, endPoint: b };
-            self.rt.CreateLinearGradientBrush(&lp, None, &col).unwrap().into()
-        };
+        let top = c0.a.max(c1.a);
+        let full = |c: D2D1_COLOR_F| D2D1_COLOR_F { a: if top > 0.0 { c.a / top } else { 1.0 }, ..c };
+        let (c0, c1) = (full(c0), full(c1));
         let mut cache = self.cache.borrow_mut();
-        if cache.grads.len() > 128 { cache.grads.clear(); }
-        cache.grads.insert(key, g.clone());
-        g
+        if cache.grads.len() > 64 { cache.grads.clear(); }
+        let col = cache.grads.entry((pack(&c0), pack(&c1))).or_insert_with(|| unsafe {
+            let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: c0 }, D2D1_GRADIENT_STOP { position: 1.0, color: c1 }];
+            self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).unwrap()
+        });
+        unsafe {
+            let g = self.rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: a, endPoint: b }, None, &*col).unwrap();
+            g.SetOpacity(top);
+            g.into()
+        }
     }
     /// Text laid out once and reused (layout doesn't depend on the canvas).
     fn cached_layout(&self, fmt: &IDWriteTextFormat, s: &str) -> IDWriteTextLayout {
@@ -2332,7 +2336,7 @@ fn paint(hwnd: HWND) {
                         sk.AddLines(&[Vector2 { X: cx - r * 0.2, Y: cyy + r * 0.3 }, Vector2 { X: cx + r * 0.32, Y: cyy }]);
                         sk.EndFigure(D2D1_FIGURE_END_CLOSED);
                         let _ = sk.Close();
-                        rt.FillGeometry(&tri, &white, None);
+                        canvas::fill_geometry(&rt, &tri, &white);
                     }
                 }
             };
@@ -2578,7 +2582,7 @@ fn paint(hwnd: HWND) {
                     let eb = p.vgrad(py, pb, rgba(col.0, col.1, col.2, 0.30 + 0.40 * beat), rgba(col.0, col.1, col.2, 0.10 + 0.15 * beat));
                     p.pill_r(ir_draw, &black, Some(&eb), shape);
                 } else { p.pill_r(ir_draw, &black, Some(&isl_edge), shape); }
-                rt.PopLayer();
+                popup::pop_layer(&rt);
             }
             rt.PushAxisAlignedClip(&rect(ix + 1.0, py, ix + iw - 1.0, pb), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             let animating_cell = std::cell::Cell::new(false);
@@ -2816,7 +2820,7 @@ fn paint(hwnd: HWND) {
                             if t > 0.9 && live { hits.push((rect(xs + 1.0, sy + 1.0, xs + 25.0, sb - 1.0), Act::ShelfShare)); }
                             p.glyph(&g.f.icon_s, "\u{E711}", xx, 26.0, &dim, None);
                             if t > 0.9 && live { hits.push((rect(xx + 1.0, sy + 1.0, xx + 25.0, sb - 1.0), Act::ShelfClear)); }
-                            rt.PopLayer();
+                            popup::pop_layer(&rt);
                         }
                         // The rest of the shelf island opens its tab on the card
                         if live && card::click_opens() { hits.push((ir, Act::ShelfCard)); }
@@ -2877,7 +2881,7 @@ fn paint(hwnd: HWND) {
                                 let k = 15.0 / 125.0;
                                 let m0 = Matrix3x2 { M11: pop * k, M12: 0.0, M21: 0.0, M22: pop * k, M31: icx * (1.0 - pop) + base.M31 + pop * (icx - 63.5 * k), M32: icy * (1.0 - pop) + base.M32 + pop * (icy - 62.5 * k) };
                                 rt.SetTransform(&m0);
-                                rt.FillGeometry(geo, &white, None);
+                                canvas::fill_geometry(&rt, geo, &white);
                             }
                         } else {
                             // Alert notices: the icon pulses softly
@@ -2886,7 +2890,7 @@ fn paint(hwnd: HWND) {
                                 let beat = 0.55 + 0.45 * (g.t0.elapsed().as_secs_f32() * 5.5).cos().abs();
                                 popup::push_alpha(&rt, beat);
                                 p.glyph(&g.f.icon_s, gl, ix + 12.0, 18.0, icon_b, None);
-                                rt.PopLayer();
+                                popup::pop_layer(&rt);
                             } else { p.glyph(&g.f.icon_s, gl, ix + 12.0, 18.0, icon_b, None); }
                         }
                         rt.SetTransform(&cmat);
@@ -2962,7 +2966,7 @@ fn paint(hwnd: HWND) {
                     }
                 }
                 rt.SetTransform(&base);
-                rt.PopLayer();
+                popup::pop_layer(&rt);
             };
             // Previous content fades out while the new one comes in
             if !card_owns {
@@ -2995,7 +2999,7 @@ fn paint(hwnd: HWND) {
                 let k = appear("enfoque", &mut animating);
                 popup::push_alpha(&rt, k);
                 p.glyph(&g.f.icon_s, "\u{E708}", dx - 4.0, 12.0, &p.brush(rgba(0.72, 0.64, 1.0, 1.0)), None);
-                rt.PopLayer();
+                popup::pop_layer(&rt);
             }
             let _ = (&glass, &edge, &soft, &dim, &sub_fill, &sub_edge);
 
@@ -3147,11 +3151,11 @@ fn paint(hwnd: HWND) {
                                 popup::push_alpha(&rt, 1.0 - k);
                                 rt.SetTransform(&Matrix3x2 { M32: base.M32 - k * lift, ..base });
                                 p.text(&g.f.app, &old, lx, &white, sh);
-                                rt.PopLayer();
+                                popup::pop_layer(&rt);
                                 rt.SetTransform(&Matrix3x2 { M32: base.M32 + (1.0 - k) * lift, ..base });
                                 popup::push_alpha(&rt, k);
                                 p.text(&g.f.app, &app, lx, &white, sh);
-                                rt.PopLayer();
+                                popup::pop_layer(&rt);
                                 rt.SetTransform(&base);
                             } else {
                                 p.text(&g.f.app, &app, lx, &white, sh);
@@ -3208,7 +3212,7 @@ fn paint(hwnd: HWND) {
                             p.pill(rect(cx0, sy, cx0 + chip_w, sb), &sub_fill, Some(&sub_edge));
                             weather::draw_icon(&rt, &p, &g.f.icon_s, cx0 + 8.0, 0.0, 16.0, h, wt.code, wt.is_day, &white);
                             if g.temp_roll.draw(&p, &rt, &base, &g.f.bold, &temp, cx0 + 28.0, sy, sb, &white, None) { animating = true; }
-                            rt.PopLayer();
+                            popup::pop_layer(&rt);
                             rt.PopAxisAlignedClip();
                             hits.push((rect(lx, sy, lx + iw, sb), Act::Weather));
                             continue;
@@ -3322,7 +3326,7 @@ fn paint(hwnd: HWND) {
                         rt.PushAxisAlignedClip(&rect(rx + 30.0, 0.0, rx + 31.0 + tw * kt + 2.0, h), D2D1_ANTIALIAS_MODE_ALIASED);
                         popup::push_alpha(&rt, kt);
                         p.text(&g.f.bold, &t, rx + 31.0, ib, sh);
-                        rt.PopLayer();
+                        popup::pop_layer(&rt);
                         rt.PopAxisAlignedClip();
                         hit_r = rx + 31.0 + tw * kt + 4.0;
                     }
@@ -3340,7 +3344,7 @@ fn paint(hwnd: HWND) {
                             draw_logo(&rt, ps, ib);
                         }
                         rt.SetTransform(&base);
-                        rt.PopLayer();
+                        popup::pop_layer(&rt);
                     } else {
                     // Official Claude logo (SVG path), at 17 DIP
                     if g.claude_geo.is_none() { g.claude_geo = claude_geometry(&g.factory); }
@@ -3353,12 +3357,12 @@ fn paint(hwnd: HWND) {
                         let ty = p.snap(cyy - 62.5 * k);
                         let m = |dy: f32| Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: tx, M32: ty + dy + base.M32 };
                         rt.SetTransform(&m(1.0));
-                        rt.FillGeometry(geo, &shadow, None);
+                        canvas::fill_geometry(&rt, geo, &shadow);
                         rt.SetTransform(&m(0.0));
-                        rt.FillGeometry(geo, ib, None);
+                        canvas::fill_geometry(&rt, geo, ib);
                         rt.SetTransform(&base);
                     }
-                    rt.PopLayer();
+                    popup::pop_layer(&rt);
                     }
                 } else if act == Act::Battery && bat_mode == baritems::Bat::Number {
                     // Just the percent (with a small bolt before it while charging)
@@ -3407,11 +3411,11 @@ fn paint(hwnd: HWND) {
                         Some((old, k)) => {
                             popup::push_alpha(&rt, ease_out(*k));
                             p.glyph(&g.f.icon, &gl, rx, 34.0, ib, sh);
-                            rt.PopLayer();
+                            popup::pop_layer(&rt);
                             rt.SetTransform(&base);
                             popup::push_alpha(&rt, 1.0 - ease_out(*k * 1.6));
                             p.glyph(&g.f.icon, old, rx, 34.0, ib, sh);
-                            rt.PopLayer();
+                            popup::pop_layer(&rt);
                         }
                         None => p.glyph(&g.f.icon, &gl, rx, 34.0, ib, sh),
                     }
@@ -3487,7 +3491,7 @@ fn paint(hwnd: HWND) {
             hl.retain(|a, _| hits.iter().any(|(_, x)| x == a));
             g.hl = hl;
 
-            rt.PopLayer();
+            popup::pop_layer(&rt);
             rt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
             // What's no longer drawn fades in again if it reappears
             born.retain(|k, _| seen.contains(k));
@@ -3760,7 +3764,7 @@ unsafe fn wndproc_bar(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     return LRESULT(0);
                 }
                 if wp.0 == TIMER_RESERVE { let _ = KillTimer(Some(hwnd), TIMER_RESERVE); displays::invalidate(); other_bars(); dock::check_display(); sync_fullscreen(hwnd); if !FULLSCREEN.load(Ordering::Relaxed) { reserve(hwnd); } return LRESULT(0); }
-                if wp.0 == TIMER_GUARD { guard(hwnd); check_maxed(hwnd); faces::desktop_active(GetForegroundWindow(), 0); if vsync::just_settled() { desk::trim_gpu(); } return LRESULT(0); }
+                if wp.0 == TIMER_GUARD { wallpaper::drop_idle(); news_img::park_idle(); guard(hwnd); check_maxed(hwnd); faces::desktop_active(GetForegroundWindow(), 0); if vsync::just_settled() { desk::trim_gpu(); } return LRESULT(0); }
                 if wp.0 == autohide::TIMER { autohide::tick(hwnd, (BAR_H * scale_of(hwnd)).round() as i32); return LRESULT(0); }
                 if wp.0 == TIMER_COUNT {
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -4769,10 +4773,10 @@ fn draw_logo(rt: &ID2D1RenderTarget, pieces: &[assistants::Piece], b: &ID2D1Brus
         unsafe {
             match pz.stroke {
                 Some(w) => rt.DrawGeometry(&pz.geo, b, w, None),
-                None => rt.FillGeometry(&pz.geo, b, None),
+                None => canvas::fill_geometry(&rt, &pz.geo, b),
             }
         }
-        if pz.alpha < 1.0 { unsafe { rt.PopLayer(); } }
+        if pz.alpha < 1.0 { popup::pop_layer(&rt); }
     }
 }
 

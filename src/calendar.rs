@@ -111,7 +111,7 @@ impl Content for Calendar {
         unsafe { ui.rt.PushAxisAlignedClip(&rect(PAD, y, W - PAD - 70.0, y + 40.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
         popup::push_alpha(ui.rt, sa);
         ui.text(&ui.f.name, &title, PAD + 14.0 + sdx, y + 6.0, 30.0, &ui.white);
-        unsafe { ui.rt.PopLayer(); ui.rt.PopAxisAlignedClip(); }
+        unsafe { crate::popup::pop_layer(&ui.rt); ui.rt.PopAxisAlignedClip(); }
         let is_now = self.year == now.wYear as i32 && self.month == now.wMonth as u32;
         let mut bx = W - PAD - 8.0;
         for (g, id) in [("\u{E76C}", ID_NEXT), ("\u{E76B}", ID_PREV)] {
@@ -157,7 +157,7 @@ impl Content for Calendar {
             ui.text_c(if today { &ui.f.lbl } else { &ui.f.sub }, &d.to_string(), cx, cy - 15.0, 30.0, b);
             popup::rise_end(rt, br);
         }
-        unsafe { ui.rt.PopLayer(); ui.rt.PopAxisAlignedClip(); }
+        unsafe { crate::popup::pop_layer(&ui.rt); ui.rt.PopAxisAlignedClip(); }
         y += card_h + 12.0;
 
         // Timer

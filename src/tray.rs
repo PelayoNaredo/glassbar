@@ -433,7 +433,7 @@ fn paint(hwnd: HWND) {
                 }
                 if pop < 0.999 { rt.SetTransform(&cm); }
             }
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             rt.SetTransform(&popup::IDENTITY);
             // Lost frame: retry with a new target (otherwise stale content stayed visible)
             if rt.end_to_window(hwnd).is_err() { t.target = None; t.bmps.clear(); let _ = InvalidateRect(Some(hwnd), None, false); }

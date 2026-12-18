@@ -812,7 +812,7 @@ fn sparkline(ui: &Ui, q: &Quote, x0: f32, y0: f32, w: f32, h: f32, k: f32, day: 
         // Falling lines are dimmer than rising ones (intensity only, no colour)
         let line = if up { 0.92 } else { 0.62 };
         let fill = ui.p.vgrad(y0, base, ui.ic(0.18), ui.ic(0.0));
-        if let Some(g) = path(true) { ui.rt.FillGeometry(&g, &fill, None); }
+        if let Some(g) = path(true) { crate::canvas::fill_geometry(&ui.rt, &g, &fill); }
         let stroke = f.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() }, None).ok();
         if let Some(g) = path(false) { ui.rt.DrawGeometry(&g, &ui.wa(line), 1.5, stroke.as_ref()); }
         let (lx, ly) = pts[pts.len() - 1];
@@ -902,7 +902,7 @@ fn push_hfade(rt: &ID2D1RenderTarget, x0: f32, x1: f32, soft: f32) {
         opacityBrush: ManuallyDrop::new(Some(brush)),
         layerOptions: D2D1_LAYER_OPTIONS_NONE,
     };
-    unsafe { rt.PushLayer(&lp, None); ManuallyDrop::drop(&mut lp.opacityBrush); }
+    unsafe { crate::popup::push_layer(&rt, &lp); ManuallyDrop::drop(&mut lp.opacityBrush); }
 }
 
 /// How each quote is shown per size.
@@ -1041,7 +1041,7 @@ impl StocksW {
         if self.cfg.chart { sparkline(ui, q, spark_x, y + 6.0, SPARK_W.min(x1 - spark_x - 112.0), 32.0, spark, self.cfg.period == Period::Day, false); }
         ui.text_r(&ui.f.name, &price, x1, y + 3.0, 20.0, &ui.white);
         self.change_r(ui, q, x1, y + 24.0, 18.0);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// Tile (Small, Medium, Band): symbol and change, name if it fits, big price and chart.
@@ -1064,7 +1064,7 @@ impl StocksW {
         ui.text(pf, &price, r.left, y, 30.0, &ui.white);
         y += 34.0;
         if self.cfg.chart && r.bottom - y >= 18.0 { sparkline(ui, q, r.left, y, r.right - r.left, r.bottom - y, spark, self.cfg.period == Period::Day, false); }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// Narrow row (Tall): symbol and price; below, a short sparkline and the change.
@@ -1084,7 +1084,7 @@ impl StocksW {
         if self.cfg.chart { sparkline(ui, q, x0, y + 28.0, (x1 - x0 - cw).min(70.0), 14.0, spark, self.cfg.period == Period::Day, false); }
         else { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &q.name, x1 - x0 - cw), x0, y + 24.0, 18.0, &ui.dim); }
         self.change_r(ui, q, x1, y + 24.0, 18.0);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// One-line row (Large): symbol, sparkline, price and change; the selected one highlighted.
@@ -1105,7 +1105,7 @@ impl StocksW {
         if self.cfg.chart { sparkline(ui, q, x0 + 86.0, my + 3.0, (cx - 96.0 - (x0 + 86.0)).max(20.0) - 18.0, 14.0, spark, self.cfg.period == Period::Day, false); }
         ui.text_r(&ui.f.name, &fmt_price(q, en), cx - 8.0, my, 20.0, &ui.white);
         self.change_r(ui, q, x1, my + 1.0, 20.0);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// Market state on one line: "● Open · 17:35" (no time in pre/after-hours, where `ext_line` shows
@@ -1163,7 +1163,7 @@ impl StocksW {
         let by = if py < y0 + h / 2.0 { y0 + h - 20.0 } else { y0 };
         unsafe { ui.rt.FillRoundedRectangle(&rrect(rect(bx, by, bx + lw, by + 20.0), 10.0), &ui.chip()); }
         ui.text_c(&ui.f.small, &label, bx + lw / 2.0, by + 2.0, 16.0, &ui.white);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// Selected quote, large: symbol and name, price, market state, change and a `ch`-tall chart. With
@@ -1312,7 +1312,7 @@ impl Widget for StocksW {
                 let live = k > 0.5 && x + tile_w > lx0 && x < lx1;
                 self.tile(ui, d, i, rect(x, ltop + 16.0 * (1.0 - k), x + tile_w, ltop + 16.0 * (1.0 - k) + slot_h), k, spark, live);
             }
-            unsafe { ui.rt.PopLayer(); ui.rt.PopAxisAlignedClip(); }
+            unsafe { crate::popup::pop_layer(&ui.rt); ui.rt.PopAxisAlignedClip(); }
             self.moving = true;
             return;
         }

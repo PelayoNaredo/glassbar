@@ -582,7 +582,7 @@ pub(super) fn draw_card(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &C
         if clear < 0.999 {
             popup::push_alpha(rt, 1.0 - clear);
             paint::plate(rt, res, s, sc.card, model::CARD_RADIUS, sc.light, sc.covered, glass);
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
         }
         let (ox, oy) = sc.origin;
         let off = |r: [f32; 4]| rect(ox + r[0], oy + r[1], ox + r[2], oy + r[3]);
@@ -665,9 +665,9 @@ pub(super) fn draw_card(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &C
                     rt.DrawTextLayout(Vector2 { X: full.left, Y: my + 24.0 }, &lay, &p.brush(ink(sc.light, 0.55 + 0.15 * clear)), D2D1_DRAW_TEXT_OPTIONS_NONE);
                 }
             }
-            if layer { rt.PopLayer(); }
+            if layer { crate::popup::pop_layer(&rt); }
         }
-        rt.PopLayer();
+        crate::popup::pop_layer(&rt);
     }
 }
 

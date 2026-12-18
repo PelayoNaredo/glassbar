@@ -514,7 +514,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &paint::Res, sc: &Scene,
                 rt.DrawTextLayout(Vector2 { X: p.snap(r.left), Y: p.snap(r.top) }, &lay, &p.brush(ink(sc.light, 0.92)), D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
         }
-        rt.PopLayer();
+        crate::popup::pop_layer(&rt);
     }
 }
 

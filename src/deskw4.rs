@@ -163,7 +163,7 @@ impl Widget for NotesW {
             ui.glyph(&d.glyph_l, "\u{E70B}", w / 2.0 - 20.0, h / 2.0 - 30.0, 40.0, 40.0, &ui.faint);
             let msg = if matches!(l.sz, Sz::Small | Sz::Tall) { i18n::t("Clic: escribir") } else { i18n::t("Clic para escribir una nota") };
             ui.text_c(&ui.f.sub, msg, w / 2.0, h / 2.0 + 14.0, 18.0, &ui.dim);
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             ui.hit(rect(0.0, 0.0, w, h), 1);
             self.moving = false;
             return;
@@ -211,7 +211,7 @@ impl Widget for NotesW {
                     Line::Cont => ui.text(&nf.body, s, x0 + 14.0, y + dy, rh, &ui.wa(0.86)),
                     Line::Gap => {}
                 }
-                unsafe { ui.rt.PopLayer(); }
+                crate::popup::pop_layer(&ui.rt);
             }
             y += rh;
         }
@@ -434,7 +434,7 @@ impl Widget for LinksW {
             }
             unsafe { ui.rt.SetTransform(&base); }
             ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, name, cw - 4.0), cx, py + plate + 3.0, 18.0, &ui.wa(0.9));
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             ui.hit(rect(x, y, x + cw, y + ch), id);
         }
     }
@@ -512,7 +512,7 @@ impl Widget for QuoteW {
         let km = ez(t, 0.0, 0.6);
         popup::push_alpha(ui.rt, km);
         if !small { ui.text(&nf.mark, "\u{201C}", pad - 4.0, pad - 18.0, 64.0, &ui.wa(0.22)); }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         // Largest font that fits (attribution below)
         let top = if small { pad } else { pad + 30.0 };
         let avail = h - top - pad - 24.0;
@@ -532,12 +532,12 @@ impl Widget for QuoteW {
             let k = ez(t, 0.08 + 0.05 * i as f32, 0.5);
             popup::push_alpha(ui.rt, k);
             ui.text(&f, r, pad, y0 + i as f32 * lh + 6.0 * (1.0 - k), lh, &ui.white);
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
         }
         let ka = ez(t, 0.2 + 0.05 * rows.len() as f32, 0.5);
         popup::push_alpha(ui.rt, ka);
         ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &format!("— {who}"), maxw), pad, y0 + block + 4.0, 20.0, &ui.dim);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         ui.hit(rect(0.0, 0.0, w, h), 1);
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
@@ -587,13 +587,13 @@ impl Widget for AnalogW {
         unsafe { ui.rt.SetTransform(&m); }
         popup::push_alpha(ui.rt, k);
         crate::deskw3::dial(ui, cx, cy, r, crate::deskw3::daylight(hh + mm / 60.0), Some(ang), ez(t, 0.15, 0.9));
-        unsafe { ui.rt.PopLayer(); ui.rt.SetTransform(&base); }
+        unsafe { crate::popup::pop_layer(&ui.rt); ui.rt.SetTransform(&base); }
         if big {
             let kd = ez(t, 0.3, 0.5);
             popup::push_alpha(ui.rt, kd);
             let date = long_date(&n);
             ui.text_c(&d.title, &fit(ui, &d.title, &date, w - 2.0 * PAD), w / 2.0, h - PAD - 26.0, 26.0, &ui.white);
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
         }
     }
     fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
@@ -638,7 +638,7 @@ impl Widget for FlipClockW {
             let m = Matrix3x2 { M11: fs * base.M11, M12: fs * base.M12, M21: fs * base.M21, M22: fs * base.M22, M31: base.M31 + x * base.M11 + yy * base.M21, M32: base.M32 + x * base.M12 + yy * base.M22 };
             unsafe { ui.rt.SetTransform(&m); }
             crate::deskv2::flip_card(ui, &f.flip, 0.0, 0.0, cw / fs, ch / fs, &self.flaps[i]);
-            unsafe { ui.rt.SetTransform(&base); ui.rt.PopLayer(); }
+            unsafe { ui.rt.SetTransform(&base); crate::popup::pop_layer(&ui.rt); }
         }
         ui.shadow = halo;
         let kd = ez(t, 0.3, 0.5);
@@ -659,7 +659,7 @@ impl Widget for FlipClockW {
             }
             _ => ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, &date, w - 2.0 * PAD), w / 2.0, h - PAD - 18.0, 20.0, &ui.dim),
         }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
     fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
     fn tick(&mut self) -> bool { true }
@@ -844,7 +844,7 @@ impl Widget for HabitsW {
             let tx = x0 + 30.0;
             let maxw = xr - sw - dots_w - 10.0 - tx;
             ui.text(&fname, &fit(ui, &fname, name, maxw), tx, y, HB_ROW, &ui.wa(if today_done { 0.62 } else { 0.95 }));
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             ui.hit(rect(x0 - 8.0, y, x0 + colw + 8.0, y + HB_ROW), id);
         }
         self.moving = moving;
@@ -928,7 +928,7 @@ fn bolt(ui: &Ui, cx: f32, cy: f32, s: f32) {
         for (x, y) in [(-0.28, 0.06), (-0.02, 0.06), (-0.1, 0.5), (0.28, -0.08), (0.02, -0.08)] { k.AddLine(p(x, y)); }
         k.EndFigure(D2D1_FIGURE_END_CLOSED);
         let _ = k.Close();
-        ui.rt.FillGeometry(&g, &ui.white, None);
+        crate::canvas::fill_geometry(&ui.rt, &g, &ui.white);
     }
 }
 
@@ -990,7 +990,7 @@ impl Widget for BatteryW {
                         // Empty slots, like iOS
                         None => unsafe { ui.rt.DrawEllipse(&ellipse(cx, cy, r), &ui.wa(0.08), 5.0, None); },
                     }
-                    unsafe { ui.rt.PopLayer(); }
+                    crate::popup::pop_layer(&ui.rt);
                 }
             }
             // List: glyph, name, bar and percentage
@@ -1019,7 +1019,7 @@ impl Widget for BatteryW {
                         ui.rt.FillRoundedRectangle(&rrect(rect(bx0, by, bx1, by + 4.0), 2.0), &ui.track);
                         let v = self.shown[i];
                         if v > 0.005 { ui.rt.FillRoundedRectangle(&rrect(rect(bx0, by, bx0 + ((bx1 - bx0) * v).max(4.0), by + 4.0), 2.0), &batt_brush(ui, c)); }
-                        ui.rt.PopLayer();
+                        crate::popup::pop_layer(&ui.rt);
                     }
                 }
             }
@@ -1145,7 +1145,7 @@ impl Widget for NetW {
             } else {
                 ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &spd_txt, w - 2.0 * PAD), PAD, h - PAD - 20.0, 20.0, &ui.dim);
             }
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             ui.hit(rect(0.0, 0.0, w, h), 3);
             return;
         }
@@ -1178,7 +1178,7 @@ impl Widget for NetW {
                 ui.text(&ui.f.sub, lab, PAD, y, rh, &ui.dim);
                 ui.text_r(&ui.f.name, &fit(ui, &ui.f.name, val, x1 - PAD - 110.0), x1, y, rh, &vb);
             }
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             if *id > 0 { ui.hit(rect(PAD - 8.0, y, x1 + 8.0, y + rh), *id); }
         }
         // Large speed (right on wide sizes, below on tall ones)
@@ -1201,7 +1201,7 @@ impl Widget for NetW {
                 ui.glyph(&d.glyph_l, "\u{EC4A}", (bx0 + bx1) / 2.0 - 20.0, cy - 30.0, 40.0, 40.0, &ui.wa(0.5 + 0.4 * hot));
                 ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, &spd_txt, bx1 - bx0 - 8.0), (bx0 + bx1) / 2.0, cy + 16.0, 20.0, &ui.wa(0.6 + 0.3 * hot));
             }
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             ui.hit(rect(bx0 - 8.0, by0, bx1 + 8.0, by1), 3);
         }
     }
@@ -1391,7 +1391,7 @@ impl ScreenW {
                 let bw = ((x1 - x0) * (*s as f32 / max) * self.grow).max(4.0);
                 ui.rt.FillRoundedRectangle(&rrect(rect(x0, by, x1, by + 4.0), 2.0), &ui.track);
                 ui.rt.FillRoundedRectangle(&rrect(rect(x0, by, x0 + bw, by + 4.0), 2.0), &ui.wa(if i == 0 { 0.95 } else { 0.7 }));
-                ui.rt.PopLayer();
+                crate::popup::pop_layer(&ui.rt);
             }
         }
     }
@@ -1641,7 +1641,7 @@ impl Widget for GitHubW {
                 ui.text(&ui.f.small, i18n::t("Issues"), x0 + 74.0, 106.0, 16.0, &ui.dim);
                 self.ci_dot(ui, i.ci, x0 + 8.0, h - PAD - 6.0);
                 ui.text(&ui.f.small, &fit(ui, &ui.f.small, ci_text(i.ci), cw - 40.0), x0 + 18.0, h - PAD - 14.0, 16.0, &ui.dim);
-                unsafe { ui.rt.PopLayer(); }
+                crate::popup::pop_layer(&ui.rt);
                 ui.hit(rect(x0 - 6.0, 46.0, x0 + cw - 10.0, h - PAD + 6.0), 100 + k as u32);
             }
             return;
@@ -1672,7 +1672,7 @@ impl Widget for GitHubW {
             } else {
                 self.ci_dot(ui, i.ci, w - PAD - 4.0, y + 16.0);
             }
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             ui.hit(rect(PAD - 8.0, y, w - PAD + 8.0, y + rh - 2.0), 100 + k as u32);
         }
     }

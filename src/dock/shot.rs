@@ -599,7 +599,7 @@ fn card_anim(rt: &ID2D1RenderTarget, s: f32, res: &mut paint::Res, apps: &[App],
         popup::push_alpha(rt, t.1 * c.alpha);
         let th = t.0.thumb;
         fake_window(&p, rect(c.cx + th[0], c.by + th[1], c.cx + th[2], c.by + th[3]), light, t.4);
-        unsafe { rt.PopLayer(); }
+        crate::popup::pop_layer(&rt);
     }
 }
 

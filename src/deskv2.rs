@@ -211,7 +211,7 @@ impl VinylW {
                     sk.AddLine(v2(cx + ri * a1.sin(), cy - ri * a1.cos()));
                     sk.EndFigure(D2D1_FIGURE_END_CLOSED);
                     let _ = sk.Close();
-                    ui.rt.FillGeometry(&geo, &sheen, None);
+                    crate::canvas::fill_geometry(&ui.rt, &geo, &sheen);
                 }
             }
             // Label: circular artwork spinning with the disc
@@ -298,7 +298,7 @@ impl Widget for VinylW {
         self.ang = a0;
         let drop = smoothstep(0.7, 1.0, self.arm);
         Self::tonearm(ui, cx + r + 6.0 * s, cy - r + 14.0 * s, 104.0 * s, arm_angle(self.arm, prog), 1.0 - drop);
-        unsafe { ui.rt.PopLayer(); ui.rt.SetTransform(&base); }
+        unsafe { crate::popup::pop_layer(&ui.rt); ui.rt.SetTransform(&base); }
         ui.hit(rect(vl.cx - r - 10.0, cy - r - 10.0, vl.cx + r + 18.0 * s, cy + r + 10.0), 4);
 
         // Song
@@ -309,19 +309,19 @@ impl Widget for VinylW {
             popup::push_alpha(ui.rt, kt);
             ui.text(&d.title, i18n::t("Nada sonando"), x0, ty + 8.0 + 8.0 * (1.0 - kt), 24.0, &ui.white);
             ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, i18n::t("Pon algo de música"), maxw), x0, ty + 34.0, 18.0, &ui.dim);
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             self.moving = moving;
             return;
         };
         popup::push_alpha(ui.rt, kt);
         ui.text(&d.title, &fit(ui, &d.title, &m.title, maxw), x0, ty + 8.0 * (1.0 - kt), 24.0, &ui.white);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         popup::push_alpha(ui.rt, ka);
         ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &m.artist, maxw), x0, ty + 26.0 + 8.0 * (1.0 - ka), 18.0, &ui.dim);
         if vl.album && !m.album.trim().is_empty() && m.album.trim() != m.title.trim() {
             ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &m.album, maxw), x0, ty + 48.0 + 8.0 * (1.0 - ka), 18.0, &ui.faint);
         }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
 
         // Progress: thin line with times below
         let kp = ez(t, 0.3, 0.6);
@@ -351,7 +351,7 @@ impl Widget for VinylW {
             unsafe { ui.rt.SetTransform(&base); }
             ui.hit(rect(bx - 20.0, cyb - 20.0, bx + 20.0, cyb + 20.0), id);
         }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         self.moving = moving;
     }
     fn click(&mut self, id: Option<u32>, right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> {
@@ -413,12 +413,12 @@ impl Widget for PosterW {
         let k0 = ez(t, 0.0, 0.5);
         popup::push_alpha(ui.rt, k0);
         ui.text(&f.spaced, &wd, xr + 2.0, wy, 18.0, &ui.brush(acc));
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         // Number rises in; month follows slightly later
         let k1 = ez(t, 0.08, 0.8);
         popup::push_alpha(ui.rt, k1);
         ui.text(&f.day, &day, x - 4.0, ny + 14.0 * (1.0 - k1), 124.0, &ui.white);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         let k2 = ez(t, 0.25, 0.6);
         popup::push_alpha(ui.rt, k2);
         let month = i18n::month(now.wMonth as usize + 11);
@@ -480,7 +480,7 @@ impl Widget for PosterW {
                 }
             }
         }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
     fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
     fn animating(&self, t: f32) -> bool { t < 1.0 }
@@ -594,7 +594,7 @@ impl PolaroidW {
                     ui.text_c(&ui.f.small, &msg, 0.0, b - PC_STRIP, PC_STRIP - 2.0, &ui.brush(rgba(0.25, 0.25, 0.3, 0.85)));
                 }
             }
-            ui.rt.PopLayer();
+            crate::popup::pop_layer(&ui.rt);
             ui.rt.SetTransform(&base);
         }
         ui.shadow = halo;
@@ -753,7 +753,7 @@ impl Widget for RadialW {
                 }
                 None => ui.text(&ui.f.sub, i18n::t("Nada sonando"), x0, h / 2.0 - 10.0, 20.0, &ui.dim),
             }
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
         }
         unsafe {
             // Faint halo in the artwork colour around the circle
@@ -780,7 +780,7 @@ impl Widget for RadialW {
                     ui.rt.FillEllipse(&ellipse(cx, cy, ar * sc), &ui.wa(0.07 * ki));
                     popup::push_alpha(ui.rt, ki);
                     ui.glyph(&d.glyph_l, "\u{E8D6}", cx - 20.0, cy - 20.0, 40.0, 40.0, &ui.dim);
-                    ui.rt.PopLayer();
+                    crate::popup::pop_layer(&ui.rt);
                 }
             }
         }
@@ -926,7 +926,7 @@ impl Widget for FlipW {
         let rw = ui.p.width(&ui.f.sub, &right);
         ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, &name, bw - 2.0 * x0 - rw - 12.0), x0 + 1.0, 14.0, 20.0, &ui.white);
         ui.text_r(&ui.f.sub, &right, bw - x0, 14.0, 20.0, &rb);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         // In the strip, other dates on the right (clicking one shows it on the flaps)
         if l.sz == Sz::Wide {
             let xl = bw + 10.0;
@@ -946,7 +946,7 @@ impl Widget for FlipW {
                 let ww = ui.p.width(&ui.f.sub, &when);
                 ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, nm, x2 - x1 - ww - 12.0), x1, y, 26.0, &ui.white);
                 ui.text_r(&ui.f.sub, &when, x2, y, 26.0, &ui.dim);
-                unsafe { ui.rt.PopLayer(); }
+                crate::popup::pop_layer(&ui.rt);
                 ui.hit(rect(x1 - 8.0, y - 4.0, x2 + 8.0, y + 30.0), id);
             }
         }
@@ -960,14 +960,14 @@ impl Widget for FlipW {
             let x = x0 + i as f32 * (cw + gap);
             popup::push_alpha(ui.rt, k);
             flip_card(ui, &f.flip, x, y0 + 8.0 * (1.0 - k), cw, ch, &self.flaps[i]);
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
         }
         ui.shadow = halo;
         for (i, l) in labels.iter().enumerate() {
             let k = ez(t, 0.2 + 0.08 * i as f32, 0.5);
             popup::push_alpha(ui.rt, k);
             ui.text_c(&ui.f.small, l, x0 + i as f32 * (cw + gap) + cw / 2.0, y0 + ch + 6.0, 16.0, &ui.dim);
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
         }
         ui.hit(rect(0.0, 0.0, bw, h), 1);
     }

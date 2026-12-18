@@ -19,6 +19,8 @@ const FAIL_SECS: u64 = 86400;
 const DISK_CAP: u64 = 40 << 20;
 /// About eleven headline photos: above what two pages in transit show, or visible ones would reload in a loop.
 const MEM_CAP: usize = 12 << 20;
+/// Photos unused for this long drop their pixels: what is on screen already has its copy on the GPU.
+const PARK_S: f32 = 20.0;
 /// Remembered `og:image` answers (article links); cleared past this.
 const PAGES_MAX: usize = 400;
 /// Failures aren't retried until this long has passed (within the same session).
@@ -61,6 +63,8 @@ impl Thumb {
         best
     }
     fn bytes(&self) -> usize { self.levels.iter().map(|l| l.px.len()).sum() }
+    /// The same image without its pixels.
+    fn bare(&self) -> Arc<Thumb> { Arc::new(Thumb { levels: self.levels.iter().map(|l| Level { w: l.w, h: l.h, px: Vec::new() }).collect(), backdrop: self.backdrop }) }
 }
 
 /// Which image is wanted.
@@ -90,7 +94,8 @@ impl Want {
     fn is_icon(&self) -> bool { matches!(self, Want::Icon(_) | Want::DemoIcon(_)) }
 }
 
-enum St { Wait, Ready(Arc<Thumb>, Instant), Failed(Instant) }
+/// `Parked`: known good but without pixels (reloaded from disk by `get`). `Wait` keeps it meanwhile.
+enum St { Wait(Option<Arc<Thumb>>), Ready(Arc<Thumb>, Instant), Parked(Arc<Thumb>), Failed(Instant) }
 
 #[derive(Default)]
 struct Store { map: HashMap<Want, St>, queue: VecDeque<Want>, bytes: usize, pages: HashMap<String, bool> }
@@ -110,13 +115,14 @@ pub(crate) enum Status { Ready, Loading, Missing }
 pub(crate) fn get(w: &Want) -> Option<Arc<Thumb>> {
     let mut g = STORE.lock().unwrap();
     let s = g.get_or_insert_with(Store::default);
-    match s.map.get_mut(w) {
+    let known = match s.map.get_mut(w) {
         Some(St::Ready(t, used)) => { *used = Instant::now(); return Some(t.clone()); }
-        Some(St::Wait) => return None,
+        Some(St::Wait(_)) => return None,
         Some(St::Failed(at)) if at.elapsed() < RETRY => return None,
-        _ => {}
-    }
-    s.map.insert(w.clone(), St::Wait);
+        Some(St::Parked(t)) => Some(t.clone()),
+        _ => None,
+    };
+    s.map.insert(w.clone(), St::Wait(known));
     s.queue.push_back(w.clone());
     while s.queue.len() > QUEUE_MAX {
         if let Some(old) = s.queue.pop_front() { s.map.remove(&old); }
@@ -127,11 +133,35 @@ pub(crate) fn get(w: &Want) -> Option<Arc<Thumb>> {
     None
 }
 
+/// Sizes of an image seen before, with or without its pixels, and without requesting it.
+pub(crate) fn peek(w: &Want) -> Option<Arc<Thumb>> {
+    match STORE.lock().unwrap().as_ref()?.map.get(w)? {
+        St::Ready(t, _) | St::Parked(t) | St::Wait(Some(t)) => Some(t.clone()),
+        _ => None,
+    }
+}
+
+/// Frees the pixels of photos unused for a while.
+pub(crate) fn park_idle() {
+    if let Ok(mut g) = STORE.try_lock() { if let Some(s) = g.as_mut() { park(s, Duration::from_secs_f32(PARK_S)); } }
+}
+
+fn park(s: &mut Store, after: Duration) {
+    for (k, v) in s.map.iter_mut() {
+        if k.is_icon() { continue; }
+        if let St::Ready(t, used) = v { if used.elapsed() > after {
+            s.bytes = s.bytes.saturating_sub(t.bytes());
+            let b = t.bare();
+            *v = St::Parked(b);
+        } }
+    }
+}
+
 /// Image status without requesting it.
 pub(crate) fn status(w: &Want) -> Status {
     let g = STORE.lock().unwrap();
     match g.as_ref().and_then(|s| s.map.get(w)) {
-        Some(St::Ready(..)) => Status::Ready,
+        Some(St::Ready(..) | St::Parked(_)) => Status::Ready,
         Some(St::Failed(_)) => Status::Missing,
         _ => Status::Loading,
     }
@@ -144,7 +174,7 @@ pub(crate) fn page_known(link: &str) -> bool {
     let mut g = STORE.lock().unwrap();
     let s = g.get_or_insert_with(Store::default);
     match s.map.get(&w) {
-        Some(St::Ready(..)) => return true,
+        Some(St::Ready(..) | St::Parked(_) | St::Wait(Some(_))) => return true,
         Some(St::Failed(_)) => return false,
         _ => {}
     }
@@ -199,7 +229,7 @@ fn evict(s: &mut Store) {
     while s.bytes > MEM_CAP {
         let old = s.map.iter().filter_map(|(k, v)| match v { St::Ready(_, u) => Some((k.clone(), *u)), _ => None }).min_by_key(|x| x.1);
         let Some((k, _)) = old else { break };
-        if let Some(St::Ready(t, _)) = s.map.remove(&k) { s.bytes = s.bytes.saturating_sub(t.bytes()); }
+        if let Some(St::Ready(t, _)) = s.map.remove(&k) { s.bytes = s.bytes.saturating_sub(t.bytes()); s.map.insert(k, St::Parked(t.bare())); }
     }
 }
 
@@ -643,6 +673,22 @@ fn demo_icon(n: u32) -> Thumb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parked_photos_keep_only_their_sizes() {
+        let mut s = Store::default();
+        let mk = || Arc::new(Thumb::new(vec![Level { w: 4, h: 2, px: vec![255; 32] }]));
+        s.map.insert(Want::Demo(1), St::Ready(mk(), Instant::now()));
+        s.map.insert(Want::DemoIcon(1), St::Ready(mk(), Instant::now()));
+        s.bytes = 64;
+        park(&mut s, Duration::from_secs(60));
+        assert_eq!(s.bytes, 64, "recently used ones stay");
+        std::thread::sleep(Duration::from_millis(2));
+        park(&mut s, Duration::ZERO);
+        assert_eq!(s.bytes, 32, "only the icon keeps its pixels");
+        assert!(matches!(s.map.get(&Want::Demo(1)), Some(St::Parked(t)) if t.levels[0].w == 4 && t.levels[0].px.is_empty()));
+        assert!(matches!(s.map.get(&Want::DemoIcon(1)), Some(St::Ready(..))));
+    }
 
     #[test]
     fn sizes_and_crops() {

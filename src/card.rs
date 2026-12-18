@@ -672,7 +672,7 @@ fn skip_icon(rt: &ID2D1RenderTarget, fac: &ID2D1Factory, p: &Painter, f: &IDWrit
                 sk.AddLines(&[Vector2 { X: tip0.X + nx * 3.0 - tx * 0.6, Y: tip0.Y + ny * 3.0 - ty * 0.6 }, Vector2 { X: tip0.X - nx * 3.0 - tx * 0.6, Y: tip0.Y - ny * 3.0 - ty * 0.6 }]);
                 sk.EndFigure(D2D1_FIGURE_END_CLOSED);
                 let _ = sk.Close();
-                rt.FillGeometry(&geo, b, None);
+                crate::canvas::fill_geometry(&rt, &geo, b);
             }
         }
     }
@@ -1319,7 +1319,7 @@ fn render() -> bool {
                                 let nm = fit(&p, &c.f.small, name, 78.0);
                                 let nw = p.width(&c.f.small, &nm);
                                 txt(&p, &c.f.small, &nm, icx - nw / 2.0, y + 60.0, 14.0, &wa(0.78 * k2));
-                                rt.PopLayer();
+                                crate::popup::pop_layer(&rt);
                                 if k2 > 0.9 && live_t && kb >= 1.0 { hits.push((cell, id)); }
                             }
                         }
@@ -1429,7 +1429,7 @@ fn render() -> bool {
                     }
                 }
                 rt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
-                rt.PopLayer();
+                crate::popup::pop_layer(&rt);
             }
 
             // Tab selector (only if more than one has content): top right
@@ -1488,7 +1488,7 @@ fn render() -> bool {
                     }
                 }
             }            rt.PopAxisAlignedClip();
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             let ok = rt.end_into(dc).is_ok();
             if !ok { c.rt = None; c.art = None; c.shelf_bmps.0 = u64::MAX; moving = true; }
             // To the screen

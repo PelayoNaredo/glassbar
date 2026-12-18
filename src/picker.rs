@@ -552,7 +552,7 @@ impl Picker {
                 opacityBrush: ManuallyDrop::new(None),
                 layerOptions: D2D1_LAYER_OPTIONS_NONE,
             };
-            rt.PushLayer(&lp, None);
+            crate::popup::push_layer(&rt, &lp);
             ManuallyDrop::drop(&mut lp.geometricMask);
             rt.DrawBitmap(&bmp, Some(&rect(x0, y0, x0 + d, y0 + d)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
             // Thin grid (grey: reads the same on light and dark)
@@ -573,7 +573,7 @@ impl Picker {
             if let Some(wb) = brush(rgba(1.0, 1.0, 1.0, 0.95)) {
                 rt.DrawRectangle(&rect(ccx, ccy, ccx + cs + 1.0, ccy + cs + 1.0), &wb, bw, None);
             }
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
 
             // White ring with dark edges inside and out
             let ring = 3.0 * s;

@@ -1268,17 +1268,19 @@ impl NewsW {
     }
     /// Like `image`, plus whether the icon needs a light plate (`Thumb::backdrop`).
     fn image_ex(&mut self, ui: &Ui, w: &news_img::Want, rw: f32, rh: f32) -> Option<(ID2D1Bitmap, u32, u32, f32, bool)> {
-        let t = news_img::get(w)?;
+        let Some(t) = news_img::peek(w).or_else(|| news_img::get(w)) else { return None };
         let back = t.backdrop;
         let lv = t.pick(rw * ui.s, rh * ui.s);
         let key = (w.clone(), lv);
-        let first = *self.shown.entry(w.clone()).or_insert_with(Instant::now);
         if !self.bmps.contains_key(&key) {
-            let l = &t.levels[lv];
+            // (back from disk: it fades in again)
+            let Some(t) = news_img::get(w) else { self.shown.remove(w); return None };
+            let l = t.levels.get(lv)?;
             let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
             let b = unsafe { ui.rt.CreateBitmap(D2D_SIZE_U { width: l.w, height: l.h }, Some(l.px.as_ptr() as _), l.w * 4, &bp) }.ok()?;
             self.bmps.insert(key.clone(), (b, l.w, l.h, Instant::now()));
         }
+        let first = *self.shown.entry(w.clone()).or_insert_with(Instant::now);
         let e = self.bmps.get_mut(&key)?;
         e.3 = Instant::now();
         let fade = if card::reduced_motion() { 1.0 } else { popup::ease_out((first.elapsed().as_secs_f32() / 0.45).min(1.0)) };
@@ -1378,7 +1380,7 @@ impl NewsW {
         let ls = self.wrapped(ui, &f, 0, &it.title, tx1 - tx0, lines);
         let b = if read { ui.wa(0.5) } else { ui.white.clone() };
         for (j, s) in ls.iter().enumerate() { ui.text(&f, s, tx0, ty + LINE_H * j as f32, 19.0, &b); }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// Featured headline: large photo with source and headline in white over a dark gradient at the bottom.
@@ -1405,7 +1407,7 @@ impl NewsW {
         let white = ui.brush(rgba(1.0, 1.0, 1.0, if read { 0.62 } else { 1.0 }));
         self.meta_line(ui, &it, x0, x1, top - 19.0, true);
         for (j, s) in ls.iter().enumerate() { ui.text(&f, s, x0, top + lh * j as f32, lh, &white); }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// Small with photo: the photo as the whole widget background, with a dark veil on top (for the
@@ -1420,7 +1422,7 @@ impl NewsW {
         unsafe {
             ui.rt.FillRoundedRectangle(&rrect(r, 16.0), &ui.p.vgrad(0.0, 64.0, rgba(0.0, 0.0, 0.0, 0.5), rgba(0.0, 0.0, 0.0, 0.0)));
             ui.rt.FillRoundedRectangle(&rrect(r, 16.0), &ui.p.vgrad(h * 0.22, h, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.88)));
-            ui.rt.PopLayer();
+            crate::popup::pop_layer(&ui.rt);
         }
     }
 
@@ -1439,7 +1441,7 @@ impl NewsW {
         self.meta_line(ui, &it, x0, x1, top - 19.0, true);
         let white = ui.brush(rgba(1.0, 1.0, 1.0, if read { 0.62 } else { 1.0 }));
         for (j, s) in ls.iter().enumerate() { ui.text(&f, s, x0, top + LINE_H * j as f32, 19.0, &white); }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// Paints a page slot (offset `dy`, opacity `a`).
@@ -1571,7 +1573,18 @@ impl Widget for NewsW {
         if iv != self.img_ver { self.img_ver = iv; self.refresh_photos(); r = true; }
         // Auto page turn (not while hovering a headline)
         if self.hovering { self.turned = Instant::now(); }
-        if self.cfg.turn > 0 && self.pages() > 1 && self.turned.elapsed().as_secs_f32() >= self.cfg.turn as f32 { self.turn(self.page + 1); r = true; }
+        if self.cfg.turn > 0 && self.pages() > 1 {
+            let left = self.cfg.turn as f32 - self.turned.elapsed().as_secs_f32();
+            // Shortly before turning, the next page's photos come back from disk if they were let go
+            if left <= 2.5 && self.cfg.images && !self.hovering {
+                let per = self.per_page();
+                let first = (self.page + 1) % self.pages() * per;
+                for w in self.items.iter().skip(first).take(per).filter_map(|it| it.photo()) {
+                    if !self.bmps.keys().any(|k| k.0 == w) { let _ = news_img::get(&w); }
+                }
+            }
+            if left <= 0.0 { self.turn(self.page + 1); r = true; }
+        }
         // Keep "hace N min" current
         let m = now() / 60;
         if m != self.minute { self.minute = m; self.off = local_offset(); r = true; }

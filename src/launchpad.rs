@@ -1214,9 +1214,9 @@ pub fn shot(dir: &str) -> i32 {
             if let Some(b) = &wall { rt.DrawBitmap(b, Some(&rc(0.0, 0.0, w, h)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); }
             let lpar = D2D1_LAYER_PARAMETERS { contentBounds: rc(-1e6, -1e6, 1e6, 1e6), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: popup::IDENTITY, opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
             // paint_frame clears its canvas, so draw it in a layer to composite over the desktop
-            rt.PushLayer(&lpar, None);
+            crate::popup::push_layer(&rt, &lpar);
             paint_frame(&dc, &res, wallpaper.as_ref(), &page_bmps, &f, S);
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             rt.EndDraw(None, None).ok()?;
             dc.SetTarget(None);
             let bytes = read_back(&dc, &target, pw, ph)?;

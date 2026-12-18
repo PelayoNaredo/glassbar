@@ -143,7 +143,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: wallpaper::R, pw
             opacityBrush: std::mem::ManuallyDrop::new(None),
             layerOptions: D2D1_LAYER_OPTIONS_NONE,
         };
-        rt.PushLayer(&lp, None);
+        crate::popup::push_layer(&rt, &lp);
         if let Some(b) = wall.as_ref().filter(|_| blur_sd > 0.0) {
             let blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok()?;
             blur.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &blur_sd.to_le_bytes()).ok()?;
@@ -160,7 +160,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, mon: wallpaper::R, pw
         let vb = rt.CreateSolidColorBrush(&veil, None).ok()?;
         rt.FillRectangle(&rect(M, M, M + pw, M + ph), &vb);
         rt.DrawBitmap(&panel, Some(&rect(M, M, M + pw, M + ph)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
-        rt.PopLayer();
+        crate::popup::pop_layer(&rt);
         if let Err(e) = rt.EndDraw(None, None) { let _ = std::fs::write(format!("{file}.err.txt"), format!("EndDraw: {e:?}")); return None; }
         dc.SetTarget(None);
         let px = read_back(dc, &target, wpx, hpx)?;
@@ -188,7 +188,7 @@ fn logos(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dir: &str) -> bool {
                 let k = size / 125.0;
                 rt.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x0 + 60.0 - 63.5 * k, M32: cy - 62.5 * k });
                 if ia == assistants::Ia::Claude {
-                    if let Some(g) = claude_geometry(&fac) { rt.FillGeometry(&g, &white, None); }
+                    if let Some(g) = claude_geometry(&fac) { crate::canvas::fill_geometry(&rt, &g, &white); }
                 } else {
                     draw_logo(rt, &assistants::logo(&fac, ia), &white);
                 }

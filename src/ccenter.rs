@@ -954,7 +954,7 @@ fn draw(c: &mut Cc, rt: &ID2D1RenderTarget, hwnd: HWND, s: f32) -> bool {
 
             c.hits = hits;
             c.anim = anim;
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             rt.SetTransform(&popup::IDENTITY);
             moving
     }

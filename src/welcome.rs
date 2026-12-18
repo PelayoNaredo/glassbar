@@ -293,7 +293,7 @@ fn button(ui: &mut Ui, r: D2D_RECT_F, label: &str, id: u32, primary: bool, enabl
     let x0 = (r.left + r.right) / 2.0 - (lw + gw) / 2.0;
     if let Some(t) = spin { spinner(ui, x0 + 7.0, (r.top + r.bottom) / 2.0, t, &txt); }
     ui.text(&ui.f.lbl, label, x0 + gw, r.top, r.bottom - r.top, &txt);
-    if !enabled && !primary { unsafe { rt.PopLayer(); } }
+    if !enabled && !primary { crate::popup::pop_layer(&rt); }
     if enabled { ui.hit(r, id); }
 }
 
@@ -331,7 +331,7 @@ fn draw_content(ui: &mut Ui, m: &Model, tx: &Texts, d: &Placement, fx: &Fx, t: f
             rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: kx, Y: sy + 0.8 }, radiusX: 9.2, radiusY: 9.2 }, &ui.brush(rgba(0.0, 0.0, 0.0, 0.16)));
             rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: kx, Y: sy }, radiusX: 9.0, radiusY: 9.0 }, &ui.brush(rgba(1.0, 1.0, 1.0, 1.0)));
         }
-        if !idle { unsafe { rt.PopLayer(); } }
+        if !idle { crate::popup::pop_layer(&rt); }
         if idle { ui.hit(r, ID_OPTION); }
     }
     if let Some((l, _)) = &d.note {
@@ -890,7 +890,7 @@ pub mod shot {
                 opacityBrush: std::mem::ManuallyDrop::new(None),
                 layerOptions: D2D1_LAYER_OPTIONS_NONE,
             };
-            rt.PushLayer(&lp, None);
+            crate::popup::push_layer(&rt, &lp);
             if let Some(b) = &wall {
                 let blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok()?;
                 blur.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &BLUR.to_le_bytes()).ok()?;
@@ -904,7 +904,7 @@ pub mod shot {
             let vb = rt.CreateSolidColorBrush(&veil, None).ok()?;
             rt.FillRectangle(&rect(M, M, M + pw, M + ph), &vb);
             rt.DrawBitmap(&panel, Some(&rect(M, M, M + pw, M + ph)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             rt.EndDraw(None, None).ok()?;
             dc.SetTarget(None);
             let px = read_back(dc, &target, wpx, hpx)?;

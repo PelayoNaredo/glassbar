@@ -428,7 +428,7 @@ fn render_stack(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, dw: &IDWriteFac
                     o.w.paint(&mut ui, d, t, DT);
                 }
                 rt.SetTransform(&popup::IDENTITY);
-                rt.PopLayer();
+                crate::popup::pop_layer(&rt);
                 drop(ui);
             }
             {

@@ -94,7 +94,7 @@ impl Roll {
             if a <= 0.01 { return; }
             popup::push_alpha(ui.rt, a);
             ui.text(f, t, x, top + dy, bh, b);
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
         };
         if k < 1.0 { put(&self.prev, -dist * e, 1.0 - popup::ease_out((k * 1.6).min(1.0))); }
         put(&self.cur.clone(), dist * (1.0 - e), if k < 1.0 { e } else { 1.0 });
@@ -333,7 +333,7 @@ impl Widget for ClocksW {
             unsafe { ui.rt.SetTransform(&mul(&scale_at(sc, cx, cy), &base)); }
             popup::push_alpha(ui.rt, k);
             dial(ui, cx, cy, r, day, ang, popup::ease_out(((t - 0.15 - 0.07 * i as f32) / 0.9).clamp(0.0, 1.0)));
-            unsafe { ui.rt.PopLayer(); ui.rt.SetTransform(&base); }
+            unsafe { crate::popup::pop_layer(&ui.rt); ui.rt.SetTransform(&base); }
             if list {
                 // List mode: city, big time and offset right of the dial
                 let tx = cx + r + 10.0;
@@ -583,7 +583,7 @@ impl Widget for TodoW {
             if bottom - top > 120.0 { ui.glyph(&d.glyph_l, "\u{E73E}", w / 2.0 - 20.0, cy - 50.0, 40.0, 40.0, &ui.faint); }
             ui.text_c(&ui.f.name, i18n::t("Nada pendiente"), w / 2.0, cy - 6.0, 20.0, &ui.dim);
             ui.text_c(&ui.f.sub, i18n::t("Pulsa + para añadir una tarea"), w / 2.0, cy + 16.0, 18.0, &ui.faint);
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
         }
         unsafe { ui.rt.PushAxisAlignedClip(&rect(0.0, top - 4.0, w, bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
         let fname = ui.f.name.clone();
@@ -615,7 +615,7 @@ impl Widget for TodoW {
                 let tw = ui.p.width(&fname, &s);
                 unsafe { ui.rt.FillRectangle(&rect(tx + dx - 1.0, cy - 0.7, tx + dx - 1.0 + (tw + 2.0) * strike, cy + 0.7), &ui.wa(0.8 - 0.4 * fade)); }
             }
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
             if tk.gone.is_none() { ui.hit(rect(x0 - 8.0, ry.max(top - 4.0), x0 + colw + 8.0, (ry + RH).min(bottom)), id); }
         }
         unsafe { ui.rt.PopAxisAlignedClip(); }
@@ -999,7 +999,7 @@ fn cd_cell(ui: &Ui, d: &DFonts, r: D2D_RECT_F, c: &Cd, today: i64, sc: f32, a: f
     unsafe {
         ui.rt.FillRoundedRectangle(&rrect(rect(r.left, by, r.right, by + 4.0), 2.0), &ui.track);
         if frac > 0.003 { ui.rt.FillRoundedRectangle(&rrect(rect(r.left, by, r.left + ((r.right - r.left) * frac).max(4.0), by + 4.0), 2.0), &ui.on); }
-        ui.rt.PopLayer();
+        crate::popup::pop_layer(&ui.rt);
     }
 }
 
@@ -1022,7 +1022,7 @@ fn cd_row(ui: &Ui, d: &DFonts, x0: f32, x1: f32, y: f32, c: &Cd, today: i64, a: 
     unsafe {
         ui.rt.FillRoundedRectangle(&rrect(rect(x0, by, x1, by + 3.0), 1.5), &ui.track);
         if frac > 0.003 { ui.rt.FillRoundedRectangle(&rrect(rect(x0, by, x0 + ((x1 - x0) * frac).max(3.0), by + 3.0), 1.5), &ui.on); }
-        ui.rt.PopLayer();
+        crate::popup::pop_layer(&ui.rt);
     }
 }
 

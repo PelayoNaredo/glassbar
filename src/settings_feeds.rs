@@ -606,7 +606,7 @@ impl Settings {
                 ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, &s.name, tw), l, y + 5.0, 18.0, &ui.white);
                 ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &meta.join(" · "), tw), l, y + 22.0, 15.0, &ui.dim);
                 if added {
-                    unsafe { ui.rt.PopLayer(); }
+                    crate::popup::pop_layer(&ui.rt);
                     ui.text_r(&ui.f.sub, right, rr, y, h, &ui.faint);
                 } else {
                     ui.glyph(&ui.f.icon, "\u{E710}", rr - 20.0, y, 20.0, h, &ui.wa(0.55 + 0.4 * k));

@@ -205,7 +205,7 @@ impl Widget for CustomW {
                     unsafe { ui.rt.SetTransform(&deskw::mul(&m, &base)); }
                     popup::push_alpha(ui.rt, a);
                     ui.text(&d.huge, &x.value, PAD, y, 44.0, &white);
-                    unsafe { ui.rt.PopLayer(); ui.rt.SetTransform(&base); }
+                    unsafe { crate::popup::pop_layer(&ui.rt); ui.rt.SetTransform(&base); }
                     y += 44.0 * sc + 4.0;
                 }
                 if !x.subtitle.is_empty() {
@@ -228,7 +228,7 @@ impl Widget for CustomW {
                     let vw = ui.p.width(&ui.f.sub, va);
                     ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, ti, w - 2.0 * PAD - vw - 10.0), PAD, y, 22.0, &dim);
                     ui.text_r(&ui.f.sub, va, w - PAD, y, 22.0, &white);
-                    unsafe { ui.rt.PopLayer(); }
+                    crate::popup::pop_layer(&ui.rt);
                     y += 22.0;
                 }
                 if x.link.is_some() { ui.hit(rect(0.0, PAD + 26.0, w, h - footer), 1); }

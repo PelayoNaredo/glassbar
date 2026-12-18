@@ -29,6 +29,21 @@ fn target_bitmap(dc: &ID2D1DeviceContext, w: u32, h: u32, s: f32, opts: D2D1_BIT
     unsafe { dc.CreateBitmap(D2D_SIZE_U { width: w.max(1), height: h.max(1) }, None, 0, &props).ok() }
 }
 
+/// Fills a path. `FillGeometry` rasterizes it through offscreen buffers that cost the driver ~10 MB for
+/// good (seen on AMD); a realization is plain triangles with the same smooth edge.
+pub(crate) fn fill_geometry(rt: &ID2D1RenderTarget, geo: &ID2D1Geometry, brush: &ID2D1Brush) {
+    unsafe {
+        if let Ok(dc) = rt.cast::<ID2D1DeviceContext1>() {
+            let (mut dx, mut dy, mut m) = (96.0f32, 96.0f32, IDENTITY);
+            dc.GetDpi(&mut dx, &mut dy);
+            dc.GetTransform(&mut m);
+            let zoom = dx / 96.0 * (m.M11.hypot(m.M12)).max(m.M21.hypot(m.M22)).max(0.01);
+            if let Ok(r) = dc.CreateFilledGeometryRealization(geo, 0.1 / zoom) { return dc.DrawGeometryRealization(&r, brush); }
+        }
+        rt.FillGeometry(geo, brush, None);
+    }
+}
+
 /// Whether a bitmap already has this pixel size and scale.
 fn same_bitmap(b: &ID2D1Bitmap1, w: u32, h: u32, s: f32) -> bool {
     unsafe {
@@ -257,5 +272,63 @@ mod tests {
             drop(c);
             let _ = DestroyWindow(h);
         }
+    }
+    /// Paints a 16×16 target and returns its BGRA pixels.
+    fn painted(body: impl FnOnce(&ID2D1RenderTarget)) -> Vec<u8> {
+        use crate::desk::shot::{bitmap, device, read_back};
+        let (dc, _dev) = device().expect("device");
+        let target = bitmap(&dc, 16, 16, 96.0, D2D1_BITMAP_OPTIONS_TARGET).unwrap();
+        unsafe {
+            dc.SetTarget(&target);
+            let rt: ID2D1RenderTarget = dc.cast().unwrap();
+            rt.BeginDraw();
+            rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
+            body(&rt);
+            rt.EndDraw(None, None).expect("every layer closed");
+            dc.SetTarget(None);
+        }
+        read_back(&dc, &target, 16, 16).unwrap()
+    }
+
+    #[test]
+    fn opaque_layers_are_skipped_and_stay_paired() {
+        use crate::popup::{pop_layer, push_alpha};
+        let full = D2D_RECT_F { left: 0.0, top: 0.0, right: 16.0, bottom: 16.0 };
+        let px = painted(|rt| unsafe {
+            let b = rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None).unwrap();
+            // Skipped inside real and real inside skipped: the fade applies once, only to what is inside
+            push_alpha(rt, 1.0);
+            push_alpha(rt, 0.5);
+            push_alpha(rt, 1.0);
+            rt.FillRectangle(&D2D_RECT_F { right: 8.0, ..full }, &b);
+            pop_layer(rt);
+            pop_layer(rt);
+            rt.FillRectangle(&D2D_RECT_F { left: 8.0, ..full }, &b);
+            pop_layer(rt);
+        });
+        assert!((px[3] as i32 - 128).abs() <= 1, "{}", px[3]);
+        assert_eq!(px[15 * 4 + 3], 255);
+    }
+
+    #[test]
+    fn filled_path_covers_the_same_area() {
+        let px = painted(|rt| unsafe {
+            let f = rt.GetFactory().unwrap();
+            let g = f.CreatePathGeometry().unwrap();
+            let s = g.Open().unwrap();
+            let v = |x: f32, y: f32| windows_numerics::Vector2 { X: x, Y: y };
+            s.BeginFigure(v(2.0, 2.0), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLines(&[v(6.0, 2.0), v(6.0, 6.0), v(2.0, 6.0)]);
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+            s.Close().unwrap();
+            let b: ID2D1Brush = rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None).unwrap().into();
+            // (scaled, as the logos are)
+            rt.SetTransform(&Matrix3x2 { M11: 2.0, M22: 2.0, ..IDENTITY });
+            fill_geometry(rt, &g, &b);
+            rt.SetTransform(&IDENTITY);
+        });
+        let a = |x: usize, y: usize| px[(y * 16 + x) * 4 + 3];
+        assert_eq!((a(8, 8), a(5, 5), a(10, 10)), (255, 255, 255));
+        assert_eq!((a(2, 8), a(13, 8), a(8, 2), a(8, 13)), (0, 0, 0, 0));
     }
 }

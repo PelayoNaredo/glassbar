@@ -247,7 +247,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
         if clear < 0.999 {
             popup::push_alpha(rt, 1.0 - clear);
             plate(rt, res, s, vr(slab), rad, sc.light, sc.covered, glass.as_ref());
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
         }
         // Separators: a real 1 px vertical line, neutral grey, a bit shorter than the icons
         for &(x, a) in &sc.seps {
@@ -340,7 +340,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                 rt.SetTransform(&mul(&Matrix3x2 { M11: kk, M12: 0.0, M21: 0.0, M22: kk, M31: bcx * (1.0 - kk), M32: bcy * (1.0 - kk) }, &m0));
                 p.draw_at(&res.badge, &txt, bcx - tw / 2.0, bcy + p.text_top(&res.badge) - 50.0, &p.brush(rgba(1.0, 1.0, 1.0, t.alpha)), None);
                 rt.SetTransform(&m0);
-                rt.PopLayer();
+                crate::popup::pop_layer(&rt);
                 rt.SetTransform(&m_b);
             }
             // Open-app dot: 4 pt neutral grey like macOS (same for the active app). Stays on the slab floor:
@@ -398,7 +398,7 @@ pub(super) fn draw(rt: &ID2D1RenderTarget, s: f32, res: &mut Res, sc: &Scene, wa
                 }
             }
         }
-        rt.PopLayer();
+        crate::popup::pop_layer(&rt);
     }
 }
 

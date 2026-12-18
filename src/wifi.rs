@@ -253,7 +253,7 @@ impl Content for WifiPanel {
                 }
                 else if n.connected { ui.glyph(&ui.f.icon, "\u{E73E}", W - PAD - 34.0, ry, 24.0, ROW, &ui.white); }
                 else if n.secure { ui.glyph(&ui.f.icon, "\u{E72E}", W - PAD - 34.0, ry, 24.0, ROW, &ui.faint); }
-                unsafe { ui.rt.PopLayer(); }
+                crate::popup::pop_layer(&ui.rt);
                 ui.hit(rr, id);
             }
             y += h + 12.0;

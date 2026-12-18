@@ -490,7 +490,7 @@ impl Lens {
     /// Fills piece `i` with its glass.
     fn fill(&self, ui: &Ui, i: usize) {
         if let (Some(r), Some(b)) = (&self.res, self.brush()) {
-            if let Some(g) = r.geos.get(i) { unsafe { ui.rt.FillGeometry(g, &b, None); } }
+            if let Some(g) = r.geos.get(i) { unsafe { crate::canvas::fill_geometry(&ui.rt, g, &b); } }
         }
     }
 
@@ -676,14 +676,14 @@ impl Widget for TermW {
             unsafe { rt.FillRoundedRectangle(&rrect(rect(x0, y0, x1, y1), 6.0 * ts / 38.0), &body); }
             self.lens.rim(ui, i, 1.0);
         }
-        unsafe { rt.PopLayer(); }
+        crate::popup::pop_layer(&rt);
 
         // Uptime, below (or beside) the logo, unobstructed
         let up = if sys::demo() { 3 * 3600 + 25 * 60 + 9 } else { (unsafe { windows::Win32::System::SystemInformation::GetTickCount64() }) / 1000 };
         let ku = ez(t, 0.15, 0.6);
         popup::push_alpha(rt, ku);
         ui.text(&gf.clock, &uptime_big(up), ux, uy + 6.0 * (1.0 - ku), 66.0, &ui.white);
-        unsafe { rt.PopLayer(); }
+        crate::popup::pop_layer(&rt);
         // A tiny accent dot: the machine is still on
         dot(rt, ux + 6.0, uy + 77.0, 2.2, &ui.brush(acc(1.0)));
         ui.text(&ui.f.small, &fit(ui, &ui.f.small, &format!("{} · {}", i18n::t("encendido"), uptime_words(up)), w - ux - 34.0), ux + 14.0, uy + 68.0, 18.0, &ui.dim);
@@ -715,7 +715,7 @@ impl Widget for TermW {
             let dx = 6.0 * (1.0 - ki);
             ui.text(&ui.f.sub, k, x0 + dx, y, 20.0, &ui.dim);
             ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, v, maxw), kx + dx, y, 20.0, &ui.white);
-            unsafe { rt.PopLayer(); }
+            crate::popup::pop_layer(&rt);
             y += step;
         }
 
@@ -951,7 +951,7 @@ impl Widget for OrbW {
                 let ty = if l.sz == Sz::Tall { 246.0 } else { h - 62.0 };
                 ui.text_c(&d.title, &fit(ui, &d.title, &tt, w - 36.0), w / 2.0, ty, 22.0, &ui.white);
                 ui.text_c(&ui.f.sub, &fit(ui, &ui.f.sub, &ar, w - 36.0), w / 2.0, ty + 24.0, 18.0, &ui.dim);
-                unsafe { rt.PopLayer(); }
+                crate::popup::pop_layer(&rt);
             }
         }
         let (yaw, pts) = (self.yaw, &self.pts);
@@ -978,7 +978,7 @@ impl Widget for OrbW {
             self.lens.fill(ui, 0);
             unsafe { rt.FillEllipse(&ellipse(cx, cy, r), &ui.brush(wh(0.04))); }
             self.lens.rim(ui, 0, 1.0);
-            unsafe { rt.PopLayer(); }
+            crate::popup::pop_layer(&rt);
         }
         // Front half of the ring, above the glass
         orbit_ring(ui, &base, cx, cy, r, yaw, ki, true);
@@ -1063,7 +1063,7 @@ impl Widget for EyeW {
         // A faint veil inside the glass so the time reads on any background
         let veil = rgba(lerp(0.0, 1.0, ui.ink), lerp(0.0, 1.0, ui.ink), lerp(0.0, 1.0, ui.ink), q(lerp(0.16, 0.22, ui.ink), 50.0));
         unsafe { rt.FillEllipse(&ellipse(cx, cy, cr), &ui.brush(veil)); }
-        unsafe { rt.PopLayer(); }
+        crate::popup::pop_layer(&rt);
 
         // Time and date on top, undistorted (in the flat part of the glass)
         popup::push_alpha(rt, kt);
@@ -1081,11 +1081,11 @@ impl Widget for EyeW {
             ui.text_c(&gf.face, &hm, cx, cy - 32.0 + 6.0 * (1.0 - kt), 50.0, &ui.white);
             ui.text_c(&ui.f.sub, &date, cx, cy + 15.0, 18.0, &ui.dim);
         }
-        unsafe { rt.PopLayer(); }
+        crate::popup::pop_layer(&rt);
         // Glass sheen: thin rim and a curved reflection top-left
         popup::push_alpha(rt, kc);
         self.lens.rim(ui, 0, 1.0);
-        unsafe { rt.PopLayer(); }
+        crate::popup::pop_layer(&rt);
     }
     fn click(&mut self, _id: Option<u32>, _right: bool, _pt: POINT) -> Option<Box<dyn FnOnce()>> { None }
     fn animating(&self, t: f32) -> bool { t < 1.2 || self.moving }
@@ -1276,7 +1276,7 @@ impl Widget for TapeW {
         let hx = (bx0 + bx1) / 2.0;
         unsafe { rt.FillRoundedRectangle(&rrect(rect(hx - 16.0, gy - 1.0, hx + 16.0, gy + 6.0), 2.5), &ui.brush(wh(0.16))); }
         reset(ui, &base);
-        unsafe { rt.PopLayer(); }
+        crate::popup::pop_layer(&rt);
 
         // The song (right of or below the cassette)
         let (x0, xr) = (cl.x0, cl.xr);

@@ -400,10 +400,10 @@ impl Painter {
                 opacityBrush: ManuallyDrop::new(None),
                 layerOptions: D2D1_LAYER_OPTIONS_NONE,
             };
-            rt.PushLayer(&lp, None);
+            crate::popup::push_layer(&rt, &lp);
             ManuallyDrop::drop(&mut lp.geometricMask);
             rt.DrawBitmap(bmp, Some(&r), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             if let Ok(k) = rt.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.22), None) {
                 rt.DrawRoundedRectangle(&rr(rect(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rad - 0.5), &k, 1.0, None);
             }

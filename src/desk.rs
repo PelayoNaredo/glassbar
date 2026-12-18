@@ -15,6 +15,7 @@ pub mod grid;
 mod trash;
 /// Smart stacks: several same-size widgets in one slot (wheel to flip, hourly rotation).
 pub mod stack;
+pub(crate) mod trace;
 
 /// Snap without the grid ("snap to grid while moving" off): the corner lands on 8-DIP steps.
 const SNAP: f32 = 8.0;
@@ -1388,7 +1389,6 @@ fn shared() -> Option<()> {
 /// Returns the video memory kept for reuse (after panels and animations are gone; it comes back as needed).
 pub(crate) fn trim_gpu() {
     use windows::core::Interface;
-    crate::wallpaper::drop_idle();
     SHARED.with(|s| if let Some(sh) = s.borrow().as_ref() {
         unsafe {
             sh.d2d.ClearResources(0);
@@ -1714,7 +1714,10 @@ fn paint_real(hwnd: HWND) {
                     let mode = if (sc - 1.0).abs() < 0.0005 && fk == 1.0 && !morphing { D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR } else { D2D1_BITMAP_INTERPOLATION_MODE_LINEAR };
                     rt.DrawBitmap(&bmp, Some(&rect(0.0, 0.0, lw, lh)), 1.0, mode, None);
                 }
+                let still = t >= 1.4 && (sc - 1.0).abs() < 0.0005 && fk == 1.0 && !morphing && w.swap.is_none() && w.dying.is_none();
+                trace::set_root(still.then(|| gpu._visual.clone()));
                 w.w.paint_live(&mut ui, &w.d, t, dt);
+                trace::set_root(None);
                 let mut h = w.layer_hits.clone();
                 h.append(&mut ui.hits);
                 ui.hits = h;
@@ -1724,14 +1727,14 @@ fn paint_real(hwnd: HWND) {
             rt.SetTransform(&popup::IDENTITY);
             if w.grip > 0.01 { draw_grip(&ui, ww, wh, w.grip); }
             let _ = s;
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             // Stack dots: fixed on the edge (don't slide with content); during a swap only the incoming
             // one draws them, the pill moving from the previous dot to its own
             if let Some((n, idx)) = stack::dots(w.kind).filter(|_| !w.swap.is_some_and(|s| !s.incoming) && w.morph.is_none()) {
                 let pos = match (w.swap, swap_k) { (Some(s), Some(k)) => s.from + (idx as f32 - s.from) * stack::ease(k), _ => idx as f32 };
                 popup::push_alpha(&rt, fade_alpha(w));
                 stack::draw_dots(&ui, ww, wh, n, pos);
-                rt.PopLayer();
+                crate::popup::pop_layer(&rt);
             }
             let anim = moving || w.w.animating(t) || w.dying.is_some();
 

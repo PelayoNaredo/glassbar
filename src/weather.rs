@@ -323,7 +323,7 @@ impl Content for WeatherPanel {
                     ui.text_c(&ui.f.small, &lbl, cx, y + 8.0, 18.0, if i == 0 { &ui.white } else { &ui.dim });
                     draw_icon(ui.rt, &ui.p, &ui.f.icon_l, cx - 14.0, y + 30.0, 28.0, 30.0, *code, *day, &ui.white);
                     ui.text_c(&ui.f.lbl, &format!("{}°", t.round() as i32), cx, y + 66.0, 20.0, &ui.white);
-                    unsafe { ui.rt.PopLayer(); }
+                    crate::popup::pop_layer(&ui.rt);
                 }
                 y += 96.0 + 12.0;
 
@@ -364,7 +364,7 @@ impl Content for WeatherPanel {
                         }
                     }
                     ui.text_r(&ui.f.lbl, &format!("{}°", mx.round() as i32), W - PAD - 12.0, ry, DAY_ROW, &ui.white);
-                    unsafe { ui.rt.PopLayer(); }
+                    crate::popup::pop_layer(&ui.rt);
                 }
                 y += h + 12.0;
             }

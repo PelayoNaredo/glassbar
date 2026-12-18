@@ -45,7 +45,7 @@ fn sky_hours(ui: &Ui, f: &weather::Forecast, x0: f32, x1: f32, y: f32, n: usize,
         ui.text_c(&ui.f.small, &label, cx, y, 16.0, soft);
         weather::draw_icon(ui.rt, &ui.p, &ui.f.icon, cx - 9.0, y + 18.0, 18.0, 18.0, hr.2, hr.3, white);
         ui.text_c(&ui.f.lbl, &format!("{:.0}°", hr.1), cx, y + 38.0, 18.0, white);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 }
 
@@ -121,7 +121,7 @@ impl Widget for SkyW {
                     unsafe {
                         ui.rt.FillRoundedRectangle(&rrect(rect(bx0, cy - 2.0, bx1, cy + 2.0), 2.0), &ui.brush(rgba(1.0, 1.0, 1.0, 0.20)));
                         ui.rt.FillRoundedRectangle(&rrect(rect(a, cy - 2.0, b.max(a + 4.0), cy + 2.0), 2.0), &ui.brush(rgba(1.0, 1.0, 1.0, 0.85)));
-                        ui.rt.PopLayer();
+                        crate::popup::pop_layer(&ui.rt);
                     }
                 }
             }
@@ -155,7 +155,7 @@ impl Widget for MinWeatherW {
         let lw = if l.sz == Sz::Small { w - 28.0 } else { 190.0 };
         ui.text(&vf.word, &fit(ui, &vf.word, &word, lw), 14.0, y0 + 104.0, 26.0, &ui.white);
         if !city.is_empty() { ui.text(&ui.f.sub, &fit(ui, &ui.f.sub, &city, lw), 14.0, y0 + 128.0, 18.0, &ui.dim); }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         let fc = weather::FORECAST.lock().unwrap().clone();
         let Some(fc) = fc else { return };
         match l.sz {
@@ -167,7 +167,7 @@ impl Widget for MinWeatherW {
                     let y = 24.0 + i as f32 * 32.0 + 6.0 * (1.0 - ki);
                     ui.text_r(&ui.f.sub, &format!("{:02}:00", hr.0), w - 70.0, y, 26.0, &ui.dim);
                     ui.text_r(&vf.word, &format!("{:.0}°", hr.1), w - 16.0, y - 2.0, 30.0, &ui.white);
-                    unsafe { ui.rt.PopLayer(); }
+                    crate::popup::pop_layer(&ui.rt);
                 }
             }
             // Upcoming days in a row: day in gray, thin high and dimmed low
@@ -184,7 +184,7 @@ impl Widget for MinWeatherW {
                     ui.text_c(&ui.f.sub, &i18n::weekday_short(dd.0 as usize).to_lowercase(), cx, y, 18.0, &ui.dim);
                     ui.text_c(&vf.word, &format!("{:.0}°", dd.3), cx, y + 22.0, 30.0, &ui.white);
                     ui.text_c(&ui.f.sub, &format!("{:.0}°", dd.2), cx, y + 54.0, 18.0, &ui.faint);
-                    unsafe { ui.rt.PopLayer(); }
+                    crate::popup::pop_layer(&ui.rt);
                 }
             }
             _ => {}
@@ -226,7 +226,7 @@ fn next_dates(ui: &Ui, x0: f32, x1: f32, y: f32, rh: f32, n: usize, two: bool, t
             ui.text(&ui.f.lbl, &fit(ui, &ui.f.lbl, name, x1 - x0 - ww - 10.0), x0, yy, 18.0, &ui.white);
             ui.text_r(&ui.f.sub, &when, x1, yy, 18.0, &wb);
         }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 }
 
@@ -272,7 +272,7 @@ impl Widget for TodayW {
         let kb = crate::ease_back(ez(t, 0.1, 0.55));
         popup::push_alpha(ui.rt, k);
         ui.text(&deskv_fonts().day, &now.wDay.to_string(), 14.0, 58.0 - 16.0 * (1.0 - kb), 100.0, &ui.white);
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         // Day progress: a thin line at the bottom
         let frac = (now.wHour as f32 * 60.0 + now.wMinute as f32) / 1440.0;
         unsafe {
@@ -529,7 +529,7 @@ impl CoverW {
             ui.text(&ui.f.small, &live::mmss(p as u32), x, py + 8.0, 16.0, &soft);
             ui.text_r(&ui.f.small, &live::mmss(e as u32), x + tw, py + 8.0, 16.0, &soft);
         }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
         cover_controls(ui, d, &m, w / 2.0, h - 36.0, &white);
     }
 }

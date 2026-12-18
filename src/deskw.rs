@@ -81,7 +81,7 @@ impl Roll {
             if a <= 0.01 { return; }
             popup::push_alpha(ui.rt, a);
             if right { ui.text_r(f, t, x, top + dy, bh, b); } else { ui.text(f, t, x, top + dy, bh, b); }
-            unsafe { ui.rt.PopLayer(); }
+            crate::popup::pop_layer(&ui.rt);
         };
         if k < 1.0 { put(&self.prev, -dist * e, 1.0 - popup::ease_out((k * 1.6).min(1.0))); }
         put(&self.cur.clone(), dist * (1.0 - e), if k < 1.0 { e } else { 1.0 });
@@ -111,10 +111,10 @@ impl Roll {
             ui.rt.PushAxisAlignedClip(&rect(hx - 1.0, top - 2.0, hx + mw.max(ui.p.width(f, &old_mid)) + 2.0, top + bh + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             popup::push_alpha(ui.rt, 1.0 - popup::ease_out((k * 1.6).min(1.0)));
             ui.text(f, &old_mid, hx, top - dist * e, bh, b);
-            ui.rt.PopLayer();
+            crate::popup::pop_layer(&ui.rt);
             popup::push_alpha(ui.rt, e);
             ui.text(f, &new_mid, hx, top + dist * (1.0 - e), bh, b);
-            ui.rt.PopLayer();
+            crate::popup::pop_layer(&ui.rt);
             ui.rt.PopAxisAlignedClip();
         }
     }
@@ -125,7 +125,8 @@ impl Roll {
 #[derive(Default)]
 pub(crate) struct Calm { v: f32, at: Option<Instant>, pub(crate) roll: Roll }
 
-const HOLD_S: f32 = 2.0;
+/// (a bit under two 1 Hz samples, or a late tick would make it wait for a third)
+const HOLD_S: f32 = 1.8;
 
 impl Calm {
     /// `small`: below this difference it waits longer (up to 3 × `HOLD_S`). Returns the value to show.
@@ -198,8 +199,11 @@ pub fn new(k: Kind) -> Box<dyn Widget> {
 
 fn ez(t: f32, delay: f32, dur: f32) -> f32 { popup::ease_out(((t - delay) / dur).clamp(0.0, 1.0)) }
 
-fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool {
-    if (target - *x).abs() < 0.002 { *x = target; return false; }
+fn approach(x: &mut f32, target: f32, dt: f32, tau: f32) -> bool { settle(x, target, dt, tau, 0.002) }
+
+/// `approach` that ends within `eps` of the target.
+fn settle(x: &mut f32, target: f32, dt: f32, tau: f32, eps: f32) -> bool {
+    if (target - *x).abs() < eps { *x = target; return false; }
     *x += (target - *x) * (1.0 - (-dt / tau).exp());
     true
 }
@@ -472,7 +476,7 @@ impl CalendarW {
             }
             if dx.abs() < 1.0 { ui.hits.push((rect(cx - rr - 1.0, cy - rr, cx + rr + 1.0, cy + rr), id)); }
         }
-        unsafe { ui.rt.PopLayer(); }
+        crate::popup::pop_layer(&ui.rt);
     }
 
     /// Visible month: title, weekday letters and the grid, which slides on month change.
@@ -814,7 +818,7 @@ fn arc_geo(rt: &ID2D1RenderTarget, cx: f32, cy: f32, r: f32, frac: f32) -> Optio
 }
 
 trait UiExt { fn rt_pop(&self); }
-impl UiExt for Ui<'_> { fn rt_pop(&self) { unsafe { self.rt.PopLayer(); } } }
+impl UiExt for Ui<'_> { fn rt_pop(&self) { crate::popup::pop_layer(&self.rt); } }
 
 /// `curve`/`lo`/`hi`: the displayed curve, which morphs when a new forecast arrives;
 /// `probe`: hovered hour (slides between hours) and its opacity.
@@ -934,7 +938,7 @@ impl WeatherW {
         let k = ez(t, 0.15, 1.0);
         unsafe {
             ui.rt.PushAxisAlignedClip(&rect(x0 - PAD, top - 10.0, x0 + gw * k + 8.0, bot + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            if let Some(a) = smooth_path(ui.rt, &pts, Some(bot)) { ui.rt.FillGeometry(&a, &ui.p.vgrad(top, bot, ui.ic(0.13), ui.ic(0.0)), None); }
+            if let Some(a) = smooth_path(ui.rt, &pts, Some(bot)) { crate::canvas::fill_geometry(&ui.rt, &a, &ui.p.vgrad(top, bot, ui.ic(0.13), ui.ic(0.0))); }
             if let Some(l) = smooth_path(ui.rt, &pts, None) {
                 // Warm on top (orange), cold at the bottom (blue)
                 let g = ui.p.vgrad(top, bot - 16.0, rgba(1.0, 0.70, 0.36, 1.0), rgba(0.49, 0.72, 1.0, 1.0));
@@ -1254,7 +1258,7 @@ impl MusicW {
             if let Some(p) = &self.prev_art {
                 popup::push_alpha(ui.rt, 1.0 - popup::ease_out(fade));
                 draw_art(ui.rt, p, ART_BIG_PX, x, y, s, 14.0);
-                ui.rt.PopLayer();
+                crate::popup::pop_layer(&ui.rt);
             }
             let sc = 0.94 + 0.06 * crate::ease_back(fade);
             ui.rt.SetTransform(&mul(&scale_at(sc, x + s / 2.0, y + s / 2.0), &base));
@@ -1266,7 +1270,7 @@ impl MusicW {
                     ui.glyph(&d.glyph_l, G_MUSIC, x, y, s, s, &ui.dim);
                 }
             }
-            ui.rt.PopLayer();
+            crate::popup::pop_layer(&ui.rt);
             ui.rt.SetTransform(&base);
         }
         ui.hit(rect(x, y, x + s, y + s), 4);
@@ -1293,7 +1297,7 @@ impl MusicW {
                 ui.rt.SetTransform(&mul(&m2, &inner));
                 popup::push_alpha(ui.rt, k);
                 ui.glyph(fm, g, cx - r, cy - r, r * 2.0, r * 2.0, &dark);
-                ui.rt.PopLayer();
+                crate::popup::pop_layer(&ui.rt);
             }
             ui.rt.SetTransform(&base);
         }
@@ -1666,11 +1670,20 @@ pub(crate) fn player_name(app: &str) -> String {
 #[derive(Default)]
 struct SystemW {
     disp: [f32; 4], apps: HashMap<String, (f32, f32, f32, f32)>, moving: bool,
+    /// Top apps on show
+    rank: Vec<(String, f32)>,
+    /// Numbers and apps change together on every other sample, so the widget rests in between:
+    /// when that last happened, and whether it is this frame
+    beat: Option<Instant>, on_beat: bool,
+    /// What moves goes far enough to need every frame (otherwise it crawls less than a pixel per frame)
+    quick: bool,
     graph: Option<(Option<windows::core::IUnknown>, Option<Instant>, ID2D1BitmapRenderTarget)>,
     /// Graph image size, ink and brushes (solid 45 %, solid 95 %, fill): reused while they don't change
     gkey: (f32, f32, f32),
     gbr: Option<(Option<ID2D1Brush>, Option<ID2D1Brush>, Option<ID2D1Brush>)>,
     live: Option<(f32, f32, f32, f32, f32, f32, f32, f32, Option<Instant>)>,
+    /// The graph while Windows slides it by itself
+    trace: Option<desk::trace::Trace>,
     layer_at: Option<Instant>,
     /// Graph probe: opacity, position and whether it follows the mouse
     probe_a: f32, probe_x: f32, probe_on: bool,
@@ -1681,6 +1694,9 @@ struct SystemW {
     /// «Memory · 22.0 GB of 31.0 GB»: rebuilt at most every 5 s, or the decimal flickers each second
     mem_lbl: (String, Option<Instant>),
 }
+
+/// A meter closer than this to its value is eased at 30 fps.
+const EASY: f32 = 0.04;
 
 fn uptime_text(s: u64) -> String {
     let (d, h, m) = (s / 86400, s / 3600 % 24, s / 60 % 60);
@@ -1746,7 +1762,8 @@ impl SystemW {
     /// fade in and leaving ones fade out.
     fn top_apps(&mut self, ui: &Ui, s: &SysData, ax: f32, x1: f32, by: f32, n: usize, dt: f32) {
         caption(ui, i18n::t("LO QUE MÁS GASTA"), ax, by - 2.0);
-        let rank: Vec<(String, f32)> = s.top.iter().take(n).cloned().collect();
+        if self.on_beat || self.rank.len() < n { self.rank = s.top.iter().take(n).cloned().collect(); }
+        let rank = self.rank.clone();
         for (i, (name, pct)) in rank.iter().enumerate() {
             let ty = by + 20.0 + i as f32 * 22.0;
             let e = self.apps.entry(name.clone()).or_insert((ty + 10.0, 0.0, 0.0, 0.0));
@@ -1754,12 +1771,14 @@ impl SystemW {
         }
         for (name, e) in self.apps.iter_mut() {
             let slot = rank.iter().position(|(n, _)| n == name);
-            let (ty, ta, tb) = match slot { Some(i) => (by + 20.0 + i as f32 * 22.0, 1.0, (e.3 / 25.0).min(1.0)), None => (e.0 + 6.0, 0.0, 0.0) };
-            self.moving |= approach(&mut e.0, ty, dt, 0.16);
-            self.moving |= approach(&mut e.2, ta, dt, 0.14);
+            let (ty, ta, tb) = match slot { Some(i) => (by + 20.0 + i as f32 * 22.0, 1.0, (e.3 / 25.0).min(1.0)), None => (e.0 + 6.0, 0.0, e.1) };
+            // (they end as soon as what is left can't be seen, not a second later)
+            let slides = settle(&mut e.0, ty, dt, 0.16, 0.2) | settle(&mut e.2, ta, dt, 0.14, 0.015);
+            self.moving |= slides;
+            self.quick |= slides || (e.1 - tb).abs() > EASY;
             self.moving |= approach(&mut e.1, tb, dt, 0.3);
         }
-        self.apps.retain(|n, e| e.2 > 0.01 || rank.iter().any(|(r, _)| r == n));
+        self.apps.retain(|n, e| e.2 > 0.015 || rank.iter().any(|(r, _)| r == n));
         let names: Vec<String> = self.apps.keys().cloned().collect();
         let w = x1 - ax;
         let (nw, bw) = if w >= 260.0 { (112.0, w - 150.0) } else { (w - 44.0, 0.0) };
@@ -1810,7 +1829,7 @@ impl SystemW {
                         .and_then(|c| rtb.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: M }, endPoint: Vector2 { X: 0.0, Y: base_y } }, None, &c).ok()).map(|b| b.into()))).clone();
                     if let (Some(l), Some(b)) = (smooth_path(rtb, &local(&s.ram), None), &w45) { rtb.DrawGeometry(&l, b, 2.0, stroke.as_ref()); }
                     let cp = local(&s.cpu);
-                    if let (Some(a), Some(b)) = (smooth_path(rtb, &cp, Some(base_y)), &fill) { rtb.FillGeometry(&a, b, None); }
+                    if let (Some(a), Some(b)) = (smooth_path(rtb, &cp, Some(base_y)), &fill) { crate::canvas::fill_geometry(&rtb, &a, b); }
                     if let (Some(l), Some(b)) = (smooth_path(rtb, &cp, None), &w95) { rtb.DrawGeometry(&l, b, 2.5, stroke.as_ref()); }
                     let _ = rtb.EndDraw(None, None);
                 }
@@ -1837,13 +1856,18 @@ impl Widget for SystemW {
         let (W, H) = (l.w, l.h);
         let s = SYS.lock().unwrap().clone().unwrap_or_default();
         self.moving = false;
+        self.quick = false;
         self.live = None;
         self.nums.clear();
+        if self.layer_at != s.at && self.beat.is_none_or(|b| b.elapsed().as_secs_f32() >= HOLD_S) { self.beat = Some(Instant::now()); self.on_beat = true; }
         self.layer_at = s.at;
         // Meters ease toward the real value (from zero on entry)
         let real = Self::real(&s);
         for i in 0..4 {
             if real[i] < 0.0 { self.rv[i] = -1.0; continue; }
+            // (the largest size shows numbers, not meters: nothing to ease)
+            if l.sz == Sz::ExtraLarge { self.rv[i] = real[i]; continue; }
+            self.quick |= (self.rv[i] - real[i]).abs() > EASY;
             if self.rv[i] < 0.0 { self.rv[i] = 0.0; }
             self.moving |= approach(&mut self.rv[i], real[i] * ez(t, 0.1, 0.6), dt, 0.3);
         }
@@ -1952,11 +1976,16 @@ impl Widget for SystemW {
         if id == Some(1) { return Some(Box::new(|| sys::open("taskmgr.exe"))); }
         None
     }
-    // With a graph or counting numbers, nonstop; otherwise only while meters move (samples arrive
-    // with the 1 s tick)
-    fn animating(&self, t: f32) -> bool { t < 1.5 || self.moving || self.live.is_some() || !self.nums.is_empty() }
-    // Sliding a cached curve image is cheap: 60 fps
-    fn frame_ms(&self) -> u32 { if self.live.is_some() { 15 } else { 33 } }
+    // With a graph, nonstop; otherwise only while meters or digits move (samples arrive with the 1 s tick)
+    fn animating(&self, t: f32) -> bool { t < 1.5 || self.moving || self.live.is_some() || self.calm.iter().any(|c| c.roll.busy()) }
+    // With the graph sliding by itself, the next frame is for the next sample
+    fn frame_ms(&self) -> u32 {
+        if self.live.is_none() { return 33; }
+        if self.trace.is_none() || self.quick || self.probe_on || self.calm.iter().any(|c| c.roll.busy()) { return 15; }
+        if self.moving { return 33; }
+        let age = self.live.and_then(|l| l.8).map(|a| a.elapsed().as_millis()).unwrap_or(1000);
+        if age < 3000 { 1010u128.saturating_sub(age).max(16) as u32 } else { 250 }
+    }
     fn layered(&self) -> bool { true }
     // Static layer (rings, labels, network, apps) is rebuilt per sample or while something animates
     fn layer_stale(&self) -> bool { self.moving || SYS.lock().unwrap().as_ref().map(|s| s.at) != Some(self.layer_at) }
@@ -1973,17 +2002,24 @@ impl Widget for SystemW {
             let small = if i < 2 { 3.0 } else { (self.disp[i] * 0.25).max(2048.0) };
             // (first time starts from what it counted, no jump)
             let v = if self.calm[i].at.is_none() { self.disp[i] } else { real[i] };
-            self.disp[i] = self.calm[i].feed(v, small);
+            if self.on_beat || self.calm[i].at.is_none() { self.disp[i] = self.calm[i].feed(v, small); }
             vals[i] = fmt(i, self.disp[i]);
         }
+        self.on_beat = false;
         for (x, y, i, big) in self.nums.iter() {
             let (f, yy) = if *big { (&d.big, *y) } else { (&d.title, y + 4.0) };
             if intro { ui.text(f, &vals[*i], *x, yy, 30.0, &ui.white); } else { self.calm[*i].roll.draw_digits(ui, f, &vals[*i], *x, yy, 30.0, &ui.white); }
         }
-        let Some((x0, x1, gt, gb, step, bw, bh, last, at)) = self.live else { return };
+        let Some((x0, x1, gt, gb, step, bw, bh, last, at)) = self.live else { self.trace = None; return };
         const M: f32 = 10.0;
         let frac = at.map(|a| a.elapsed().as_secs_f32().min(1.0)).unwrap_or(0.0);
-        unsafe {
+        // The probe follows the curve: while it shows, everything is painted here
+        let (mx, my) = desk::mouse_at();
+        let inside = mx >= x0 && mx <= x1 && my >= gt - 6.0 && my <= gb + 2.0;
+        let y = gb - (last / 100.0).clamp(0.0, 1.0) * (gb - gt);
+        let spec = desk::trace::Spec { clip: [x0, gt - 6.0, x1, gb + 2.0], x: x0 - step - M, y: gt - M, w: bw, h: bh, step, head: ((HIST - 1) as f32 * step + M, y - gt + M), ink: ui.ink, s: ui.s, at };
+        let img = if inside || self.probe_on { None } else { self.graph.as_ref().and_then(|g| unsafe { g.2.GetBitmap().ok() }) };
+        if !desk::trace::slide(&mut self.trace, &spec, img) { unsafe {
             ui.rt.PushAxisAlignedClip(&rect(x0, gt - 6.0, x1, gb + 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             if let Some((_, _, bt)) = &self.graph {
                 if let Ok(bmp) = bt.GetBitmap() {
@@ -1993,14 +2029,11 @@ impl Widget for SystemW {
             }
             // Live dot at the CPU head: each new sample emits a ripple that expands and fades
             let x = x0 + (HIST - 1) as f32 * step - frac * step - step;
-            let y = gb - (last / 100.0).clamp(0.0, 1.0) * (gb - gt);
-            ui.rt.FillEllipse(&ellipse(x, y, 3.5 + 9.0 * popup::ease_out(frac)), &ui.wa(0.30 * (1.0 - frac)));
-            ui.rt.FillEllipse(&ellipse(x, y, 3.5), &ui.white);
+            ui.rt.FillEllipse(&ellipse(x, y, desk::trace::DOT + desk::trace::RIPPLE * popup::ease_out(frac)), &ui.wa(0.30 * (1.0 - frac)));
+            ui.rt.FillEllipse(&ellipse(x, y, desk::trace::DOT), &ui.white);
             ui.rt.PopAxisAlignedClip();
-        }
+        } }
         // Probe: with the mouse over the graph, a line follows the cursor with CPU and memory at that second
-        let (mx, my) = desk::mouse_at();
-        let inside = mx >= x0 && mx <= x1 && my >= gt - 6.0 && my <= gb + 2.0;
         approach(&mut self.probe_a, if inside { 1.0 } else { 0.0 }, dt, 0.08);
         self.probe_on = inside || self.probe_a > 0.01;
         if self.probe_a > 0.01 {
@@ -2032,7 +2065,7 @@ impl Widget for SystemW {
             }
         }
     }
-    fn follows_mouse(&self) -> bool { self.probe_on }
+    fn follows_mouse(&self) -> bool { self.probe_on || self.live.is_some() }
     fn layouts(&self) -> bool { true }
 }
 
@@ -3045,8 +3078,7 @@ impl Widget for PhoneW {
             _ => None,
         }
     }
-    fn animating(&self, t: f32) -> bool { t < 1.3 || self.moving || crate::phone::PHONE.lock().unwrap().running }
-    fn frame_ms(&self) -> u32 { 50 }
+    fn animating(&self, t: f32) -> bool { t < 1.3 || self.moving }
     fn smooth(&self) -> bool { self.moving }
     fn layouts(&self) -> bool { true }
 }

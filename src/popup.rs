@@ -30,7 +30,7 @@ pub fn rise(rt: &ID2D1RenderTarget, k: f32) -> Matrix3x2 {
 }
 
 pub fn rise_end(rt: &ID2D1RenderTarget, base: Matrix3x2) {
-    unsafe { rt.PopLayer(); rt.SetTransform(&base); }
+    unsafe { crate::popup::pop_layer(&rt); rt.SetTransform(&base); }
 }
 
 #[repr(C)]
@@ -268,8 +268,26 @@ pub const IDENTITY: Matrix3x2 = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1
 /// The window carries the opacity, so content is always painted opaque.
 pub fn alpha(_hwnd: HWND) -> f32 { 1.0 }
 
-/// Opacity layer (D2D allows a layer without an object since Windows 8).
+thread_local! {
+    /// Open layers, innermost last: whether each one is a real Direct2D layer.
+    static LAYERS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Opens a Direct2D layer; close it with `pop_layer`.
+pub fn push_layer(rt: &ID2D1RenderTarget, lp: &D2D1_LAYER_PARAMETERS) {
+    LAYERS.with(|l| l.borrow_mut().push(true));
+    unsafe { rt.PushLayer(lp, None); }
+}
+
+/// Closes the last layer opened with `push_layer`, `push_alpha` or `push_reveal`.
+pub fn pop_layer(rt: &ID2D1RenderTarget) {
+    if LAYERS.with(|l| l.borrow_mut().pop()) != Some(false) { unsafe { rt.PopLayer(); } }
+}
+
+/// Opacity for what is drawn until `pop_layer`. At full opacity there is no layer: each one takes
+/// an offscreen image the size of the window, and at rest almost everything is opaque.
 pub fn push_alpha(rt: &ID2D1RenderTarget, a: f32) {
+    if a >= 0.9995 { return LAYERS.with(|l| l.borrow_mut().push(false)); }
     use std::mem::ManuallyDrop;
     let lp = D2D1_LAYER_PARAMETERS {
         contentBounds: rect(-1e6, -1e6, 1e6, 1e6),
@@ -280,7 +298,7 @@ pub fn push_alpha(rt: &ID2D1RenderTarget, a: f32) {
         opacityBrush: ManuallyDrop::new(None),
         layerOptions: D2D1_LAYER_OPTIONS_NONE,
     };
-    unsafe { rt.PushLayer(&lp, None); }
+    crate::popup::push_layer(rt, &lp);
 }
 
 /// On open, a soft edge sweeps down the panel in 260 ms revealing rows; otherwise a plain layer
@@ -311,7 +329,7 @@ pub fn push_reveal(rt: &ID2D1RenderTarget, hwnd: HWND, h: f32, a: f32) {
         opacityBrush: ManuallyDrop::new(Some(brush)),
         layerOptions: D2D1_LAYER_OPTIONS_NONE,
     };
-    unsafe { rt.PushLayer(&lp, None); ManuallyDrop::drop(&mut lp.opacityBrush); }
+    unsafe { crate::popup::push_layer(&rt, &lp); ManuallyDrop::drop(&mut lp.opacityBrush); }
 }
 
 pub struct Fonts {
@@ -532,7 +550,7 @@ pub(crate) fn shot_paint(rt: &ID2D1RenderTarget, dw: &IDWriteFactory, cache: &Re
         glass_edge(rt, pw, ph, s);
         push_alpha(rt, 1.0);
         c.paint(&mut ui);
-        rt.PopLayer();
+        crate::popup::pop_layer(&rt);
     }
 }
 
@@ -650,7 +668,7 @@ fn paint(hwnd: HWND) {
             rt.SetTransform(&content_matrix(hwnd, pw));
             push_reveal(&rt, hwnd, ph, a);
             if let Some(c) = w.content.as_mut() { c.paint(&mut ui); }
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             if moving || w.content.as_ref().is_some_and(|c| c.animating()) || REVEALS.with(|r| r.borrow().contains_key(&(hwnd.0 as isize))) {
                 crate::vsync::animate(hwnd, TIMER_ANIM_P);
             } else if let Some(ms) = w.content.as_ref().and_then(|c| c.wake_ms()) {

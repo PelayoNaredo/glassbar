@@ -1419,7 +1419,7 @@ impl Settings {
                 let hits = live && en && visible;
                 if hits { ui.hit(rect(X0, ry.max(top - 6.0), X1, ry + rh), id0); }
                 self.ctl(ui, &ctl, cx, cy, cw, id0, hits, dt);
-                if !en { unsafe { rt.PopLayer(); } }
+                if !en { crate::popup::pop_layer(&rt); }
                 ry += rh;
                 ri += 1;
             }
@@ -1441,7 +1441,7 @@ impl Settings {
             }
         }
         unsafe {
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
             rt.SetTransform(&base);
         }
         // Thin scrollbar (only if it overflows)
@@ -1468,7 +1468,7 @@ impl Settings {
             ui.text_c(&ui.f.small, c, (r.left + r.right) / 2.0, r.top, find::CHIP_H, if on { &ui.white } else { &ui.dim });
             if live { ui.hit(*r, id); }
         }
-        unsafe { rt.PopLayer(); rt.SetTransform(&base); }
+        unsafe { crate::popup::pop_layer(&rt); rt.SetTransform(&base); }
     }
 
     /// Width of a control.

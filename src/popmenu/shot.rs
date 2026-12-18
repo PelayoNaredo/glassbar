@@ -166,7 +166,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
                 opacityBrush: std::mem::ManuallyDrop::new(None),
                 layerOptions: D2D1_LAYER_OPTIONS_NONE,
             };
-            rt.PushLayer(&lp, None);
+            crate::popup::push_layer(&rt, &lp);
             if let Some(b) = &wall {
                 let blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok()?;
                 blur.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &BLUR.to_le_bytes()).ok()?;
@@ -180,7 +180,7 @@ fn render(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, res: &Res, case: &Cas
             let vb = rt.CreateSolidColorBrush(&veil, None).ok()?;
             rt.FillRectangle(&r, &vb);
             rt.DrawBitmap(bmp, Some(&r), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
-            rt.PopLayer();
+            crate::popup::pop_layer(&rt);
         }
         rt.EndDraw(None, None).ok()?;
         dc.SetTarget(None);

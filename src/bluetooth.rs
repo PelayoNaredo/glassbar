@@ -562,7 +562,7 @@ impl Content for BtPanel {
                     let ab = ui.wa(0.55 * hk);
                     ui.glyph(&ui.f.icon, "\u{E76C}", W - PAD - 34.0, ry, 24.0, ROW, &ab);
                 }
-                unsafe { ui.rt.PopLayer(); }
+                crate::popup::pop_layer(&ui.rt);
                 ui.hit(rr, id);
             }
             y += rows as f32 * ROW + 8.0 + 12.0;
