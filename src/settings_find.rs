@@ -95,7 +95,8 @@ mod tests {
     #[test]
     fn finds_rows_groups_and_sections() {
         let st = State::default();
-        let h = find("esquinas", &st, (0, false));
+        // The caption is in the interface language (English on the GitHub runner)
+        let h = find(i18n::t("Esquinas activas"), &st, (0, false));
         assert!(h.iter().any(|x| x.sec == Sec::General && matches!(x.to, Jump::Group(_))));
         let h = find("dock", &st, (0, false));
         assert_eq!(h[0].sec, Sec::Dock);
