@@ -18,17 +18,17 @@ export const ISSUES_URL = `${REPO_URL}/issues`;
  * them as macbar; with the API reachable they are picked automatically).
  */
 export const RELEASE_FALLBACK = {
-  tag: 'v0.12.0',
-  date: '2026-12-14',
+  tag: 'v0.13.0',
+  date: '2026-12-18',
   exeName: 'glassbar.exe',
-  zipName: 'glassbar-v0.12.0-windows-x64.zip',
-  exeSize: 5142528,
+  zipName: 'glassbar-v0.13.0-windows-x64.zip',
+  exeSize: 5303296,
   stars: 0,
 };
 
 /** Measured numbers quoted on the site. Update them when you re-measure. */
 export const METRICS = {
-  ramMB: 230, // private working set, measured on Windows 11 with bar + island + widgets
+  ramMB: 120, // private working set, measured on Windows 11 with bar + island + widgets
   idleCpu: '~0%',
   electronTypicalMin: 300, // estimate, typical Electron desktop app (varies a lot)
   electronTypicalMax: 600,

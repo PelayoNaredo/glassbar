@@ -1,12 +1,12 @@
 {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "description": "Native macOS-style menu bar, Dynamic Island and Dock for Windows 11",
     "homepage": "https://github.com/PelayoNaredo/glassbar",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/PelayoNaredo/glassbar/releases/download/v0.12.0/glassbar.exe",
-            "hash": "0837fdcd6f2842bf31c741f0c4d84d32a11acc80a460c7f090e17f33eb913a67"
+            "url": "https://github.com/PelayoNaredo/glassbar/releases/download/v0.13.0/glassbar.exe",
+            "hash": "c1475f3970b91a7986865ca9380db7b16fdeb767ad689f7e96a0a080067b497c"
         }
     },
     "bin": "glassbar.exe",
