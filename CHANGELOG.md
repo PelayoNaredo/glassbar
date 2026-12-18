@@ -2,6 +2,17 @@
 
 All notable changes to Glassbar. The same notes are on the [website](https://glassbar.pages.dev/changelog/) and on each [GitHub release](https://github.com/PelayoNaredo/glassbar/releases).
 
+## 0.13.0 (2026-12-18): Start menu, and a lighter Glassbar
+
+- **Start menu.** Tapping the Windows key alone (or Ctrl+Esc) opens a glass panel with the Dock's pinned apps, the apps you use most, recent files, your account and the power buttons. Start typing to search. Off by default: *Settings → Keyboard shortcuts → Start menu*.
+- **Less memory.** Curves, fades and gradients no longer leave memory behind in the graphics driver, and what is freed after a busy moment goes back to Windows.
+- **Less work when idle.** Volume, music, network, tray and clipboard wait for Windows' own events instead of checking all the time, and background threads sleep while nothing uses them.
+- **Smoother animations.** They follow your display's refresh rate, up to 120 fps. The Launchpad slides its pages on a spring, and you can drag them with the mouse.
+- **Faster startup.** The bar shows first; panels, widgets and the Dock load right after.
+- **Search in Settings**, with an index of the sections on each page.
+- **Sturdier.** Glassbar recovers if the graphics device is lost, and if it ever hangs for more than 20 seconds it brings the Windows taskbar back and restarts. Settings are written in one step, so a crash can't leave them half saved.
+- **Fixed:** white fringes around some icons in search and the Launchpad.
+
 ## 0.12.0 (2026-12-14): Launchpad, stacks and a lot more
 
 - **Launchpad.** All your apps in a grid, from the first icon of the Dock or by searching `launchpad`. Type to filter, scroll or use the arrows to change page, Enter opens.
